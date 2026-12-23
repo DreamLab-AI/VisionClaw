@@ -4,6 +4,8 @@
  * Labels are chosen by importance, not proximity, in three tiers:
  *   1. selection tier (`selectedBudget`): SELECTED and HOVERED nodes always,
  *      then SEARCH_HIT, then FOCUS_NEIGHBOUR nodes by priority;
+ *   1a. community names (ADR-2206 D6, groupNames.ts): placed next, outside the
+ *      budgets, moved up or down a line or two when their spot is taken;
  *   1b. cluster labels (ADR-2186 D2, clusterLabels.ts): the largest server
  *      clusters named at their centroids at overview zoom, outranking node
  *      labels; at most CLUSTER_LABEL_MAX, taken out of `budget`;
@@ -32,6 +34,7 @@ import {
 } from '../state/highlightMask';
 import { ANALYTICS_STRIDE, ANALYTICS_CENTRALITY_OFFSET } from '../../analytics/analyticsLayout';
 import { CLUSTER_LABEL_MAX } from './clusterLabels';
+import { GROUP_NAME_MAX } from './groupNames';
 
 /** Label selection cadence (ADR-2186 D5). */
 export const LABEL_REFRESH_MS = 250;
@@ -47,11 +50,12 @@ export interface LabelBudgets {
   selectedBudget: number;
 }
 
-/** Glyph capacity for a budget: every label at its longest (title + metadata lines). */
+/** Glyph capacity for a budget: every label at its longest (title + metadata lines), and the community names. */
 export const GLYPHS_PER_LABEL = 160;
+const GLYPHS_PER_NAME = 48;
 export function glyphCapacityFor(b: LabelBudgets): number {
   const labels = Math.max(0, b.budget) + Math.max(0, b.dynamicBudget) + Math.max(0, b.selectedBudget) + 2;
-  return labels * GLYPHS_PER_LABEL;
+  return labels * GLYPHS_PER_LABEL + GROUP_NAME_MAX * GLYPHS_PER_NAME;
 }
 
 /**
@@ -117,6 +121,8 @@ export interface LabelFrame {
    * px. Placed after the selection tier and before the node tiers, out of
    * `budget`, at most CLUSTER_LABEL_MAX.
    */
+  /** Community names, largest first; `boxOf` gives the box moved up by `shiftEm`. */
+  names?: { count: number; boxOf: (j: number, shiftEm: number, out: LabelBox) => void } | null;
   clusters?: { count: number; sx: ArrayLike<number>; sy: ArrayLike<number>; boxOf?: LabelBoxOf } | null;
 }
 
@@ -128,12 +134,20 @@ export interface LabelSelection {
   /** Indices into LabelFrame.clusters of the cluster labels to draw. */
   clusters: Uint32Array;
   clusterCount: number;
+  /** Indices into LabelFrame.names of the names to draw, and how far each moved. */
+  names: Uint32Array;
+  nameShiftEm: Float32Array;
+  nameCount: number;
 }
+
+/** Where a name may go when its own spot is taken, ems above the anchor; nearest first. */
+const NAME_SHIFTS_EM = [0, 1.4, -1.4, 2.8, -2.8, 4.2, -4.2];
 
 export function createLabelSelection(capacity: number): LabelSelection {
   return {
     nodes: new Uint32Array(capacity), tiers: new Uint8Array(capacity), count: 0,
     clusters: new Uint32Array(CLUSTER_LABEL_MAX), clusterCount: 0,
+    names: new Uint32Array(GROUP_NAME_MAX), nameShiftEm: new Float32Array(GROUP_NAME_MAX), nameCount: 0,
   };
 }
 
@@ -219,6 +233,24 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
     if (grid.taken(nodeBox(i))) continue;
     push(i, TIER_SELECTION); sel++;
   }
+
+  // 1a. community names: what the map is read by, so they come before node titles
+  let nn = 0;
+  const names = f.names;
+  if (names) {
+    for (let j = 0; j < names.count && nn < out.names.length; j++) {
+      for (const shift of NAME_SHIFTS_EM) {
+        names.boxOf(j, shift, _box);
+        if (_box.x1 < 0 || _box.y1 < 0 || _box.x0 > f.viewWidth || _box.y0 > f.viewHeight) break; // off screen
+        if (grid.taken(_box)) continue;
+        grid.take(_box);
+        out.names[nn] = j;
+        out.nameShiftEm[nn++] = shift;
+        break;
+      }
+    }
+  }
+  out.nameCount = nn;
 
   // 1b. cluster labels (ADR-2186 D2): outrank node labels, out of `budget`
   let nc = 0;

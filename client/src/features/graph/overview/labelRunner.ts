@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Node as GraphNode } from '../managers/graphDataManager';
+import type { GroupName } from './groupNames';
 import { highlightMask } from '../state/highlightMask';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
@@ -35,6 +36,8 @@ export interface LabelExtent {
 export interface LabelMeasure {
   node(local: number, bits: number, out: LabelExtent): void;
   cluster(candidate: number, out: LabelExtent): void;
+  /** Width and height of a community name, em. */
+  name(index: number, out: LabelExtent): void;
 }
 
 /** Without a caller's measure: an average glyph is about half an em, titles cut at 12.5 em. */
@@ -70,6 +73,7 @@ export class LabelBudgetRunner {
   private fontPx = 13;
   private measure: LabelMeasure | null = null;
   private nodes: readonly GraphNode[] = [];
+  private names: readonly GroupName[] = [];
   private readonly extent: LabelExtent = { lift: 0, widthEm: 0, upEm: 1, downEm: 0 };
 
   /**
@@ -101,6 +105,20 @@ export class LabelBudgetRunner {
     if (this.measure) this.measure.node(i, this.bits[i], e);
     else e.widthEm = Math.min(ESTIMATED_MAX_EM, String(this.nodes[i].label || this.nodes[i].id).length * ESTIMATED_EM_PER_CHAR);
     this.boxAt(this.world[i * 3], this.world[i * 3 + 1], this.world[i * 3 + 2], out);
+  };
+  /** Box of a community name moved up by `shiftEm`; far outside the view when behind the camera. */
+  private readonly nameBox = (j: number, shiftEm: number, out: LabelBox): void => {
+    const n = this.names[j];
+    const cam = this.projCam!;
+    if (_v.set(n.x, n.y, n.z).applyMatrix4(cam.matrixWorldInverse).z > -1e-3) {
+      out.x0 = out.x1 = out.y0 = out.y1 = -1e6;
+      return;
+    }
+    const e = this.extent;
+    e.lift = 0; e.upEm = 1; e.downEm = 0; e.widthEm = n.text.length * ESTIMATED_EM_PER_CHAR;
+    this.measure?.name(j, e);
+    e.upEm += shiftEm; e.downEm -= shiftEm;
+    this.boxAt(n.x, n.y, n.z, out);
   };
   /** Box of a cluster label, CSS px. Valid after `run`. */
   readonly clusterBox = (j: number, out: LabelBox): void => {
@@ -165,8 +183,9 @@ export class LabelBudgetRunner {
     /** ADR-2186 D2: clusters closer than this to the camera get no cluster label (0 = always). */
     clusterMinDistance = 0,
     measure: LabelMeasure | null = null,
+    names: readonly GroupName[] = [],
   ): LabelSelection {
-    this.nodes = nodes; this.measure = measure; this.fontPx = fontPx;
+    this.nodes = nodes; this.names = names; this.measure = measure; this.fontPx = fontPx;
     this.lastRunMs = nowMs;
     this.lastMaskVersion = highlightMask.version;
     const n = nodes.length;
@@ -219,6 +238,7 @@ export class LabelBudgetRunner {
       count: n, order: this.order, priority: this.priority, bits: this.bits,
       sx: this.sx, sy: this.sy, onScreen: this.onScreen, viewWidth: W, viewHeight: H,
       boxOf: this.nodeBox,
+      names: { count: names.length, boxOf: this.nameBox },
       clusters: { count: this._clusters.count, sx: this._clusters.sx, sy: this._clusters.sy, boxOf: this.clusterBox },
       // Finer than a label, so a box marks little more than it covers.
       cellW: Math.max(6, fontPx), cellH: Math.max(4, fontPx * 0.5),

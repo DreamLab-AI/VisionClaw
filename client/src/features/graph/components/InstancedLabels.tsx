@@ -19,6 +19,7 @@ import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from 
 import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
 import { fitTitle, measureEm } from '../../../rendering/text/textLayout';
 import { clusterLabelText } from '../overview/clusterLabels';
+import { groupNames } from '../overview/groupNames';
 import { glyphCapacityFor, type LabelBudgets } from '../overview/labelBudget';
 
 /** ADR-2186 label settings, defaults under the stored values. */
@@ -55,6 +56,10 @@ export function titleColor(stored: string | undefined): string {
 /** Cluster labels: a touch larger than node titles, a cool tint (ADR-2186 D2). */
 const CLUSTER_FONT_SCALE = 1.25;
 const CLUSTER_LABEL_COLOR = '#9fd3ff';
+
+/** Community names: the largest text in the scene, in the community's colour (ADR-2206 D6). */
+const NAME_FONT_SCALE = 1.4;
+const NO_NODES: GraphNode[] = [];
 
 /** The cluster labels of the runner's last selection, as label lines + world centroid. */
 function forEachClusterLabel(
@@ -307,7 +312,7 @@ export const InstancedLabels: React.FC<InstancedLabelsProps> = (props) => {
 type GlyphProps = InstancedLabelsProps;
 
 const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
-  nodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
+  nodes: allNodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
   hierarchyMap, graphTypeVisuals, ssspResult,
 }) => {
@@ -519,7 +524,11 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     const currentLabelPositions = labelPositionsRef.current;
 
     const labelSettings = (settings as any)?.visualisation?.graphs?.knowledge?.labels ?? (settings as any)?.visualisation?.labels;
-    if (!labelSettings?.enableLabels || nodes.length === 0) {
+    // Community names have their own switch (clusterHulls.labelsEnabled): with node
+    // labels off they are all that is laid out.
+    const nodesOn = !!labelSettings?.enableLabels;
+    const names = groupNames.list;
+    if (allNodes.length === 0 || (!nodesOn && names.length === 0)) {
       geometry.instanceCount = 0;
       nodeGlyphMapRef.current = [];
       return;
@@ -527,10 +536,11 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
 
     const nodeSettingsObj = (settings as any)?.visualisation?.graphs?.knowledge?.nodes ?? (settings as any)?.visualisation?.nodes;
     const nodeSize = nodeSettingsObj?.nodeSize ?? 0.5;
+    const nodes = nodesOn ? allNodes : NO_NODES;
     const metadataEnabled = labelSettings?.showMetadata !== false;
-    const textColor = titleColor(labelSettings.textColor);
-    const textPadding = labelSettings.textPadding ?? 0.3;
-    const maxWidth = labelSettings.maxLabelWidth ?? 5.0;
+    const textColor = titleColor(labelSettings?.textColor);
+    const textPadding = labelSettings?.textPadding ?? 0.3;
+    const maxWidth = labelSettings?.maxLabelWidth ?? 5.0;
 
     // Get attribute arrays for direct writing
     const localOffArr = (geometry.getAttribute('aLocalOffset') as THREE.InstancedBufferAttribute).array as Float32Array;
@@ -595,8 +605,12 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         out.widthEm = Math.min(maxEm, measureEm(clusterLabelText(name, runner.clusters.members[j]), atlas)) * CLUSTER_FONT_SCALE;
         out.upEm = atlas.lineHeight * CLUSTER_FONT_SCALE;
       },
+      name: (j, out) => {
+        out.widthEm = measureEm(names[j].text, atlas) * NAME_FONT_SCALE;
+        out.upEm = atlas.lineHeight * NAME_FONT_SCALE;
+      },
     };
-    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure);
+    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
     const mask = highlightMask.getMask();
 
     for (let k = 0; k < sel.count; k++) {
@@ -649,6 +663,21 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         glyphCount,
         labelOffsetY,
       });
+    }
+
+    // ADR-2206 D6: community names, refreshed with the selection like cluster labels.
+    for (let k = 0; k < sel.nameCount && glyphIdx < glyphCap - 200; k++) {
+      const n = names[sel.names[k]];
+      const em = budgets.fontPx * worldPerPx(camera, _tempVec3.set(n.x, n.y, n.z).distanceTo(camera.position), size.height);
+      const glyphStart = glyphIdx;
+      const glyphCount = layoutTextInline(
+        [{ text: n.text, color: n.color, fontSize: em * NAME_FONT_SCALE }], atlas, Infinity,
+        localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
+        n.x, n.y, n.z, 1, glyphIdx, glyphCap,
+        _tempColor as unknown as { r: number; g: number; b: number; set(c: string): void },
+      );
+      for (let g = glyphStart; g < glyphStart + glyphCount; g++) localOffArr[g * 2 + 1] += sel.nameShiftEm[k] * em;
+      glyphIdx += glyphCount;
     }
 
     // ADR-2186 D2: cluster labels at their centroids, sized in px at their depth.

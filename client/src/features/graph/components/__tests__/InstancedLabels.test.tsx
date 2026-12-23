@@ -37,6 +37,7 @@ vi.mock('../../../../rendering/renderFaults', async (orig) => ({
 }));
 
 import { InstancedLabels, titleColor } from '../InstancedLabels';
+import { groupNames } from '../../overview/groupNames';
 import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
 
@@ -56,12 +57,12 @@ function drawn(): string {
 }
 const tick = (ms = 300) => { now += ms; act(() => { subs.forEach((s) => s.current()); }); };
 
-async function mount(): Promise<void> {
+async function mount(enableLabels = true): Promise<void> {
   await act(async () => {
     render(
       <InstancedLabels
         nodes={NODES} nodeIdToIndexMap={indexMap} nodePositionsRef={positions} labelPositionsRef={{ current: [] }}
-        settings={{ visualisation: { graphs: { knowledge: { labels: { enableLabels: true, showMetadata: true } } } } }}
+        settings={{ visualisation: { graphs: { knowledge: { labels: { enableLabels, showMetadata: true } } } } }}
         graphMode="knowledge_graph" perNodeVisualModeMap={new Map()} connectionCountMap={new Map()} hierarchyMap={new Map()}
         graphTypeVisuals={undefined} ssspResult={null}
       />,
@@ -78,7 +79,7 @@ describe('InstancedLabels', () => {
     highlightMask.setIndexResolver(() => indexMap);
     highlightMask.clearAll();
   });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); subs.clear(); });
+  afterEach(() => { cleanup(); groupNames.set([]); vi.restoreAllMocks(); subs.clear(); });
 
   it('draws titles only at overview', async () => {
     await mount();
@@ -109,6 +110,17 @@ describe('InstancedLabels', () => {
     const at = Array.from({ length: before }, (_, i) => g.getAttribute('aLabelPos').getX(i));
     expect(at).toContain(-79);
     positions.current[0] = -60;
+  });
+
+  it('draws community names in their colour, with node labels on or off', async () => {
+    groupNames.set([{ id: 7, text: 'Robotics', color: '#ff0000', x: 0, y: 40, z: 0 }]);
+    await mount(false);
+    expect(drawn()).toBe('Robotics');
+    expect((live.geometry as THREE.InstancedBufferGeometry).getAttribute('aColor').getX(0)).toBe(1);
+    cleanup();
+    await mount(true);
+    expect(drawn()).toContain('Robotics');
+    expect(drawn()).toContain('Title1');
   });
 
   it('titles are near-white unless the user picked a colour', () => {

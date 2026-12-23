@@ -111,4 +111,23 @@ describe('label budget (ADR-2186)', () => {
       expect(p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1, `labels ${sel[a][0]} and ${sel[b][0]}`).toBe(false);
     }
   });
+
+  it('community names come before node titles, and move a line rather than overlap or vanish', () => {
+    const at = [[300, 300], [310, 305], [900, 300]];
+    const nameBox = (j: number, shift: number, out: LabelBox) => {
+      out.x0 = at[j][0] - 60; out.x1 = at[j][0] + 60; out.y1 = at[j][1] - shift * 13; out.y0 = out.y1 - 18;
+    };
+    const f: LabelFrame = {
+      ...frame(3, { priority: [3, 2, 1], sx: [300, 900, 1500], sy: [295, 296, 300] }), cellW: 13, cellH: 6.5,
+      boxOf: (i, out) => { out.x0 = [260, 860, 1460][i]; out.x1 = out.x0 + 80; out.y1 = 296; out.y0 = 282; },
+      names: { count: 3, boxOf: nameBox },
+    };
+    const out = createLabelSelection(8);
+    selectLabels(f, { budget: 3, dynamicBudget: 0, selectedBudget: 0 }, new CollisionGrid(), new Uint8Array(3), out);
+    expect(Array.from(out.names.subarray(0, out.nameCount))).toEqual([0, 1, 2]);
+    expect(out.nameShiftEm[0]).toBe(0);
+    expect(out.nameShiftEm[1]).not.toBe(0);
+    // titles under a name give way
+    expect(Array.from(out.nodes.subarray(0, out.count))).toEqual([2]);
+  });
 });

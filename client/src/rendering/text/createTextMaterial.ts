@@ -62,7 +62,9 @@ export async function createTslTextMaterial(
   const material = new W.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    depthTest: true,
+    // The budget and the collision grid already decide what is shown; a title
+    // half covered by the next gem is neither read nor out of the way.
+    depthTest: false,
     side: THREE.DoubleSide,
     blending: THREE.NormalBlending,
   });

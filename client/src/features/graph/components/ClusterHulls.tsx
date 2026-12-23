@@ -1,22 +1,23 @@
-import { DEFAULT_DOMAIN_COLOR as DEFAULT_COLOR } from '../utils/domainColors';
-import React, { useRef, useMemo, useEffect, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import React, { useRef, useMemo, useEffect, useState, useSyncExternalStore } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import { ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET } from '../../analytics/analyticsLayout';
 import { clusterColours, communityColours, GROUP_OTHER } from '../state/groupColours';
-import { Html } from '@react-three/drei';
 import { writeEmphasis } from '../explore/filterRegistry';
-import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
+import { HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SEARCH_HIT, highlightLevel, highlightMask } from '../state/highlightMask';
+import { DEFAULT_CLUSTER_HULLS } from '../../../api/settings/defaults';
 import {
-  domainMixLine, localCommunityCounts,
+  localCommunityCounts,
   partitionSignature, planCommunityLayers, stableIdsOf,
-  type CommunityLabelEntry,
 } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
 import { hullCentre, keepHullPoints, type Point3 } from '../utils/hullOutliers';
-import { useOverlayPortal } from '../utils/overlayHost';
+import { hullEdges, type HullEdges } from '../utils/hullOutline';
+import { createHullOutlineGeometry, createHullOutlineUniforms, createTslHullOutlineMaterial, OUTLINE_ATTRIBUTES } from '../../../rendering/materials/HullOutlineMaterial';
+import { groupNames, type GroupName } from '../overview/groupNames';
+import { useOverviewMaterial } from '../overview/useOverviewMaterial';
 
 // ============================================================================
 // Types
@@ -40,12 +41,6 @@ interface ClusterHullsProps {
 
 const MIN_CLUSTER_SIZE = 4;
 const TICK_INTERVAL = 30;
-// GPU Louvain on this graph yields ~2000 communities (mostly singletons/tiny);
-// drawing every cluster >= MIN_CLUSTER_SIZE renders 800+ overlapping translucent
-// hulls — opaque mush, not inspectable. Cap to the N largest communities so
-// distinct regions stay legible in 3D. Overridable via clusterHulls.maxHulls.
-const DEFAULT_MAX_HULLS = 32;
-
 const BRIDGE_SOURCE = 'emph:community-bridges';
 
 // Spatial-clustering target bucket count when no server cluster_id exists.
@@ -69,15 +64,31 @@ const SPATIAL_COLORS = [
   '#90CAF9', '#FFAB91', '#80CBC4', '#FFF176', '#E6EE9C',
 ];
 
+interface HullGroup { kind: 'cluster' | 'community'; id: number }
+
 /**
  * Hull colour of a cluster or community. Both groupings draw on one palette, so
  * a hull stays grey while the nodes are coloured by the other grouping: a blue
  * cluster around nodes of the blue community would claim they are the same.
  */
-function hullColour(kind: 'cluster' | 'community', id: number, colorScheme: string): string {
+function hullColour({ kind, id }: HullGroup, colorScheme: string): string {
   if (colorScheme === (kind === 'cluster' ? 'community' : 'cluster')) return GROUP_OTHER;
   return (kind === 'cluster' ? clusterColours : communityColours).css(id);
 }
+
+/** Tests whether every node of a list is greyed out by the current filters. */
+function allGreyedIn(nodeIdToIndexMap: ReadonlyMap<string, number>): (ids: readonly string[]) => boolean {
+  const mask = highlightMask.getMask();
+  return (ids) => ids.length > 0 && ids.every((id) => {
+    const i = nodeIdToIndexMap.get(id);
+    return i === undefined || i >= mask.length || highlightLevel(mask[i]) === HIGHLIGHT_LEVEL_GREYED;
+  });
+}
+
+/** Outline strength for a fill opacity: solid at the shipped 0.08, gone when the user takes the fill to 0. */
+const outlineOpacity = (fill: number): number => Math.min(0.85, fill * 10);
+/** A greyed-out group keeps this much of its fill and no outline. */
+const GREYED_FILL = 0.3;
 
 interface ClusterPoint {
   id: string;
@@ -214,7 +225,6 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   nodeIdToIndexMap,
   settings,
 }) => {
-  const overlayPortal = useOverlayPortal();
   const groupRef = useRef<THREE.Group>(null);
   const frameCounter = useRef(0);
   const [tick, setTick] = useState(0);
@@ -228,13 +238,13 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   const colorScheme = String(settings?.visualisation?.graphs?.knowledge?.nodes?.colorScheme ?? 'type');
   const clusterHullsEnabled = settings?.visualisation?.clusterHulls?.enabled;
   const enabled = clusterHullsEnabled;
-  const opacity = settings?.visualisation?.clusterHulls?.opacity ?? 0.08;
-  const padding = settings?.visualisation?.clusterHulls?.padding ?? 0.15;
-  const maxHulls = settings?.visualisation?.clusterHulls?.maxHulls ?? DEFAULT_MAX_HULLS;
+  const opacity = settings?.visualisation?.clusterHulls?.opacity ?? DEFAULT_CLUSTER_HULLS.opacity;
+  const padding = settings?.visualisation?.clusterHulls?.padding ?? DEFAULT_CLUSTER_HULLS.padding;
+  const maxHulls = settings?.visualisation?.clusterHulls?.maxHulls ?? DEFAULT_CLUSTER_HULLS.maxHulls;
   // Z half-thickness of each hull slab. After the disc projection flattens z to
   // ~3%, a cluster's points are near-coplanar; a 3D ConvexGeometry of coplanar
   // points is degenerate. Extruding ±slabThickness gives the hull real volume.
-  const slabThickness = settings?.visualisation?.clusterHulls?.slabThickness ?? 35;
+  const slabThickness = settings?.visualisation?.clusterHulls?.slabThickness ?? DEFAULT_CLUSTER_HULLS.slabThickness;
 
   // ---- Increment tick every TICK_INTERVAL frames and refresh analytics ----
   // Pull the per-node analytics buffer (cluster_id at stride 0) from the
@@ -308,7 +318,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
     }
 
     const map = new Map<string, string[]>();
-    const colorByKey = new Map<string, string>();
+    const groupByKey = new Map<string, HullGroup>();
 
     if (hasClusterId) {
       // Group ONLY nodes the server actually clustered (cluster_id > 0). The
@@ -322,10 +332,10 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (!(clusterId > 0)) continue;
         const key = `cluster-${clusterId}`;
         let arr = map.get(key);
-        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, hullColour('cluster', clusterId, colorScheme)); }
+        if (!arr) { arr = []; map.set(key, arr); groupByKey.set(key, { kind: 'cluster', id: clusterId }); }
         arr.push(node.id);
       }
-      return { map, colorByKey };
+      return { map, groupByKey };
     }
 
     // ADR-2206: community hulls draw CORE members only (the server's `coreIds`),
@@ -335,9 +345,9 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
       for (const e of layers.hulls) {
         const key = `community-core-${e.communityId}`;
         map.set(key, e.coreIds.map(String));
-        colorByKey.set(key, hullColour('community', e.communityId, colorScheme));
+        groupByKey.set(key, { kind: 'community', id: e.communityId });
       }
-      return { map, colorByKey };
+      return { map, groupByKey };
     }
 
     // ADR-031 D6: no DBSCAN cluster_id, but the live graph carries Louvain
@@ -358,17 +368,17 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (!(communityId > 0)) continue;
         const key = `community-${communityId}`;
         let arr = map.get(key);
-        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, hullColour('community', communityId, colorScheme)); }
+        if (!arr) { arr = []; map.set(key, arr); groupByKey.set(key, { kind: 'community', id: communityId }); }
         arr.push(node.id);
       }
-      return { map, colorByKey };
+      return { map, groupByKey };
     }
 
     // No server clusters. The JS spatial-grid heuristic fabricates clusters and
     // masks missing server data, so it is opt-in (default off). When off, return
     // an empty map → the layer shows nothing.
     const spatialFallback = settings?.visualisation?.clusterHulls?.spatialFallback === true;
-    if (!spatialFallback || !positions) return { map, colorByKey };
+    if (!spatialFallback || !positions) return { map, groupByKey };
 
     const pts: ClusterPoint[] = [];
     for (let ni = 0; ni < nodes.length; ni++) {
@@ -382,9 +392,9 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
       pts.push({ id: node.id, x, y, z });
     }
     // Spatial clusters carry no semantic key; hullEntries colours them by rank.
-    return { map: buildSpatialClusters(pts, SPATIAL_TARGET_CELLS), colorByKey };
+    return { map: buildSpatialClusters(pts, SPATIAL_TARGET_CELLS), groupByKey };
     // Deps intentionally narrowed; react-hooks/exhaustive-deps is not enforced in this config.
-  }, [nodes, nodeIdToIndexMap, nodePositionsRef, tick, settings?.visualisation?.clusterHulls?.spatialFallback, settings?.visualisation?.clusterHulls?.communityFallback, layers, colorScheme]);
+  }, [nodes, nodeIdToIndexMap, nodePositionsRef, tick, settings?.visualisation?.clusterHulls?.spatialFallback, settings?.visualisation?.clusterHulls?.communityFallback, layers]);
 
   // ---- Build hull geometries from current positions ----
   const hullEntries = useMemo(() => {
@@ -393,11 +403,17 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
     const positions = nodePositionsRef.current;
     if (!positions) return [];
 
-    const { map, colorByKey } = clusterMap;
+    const { map, groupByKey } = clusterMap;
+    const allGreyed = allGreyedIn(nodeIdToIndexMap);
     const entries: Array<{
       key: string;
-      color: string;
+      /** The server group, or null for a spatial region coloured by `rank`. */
+      group: HullGroup | null;
+      rank: number;
+      /** Every member is greyed out by a filter: the hull steps back with them. */
+      greyed: boolean;
       geometry: ConvexGeometry;
+      edges: HullEdges;
     }> = [];
 
     // Rank clusters by node count and keep only the N largest, so the dense
@@ -427,15 +443,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
 
       const geometry = buildHullGeometry(points, padding, slabThickness);
       if (geometry) {
-        // Spatial clusters carry no semantic identity, so the dominant-domain
-        // colour collapses to one hue when the population is single-domain —
-        // 32 distinct regions then read as one mass. Colour spatial hulls by
-        // rank from the palette so neighbouring regions stay visually separable.
-        // Real cluster_id / domain hulls keep their semantic colour.
-        const color = key.startsWith('sp-')
-          ? SPATIAL_COLORS[rank % SPATIAL_COLORS.length]
-          : (colorByKey.get(key) ?? DEFAULT_COLOR);
-        entries.push({ key, color, geometry });
+        entries.push({ key, group: groupByKey.get(key) ?? null, rank, greyed: allGreyed(nodeIds), geometry, edges: hullEdges(geometry) });
       }
       rank++;
     }
@@ -458,7 +466,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
 
   // ---- ADR-2206: label anchors (core centroid for hulls, member centroid for chips) ----
   const labelAnchors = useMemo(() => {
-    if (!enabled || !labelsEnabled) return [] as Array<{ entry: CommunityLabelEntry; at: [number, number, number] }>;
+    if (!enabled || !labelsEnabled) return [] as Array<{ id: number; text: string; size: number; at: Point3 }>;
     const positions = nodePositionsRef.current;
     if (!positions || layers.stale > 0 && layers.hulls.length + layers.chips.length === 0) return [];
     const members = new Map<number, string[]>();
@@ -472,10 +480,12 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (chipIds.has(c)) { const arr = members.get(c); if (arr) arr.push(n.id); else members.set(c, [n.id]); }
       }
     }
-    const out: Array<{ entry: CommunityLabelEntry; at: [number, number, number] }> = [];
+    const allGreyed = allGreyedIn(nodeIdToIndexMap);
+    const out: Array<{ id: number; text: string; size: number; at: Point3 }> = [];
     for (const e of [...layers.hulls, ...layers.chips]) {
       if (!e.label) continue;
       const ids = e.hasHull && e.coreIds.length > 0 ? e.coreIds.map(String) : (members.get(e.communityId) ?? []);
+      if (allGreyed(ids)) continue;
       const pts: Point3[] = [];
       for (const id of ids) {
         const idx = nodeIdToIndexMap.get(id);
@@ -484,9 +494,9 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (b + 2 < positions.length) pts.push([positions[b], positions[b + 1], positions[b + 2]]);
       }
       const at = hullCentre(pts);
-      if (at) out.push({ entry: e, at });
+      if (at) out.push({ id: e.communityId, text: e.label, size: e.size, at });
     }
-    return out;
+    return out.sort((p, q) => q.size - p.size);
     // tick drives periodic recomputation
   }, [enabled, labelsEnabled, layers, nodes, nodeIdToIndexMap, nodePositionsRef, tick]);
 
@@ -514,36 +524,97 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   }, [bridgeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { writeEmphasis(BRIDGE_SOURCE, HIGHLIGHT_SEARCH_HIT, null); }, []);
 
+  // Colours are read at render, so a hull never keeps one that the rule has moved on from.
+  const colourVersion = useSyncExternalStore(subscribeGroupColours, groupColourVersion);
+  const hulls = useMemo(() => hullEntries.map((h) => ({
+    ...h, color: h.group ? hullColour(h.group, colorScheme) : SPATIAL_COLORS[h.rank % SPATIAL_COLORS.length],
+  })), [hullEntries, colorScheme, colourVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Names are drawn by the label pass, inside its collision grid.
+  useEffect(() => {
+    groupNames.set(labelAnchors.map(({ id, text, at }): GroupName => ({
+      id, text, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
+    })));
+  }, [labelAnchors, colourVersion]);
+  useEffect(() => () => { groupNames.set([]); }, []);
+
   if (!enabled) return null;
 
+  // No renderOrder on the group: three sorts by the group's order first, which
+  // put the hulls over every label.
   return (
-    <group ref={groupRef} renderOrder={1}>
-      {hullEntries.map(({ key, color, geometry }) => (
-        <mesh
-          key={`hull-${key}`}
-          geometry={geometry}
-          renderOrder={1}
-        >
+    <group ref={groupRef}>
+      {hulls.map(({ key, color, geometry, greyed }) => (
+        <mesh key={`hull-${key}`} geometry={geometry} renderOrder={1}>
+          {/* One layer of fill: the far side of the hull would double it. */}
           <meshBasicMaterial
             color={color}
             transparent={true}
-            opacity={opacity}
-            side={THREE.DoubleSide}
+            opacity={greyed ? opacity * GREYED_FILL : opacity}
+            side={THREE.FrontSide}
             depthWrite={false}
           />
         </mesh>
       ))}
-      {labelAnchors.map(({ entry, at }) => {
-        const colour = communityColours.css(entry.communityId);
-        return (
-          <Html portal={overlayPortal} key={`label-${entry.communityId}`} position={at} center distanceFactor={400} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
-            <div data-testid="community-label" style={{ color: colour, textAlign: 'center', whiteSpace: 'nowrap', textShadow: '0 0 4px #000', font: '600 13px system-ui, sans-serif' }}>
-              {entry.label}
-              <div style={{ font: '400 10px system-ui, sans-serif', opacity: 0.85 }}>{domainMixLine(entry)}</div>
-            </div>
-          </Html>
-        );
-      })}
+      <HullOutlines hulls={hulls} opacity={outlineOpacity(opacity)} />
     </group>
   );
+};
+
+const subscribeGroupColours = (fn: () => void): (() => void) => {
+  const offs = [communityColours.subscribe(fn), clusterColours.subscribe(fn)];
+  return () => offs.forEach((off) => off());
+};
+const groupColourVersion = (): number => communityColours.version + clusterColours.version;
+
+const _outlineColour = new THREE.Color();
+
+/** The silhouettes of all hulls, one draw. */
+const HullOutlines: React.FC<{ hulls: ReadonlyArray<{ edges: HullEdges; color: string; greyed: boolean }>; opacity: number }> = ({ hulls, opacity }) => {
+  const { size, camera } = useThree();
+  const needed = hulls.reduce((n, h) => n + (h.greyed ? 0 : h.edges.count), 0);
+  // Grow in powers of two: the material binds to the geometry, so a new geometry means a new shader.
+  const grown = useRef(1024);
+  while (grown.current < needed) grown.current *= 2;
+  const capacity = grown.current;
+  const geometry = useMemo(() => createHullOutlineGeometry(capacity), [capacity]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const uniforms = useMemo(createHullOutlineUniforms, []);
+  // A failed build is only logged: the fill still shows where each community is.
+  const material = useOverviewMaterial(geometry, uniforms, createTslHullOutlineMaterial);
+
+  const mesh = useMemo(() => {
+    if (!material) return null;
+    const m = new THREE.Mesh(geometry, material);
+    m.name = 'hull-outlines';
+    m.frustumCulled = false; // the vertices live in instance attributes
+    m.renderOrder = 2;
+    m.raycast = () => {};
+    return m;
+  }, [geometry, material]);
+
+  useEffect(() => {
+    const [a, b, n1, n2, colour] = OUTLINE_ATTRIBUTES.map((n) => geometry.getAttribute(n) as THREE.InstancedBufferAttribute);
+    let k = 0;
+    for (const h of hulls) {
+      if (h.greyed) continue;
+      (a.array as Float32Array).set(h.edges.a, k * 3);
+      (b.array as Float32Array).set(h.edges.b, k * 3);
+      (n1.array as Float32Array).set(h.edges.n1, k * 3);
+      (n2.array as Float32Array).set(h.edges.n2, k * 3);
+      _outlineColour.set(h.color);
+      for (let i = 0; i < h.edges.count; i++) _outlineColour.toArray(colour.array as Float32Array, (k + i) * 3);
+      k += h.edges.count;
+    }
+    for (const attr of [a, b, n1, n2, colour]) attr.needsUpdate = true;
+    geometry.instanceCount = k;
+  }, [geometry, hulls]);
+
+  useFrame(() => {
+    uniforms.uResolution.value.set(size.width, size.height);
+    uniforms.uNear.value = (camera as THREE.PerspectiveCamera).near ?? 0.1;
+    uniforms.uOpacity.value = opacity;
+  });
+
+  return mesh ? <primitive object={mesh} /> : null;
 };

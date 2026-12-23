@@ -32,6 +32,8 @@ export const GROUP_NONE = '#5c6575';
 const PALETTE_RGB = GROUP_PALETTE.map((c) => new THREE.Color(c));
 const OTHER_RGB = new THREE.Color(GROUP_OTHER);
 const NONE_RGB = new THREE.Color(GROUP_NONE);
+const WHITE = new THREE.Color('#ffffff');
+const _name = new THREE.Color();
 
 /**
  * Palette slot per group id for the `GROUP_PALETTE.length` largest groups.
@@ -125,6 +127,11 @@ export class GroupColours {
     if (!(id > 0)) return GROUP_NONE;
     const s = this.slots.get(id);
     return s === undefined ? GROUP_OTHER : GROUP_PALETTE[s];
+  }
+
+  /** The group's colour lightened for text: a name often lies over its own nodes. */
+  nameCss(id: number): string {
+    return `#${this.paint(id, _name).lerp(WHITE, 0.4).getHexString()}`;
   }
 
   /** The same colour, linear RGB, into `out`. */
