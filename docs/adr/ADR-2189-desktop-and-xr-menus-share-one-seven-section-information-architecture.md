@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 9b98f7f389826bb1c70b0f6c13d1b92c7fcf5dc7
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -417,3 +417,9 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 - The list is `client/src/features/control-center/registry/advancedSubsections.ts`. `placement.ts` and `ia.json` are unchanged, so the headset menu is too.
 - Search still covers every section, and jumping to a setting from the command palette unfolds the subsection it is in.
 - Tests: `advancedSubsections.test.tsx`, `shell.test.tsx`. Not tried in a running browser.
+
+## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
+
+`MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
