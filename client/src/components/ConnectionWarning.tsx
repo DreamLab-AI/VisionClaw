@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createLogger } from '../utils/loggerConfig';
 import { webSocketService } from '../store/websocketStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { nostrAuth } from '../services/nostrAuthService';
 import { WifiOff, RefreshCw } from 'lucide-react';
 
 const logger = createLogger('ConnectionWarning');
@@ -11,6 +12,7 @@ export const ConnectionWarning: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isDismissed, setIsDismissed] = useState(false);
+  const [signedIn, setSignedIn] = useState(() => nostrAuth.isAuthenticated());
   const debugEnabled = useSettingsStore((state) => state.settings?.system?.debug?.enabled === true);
 
   useEffect(() => {
@@ -27,6 +29,7 @@ export const ConnectionWarning: React.FC = () => {
 
 
     setIsConnected(webSocketService.isReady());
+    const unsubscribeAuth = nostrAuth.onAuthStateChanged((state) => setSignedIn(state.authenticated));
 
     // Auto-dismiss after 8 seconds so the banner doesn't permanently block the UI
     const autoDismissTimer = setTimeout(() => {
@@ -35,6 +38,7 @@ export const ConnectionWarning: React.FC = () => {
 
     return () => {
       clearTimeout(autoDismissTimer);
+      unsubscribeAuth();
       if (typeof unsubscribe === 'function') {
         unsubscribe();
       }
@@ -70,10 +74,10 @@ export const ConnectionWarning: React.FC = () => {
       <button
         onClick={() => setIsDismissed(false)}
         className="fixed top-2 right-2 z-40 flex items-center space-x-1 px-2 py-1 bg-orange-600/80 hover:bg-orange-600 text-white rounded-md text-xs transition-colors backdrop-blur-sm"
-        title="Backend disconnected - click to show details"
+        title={signedIn ? 'Backend disconnected - click to show details' : 'Signed out, so no live updates - click to show details'}
       >
         <WifiOff className="h-3 w-3" />
-        <span>Offline</span>
+        <span>{signedIn ? 'Offline' : 'Signed out'}</span>
       </button>
     );
   }
@@ -86,16 +90,18 @@ export const ConnectionWarning: React.FC = () => {
 
           <div className="flex flex-col">
             <div className="font-semibold text-xs">
-              Connection to Backend Failed
+              {signedIn ? 'Connection to Backend Failed' : 'You are signed out'}
             </div>
             <div className="text-[10px] opacity-90">
-              Running in offline mode. Real-time features disabled.
+              {signedIn
+                ? 'Running in offline mode. Real-time features disabled.'
+                : 'Live updates need a sign-in. The public graph still loads, but does not update.'}
             </div>
           </div>
         </div>
 
         <div className="flex items-center space-x-2">
-          <button
+          {signedIn && <button
             onClick={handleReconnect}
             disabled={isReconnecting}
             className="flex items-center space-x-1 px-2 py-1 bg-white/20 hover:bg-white/30 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -105,7 +111,7 @@ export const ConnectionWarning: React.FC = () => {
             <span className="text-xs font-medium">
               {isReconnecting ? 'Reconnecting...' : 'Retry'}
             </span>
-          </button>
+          </button>}
           <button
             onClick={() => setIsDismissed(true)}
             className="flex items-center px-1.5 py-1 bg-white/10 hover:bg-white/20 rounded-md transition-colors"
