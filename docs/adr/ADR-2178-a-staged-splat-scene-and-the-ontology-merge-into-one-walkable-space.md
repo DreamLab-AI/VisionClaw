@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -138,3 +138,9 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** Placement, the guest volume and the viewer scale are unchanged, and scale still changes only through the HUD steps, now without a two-hand gesture that could override it.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`graph_scene.gd` changes in one comment only.
+
+**The decision holds.** Checked by reading the diff.

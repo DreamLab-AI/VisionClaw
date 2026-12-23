@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -338,3 +338,9 @@ The record is still 52 bytes with the same fields in the same places. `the_map_e
 The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`binary_protocol.rs` loses functions and signals no scene used, and the free `ingest_frame` helper. `decode_position_frame`, the record layout and the envelope are untouched.
+
+**The decision holds.** Checked by reading the diff.

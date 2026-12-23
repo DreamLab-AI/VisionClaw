@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -321,3 +321,9 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is still no demo branch in the scene.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone; the action count named in this record stays.
+
+**The decision holds.** Checked by reading the diff.

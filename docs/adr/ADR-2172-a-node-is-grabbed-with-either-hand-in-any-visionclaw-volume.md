@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -207,3 +207,9 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 The merged tree of the revamp branches. `xr-client/scripts/backend_connection.gd`: only the quality toggle's `filter_update`, described above. The hold and release senders are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+Grabbing, holding and releasing are untouched. The changes are removed getters, the unused percentile box and comments.
+
+**The decision holds.** Checked by reading the diff; the full `xr-gate.sh` passed with the change.

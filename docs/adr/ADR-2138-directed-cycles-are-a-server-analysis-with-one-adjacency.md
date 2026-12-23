@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -211,3 +211,9 @@ Branch `revamp/stream-delivery`. Governed changes since `5b27585e1`:
 The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a physics reset keeps `enabled` and hands the settings actor the stored document, and saving the node filter passes on its linked-page scope. The cycle routes and the layout-mode whitelist are untouched.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
+
+**The decision holds.** Checked by reading the diff.

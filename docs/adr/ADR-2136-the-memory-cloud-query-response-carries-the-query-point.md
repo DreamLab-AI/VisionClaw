@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7bd25427e17c9592ef8cb9c07b632005fb10438c
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [crates/visionclaw-memory-cloud/src/pca.rs, crates/visionclaw-memory-cloud/src/snapshot.rs, crates/visionclaw-memory-cloud/src/wire.rs, src/services/memory_cloud_service.rs, xr-client/rust/src/memory_query.rs, xr-client/rust/src/memory_route.rs, xr-client/scripts/onscreen_keyboard.gd, xr-client/scripts/memory_search.gd]
 owner: jjohare
 review_trigger: the snapshot projection changing from PCA; a second consumer drawing from query.position; the headset gaining its own HNSW or the vectors blob
@@ -158,3 +158,9 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 - A session below power user no longer sees the embedding cloud pulse or an agent drift towards it.
 
 **Tests:** `memory_keys_reach_only_sessions_that_may_read_the_memory_cloud` and `broker_events_reach_only_sessions_that_may_read_the_broker_inbox` failed before the change. Restricted frames are also no longer buffered for a disconnected session or written to the debug log.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`memory_route.rs` loses the unused `query_text` getter. The query point is decoded and drawn as before.
+
+**The decision holds.** Checked by reading the diff.
