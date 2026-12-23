@@ -396,13 +396,17 @@ async fn read_derived(
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/ontology/derived")
-            // Records every successful write (no signed decision is cited;
-            // the owner's decision is pending), inside the auth layer.
+            // Records every successful write (no signed decision is cited),
+            // inside the auth layer.
             .wrap(
                 crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
                     crate::middleware::unsigned_write_audit::Surface::OntologyDerived,
                 ),
             )
+            // Off unless the operator allows unsigned writes (ADR-2245).
+            .wrap(actix_web::middleware::from_fn(
+                crate::middleware::unsigned_write_switch::refuse_derived_writes,
+            ))
             .wrap(RequireAuth::power_user())
             .route("", web::post().to(write_derived))
             .route("/regenerate", web::post().to(regenerate))

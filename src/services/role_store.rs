@@ -77,9 +77,9 @@ CREATE INDEX IF NOT EXISTS idx_role_audit_target ON role_audit (target, id);"#;
 ///
 /// Three write surfaces change shared facts without a human-signed kind-31403:
 /// `POST /api/ingest/writeback`, `POST /api/decisions/record` and the mutating
-/// `/api/ontology/*` routes with `/api/ontology/derived`. Whether they should be
-/// gated is the owner's decision; until it is made, every successful write
-/// through them leaves one row here (see
+/// `/api/ontology/*` routes with `/api/ontology/derived`. They are
+/// refused unless an operator allows them (ADR-2245), and every write that gets
+/// through leaves one row here (see
 /// [`crate::middleware::unsigned_write_audit`]). `signed_decision` is the
 /// event id of a verified decision the write cited; it is `NULL` for every row
 /// today, because none of these routes takes one.

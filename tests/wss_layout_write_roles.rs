@@ -120,7 +120,7 @@ fn assert_refused(said: &[Value], action: &str, node: u32, role: &str, requires:
     let named = if requires == "editor" {
         "editor"
     } else {
-        "power-user"
+        "read-only demo"
     };
     assert!(message.contains(named), "names what is missing: {message}");
 }
@@ -261,16 +261,15 @@ async fn layout_writes_follow_the_callers_present_role() {
             ("nodeDragEndAck".to_string(), 10),
         ]
     );
-    // An Editor may drag, but a pin also needs the power-user list, as on REST.
-    for kind in ["nodePin", "nodeUnpin"] {
-        assert_refused(
-            &ask(&mut ws, kind, 9).await,
-            kind,
-            9,
-            "editor",
-            "power_user",
-        );
-    }
+    // An Editor may pin as well as drag, and loses both with the role (ADR-2245).
+    assert_done(&ask(&mut ws, "nodePin", 9).await, "nodePinAck");
+    assert_done(&ask(&mut ws, "nodeUnpin", 9).await, "nodeUnpinAck");
+    roles
+        .set(&hex(&editor), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    let said = ask(&mut ws, "nodePin", 9).await;
+    assert_refused(&said, "nodePin", 9, "viewer", "editor");
 
     // ---- a Viewer, and a signer nobody has given a role -------------------------
     for keys in [&viewer, &unlisted] {
@@ -306,4 +305,16 @@ async fn layout_writes_follow_the_callers_present_role() {
     let mut ws = dial(port, &power).await;
     let said = ask(&mut ws, "nodeUnpin", 4).await;
     assert_refused(&said, "nodeUnpin", 4, "viewer", "editor");
+
+    // ---- a read-only public demo: no role is enough --------------------------------
+    std::env::set_var("PUBLIC_DEMO", "read-only");
+    let mut ws = dial(port, &editor).await;
+    roles
+        .set(&hex(&editor), UserRole::Editor, None)
+        .await
+        .unwrap();
+    for kind in ["nodeDragStart", "nodePin", "nodeUnpin"] {
+        let said = ask(&mut ws, kind, 5).await;
+        assert_refused(&said, kind, 5, "editor", "writable_server");
+    }
 }

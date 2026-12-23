@@ -78,8 +78,8 @@ describe('pin controls', () => {
     click('Pin');
     answer('layoutWriteRefused', { action: 'nodeDragUpdate', nodeId: 7, message: 'drag refused', role: 'viewer', requires: 'editor' });
     expect(screen.queryByRole('alert')).toBeNull();
-    answer('layoutWriteRefused', { action: 'nodePin', nodeId: 7, message: 'Pinning nodes needs your key on the list.', role: 'editor', requires: 'power_user' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Pinning nodes needs your key on the list.');
+    answer('layoutWriteRefused', { action: 'nodePin', nodeId: 7, message: 'Pinning nodes needs the Editor role.', role: 'viewer', requires: 'editor' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Pinning nodes needs the Editor role.');
     expect(usePinStore.getState()).toMatchObject({ pinned: new Set(), pending: new Map() });
   });
 
