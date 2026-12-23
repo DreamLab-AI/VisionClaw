@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOMAIN_COLOR, DOMAIN_COLORS, getDomainColor } from '../domainColors';
-import { VISION, apply, contrast, deltaE2000, lab, linear } from '../../state/__tests__/colourScience';
+import { TRITAN, VISION, apply, contrast, deltaE2000, lab, linear } from '../../state/__tests__/colourScience';
 
 const legacyDomains = [
   ['artificial-intelligence', 'AI', '#4FC3F7'],
@@ -68,8 +68,13 @@ describe('corpus domain colours', () => {
 
   it('added colours read as text on both backdrops', () => {
     for (const d of CORPUS.filter((d) => !SHIPPED.has(d))) {
-      expect(contrast(getDomainColor(d), '#000033'), d).toBeGreaterThanOrEqual(4.5);
+      for (const backdrop of ['#000033', '#000000']) expect(contrast(getDomainColor(d), backdrop), d).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('no two corpus colours merge in tritan vision', () => {
+    const all = CORPUS.map((d) => [d, lab(apply(TRITAN, linear(getDomainColor(d))))] as const);
+    for (const [a, p] of all) for (const [b, q] of all) if (a < b) expect(deltaE2000(p, q), `${a} / ${b}`).toBeGreaterThanOrEqual(5);
   });
 
   it.each(Object.keys(VISION))('every added colour stays apart from all others and the grey in %s vision', (vision) => {
