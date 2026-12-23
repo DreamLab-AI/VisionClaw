@@ -156,6 +156,10 @@ graph_sized_buffers! {
     // analytics pass writes it. Community detection owns `community_degrees` instead.
     repulsion_strength: f32, Nodes, zero;
     node_constraint_force: f32, Nodes, zero;
+    // Each node's repulsion, from `repulsion_all_pairs_kernel` (the grid path does not use them).
+    repulsion_out_x: f32, Nodes, zero;
+    repulsion_out_y: f32, Nodes, zero;
+    repulsion_out_z: f32, Nodes, zero;
     compute_mask: i32, Nodes, zero;
 
     // CSR topology and per-slot state.

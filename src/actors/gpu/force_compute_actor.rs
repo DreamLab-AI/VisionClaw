@@ -4324,6 +4324,10 @@ impl Handler<RunAnomalyDetection> for ForceComputeActor {
 
                 match params.method {
                     AnomalyMethod::LocalOutlierFactor => {
+                        // An all-pairs step builds no grid, and LOF reads one.
+                        unified_compute
+                            .ensure_spatial_grid()
+                            .map_err(|e| format!("spatial grid for LOF: {e}"))?;
                         let lof_result = unified_compute
                             .run_lof_anomaly_detection(params.k_neighbors, params.threshold)
                             .map_err(|e| format!("GPU LOF detection failed: {}", e))?;

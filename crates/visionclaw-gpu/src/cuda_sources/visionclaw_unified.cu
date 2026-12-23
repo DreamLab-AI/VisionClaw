@@ -170,8 +170,13 @@ struct ForceExtras {
     // parameters. force_pass_kernel takes the same buffers as parameters.
     const int* class_id;
     const float* class_charge;
+    // Each node's total repulsion, already summed by repulsion_all_pairs_kernel this step. When
+    // bound, both kernels add it instead of walking the grid, and read no grid buffer.
+    const float* repulsion_x;
+    const float* repulsion_y;
+    const float* repulsion_z;
 };
-__device__ ForceExtras g_force_extras = {nullptr, nullptr};
+__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr};
 
 // Constraint kinds enum — LIVE-KERNEL numbering. The OWL→constraint mapper
 // (ADR-098 D1) emits these integers DIRECTLY; it does NOT route through the
@@ -541,6 +546,47 @@ __device__ __forceinline__ void add_pair_repulsion(
     }
 }
 
+// Repulsion alone, summed over every other node in index order. When the cutoff spans most of the
+// scene the 3x3x3 stencil visits most nodes anyway, each through the sorted-index indirection, and
+// this plain loop over contiguous arrays is several times faster. Same cutoff, floor and pair law
+// as the grid walk; only the order of summation differs. The host binds the output through
+// g_force_extras. `compute_mask` has the meaning it has on force_pass_kernel.
+__global__ void repulsion_all_pairs_kernel(
+    const float* __restrict__ pos_in_x,
+    const float* __restrict__ pos_in_y,
+    const float* __restrict__ pos_in_z,
+    float* __restrict__ repulsion_x,
+    float* __restrict__ repulsion_y,
+    float* __restrict__ repulsion_z,
+    const int num_nodes,
+    const int* __restrict__ class_id,
+    const float* __restrict__ class_charge,
+    const float* __restrict__ node_degrees,
+    const int* __restrict__ compute_mask,
+    const int mask_len)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (compute_mask != nullptr) {
+        if (idx >= mask_len) return;
+        idx = compute_mask[idx];
+    }
+    if (idx < 0 || idx >= num_nodes) return;
+
+    const float3 my_pos = make_vec3(pos_in_x[idx], pos_in_y[idx], pos_in_z[idx]);
+    const float cutoff_sq = c_params.repulsion_cutoff * c_params.repulsion_cutoff;
+    float3 total = make_vec3(0.0f, 0.0f, 0.0f);
+    for (int other = 0; other < num_nodes; ++other) {
+        const float3 diff = vec3_sub(my_pos, make_vec3(pos_in_x[other], pos_in_y[other], pos_in_z[other]));
+        const float dist_sq = vec3_length_sq(diff);
+        if (other != idx && dist_sq < cutoff_sq && dist_sq > 1e-6f) {
+            add_pair_repulsion(diff, dist_sq, idx, other, node_degrees, class_id, class_charge, total);
+        }
+    }
+    repulsion_x[idx] = total.x;
+    repulsion_y[idx] = total.y;
+    repulsion_z[idx] = total.z;
+}
+
 // The whole force on one node. Both force kernels are this function and nothing else, apart from
 // the stability kernel's global skip, so a layout cannot change its laws when the stability bypass
 // ends. The parameters are documented on force_pass_kernel.
@@ -576,7 +622,11 @@ __device__ __forceinline__ void write_node_force(
     float3 my_pos = make_vec3(pos_in_x[idx], pos_in_y[idx], pos_in_z[idx]);
     float3 total_force = make_vec3(0.0f, 0.0f, 0.0f);
 
-    if (c_params.feature_flags & FeatureFlags::ENABLE_REPULSION) {
+    const ForceExtras repulsion = g_force_extras;
+    if (repulsion.repulsion_x != nullptr) {
+        total_force = make_vec3(repulsion.repulsion_x[idx], repulsion.repulsion_y[idx],
+                                repulsion.repulsion_z[idx]);
+    } else if (c_params.feature_flags & FeatureFlags::ENABLE_REPULSION) {
         int my_cell_key = cell_keys[idx];
         int grid_x = my_cell_key % grid_dims.x;
         int grid_y = (my_cell_key / grid_dims.x) % grid_dims.y;

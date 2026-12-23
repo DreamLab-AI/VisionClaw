@@ -1,7 +1,7 @@
 //! Physics simulation execution pipeline (force computation, integration, stability).
 
 use super::construction::UnifiedGPUCompute;
-use super::types::{int3, thrust_sort_key_value, Aabb, ForceExtras};
+use super::types::{int3, thrust_sort_key_value, Aabb, ForceExtras, GridPlan, RepulsionPath};
 use crate::models::simulation_params::{SimParams, ToSimParams};
 use anyhow::{anyhow, Result};
 use cust::context::Context;
@@ -125,6 +125,386 @@ impl UnifiedGPUCompute {
                 .filter(|&bs| (32..=1024).contains(&bs) && bs % 32 == 0)
                 .unwrap_or(Self::DEFAULT_BLOCK_SIZE)
         })
+    }
+
+    /// Bounding box of the live positions, reduced on the device.
+    fn reduce_scene_aabb(&mut self) -> Result<Aabb> {
+        let aabb_kernel = self._module.get_function("compute_aabb_reduction_kernel")?;
+        let aabb_block_size = 256u32;
+        let aabb_grid_size = self.aabb_num_blocks as u32;
+        let shared_mem = 6 * aabb_block_size * std::mem::size_of::<f32>() as u32;
+
+        // SAFETY: AABB reduction kernel launch is safe because:
+        // 1. pos_in_* buffers contain valid position data from prior physics step
+        // 2. aabb_block_results is sized for aabb_num_blocks * sizeof(AABB)
+        // 3. shared_mem is computed as 6 floats per thread (min/max x,y,z)
+        // 4. aabb_grid_size and aabb_block_size are validated during construction
+        unsafe {
+            let s = &self.stream;
+            launch!(
+                aabb_kernel<<<aabb_grid_size, aabb_block_size, shared_mem, s>>>(
+                    self.pos_in_x.as_device_ptr(),
+                    self.pos_in_y.as_device_ptr(),
+                    self.pos_in_z.as_device_ptr(),
+                    self.aabb_block_results.as_device_ptr(),
+                    self.num_nodes as i32
+                )
+            )?;
+        }
+
+        let mut block_results = vec![Aabb::default(); self.aabb_num_blocks];
+        safe_copy_from_device(
+            &self.aabb_block_results,
+            &mut block_results,
+            "aabb_block_results read",
+        )?;
+        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 1);
+
+        let mut aabb = Aabb {
+            min: [f32::MAX; 3],
+            max: [f32::MIN; 3],
+        };
+        for block_aabb in block_results.iter().take(self.aabb_num_blocks) {
+            aabb.min[0] = aabb.min[0].min(block_aabb.min[0]);
+            aabb.min[1] = aabb.min[1].min(block_aabb.min[1]);
+            aabb.min[2] = aabb.min[2].min(block_aabb.min[2]);
+            aabb.max[0] = aabb.max[0].max(block_aabb.max[0]);
+            aabb.max[1] = aabb.max[1].max(block_aabb.max[1]);
+            aabb.max[2] = aabb.max[2].max(block_aabb.max[2]);
+        }
+        Ok(aabb)
+    }
+
+    /// The uniform grid the 3x3x3 repulsion stencil would use over `aabb`: cells at least as large
+    /// as the repulsion cutoff, no more of them than the cap. Computes only; nothing is built.
+    fn plan_grid(&self, mut aabb: Aabb, params: &SimParams) -> GridPlan {
+        let scene_volume =
+            (aabb.max[0] - aabb.min[0]) * (aabb.max[1] - aabb.min[1]) * (aabb.max[2] - aabb.min[2]);
+        let target_neighbors_per_cell = 8.0;
+        let optimal_cells = (self.num_nodes as f32 / target_neighbors_per_cell).max(1.0);
+        let optimal_cell_size = (scene_volume / optimal_cells).powf(1.0 / 3.0);
+
+        // Choose a candidate cell size, then SANITISE it to a strictly-positive,
+        // finite value. A non-positive / NaN / Inf cell size is the #81 trigger:
+        // `ext / cell` becomes ±Inf or NaN, and `Inf as i32` saturates to
+        // i32::MAX, producing an absurd grid that overruns the cell buffers and
+        // wedges the kernel with a sticky illegal-memory-access. `grid_cell_size`
+        // is user-driven (it moves with the spread/cutoff sliders), so it must
+        // never be trusted blindly.
+        let candidate_cell_size = if optimal_cell_size > 10.0 && optimal_cell_size < 1000.0 {
+            optimal_cell_size
+        } else {
+            params.grid_cell_size
+        };
+        // Absolute floor for the cell size. The grid only needs to be at least as
+        // coarse as the repulsion cutoff for the 3x3x3 neighbour search to be
+        // correct; anything finer just wastes cells. Use the cutoff (when valid)
+        // as a sensible lower bound and fall back to a fixed 10.0 world units.
+        let cutoff_floor = if params.repulsion_cutoff.is_finite() && params.repulsion_cutoff > 0.0 {
+            params.repulsion_cutoff
+        } else {
+            10.0
+        };
+        let mut auto_tuned_cell_size =
+            if candidate_cell_size.is_finite() && candidate_cell_size > 0.0 {
+                // The floor is the cutoff itself. It was `cutoff_floor.min(10.0)`, which capped the
+                // floor at 10 and let the cell stay far below the cutoff: the 3x3x3 stencil then
+                // dropped most pairs inside the cutoff (64% force error against an all-pairs
+                // oracle, see gpu_repulsion_matches_an_all_pairs_cpu_reference_within_the_cutoff).
+                candidate_cell_size.max(cutoff_floor)
+            } else {
+                cutoff_floor.max(10.0)
+            };
+
+        debug!(
+            "Spatial hashing: scene_volume={:.2}, optimal_cell_size={:.2}, using_size={:.2}",
+            scene_volume, optimal_cell_size, auto_tuned_cell_size
+        );
+
+        aabb.min[0] -= auto_tuned_cell_size;
+        aabb.max[0] += auto_tuned_cell_size;
+        aabb.min[1] -= auto_tuned_cell_size;
+        aabb.max[1] += auto_tuned_cell_size;
+        aabb.min[2] -= auto_tuned_cell_size;
+        aabb.max[2] += auto_tuned_cell_size;
+
+        // Clamp the spatial grid to the cell-buffer capacity. When the layout
+        // spreads out (e.g. a large repel_k increase), the auto-tuned cell size
+        // can demand far more cells than cell_start/cell_end can hold (capped at
+        // max_allowed_grid_cells). The cell hash in build_grid_kernel /
+        // compute_cell_bounds_kernel is derived from grid_dims, so an
+        // over-capacity grid indexes cell_start out of bounds → a sticky CUDA
+        // illegal-memory-access that poisons the context and freezes physics.
+        // We size the grid in CLOSED FORM against the cap (no iterative guessing
+        // that can fail to converge), in i64 math to avoid i32 overflow on huge
+        // spreads, and clamp every extent to a finite non-negative value first.
+        let ext_x = (aabb.max[0] - aabb.min[0]).max(0.0);
+        let ext_y = (aabb.max[1] - aabb.min[1]).max(0.0);
+        let ext_z = (aabb.max[2] - aabb.min[2]).max(0.0);
+        let (ext_x, ext_y, ext_z) = (
+            if ext_x.is_finite() { ext_x } else { 0.0 },
+            if ext_y.is_finite() { ext_y } else { 0.0 },
+            if ext_z.is_finite() { ext_z } else { 0.0 },
+        );
+        let max_cells = self.max_allowed_grid_cells.max(1);
+        let (mut grid_dims, mut num_grid_cells) = GridPlan::dims_for(&aabb, auto_tuned_cell_size);
+        if num_grid_cells > max_cells {
+            // Closed-form minimum cell size that keeps the grid within the cap:
+            // for an isotropic cell, num_cells ≈ (ext_x*ext_y*ext_z)/cell^3, so
+            // cell_min = (volume / max_cells)^(1/3). +5% headroom absorbs the
+            // per-axis ceil() rounding. Then take one corrective pass in case
+            // rounding still pushed a single axis over.
+            let volume = (ext_x as f64) * (ext_y as f64) * (ext_z as f64);
+            let cell_min = (volume / max_cells as f64).cbrt() * 1.05;
+            if cell_min.is_finite() && cell_min > auto_tuned_cell_size as f64 {
+                auto_tuned_cell_size = cell_min as f32;
+            }
+            let (d, c) = GridPlan::dims_for(&aabb, auto_tuned_cell_size);
+            grid_dims = d;
+            num_grid_cells = c;
+            // Final guard: if rounding STILL leaves us over the cap, grow the
+            // cell size by the residual overflow ratio (bounded loop that is
+            // guaranteed to terminate because cell size grows monotonically).
+            for _ in 0..8 {
+                if num_grid_cells <= max_cells {
+                    break;
+                }
+                let ratio = (num_grid_cells as f64 / max_cells as f64).cbrt().max(1.0) * 1.05;
+                auto_tuned_cell_size = (auto_tuned_cell_size as f64 * ratio) as f32;
+                let (d, c) = GridPlan::dims_for(&aabb, auto_tuned_cell_size);
+                grid_dims = d;
+                num_grid_cells = c;
+            }
+            warn!(
+                "Spatial grid exceeded cell-buffer cap ({} cells); enlarged cell size to {:.2} → {} cells ({}x{}x{})",
+                max_cells, auto_tuned_cell_size, num_grid_cells, grid_dims.x, grid_dims.y, grid_dims.z
+            );
+        }
+
+        GridPlan {
+            aabb,
+            dims: grid_dims,
+            cell_size: auto_tuned_cell_size,
+            cells: num_grid_cells,
+        }
+    }
+
+    /// Which repulsion path is cheaper for this step (see the measurements at
+    /// [`RepulsionPath::choose`]). Both give the same forces up to summation order.
+    fn repulsion_path(&self, grid: &GridPlan) -> RepulsionPath {
+        #[cfg(test)]
+        if let Some(forced) = self.repulsion_path_override {
+            return forced;
+        }
+        RepulsionPath::choose(self.num_nodes, [grid.dims.x, grid.dims.y, grid.dims.z])
+    }
+
+    /// Hash every node into `plan`'s grid, sort by cell and record each cell's range. Returns the
+    /// dimensions used, which are coarser than planned if the cell buffers could not grow enough.
+    fn build_spatial_grid(&mut self, plan: GridPlan, block_size: u32) -> Result<int3> {
+        let grid_size = (self.num_nodes as u32).div_ceil(block_size);
+        let GridPlan {
+            aabb,
+            dims: mut grid_dims,
+            cell_size: mut auto_tuned_cell_size,
+            cells: mut num_grid_cells,
+        } = plan;
+        let occupancy = self.get_grid_occupancy(num_grid_cells);
+        if occupancy < 0.1 {
+            warn!("Low grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider larger cell size.",
+                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
+        } else if occupancy > 2.0 {
+            warn!("High grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider smaller cell size.",
+                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
+        }
+
+        if num_grid_cells > self.max_grid_cells {
+            self.resize_cell_buffers(num_grid_cells)?;
+            debug!(
+                "Grid buffer resize completed. Current grid: {}x{}x{} = {} cells",
+                grid_dims.x, grid_dims.y, grid_dims.z, num_grid_cells
+            );
+        }
+
+        // INVARIANT (the real #81 fix): every cell key the kernels can produce
+        // must be a valid index into cell_start/cell_end. The kernels derive the
+        // key from `grid_dims` in [0, grid_dims.x*y*z) = [0, num_grid_cells), so
+        // `num_grid_cells` MUST be <= cell_start.len(). resize_cell_buffers caps
+        // its allocation at max_allowed_grid_cells, so if the requested grid was
+        // larger than that cap, the buffers are smaller than num_grid_cells and
+        // the kernel would write out of bounds → sticky IMA + frozen physics.
+        // Reconcile by RE-SIZING the grid down to fit the buffer that actually
+        // exists, enlarging the cell size so the (now coarser) grid covers the
+        // same scene with no out-of-range keys.
+        let cell_capacity = self.cell_start.len().min(self.cell_end.len());
+        if num_grid_cells > cell_capacity {
+            // Grow the cell size until the grid fits the real buffer capacity.
+            // Bounded loop; cell size grows monotonically so it always converges.
+            let cap = cell_capacity.max(1);
+            for _ in 0..16 {
+                if num_grid_cells <= cap {
+                    break;
+                }
+                let ratio = (num_grid_cells as f64 / cap as f64).cbrt().max(1.0) * 1.05;
+                auto_tuned_cell_size = (auto_tuned_cell_size as f64 * ratio) as f32;
+                let (d, c) = GridPlan::dims_for(&aabb, auto_tuned_cell_size);
+                grid_dims = d;
+                num_grid_cells = c;
+            }
+            // Hard backstop: if the scene is so degenerate the loop still can't
+            // fit it (should be impossible after sanitisation), collapse to a
+            // single cell so every node hashes to key 0 — correct, if slow.
+            if num_grid_cells > cap {
+                grid_dims = int3 { x: 1, y: 1, z: 1 };
+                num_grid_cells = 1;
+            }
+            warn!(
+                "Spatial grid ({} cells) exceeded actual cell-buffer capacity ({}); \
+                 reconciled to {} cells ({}x{}x{}) at cell_size={:.2} to prevent IMA",
+                num_grid_cells,
+                cell_capacity,
+                num_grid_cells,
+                grid_dims.x,
+                grid_dims.y,
+                grid_dims.z,
+                auto_tuned_cell_size
+            );
+        }
+
+        crate::utils::gpu_diagnostics::validate_kernel_launch(
+            self.build_grid_kernel_name,
+            grid_size,
+            block_size,
+            self.num_nodes,
+        )
+        .map_err(|e| anyhow::anyhow!(e))?;
+        let build_grid_kernel = self
+            ._module
+            .get_function(self.build_grid_kernel_name)
+            .map_err(|e| {
+                let diagnosis = crate::utils::gpu_diagnostics::diagnose_ptx_error(&format!(
+                    "Kernel '{}' not found: {}",
+                    self.build_grid_kernel_name, e
+                ));
+                anyhow!(
+                    "Failed to get kernel function '{}':\n{}",
+                    self.build_grid_kernel_name,
+                    diagnosis
+                )
+            })?;
+        // SAFETY: Grid building kernel launch is safe because:
+        // 1. pos_in_* buffers are valid DeviceBuffers with capacity >= num_nodes
+        // 2. cell_keys buffer is sized for allocated_nodes elements
+        // 3. aabb and grid_dims are computed from valid position data
+        // 4. auto_tuned_cell_size is a positive float computed from AABB dimensions
+        // 5. validate_kernel_launch() was called above to verify launch parameters
+        unsafe {
+            let stream = &self.stream;
+            launch!(
+                build_grid_kernel<<<grid_size, block_size, 0, stream>>>(
+                self.pos_in_x.as_device_ptr(),
+                self.pos_in_y.as_device_ptr(),
+                self.pos_in_z.as_device_ptr(),
+                self.cell_keys.as_device_ptr(),
+                aabb,
+                grid_dims,
+                auto_tuned_cell_size,
+                self.num_nodes as i32,
+                num_grid_cells as i32
+            ))?;
+        }
+
+        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 2);
+
+        // Persistent grid-sort output buffers (allocated once in new()/resize_buffers,
+        // reused every frame). `sort_keys_out` receives the sorted cell keys;
+        // `sort_values_out` receives the sorted node indices and is ping-ponged with
+        // `sorted_node_indices` via the swap below.
+        let keys_in_ptr = self.cell_keys.as_device_ptr().as_raw() as *const ::std::os::raw::c_void;
+        let values_in_ptr =
+            self.sorted_node_indices.as_device_ptr().as_raw() as *const ::std::os::raw::c_void;
+        let keys_out_ptr =
+            self.sort_keys_out.as_device_ptr().as_raw() as *mut ::std::os::raw::c_void;
+        let values_out_ptr =
+            self.sort_values_out.as_device_ptr().as_raw() as *mut ::std::os::raw::c_void;
+
+        // SAFETY: Thrust sort FFI call is safe because:
+        // 1. cell_keys is a valid DeviceBuffer allocated for allocated_nodes elements
+        // 2. sort_keys_out is a persistent DeviceBuffer sized allocated_nodes (zeroed at alloc)
+        // 3. sorted_node_indices is a valid DeviceBuffer for allocated_nodes elements
+        // 4. sort_values_out is a persistent DeviceBuffer sized allocated_nodes (zeroed at alloc)
+        // 5. num_items is bounded by min(num_nodes, allocated_nodes) preventing out-of-bounds
+        // 6. stream_ptr is obtained from a valid cust::Stream via as_inner()
+        // 7. Thrust internally synchronizes on the provided stream before returning
+        unsafe {
+            let stream_ptr = self.stream.as_inner() as *mut ::std::os::raw::c_void;
+            thrust_sort_key_value(
+                keys_in_ptr,
+                keys_out_ptr,
+                values_in_ptr,
+                values_out_ptr,
+                self.num_nodes.min(self.allocated_nodes) as ::std::os::raw::c_int,
+                stream_ptr,
+            );
+        }
+
+        // Sorted node indices now live in sort_values_out; swap them into
+        // sorted_node_indices for downstream kernels (ping-pong, no allocation).
+        std::mem::swap(&mut self.sorted_node_indices, &mut self.sort_values_out);
+        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 3);
+
+        if self.cell_start.len() != self.zero_buffer.len() {
+            return Err(anyhow!(
+                "cell_start/zero_buffer size mismatch: cell_start={} elements, zero_buffer={} elements, max_grid_cells={}, num_grid_cells={}",
+                self.cell_start.len(), self.zero_buffer.len(), self.max_grid_cells, num_grid_cells
+            ));
+        }
+        safe_copy_to_device(&mut self.cell_start, &self.zero_buffer, "cell_start")?;
+        safe_copy_to_device(&mut self.cell_end, &self.zero_buffer, "cell_end")?;
+
+        let cell_block_size = block_size;
+        // One thread per SORTED NODE, not per cell: the kernel guards on `idx >= num_nodes`
+        // and each thread compares its key with its predecessor's. Sizing this by cell
+        // count left most nodes without a thread whenever cells < nodes, so their
+        // cell_start/cell_end were never written (including the last cell's end).
+        let grid_cells_blocks = (self.num_nodes as u32).div_ceil(cell_block_size);
+        let compute_cell_bounds_kernel = self
+            ._module
+            .get_function(self.compute_cell_bounds_kernel_name)?;
+        // SAFETY: Cell bounds kernel launch is safe because:
+        // 1. sort_keys_out is the output from thrust_sort_key_value (valid device memory)
+        // 2. cell_start and cell_end were zeroed and have capacity >= num_grid_cells
+        // 3. num_grid_cells was computed from validated grid dimensions
+        // 4. The kernel reads sort_keys_out and writes cell boundaries atomically
+        unsafe {
+            let stream = &self.stream;
+            launch!(
+                compute_cell_bounds_kernel<<<grid_cells_blocks, cell_block_size, 0, stream>>>(
+                self.sort_keys_out.as_device_ptr(),
+                self.cell_start.as_device_ptr(),
+                self.cell_end.as_device_ptr(),
+                self.num_nodes as i32,
+                num_grid_cells as i32
+            ))?;
+        }
+        self.spatial_grid_current = true;
+        Ok(grid_dims)
+    }
+
+    /// Build the spatial grid over the current positions if the last step did not. Call it before
+    /// anything outside the step reads `cell_start`, `cell_end`, `cell_keys` or
+    /// `sorted_node_indices` (local outlier factor does): an all-pairs step leaves them stale.
+    pub fn ensure_spatial_grid(&mut self) -> Result<()> {
+        if self.spatial_grid_current || self.num_nodes == 0 {
+            return Ok(());
+        }
+        let _thread_context =
+            Context::new(self.device).map_err(|e| anyhow!("Failed to set CUDA context: {}", e))?;
+        let scene = self.reduce_scene_aabb()?;
+        let plan = self.plan_grid(scene, &self.params);
+        self.build_spatial_grid(plan, Self::kernel_block_size())?;
+        self.stream.synchronize()?;
+        Ok(())
     }
 
     /// Connected-node extent for layout consumers, separate from the all-node
@@ -311,351 +691,22 @@ impl UnifiedGPUCompute {
         )
         .map_err(|e| anyhow::anyhow!(e))?;
 
-        let aabb_kernel = self._module.get_function("compute_aabb_reduction_kernel")?;
-        let aabb_block_size = 256u32;
-        let aabb_grid_size = self.aabb_num_blocks as u32;
-        let shared_mem = 6 * aabb_block_size * std::mem::size_of::<f32>() as u32;
-
-        // SAFETY: AABB reduction kernel launch is safe because:
-        // 1. pos_in_* buffers contain valid position data from prior physics step
-        // 2. aabb_block_results is sized for aabb_num_blocks * sizeof(AABB)
-        // 3. shared_mem is computed as 6 floats per thread (min/max x,y,z)
-        // 4. aabb_grid_size and aabb_block_size are validated during construction
-        unsafe {
-            let s = &self.stream;
-            launch!(
-                aabb_kernel<<<aabb_grid_size, aabb_block_size, shared_mem, s>>>(
-                    self.pos_in_x.as_device_ptr(),
-                    self.pos_in_y.as_device_ptr(),
-                    self.pos_in_z.as_device_ptr(),
-                    self.aabb_block_results.as_device_ptr(),
-                    self.num_nodes as i32
-                )
-            )?;
-        }
-
-        let mut block_results = vec![Aabb::default(); self.aabb_num_blocks];
-        safe_copy_from_device(
-            &self.aabb_block_results,
-            &mut block_results,
-            "aabb_block_results read",
-        )?;
-        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 1);
-
-        let mut aabb = Aabb {
-            min: [f32::MAX; 3],
-            max: [f32::MIN; 3],
-        };
-        for block_aabb in block_results.iter().take(self.aabb_num_blocks) {
-            aabb.min[0] = aabb.min[0].min(block_aabb.min[0]);
-            aabb.min[1] = aabb.min[1].min(block_aabb.min[1]);
-            aabb.min[2] = aabb.min[2].min(block_aabb.min[2]);
-            aabb.max[0] = aabb.max[0].max(block_aabb.max[0]);
-            aabb.max[1] = aabb.max[1].max(block_aabb.max[1]);
-            aabb.max[2] = aabb.max[2].max(block_aabb.max[2]);
-        }
-
-        let scene_volume =
-            (aabb.max[0] - aabb.min[0]) * (aabb.max[1] - aabb.min[1]) * (aabb.max[2] - aabb.min[2]);
-        let target_neighbors_per_cell = 8.0;
-        let optimal_cells = (self.num_nodes as f32 / target_neighbors_per_cell).max(1.0);
-        let optimal_cell_size = (scene_volume / optimal_cells).powf(1.0 / 3.0);
-
-        // Choose a candidate cell size, then SANITISE it to a strictly-positive,
-        // finite value. A non-positive / NaN / Inf cell size is the #81 trigger:
-        // `ext / cell` becomes ±Inf or NaN, and `Inf as i32` saturates to
-        // i32::MAX, producing an absurd grid that overruns the cell buffers and
-        // wedges the kernel with a sticky illegal-memory-access. `grid_cell_size`
-        // is user-driven (it moves with the spread/cutoff sliders), so it must
-        // never be trusted blindly.
-        let candidate_cell_size = if optimal_cell_size > 10.0 && optimal_cell_size < 1000.0 {
-            optimal_cell_size
+        let scene = self.reduce_scene_aabb()?;
+        let grid = self.plan_grid(scene, &params);
+        let aabb = grid.aabb;
+        // The pair sum needs no grid at all when it walks every node. Then nothing else in the step
+        // reads the grid either, so its build and sort are skipped; `ensure_spatial_grid` makes one
+        // for a reader outside the step.
+        let repulsion_on = params.feature_flags
+            & crate::models::simulation_params::FeatureFlags::ENABLE_REPULSION
+            != 0;
+        let all_pairs = self.repulsion_path(&grid) == RepulsionPath::AllPairs;
+        let grid_dims = if repulsion_on && !all_pairs {
+            self.build_spatial_grid(grid, block_size)?
         } else {
-            params.grid_cell_size
+            self.spatial_grid_current = false;
+            grid.dims
         };
-        // Absolute floor for the cell size. The grid only needs to be at least as
-        // coarse as the repulsion cutoff for the 3x3x3 neighbour search to be
-        // correct; anything finer just wastes cells. Use the cutoff (when valid)
-        // as a sensible lower bound and fall back to a fixed 10.0 world units.
-        let cutoff_floor = if params.repulsion_cutoff.is_finite() && params.repulsion_cutoff > 0.0 {
-            params.repulsion_cutoff
-        } else {
-            10.0
-        };
-        let mut auto_tuned_cell_size =
-            if candidate_cell_size.is_finite() && candidate_cell_size > 0.0 {
-                // The floor is the cutoff itself. It was `cutoff_floor.min(10.0)`, which capped the
-                // floor at 10 and let the cell stay far below the cutoff: the 3x3x3 stencil then
-                // dropped most pairs inside the cutoff (64% force error against an all-pairs
-                // oracle, see gpu_repulsion_matches_an_all_pairs_cpu_reference_within_the_cutoff).
-                candidate_cell_size.max(cutoff_floor)
-            } else {
-                cutoff_floor.max(10.0)
-            };
-
-        debug!(
-            "Spatial hashing: scene_volume={:.2}, optimal_cell_size={:.2}, using_size={:.2}",
-            scene_volume, optimal_cell_size, auto_tuned_cell_size
-        );
-
-        aabb.min[0] -= auto_tuned_cell_size;
-        aabb.max[0] += auto_tuned_cell_size;
-        aabb.min[1] -= auto_tuned_cell_size;
-        aabb.max[1] += auto_tuned_cell_size;
-        aabb.min[2] -= auto_tuned_cell_size;
-        aabb.max[2] += auto_tuned_cell_size;
-
-        // Clamp the spatial grid to the cell-buffer capacity. When the layout
-        // spreads out (e.g. a large repel_k increase), the auto-tuned cell size
-        // can demand far more cells than cell_start/cell_end can hold (capped at
-        // max_allowed_grid_cells). The cell hash in build_grid_kernel /
-        // compute_cell_bounds_kernel is derived from grid_dims, so an
-        // over-capacity grid indexes cell_start out of bounds → a sticky CUDA
-        // illegal-memory-access that poisons the context and freezes physics.
-        // We size the grid in CLOSED FORM against the cap (no iterative guessing
-        // that can fail to converge), in i64 math to avoid i32 overflow on huge
-        // spreads, and clamp every extent to a finite non-negative value first.
-        let ext_x = (aabb.max[0] - aabb.min[0]).max(0.0);
-        let ext_y = (aabb.max[1] - aabb.min[1]).max(0.0);
-        let ext_z = (aabb.max[2] - aabb.min[2]).max(0.0);
-        let (ext_x, ext_y, ext_z) = (
-            if ext_x.is_finite() { ext_x } else { 0.0 },
-            if ext_y.is_finite() { ext_y } else { 0.0 },
-            if ext_z.is_finite() { ext_z } else { 0.0 },
-        );
-        let max_cells = self.max_allowed_grid_cells.max(1);
-        let compute_dims = |cell: f32| -> (int3, usize) {
-            // `cell` is guaranteed finite & > 0 by the callers below, so the
-            // divisions are finite. Clamp each axis into [1, i32::MAX] before the
-            // i32 cast so an overflow can never produce a negative dimension.
-            let dim = |ext: f32| -> i32 {
-                let d = (ext / cell).ceil();
-                if !d.is_finite() {
-                    return i32::MAX;
-                }
-                d.clamp(1.0, i32::MAX as f32) as i32
-            };
-            let dims = int3 {
-                x: dim(ext_x),
-                y: dim(ext_y),
-                z: dim(ext_z),
-            };
-            let cells = (dims.x as i64 * dims.y as i64 * dims.z as i64).max(1) as usize;
-            (dims, cells)
-        };
-        let (mut grid_dims, mut num_grid_cells) = compute_dims(auto_tuned_cell_size);
-        if num_grid_cells > max_cells {
-            // Closed-form minimum cell size that keeps the grid within the cap:
-            // for an isotropic cell, num_cells ≈ (ext_x*ext_y*ext_z)/cell^3, so
-            // cell_min = (volume / max_cells)^(1/3). +5% headroom absorbs the
-            // per-axis ceil() rounding. Then take one corrective pass in case
-            // rounding still pushed a single axis over.
-            let volume = (ext_x as f64) * (ext_y as f64) * (ext_z as f64);
-            let cell_min = (volume / max_cells as f64).cbrt() * 1.05;
-            if cell_min.is_finite() && cell_min > auto_tuned_cell_size as f64 {
-                auto_tuned_cell_size = cell_min as f32;
-            }
-            let (d, c) = compute_dims(auto_tuned_cell_size);
-            grid_dims = d;
-            num_grid_cells = c;
-            // Final guard: if rounding STILL leaves us over the cap, grow the
-            // cell size by the residual overflow ratio (bounded loop that is
-            // guaranteed to terminate because cell size grows monotonically).
-            for _ in 0..8 {
-                if num_grid_cells <= max_cells {
-                    break;
-                }
-                let ratio = (num_grid_cells as f64 / max_cells as f64).cbrt().max(1.0) * 1.05;
-                auto_tuned_cell_size = (auto_tuned_cell_size as f64 * ratio) as f32;
-                let (d, c) = compute_dims(auto_tuned_cell_size);
-                grid_dims = d;
-                num_grid_cells = c;
-            }
-            warn!(
-                "Spatial grid exceeded cell-buffer cap ({} cells); enlarged cell size to {:.2} → {} cells ({}x{}x{})",
-                max_cells, auto_tuned_cell_size, num_grid_cells, grid_dims.x, grid_dims.y, grid_dims.z
-            );
-        }
-
-        let occupancy = self.get_grid_occupancy(num_grid_cells);
-        if occupancy < 0.1 {
-            warn!("Low grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider larger cell size.",
-                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
-        } else if occupancy > 2.0 {
-            warn!("High grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider smaller cell size.",
-                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
-        }
-
-        if num_grid_cells > self.max_grid_cells {
-            self.resize_cell_buffers(num_grid_cells)?;
-            debug!(
-                "Grid buffer resize completed. Current grid: {}x{}x{} = {} cells",
-                grid_dims.x, grid_dims.y, grid_dims.z, num_grid_cells
-            );
-        }
-
-        // INVARIANT (the real #81 fix): every cell key the kernels can produce
-        // must be a valid index into cell_start/cell_end. The kernels derive the
-        // key from `grid_dims` in [0, grid_dims.x*y*z) = [0, num_grid_cells), so
-        // `num_grid_cells` MUST be <= cell_start.len(). resize_cell_buffers caps
-        // its allocation at max_allowed_grid_cells, so if the requested grid was
-        // larger than that cap, the buffers are smaller than num_grid_cells and
-        // the kernel would write out of bounds → sticky IMA + frozen physics.
-        // Reconcile by RE-SIZING the grid down to fit the buffer that actually
-        // exists, enlarging the cell size so the (now coarser) grid covers the
-        // same scene with no out-of-range keys.
-        let cell_capacity = self.cell_start.len().min(self.cell_end.len());
-        if num_grid_cells > cell_capacity {
-            // Grow the cell size until the grid fits the real buffer capacity.
-            // Bounded loop; cell size grows monotonically so it always converges.
-            let cap = cell_capacity.max(1);
-            for _ in 0..16 {
-                if num_grid_cells <= cap {
-                    break;
-                }
-                let ratio = (num_grid_cells as f64 / cap as f64).cbrt().max(1.0) * 1.05;
-                auto_tuned_cell_size = (auto_tuned_cell_size as f64 * ratio) as f32;
-                let (d, c) = compute_dims(auto_tuned_cell_size);
-                grid_dims = d;
-                num_grid_cells = c;
-            }
-            // Hard backstop: if the scene is so degenerate the loop still can't
-            // fit it (should be impossible after sanitisation), collapse to a
-            // single cell so every node hashes to key 0 — correct, if slow.
-            if num_grid_cells > cap {
-                grid_dims = int3 { x: 1, y: 1, z: 1 };
-                num_grid_cells = 1;
-            }
-            warn!(
-                "Spatial grid ({} cells) exceeded actual cell-buffer capacity ({}); \
-                 reconciled to {} cells ({}x{}x{}) at cell_size={:.2} to prevent IMA",
-                num_grid_cells,
-                cell_capacity,
-                num_grid_cells,
-                grid_dims.x,
-                grid_dims.y,
-                grid_dims.z,
-                auto_tuned_cell_size
-            );
-        }
-
-        crate::utils::gpu_diagnostics::validate_kernel_launch(
-            self.build_grid_kernel_name,
-            grid_size,
-            block_size,
-            self.num_nodes,
-        )
-        .map_err(|e| anyhow::anyhow!(e))?;
-        let build_grid_kernel = self
-            ._module
-            .get_function(self.build_grid_kernel_name)
-            .map_err(|e| {
-                let diagnosis = crate::utils::gpu_diagnostics::diagnose_ptx_error(&format!(
-                    "Kernel '{}' not found: {}",
-                    self.build_grid_kernel_name, e
-                ));
-                anyhow!(
-                    "Failed to get kernel function '{}':\n{}",
-                    self.build_grid_kernel_name,
-                    diagnosis
-                )
-            })?;
-        // SAFETY: Grid building kernel launch is safe because:
-        // 1. pos_in_* buffers are valid DeviceBuffers with capacity >= num_nodes
-        // 2. cell_keys buffer is sized for allocated_nodes elements
-        // 3. aabb and grid_dims are computed from valid position data
-        // 4. auto_tuned_cell_size is a positive float computed from AABB dimensions
-        // 5. validate_kernel_launch() was called above to verify launch parameters
-        unsafe {
-            let stream = &self.stream;
-            launch!(
-                build_grid_kernel<<<grid_size, block_size, 0, stream>>>(
-                self.pos_in_x.as_device_ptr(),
-                self.pos_in_y.as_device_ptr(),
-                self.pos_in_z.as_device_ptr(),
-                self.cell_keys.as_device_ptr(),
-                aabb,
-                grid_dims,
-                auto_tuned_cell_size,
-                self.num_nodes as i32,
-                num_grid_cells as i32
-            ))?;
-        }
-
-        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 2);
-
-        // Persistent grid-sort output buffers (allocated once in new()/resize_buffers,
-        // reused every frame). `sort_keys_out` receives the sorted cell keys;
-        // `sort_values_out` receives the sorted node indices and is ping-ponged with
-        // `sorted_node_indices` via the swap below.
-        let keys_in_ptr = self.cell_keys.as_device_ptr().as_raw() as *const ::std::os::raw::c_void;
-        let values_in_ptr =
-            self.sorted_node_indices.as_device_ptr().as_raw() as *const ::std::os::raw::c_void;
-        let keys_out_ptr =
-            self.sort_keys_out.as_device_ptr().as_raw() as *mut ::std::os::raw::c_void;
-        let values_out_ptr =
-            self.sort_values_out.as_device_ptr().as_raw() as *mut ::std::os::raw::c_void;
-
-        // SAFETY: Thrust sort FFI call is safe because:
-        // 1. cell_keys is a valid DeviceBuffer allocated for allocated_nodes elements
-        // 2. sort_keys_out is a persistent DeviceBuffer sized allocated_nodes (zeroed at alloc)
-        // 3. sorted_node_indices is a valid DeviceBuffer for allocated_nodes elements
-        // 4. sort_values_out is a persistent DeviceBuffer sized allocated_nodes (zeroed at alloc)
-        // 5. num_items is bounded by min(num_nodes, allocated_nodes) preventing out-of-bounds
-        // 6. stream_ptr is obtained from a valid cust::Stream via as_inner()
-        // 7. Thrust internally synchronizes on the provided stream before returning
-        unsafe {
-            let stream_ptr = self.stream.as_inner() as *mut ::std::os::raw::c_void;
-            thrust_sort_key_value(
-                keys_in_ptr,
-                keys_out_ptr,
-                values_in_ptr,
-                values_out_ptr,
-                self.num_nodes.min(self.allocated_nodes) as ::std::os::raw::c_int,
-                stream_ptr,
-            );
-        }
-
-        // Sorted node indices now live in sort_values_out; swap them into
-        // sorted_node_indices for downstream kernels (ping-pong, no allocation).
-        std::mem::swap(&mut self.sorted_node_indices, &mut self.sort_values_out);
-        crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 3);
-
-        if self.cell_start.len() != self.zero_buffer.len() {
-            return Err(anyhow!(
-                "cell_start/zero_buffer size mismatch: cell_start={} elements, zero_buffer={} elements, max_grid_cells={}, num_grid_cells={}",
-                self.cell_start.len(), self.zero_buffer.len(), self.max_grid_cells, num_grid_cells
-            ));
-        }
-        safe_copy_to_device(&mut self.cell_start, &self.zero_buffer, "cell_start")?;
-        safe_copy_to_device(&mut self.cell_end, &self.zero_buffer, "cell_end")?;
-
-        let cell_block_size = block_size;
-        // One thread per SORTED NODE, not per cell: the kernel guards on `idx >= num_nodes`
-        // and each thread compares its key with its predecessor's. Sizing this by cell
-        // count left most nodes without a thread whenever cells < nodes, so their
-        // cell_start/cell_end were never written (including the last cell's end).
-        let grid_cells_blocks = (self.num_nodes as u32).div_ceil(cell_block_size);
-        let compute_cell_bounds_kernel = self
-            ._module
-            .get_function(self.compute_cell_bounds_kernel_name)?;
-        // SAFETY: Cell bounds kernel launch is safe because:
-        // 1. sort_keys_out is the output from thrust_sort_key_value (valid device memory)
-        // 2. cell_start and cell_end were zeroed and have capacity >= num_grid_cells
-        // 3. num_grid_cells was computed from validated grid dimensions
-        // 4. The kernel reads sort_keys_out and writes cell boundaries atomically
-        unsafe {
-            let stream = &self.stream;
-            launch!(
-                compute_cell_bounds_kernel<<<grid_cells_blocks, cell_block_size, 0, stream>>>(
-                self.sort_keys_out.as_device_ptr(),
-                self.cell_start.as_device_ptr(),
-                self.cell_end.as_device_ptr(),
-                self.num_nodes as i32,
-                num_grid_cells as i32
-            ))?;
-        }
-
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 4);
 
         let force_kernel_name = if params.stability_threshold > 0.0 {
@@ -736,9 +787,42 @@ impl UnifiedGPUCompute {
             0
         };
         self.bind_edge_rest(edge_rest_raw)?;
+        let [repulsion_x, repulsion_y, repulsion_z] = if repulsion_on && all_pairs {
+            let all_pairs_kernel = self._module.get_function("repulsion_all_pairs_kernel")?;
+            // SAFETY: positions, class and degree buffers and the three outputs hold at least
+            // num_nodes elements (graph-sized), the mask holds compute_mask_len, and every index
+            // the kernel forms is below num_nodes.
+            unsafe {
+                launch!(
+                    all_pairs_kernel<<<force_grid_size, block_size, 0, stream>>>(
+                    self.pos_in_x.as_device_ptr(),
+                    self.pos_in_y.as_device_ptr(),
+                    self.pos_in_z.as_device_ptr(),
+                    self.repulsion_out_x.as_device_ptr(),
+                    self.repulsion_out_y.as_device_ptr(),
+                    self.repulsion_out_z.as_device_ptr(),
+                    self.num_nodes as i32,
+                    self.class_id.as_device_ptr(),
+                    self.class_charge.as_device_ptr(),
+                    d_node_degrees,
+                    compute_mask_ptr,
+                    compute_mask_len
+                ))?;
+            }
+            [
+                self.repulsion_out_x.as_device_ptr().as_raw(),
+                self.repulsion_out_y.as_device_ptr().as_raw(),
+                self.repulsion_out_z.as_device_ptr().as_raw(),
+            ]
+        } else {
+            [0; 3]
+        };
         self.bind_force_extras(ForceExtras {
             class_id: self.class_id.as_device_ptr().as_raw(),
             class_charge: self.class_charge.as_device_ptr().as_raw(),
+            repulsion_x,
+            repulsion_y,
+            repulsion_z,
         })?;
         let force_pass_kernel = self._module.get_function(force_kernel_name)?;
         let stream = &self.stream;
@@ -1053,7 +1137,7 @@ impl UnifiedGPUCompute {
 
         if self.iteration % 100 == 0 {
             let (memory_used, utilization, resize_count) = self.get_memory_metrics();
-            let grid_occupancy = self.get_grid_occupancy(num_grid_cells);
+            let grid_occupancy = self.get_grid_occupancy(grid.cells);
             info!("Performance metrics [iter {}]: Memory: {:.1}MB ({:.1}% utilized), Grid occupancy: {:.1}%, Resizes: {}",
                   self.iteration, memory_used as f32 / 1024.0 / 1024.0,
                   utilization * 100.0, grid_occupancy * 100.0, resize_count);
@@ -1574,6 +1658,7 @@ mod grid_gpu_tests {
     #[test]
     fn sort_pairs_every_key_with_its_own_node_on_every_frame() {
         let Some((_ctx, mut g)) = gpu() else { return };
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
         for frame in 0..4 {
             g.execute(params()).expect("execute");
             g.stream.synchronize().expect("sync");
@@ -1601,6 +1686,7 @@ mod grid_gpu_tests {
     #[test]
     fn cells_with_no_nodes_are_empty_ranges_every_frame() {
         let Some((_ctx, mut g)) = gpu() else { return };
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
         for frame in 0..3 {
             g.execute(params()).expect("execute");
             g.stream.synchronize().expect("sync");
@@ -1694,61 +1780,131 @@ mod grid_gpu_tests {
             y[i] = (lcg(&mut seed) - 0.5) * 600.0;
             z[i] = (lcg(&mut seed) - 0.5) * 600.0;
         }
-        g.upload_positions(&x, &y, &z).expect("positions");
-        let mut p = params();
-        p.center_gravity_k = 0.0;
-        p.gravity = 0.0;
-        p.temperature = 0.0;
-        p.viewport_bounds = 1.0e9;
-        p.spring_k = 0.0;
-        p.separation_radius = 0.0;
-        p.max_force = 1.0e9;
-        p.lin_log_mode = 0;
-        p.repulsion_cutoff = 400.0;
-        let (repel_k, eps, cutoff) = (
-            p.repel_k as f64,
-            p.repulsion_softening_epsilon as f64,
-            p.repulsion_cutoff as f64,
-        );
-        g.execute(p).expect("execute");
-        g.stream.synchronize().expect("sync");
-        let (fx, fy, fz) = (
-            read_f32(&g.force_x, N),
-            read_f32(&g.force_y, N),
-            read_f32(&g.force_z, N),
-        );
+        for path in [RepulsionPath::Grid, RepulsionPath::AllPairs] {
+            g.repulsion_path_override = Some(path);
+            g.upload_positions(&x, &y, &z).expect("positions");
+            let mut p = params();
+            p.center_gravity_k = 0.0;
+            p.gravity = 0.0;
+            p.temperature = 0.0;
+            p.viewport_bounds = 1.0e9;
+            p.spring_k = 0.0;
+            p.separation_radius = 0.0;
+            p.max_force = 1.0e9;
+            p.lin_log_mode = 0;
+            p.repulsion_cutoff = 400.0;
+            let (repel_k, eps, cutoff) = (
+                p.repel_k as f64,
+                p.repulsion_softening_epsilon as f64,
+                p.repulsion_cutoff as f64,
+            );
+            g.execute(p).expect("execute");
+            g.stream.synchronize().expect("sync");
+            let (fx, fy, fz) = (
+                read_f32(&g.force_x, N),
+                read_f32(&g.force_y, N),
+                read_f32(&g.force_z, N),
+            );
 
-        let (mut diff2, mut ref2) = (0f64, 0f64);
-        for i in 0..N {
-            let mut r = [0f64; 3];
-            for j in 0..N {
-                if i == j {
-                    continue;
-                }
-                let d = [
-                    (x[i] - x[j]) as f64,
-                    (y[i] - y[j]) as f64,
-                    (z[i] - z[j]) as f64,
-                ];
-                let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                if d2 < cutoff * cutoff && d2 > 1e-6 {
-                    let dist = d2.sqrt();
-                    let k = repel_k / (d2 + eps) / dist;
-                    for a in 0..3 {
-                        r[a] += d[a] * k;
+            let (mut diff2, mut ref2) = (0f64, 0f64);
+            for i in 0..N {
+                let mut r = [0f64; 3];
+                for j in 0..N {
+                    if i == j {
+                        continue;
+                    }
+                    let d = [
+                        (x[i] - x[j]) as f64,
+                        (y[i] - y[j]) as f64,
+                        (z[i] - z[j]) as f64,
+                    ];
+                    let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    if d2 < cutoff * cutoff && d2 > 1e-6 {
+                        let dist = d2.sqrt();
+                        let k = repel_k / (d2 + eps) / dist;
+                        for a in 0..3 {
+                            r[a] += d[a] * k;
+                        }
                     }
                 }
+                let got = [fx[i] as f64, fy[i] as f64, fz[i] as f64];
+                for a in 0..3 {
+                    diff2 += (got[a] - r[a]).powi(2);
+                    ref2 += r[a].powi(2);
+                }
             }
-            let got = [fx[i] as f64, fy[i] as f64, fz[i] as f64];
-            for a in 0..3 {
-                diff2 += (got[a] - r[a]).powi(2);
-                ref2 += r[a].powi(2);
-            }
+            let rel = (diff2 / ref2.max(1e-30)).sqrt();
+            println!("REPULSION_ORACLE relative L2 error vs CPU all-pairs (cutoff 400), {path:?}: {rel:.4}");
+            assert!(ref2 > 0.0, "reference forces must be non-zero");
+            assert!(rel < 0.01, "{path:?}: GPU repulsion differs from the all-pairs reference by {:.1}%: pairs inside the cutoff are being dropped", rel * 100.0);
         }
-        let rel = (diff2 / ref2.max(1e-30)).sqrt();
-        println!("REPULSION_ORACLE relative L2 error vs CPU all-pairs (cutoff 400): {rel:.4}");
-        assert!(ref2 > 0.0, "reference forces must be non-zero");
-        assert!(rel < 0.01, "GPU repulsion differs from the all-pairs reference by {:.1}%: pairs inside the cutoff are being dropped by the grid", rel * 100.0);
+    }
+
+    /// An all-pairs step skips the grid, so its cell ranges go stale. `ensure_spatial_grid` builds
+    /// them over the current positions, exactly once, for local outlier factor.
+    #[test]
+    fn an_all_pairs_step_skips_the_grid_and_a_reader_can_ask_for_it() {
+        let Some((_ctx, mut g)) = gpu() else { return };
+        g.repulsion_path_override = Some(RepulsionPath::AllPairs);
+        g.execute(params()).expect("execute");
+        assert!(!g.spatial_grid_current);
+        assert!(
+            read(&g.cell_end, g.max_grid_cells).iter().all(|&c| c == 0),
+            "an all-pairs step must not build the grid"
+        );
+
+        g.ensure_spatial_grid().expect("grid");
+        assert!(g.spatial_grid_current);
+        let sorted_keys = read(&g.sort_keys_out, N);
+        assert_grid_is_populated(&sorted_keys);
+        let cells = g.max_grid_cells;
+        let (start, end) = (read(&g.cell_start, cells), read(&g.cell_end, cells));
+        let covered: i32 = start.iter().zip(&end).map(|(s, e)| e - s).sum();
+        assert_eq!(covered, N as i32, "every node is in exactly one cell");
+        assert!(sorted_keys.windows(2).all(|w| w[0] <= w[1]));
+
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
+        g.execute(params()).expect("execute");
+        assert!(g.spatial_grid_current, "a grid step leaves a current grid");
+    }
+
+    /// The grid and all-pairs paths lay the same graph out the same way.
+    #[test]
+    fn both_repulsion_paths_step_alike() {
+        let run = |path: RepulsionPath| {
+            let (_ctx, mut g) = gpu()?;
+            g.repulsion_path_override = Some(path);
+            let mut p = params();
+            p.temperature = 0.0;
+            for _ in 0..5 {
+                g.execute(p).expect("execute");
+            }
+            g.stream.synchronize().expect("sync");
+            Some(g.get_node_positions().expect("positions"))
+        };
+        let (Some(a), Some(b)) = (run(RepulsionPath::Grid), run(RepulsionPath::AllPairs)) else {
+            return;
+        };
+        let worst = [(&a.0, &b.0), (&a.1, &b.1), (&a.2, &b.2)]
+            .iter()
+            .flat_map(|(u, v)| u.iter().zip(v.iter()))
+            .map(|(u, v)| (u - v).abs())
+            .fold(0f32, f32::max);
+        // Positions reach 1000 units, where one f32 step is 6e-5.
+        assert!(worst < 5e-3, "paths differ by {worst} units after 5 steps");
+    }
+
+    #[test]
+    fn the_repulsion_path_follows_the_node_count_and_the_grid() {
+        use RepulsionPath::{AllPairs, Grid};
+        assert_eq!(RepulsionPath::choose(500, [100, 100, 100]), AllPairs);
+        assert_eq!(RepulsionPath::choose(9_688, [4, 4, 4]), AllPairs);
+        assert_eq!(RepulsionPath::choose(9_688, [30, 30, 30]), Grid);
+        assert_eq!(
+            RepulsionPath::choose(9_688, [4, 4, 30]),
+            Grid,
+            "long and thin"
+        );
     }
 
     fn stats(mut v: Vec<f32>) -> (f32, f32, f32) {
@@ -2230,6 +2386,63 @@ mod grid_gpu_tests {
         }
     }
 
+    /// Measurement: the two repulsion paths against each other, 1,000 to 50,000 nodes at several
+    /// grid sizes. `RepulsionPath::choose` takes its limits from this table. Uniform points in a
+    /// cube, repulsion only, whole step timed. Run with `--ignored --nocapture`, on a spare device.
+    #[test]
+    #[ignore = "timing measurement; run explicitly with --ignored --nocapture"]
+    fn repulsion_path_crossover() {
+        let _ctx = cust::quick_init().expect("cuda");
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("unified PTX");
+        println!("  nodes  cells/axis    grid ms  all-pairs ms  chosen");
+        for n in [
+            1_000usize, 2_000, 4_000, 6_000, 9_688, 15_000, 25_000, 50_000,
+        ] {
+            let mut g = UnifiedGPUCompute::new(n, n, &ptx).expect("engine");
+            let offsets = vec![0i32; n + 1];
+            g.upload_edges_csr(&offsets, &[], &[]).expect("no edges");
+            // Two of the cells on each axis are padding around the scene.
+            for inner in [1usize, 2, 3, 4, 6, 10, 18] {
+                let mut p = params();
+                p.spring_k = 0.0;
+                p.temperature = 0.0;
+                p.repel_k = 1e-3; // the scene must keep its size while it is timed
+                p.center_gravity_k = 0.0;
+                p.gravity = 0.0;
+                p.repulsion_cutoff = 400.0;
+                p.viewport_bounds = 1.0e9;
+                let side = inner as f32 * 400.0 - 1.0;
+                let mut seed = 5u64;
+                let mut axis =
+                    || -> Vec<f32> { (0..n).map(|_| (lcg(&mut seed) - 0.5) * side).collect() };
+                let (x, y, z) = (axis(), axis(), axis());
+                let mut ms = [0f64; 2];
+                for (slot, path) in [RepulsionPath::Grid, RepulsionPath::AllPairs]
+                    .into_iter()
+                    .enumerate()
+                {
+                    g.repulsion_path_override = Some(path);
+                    g.upload_positions(&x, &y, &z).expect("positions");
+                    for _ in 0..5 {
+                        g.execute(p).expect("warm-up");
+                    }
+                    let t = std::time::Instant::now();
+                    for _ in 0..30 {
+                        g.execute(p).expect("step");
+                    }
+                    ms[slot] = t.elapsed().as_secs_f64() * 1000.0 / 30.0;
+                }
+                let scene = g.reduce_scene_aabb().expect("aabb");
+                let d = g.plan_grid(scene, &p).dims;
+                let chosen = RepulsionPath::choose(n, [d.x, d.y, d.z]);
+                println!(
+                    "{n:>7}  {:>3}x{:>2}x{:>2} {:>10.2} {:>13.2}  {chosen:?}",
+                    d.x, d.y, d.z, ms[0], ms[1]
+                );
+            }
+        }
+    }
+
     /// A pinned node must DRAG its graph neighbours: the spring between a held node and its
     /// neighbours pulls them after it. Runs the real kernels with the live stored parameters on a
     /// ring laid out at its rest length, once with node 0 held 300 units out (its position
@@ -2607,6 +2820,7 @@ mod grid_gpu_tests {
     #[test]
     fn cell_bounds_cover_every_node() {
         let Some((_ctx, mut g)) = gpu() else { return };
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
         for frame in 0..3 {
             g.execute(params()).expect("execute");
             g.stream.synchronize().expect("sync");
@@ -4528,6 +4742,8 @@ mod adr_2204_repulsion_gpu_tests {
         .ok()?;
         let mut g =
             UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering), None).ok()?;
+        // The golden below is the grid path's summation order.
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
         g.upload_edges_csr(&ro, &ci, &w).expect("csr");
         let degrees: Vec<f32> = (0..N)
             .map(|i| (1.0 + (ro[i + 1] - ro[i]) as f32).ln())

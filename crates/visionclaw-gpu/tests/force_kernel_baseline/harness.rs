@@ -172,6 +172,8 @@ unsafe impl DeviceCopy for ConstraintIndexView {}
 struct ForceExtras {
     class_id: u64,
     class_charge: u64,
+    /// Repulsion already summed by `repulsion_all_pairs_kernel`; 0 = walk the grid.
+    repulsion: [u64; 3],
 }
 // SAFETY: raw device addresses as `u64`; the device struct is as many pointers.
 unsafe impl DeviceCopy for ForceExtras {}
@@ -362,6 +364,15 @@ fn opt_ptr<T: DeviceCopy>(b: &Option<DeviceBuffer<T>>) -> DevicePointer<T> {
 // Unified force pass
 // ---------------------------------------------------------------------------
 
+/// Which path sums the repulsion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repulsion {
+    /// The 3x3x3 stencil over the spatial grid, inside the force kernel.
+    Grid,
+    /// `repulsion_all_pairs_kernel`, bound through `g_force_extras`.
+    AllPairs,
+}
+
 /// Which of the two production force kernels to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForceKernel {
@@ -441,6 +452,18 @@ impl Gpu {
         params: &SimParams,
         inputs: &ForceInputs,
         which: ForceKernel,
+    ) -> Forces {
+        self.force_pass_via(fx, params, inputs, which, Repulsion::Grid)
+    }
+
+    /// [`Self::force_pass`] with the repulsion summed through `repulsion`'s path.
+    pub fn force_pass_via(
+        &self,
+        fx: &Fixture,
+        params: &SimParams,
+        inputs: &ForceInputs,
+        which: ForceKernel,
+        repulsion: Repulsion,
     ) -> Forces {
         let n = fx.n();
         let stream = &self.stream;
@@ -550,6 +573,32 @@ impl Gpu {
         let null_f = DevicePointer::<f32>::null();
         let null_i = DevicePointer::<i32>::null();
 
+        let rep = [(); 3].map(|()| up(&vec![0f32; n]));
+        let mut bound = ForceExtras::default();
+        if repulsion == Repulsion::AllPairs {
+            let k = self
+                .unified
+                .get_function("repulsion_all_pairs_kernel")
+                .expect("kernel");
+            // SAFETY: every non-null pointer addresses n elements, the kernel's bound.
+            unsafe {
+                launch!(k<<<grid(n), BLOCK, 0, stream>>>(
+                    px.as_device_ptr(), py.as_device_ptr(), pz.as_device_ptr(),
+                    rep[0].as_device_ptr(), rep[1].as_device_ptr(), rep[2].as_device_ptr(),
+                    n as i32, opt_ptr(&class_id), opt_ptr(&class_charge), opt_ptr(&degrees),
+                    null_i, 0i32
+                ))
+                .expect("repulsion_all_pairs_kernel");
+            }
+            stream.synchronize().expect("all pairs");
+            bound.repulsion = [0, 1, 2].map(|a: usize| rep[a].as_device_ptr().as_raw());
+        }
+        if which == ForceKernel::Stability {
+            bound.class_id = opt_ptr(&class_id).as_raw();
+            bound.class_charge = opt_ptr(&class_charge).as_raw();
+        }
+        extras.copy_from(&bound).expect("bind force extras");
+
         match which {
             ForceKernel::Main => {
                 let k = self
@@ -578,12 +627,6 @@ impl Gpu {
             }
             ForceKernel::Stability => {
                 let rest_vel = up(&vec![0f32; n]);
-                extras
-                    .copy_from(&ForceExtras {
-                        class_id: opt_ptr(&class_id).as_raw(),
-                        class_charge: opt_ptr(&class_charge).as_raw(),
-                    })
-                    .expect("bind force extras");
                 let skip = up(&[0i32]);
                 let k = self
                     .unified

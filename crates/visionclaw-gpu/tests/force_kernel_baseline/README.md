@@ -171,6 +171,13 @@ expected-failure tests recorded the first two. `stability_combined_linlog.golden
 `stability_combined_classic.golden` (gravity and class modulation) were regenerated with that
 change and for that reason only; every other golden is untouched.
 
+## All pairs agree with the grid
+
+`repulsion_all_pairs_kernel` replaces the grid walk when the grid has few cells or the graph few
+nodes. The `all_pairs_match_the_grid_*` tests hold it to the CPU reference and to the grid path, through
+both force kernels, for the classic, class-modulated and ForceAtlas2 laws. The two sum in a different
+order, so they agree within the rounding bound, not bit for bit.
+
 ## Not covered
 
 - The thrust grid sort. The harness does the same stable sort on the host.

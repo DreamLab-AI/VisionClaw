@@ -32,7 +32,7 @@ use fixtures::Fixture;
 use golden::Golden;
 use harness::{
     flags, gpu, kind, Centroids, ConstraintData, ForceInputs, ForceKernel, Forces, Gpu,
-    Relationship, SemanticConfig, SemanticKernel, SimParams, TYPE_SLOTS,
+    Relationship, Repulsion, SemanticConfig, SemanticKernel, SimParams, TYPE_SLOTS,
 };
 
 // ===========================================================================
@@ -1063,6 +1063,84 @@ fn both_kernels_apply_class_repulsion() {
         };
         (fx.clone(), p, i)
     });
+}
+
+/// The all-pairs path against the grid path and the CPU reference, for `setup` on every fixture,
+/// through both force kernels.
+fn all_pairs_match_the_grid(name: &str, setup: Setup) {
+    let Some(g) = gpu(name) else { return };
+    for fx in fixtures::all() {
+        let (eval, p, i) = setup(&fx, &g);
+        let r = reference::force_pass(&eval, &p, &i);
+        for which in [ForceKernel::Main, ForceKernel::Stability] {
+            let label = format!("{name}/{}/{which:?}", fx.name);
+            let grid = g.force_pass_via(&eval, &p, &i, which, Repulsion::Grid);
+            let pairs = g.force_pass_via(&eval, &p, &i, which, Repulsion::AllPairs);
+            assert!(
+                grid.iter().flatten().any(|c| *c != 0.0),
+                "{label}: no force"
+            );
+            let ratio = reference::assert_matches(&label, &pairs, &r);
+            // Both sums carry their own rounding, so twice the one-sided bound separates them.
+            for (n, (a, b)) in grid.iter().zip(&pairs).enumerate() {
+                for axis in 0..3 {
+                    let delta = (a[axis] as f64 - b[axis] as f64).abs();
+                    assert!(
+                        delta <= 2.0 * r[n].tolerance(),
+                        "{label}: node {n} axis {axis}: grid {} vs all pairs {}",
+                        a[axis],
+                        b[axis]
+                    );
+                }
+            }
+            println!("  {label}: all pairs vs reference, worst |Δ|/bound {ratio:.3}");
+        }
+    }
+}
+
+/// Classic repulsion, with the separation push.
+#[test]
+#[ignore = "needs a CUDA device; see README.md"]
+fn all_pairs_match_the_grid_classic() {
+    all_pairs_match_the_grid("all_pairs_match_the_grid_classic", |fx, _| {
+        let p = SimParams {
+            separation_radius: 2.0,
+            ..repulsion_only()
+        };
+        (fx.clone(), p, ForceInputs::default())
+    });
+}
+
+/// Classic repulsion with class and charge modulation.
+#[test]
+#[ignore = "needs a CUDA device; see README.md"]
+fn all_pairs_match_the_grid_class_modulated() {
+    all_pairs_match_the_grid("all_pairs_match_the_grid_class_modulated", |fx, _| {
+        let i = ForceInputs {
+            class_id: Some(fx.class_id.clone()),
+            class_charge: Some(fx.class_charge.clone()),
+            ..ForceInputs::default()
+        };
+        (fx.clone(), repulsion_only(), i)
+    });
+}
+
+/// ForceAtlas2 repulsion, alone and with every other term added after it.
+#[test]
+#[ignore = "needs a CUDA device; see README.md"]
+fn all_pairs_match_the_grid_fa2() {
+    all_pairs_match_the_grid("all_pairs_match_the_grid_fa2", |fx, _| {
+        let p = SimParams {
+            lin_log_mode: 1,
+            ..repulsion_only()
+        };
+        let i = ForceInputs {
+            node_degrees: Some(fx.degrees()),
+            ..ForceInputs::default()
+        };
+        (fx.clone(), p, i)
+    });
+    all_pairs_match_the_grid("all_pairs_match_the_grid_fa2/combined", combined_setup);
 }
 
 /// Every term together, constraints included, on both repulsion laws.
