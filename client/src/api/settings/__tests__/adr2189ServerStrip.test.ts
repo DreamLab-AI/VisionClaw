@@ -8,13 +8,9 @@ import { describe, it, expect, vi } from 'vitest';
  */
 
 const get = vi.fn();
-vi.mock('axios', () => ({
-  default: {
-    get: (...a: unknown[]) => get(...a),
-    put: vi.fn(),
-    post: vi.fn(),
-    interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } },
-  },
+vi.mock('../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: { get: (...a: unknown[]) => get(...a), put: vi.fn(), post: vi.fn() },
 }));
 
 import { getSettingsByPaths } from '../endpoints';

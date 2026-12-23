@@ -77,3 +77,12 @@ and must be re-run at the landing commit.
   → three hits, all in `authInterceptor.ts` (`:33` and `:127` are the release-mode 401 warning
   and its check, `:65` is the single construction site). None in `endpoints.ts`,
   `contextLoader.ts` or `ldpClient.ts`.
+
+## Amendment, 2026-12-23: the axios transport is gone
+
+The settings, layout and grouping calls, and the ontology panel's bare `fetch` calls, now go
+through `UnifiedApiClient`, so they also re-bind an expired session key (ADR-2205). `axios` is
+no longer a dependency. The transports left beside the client are `ldpClient` and `contextLoader`
+(pods) and the memory cloud's `api.ts`, all of which call `computeAuthHeaders`.
+`client/src/services/api/__tests__/oneHttpClient.test.ts` lists each file allowed its own
+request, with the reason, and fails on any other.

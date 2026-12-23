@@ -1,6 +1,6 @@
 /**
   * Tally of NIP-98 signatures (exposed on window only in dev). Every signed request (the API client,
- * the global axios interceptor, memory-cloud, LDP, WebSocket handshakes) goes
+ * memory-cloud, LDP, WebSocket handshakes) goes
  * through `nostrAuth.signRequest`, and with a NIP-07 signer such as Podkey each
  * call is one SIGN_EVENT prompt. In the browser console:
  *

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('axios', () => ({
-  default: { get, put: vi.fn(), post: vi.fn(), interceptors: { request: { use: vi.fn() } } },
+vi.mock('../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: { get, put: vi.fn(), post: vi.fn() },
 }));
 vi.mock('../../../services/nostrAuthService', () => ({ nostrAuth: { isAuthenticated: () => false } }));
 vi.mock('../../../services/api/authInterceptor', () => ({ computeAuthHeaders: vi.fn(async () => ({})) }));

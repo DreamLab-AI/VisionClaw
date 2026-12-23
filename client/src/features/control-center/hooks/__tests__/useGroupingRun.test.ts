@@ -2,12 +2,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const post = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
-vi.mock('axios', () => ({ default: { post, get } }));
+vi.mock('../../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: { post, get },
+}));
 
 import { runGrouping, useGroupingRun } from '../useGroupingRun';
 
 const envelope = (data: unknown) => ({ data: { success: true, data } });
-const httpError = (status: number, error?: string) => Object.assign(new Error('http'), { response: { status, data: { error } } });
+const httpError = (status: number, error?: string) => Object.assign(new Error('http'), { status, data: { error } });
 
 async function runToEnd(method = 'communities') {
   const done = runGrouping(method, { resolution: 1 });
@@ -31,7 +34,7 @@ describe('runGrouping', () => {
     expect(useGroupingRun.getState()).toMatchObject({ phase: 'running', taskId: 'task-1', method: 'kmeans' });
     await vi.runAllTimersAsync();
     expect(await done).toEqual({ ok: true, message: 'Grouping finished (kmeans)' });
-    expect(get).toHaveBeenCalledWith('/api/analytics/clustering/status?task_id=task-1');
+    expect(get).toHaveBeenCalledWith('/analytics/clustering/status?task_id=task-1', { retries: 0 });
     expect(get).toHaveBeenCalledTimes(2);
   });
 
