@@ -742,3 +742,42 @@ func test_an_encrypted_address_takes_one_press_and_a_lost_public_certificate_is_
 	assert_eq(chosen, ["wss://server.local:3001"] as Array[String])
 	_panel().show_changed({"kind": "public_lost", "authority": "h:1", "certificate": CERT})
 	assert_string_contains(_panel()._body.text, "public authority vouched for")
+
+
+func test_a_question_is_put_once_until_something_about_it_changes() -> void:
+	await _start("ws://127.0.0.1:9")
+	_panel().dismiss()
+	var guide: Node = _scene._guide
+	guide._on_failed(&"visionclaw", _question())
+	assert_eq(_panel().screen, "first_use")
+	_panel().dismiss()
+	guide._on_failed(&"visionclaw", _question())
+	assert_eq(_panel().screen, "", "dismissed, so not put again by itself")
+	var other: Dictionary = _question()
+	other["certificate"] = {"fingerprint": "CD:".repeat(31) + "EF"}
+	guide._on_failed(&"visionclaw", other)
+	assert_eq(_panel().screen, "first_use", "another certificate is another question")
+
+
+func test_the_changed_screen_shows_the_new_fingerprint_beside_the_old() -> void:
+	await _start("ws://127.0.0.1:9")
+	var old: String = "EF:".repeat(31) + "01"
+	for kind: String in ["self_signed", "public"]:
+		_panel().show_changed({"kind": "changed", "authority": "h:1", "certificate": CERT, "expected": old, "replacement": kind})
+		var shown: PackedStringArray = []
+		for l: Node in _panel().find_children("*", "Label", true, false):
+			shown.append((l as Label).text)
+		assert_eq(shown.count("EF"), 31, "the old one once")
+		assert_eq(shown.count("AB"), 31, "and the new one")
+		_press("It was replaced")
+		assert_string_contains(_panel()._body.text, "signs its new certificate" if kind == "self_signed" else "A public authority")
+
+
+func test_each_server_chosen_is_warned_about_and_given_its_certificate() -> void:
+	await _start("ws://127.0.0.1:9")
+	var crypto := Crypto.new()
+	var pem: String = crypto.generate_self_signed_certificate(crypto.generate_rsa(2048)).save_to_string()
+	_scene._guide._warned = true
+	_scene._guide._on_address_chosen("wss://127.0.0.1:8")
+	assert_false(_scene._guide._warned)
+	assert_eq(_scene._conns[&"visionclaw"].ws_base, "wss://127.0.0.1:8")

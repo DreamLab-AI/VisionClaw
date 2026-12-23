@@ -406,6 +406,14 @@ fn a_certificate_not_valid_yet_is_refused() {
         refused(&d, &server, "localhost").kind,
         ProblemKind::NotYetValid
     );
+    // By a day is early too.
+    let mut soon = params(&["localhost"]);
+    soon.not_before = (std::time::SystemTime::now() + Duration::from_secs(86_400)).into();
+    let server = serve(&self_signed(soon));
+    assert_eq!(
+        refused(&d, &server, "localhost").kind,
+        ProblemKind::NotYetValid
+    );
 }
 
 #[test]
