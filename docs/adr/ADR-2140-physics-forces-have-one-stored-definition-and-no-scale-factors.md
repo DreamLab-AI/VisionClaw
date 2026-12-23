@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -273,3 +273,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`src/models/simulation_params.rs`: one comment now names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. No field, conversion or assertion changed. **The decision holds.** Checked by reading the change; no test was run for this stamp.

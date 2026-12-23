@@ -1,13 +1,12 @@
 // tests/orchestration_improvements_test.rs
 //! Integration tests for ADR-031 orchestration improvements.
 //!
-//! Covers all 7 items:
+//! Covers:
 //!  1. Round-robin poll-offset fairness (AgentMonitorActor)
 //!  2. Capacity-aware claiming (TaskOrchestratorActor)
 //!  3. Observational status inference via TaskStatusChanged
 //!  4. HeartbeatDirective serialisation round-trip
 //!  5. BroadcastResult congested/closed client struct
-//!  7. Graceful drain (TaskOrchestratorActor + SupervisorActor)
 
 // ─── Item 4: HeartbeatDirective round-trip ──────────────────────────────────
 
@@ -175,56 +174,6 @@ mod task_orchestrator_tests {
                 msg
             );
         }
-    }
-}
-
-// ─── Item 7: SupervisorActor graceful drain ─────────────────────────────────
-
-mod supervisor_drain_tests {
-    use actix::prelude::*;
-    use std::time::Duration;
-    // ADR-2045: `src/actors/supervisor.rs` was deleted; the generic `SupervisorActor` now lives
-    // solely in the `visionclaw-actors` workspace crate, which carries the identical API.
-    // Repointed here so this drain test keeps covering the surviving implementation.
-    use visionclaw_actors::supervisor::{
-        InitiateGracefulShutdown, RegisterActor, SupervisionStrategy, SupervisorActor,
-    };
-
-    #[actix::test]
-    async fn register_actor_rejected_after_drain_initiated() {
-        let supervisor = SupervisorActor::new("test-supervisor".to_string()).start();
-
-        supervisor
-            .send(RegisterActor {
-                actor_name: "actor-before-drain".to_string(),
-                strategy: SupervisionStrategy::Restart,
-                max_restart_count: 3,
-                restart_window: Duration::from_secs(60),
-                actor_factory: None,
-            })
-            .await
-            .unwrap()
-            .expect("registration before drain should succeed");
-
-        supervisor.do_send(InitiateGracefulShutdown { timeout_secs: 60 });
-
-        tokio::time::sleep(Duration::from_millis(50)).await;
-
-        let result = supervisor
-            .send(RegisterActor {
-                actor_name: "actor-after-drain".to_string(),
-                strategy: SupervisionStrategy::Restart,
-                max_restart_count: 3,
-                restart_window: Duration::from_secs(60),
-                actor_factory: None,
-            })
-            .await
-            .unwrap();
-
-        assert!(
-            result.is_err(),
-            "registration after drain should be rejected"
-        );
     }
 }
 

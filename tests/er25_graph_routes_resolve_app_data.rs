@@ -16,8 +16,8 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
 use visionclaw_server::actors::graph_service_supervisor::GraphServiceSupervisor;
-use visionclaw_server::adapters::actix_semantic_adapter::ActixSemanticAdapter;
-use visionclaw_server::application::semantic_service::SemanticService;
+use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
+use visionclaw_server::actors::ClientCoordinatorActor;
 use visionclaw_server::handlers::graph_access::current_graph;
 use visionclaw_server::handlers::{configure_pathfinding_routes, configure_semantic_routes};
 use visionclaw_server::ports::knowledge_graph_repository::{
@@ -25,14 +25,14 @@ use visionclaw_server::ports::knowledge_graph_repository::{
 };
 use visionclaw_server::services::semantic_pathfinding_service::SemanticPathfindingService;
 
-/// An empty repository: the supervisor needs one to construct, and these
-/// tests only need it to answer with nothing.
-struct EmptyRepo;
+/// A repository holding one fixed graph and ignoring writes.
+#[derive(Default)]
+struct FixedRepo(GraphData);
 
 #[async_trait]
-impl KnowledgeGraphRepository for EmptyRepo {
+impl KnowledgeGraphRepository for FixedRepo {
     async fn load_graph(&self) -> KgResult<Arc<GraphData>> {
-        Ok(Arc::new(GraphData::default()))
+        Ok(Arc::new(self.0.clone()))
     }
     async fn save_graph(&self, _: &GraphData) -> KgResult<()> {
         Ok(())
@@ -126,7 +126,81 @@ impl KnowledgeGraphRepository for EmptyRepo {
 const MISSING_APP_DATA: &str = "Requested application data is not configured correctly";
 
 fn supervisor() -> actix::Addr<GraphServiceSupervisor> {
-    GraphServiceSupervisor::new(Arc::new(EmptyRepo)).start()
+    GraphServiceSupervisor::new(
+        Arc::new(FixedRepo::default()),
+        ClientCoordinatorActor::new().start(),
+    )
+    .start()
+}
+
+/// Two triangles, {0,1,2} and {3,4,5}, joined by the edge 2-3; every edge weighs 1. With
+/// `hidden`, a private node 6 also joins 0 and 5, a two-hop shortcut between the triangles
+/// that an anonymous caller must neither see nor be able to infer.
+fn two_cliques(hidden: bool) -> GraphData {
+    let nodes = (0..if hidden { 7 } else { 6 })
+        .map(|id| {
+            let mut n = Node::new_with_id(format!("n{id}"), None);
+            n.id = id;
+            if id != 6 {
+                n.metadata.insert("public".into(), "true".into());
+            }
+            n
+        })
+        .collect();
+    let mut pairs = vec![(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5), (2, 3)];
+    if hidden {
+        pairs.extend([(0, 6), (6, 5)]);
+    }
+    GraphData {
+        nodes,
+        edges: pairs
+            .into_iter()
+            .map(|(a, b)| Edge::new(a, b, 1.0))
+            .collect(),
+        ..GraphData::default()
+    }
+}
+
+/// POST `body` to a `/semantic` route as an anonymous caller over `graph`.
+async fn post_semantic(
+    graph: GraphData,
+    path: &str,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    let addr = GraphServiceSupervisor::new(
+        Arc::new(FixedRepo(graph)),
+        ClientCoordinatorActor::new().start(),
+    )
+    .start();
+    addr.send(ReloadGraphFromDatabase)
+        .await
+        .expect("supervisor is running")
+        .expect("the fixed graph loads");
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(addr))
+            .configure(configure_semantic_routes),
+    )
+    .await;
+    // The limiter is process-wide and keyed on the address, so each request gets its own.
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+    let host = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let req = test::TestRequest::post()
+        .uri(&format!("/semantic/{path}"))
+        .peer_addr(format!("192.0.2.{host}:1").parse().unwrap())
+        .set_json(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let status = resp.status().as_u16();
+    let bytes = test::read_body(resp).await;
+    let json = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&bytes)));
+    (status, json)
+}
+
+/// A response object sits under `data` or at the top level, depending on the macro used.
+fn payload(v: &serde_json::Value) -> &serde_json::Value {
+    v.get("data").unwrap_or(v)
 }
 
 #[actix_rt::test]
@@ -167,11 +241,9 @@ async fn pathfinding_routes_reach_the_handler_with_mains_app_data() {
 
 #[actix_rt::test]
 async fn semantic_routes_reach_the_handler_with_mains_app_data() {
-    let adapter = Arc::new(tokio::sync::RwLock::new(ActixSemanticAdapter::new()));
     let app = test::init_service(
         App::new()
             .app_data(web::Data::new(supervisor()))
-            .app_data(web::Data::new(Arc::new(SemanticService::new(adapter))))
             .configure(configure_semantic_routes),
     )
     .await;
@@ -244,4 +316,106 @@ async fn pathfinding_routes_are_rate_limited() {
         actix_web::http::StatusCode::TOO_MANY_REQUESTS,
         "a signed-in user shares an anonymous budget"
     );
+}
+
+#[actix_rt::test]
+async fn communities_are_the_two_cliques_for_a_full_view_and_a_gated_caller() {
+    for hidden in [false, true] {
+        let (status, body) = post_semantic(
+            two_cliques(hidden),
+            "communities",
+            serde_json::json!({ "algorithm": "louvain" }),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let out = payload(&body);
+        let clusters = out["clusters"].as_object().unwrap();
+        assert_eq!(clusters.len(), 6, "hidden={hidden}: {body}");
+        assert_eq!(out["cluster_sizes"].as_object().unwrap().len(), 2, "{body}");
+        for (a, b) in [("0", "1"), ("1", "2"), ("3", "4"), ("4", "5")] {
+            assert_eq!(clusters[a], clusters[b], "{a} and {b} share a clique");
+        }
+        assert_ne!(clusters["0"], clusters["3"]);
+        assert!(out["modularity"].as_f64().unwrap() > 0.3, "{body}");
+    }
+}
+
+#[actix_rt::test]
+async fn centrality_scores_every_visible_node_and_no_hidden_one() {
+    for hidden in [false, true] {
+        let (status, body) = post_semantic(
+            two_cliques(hidden),
+            "centrality",
+            serde_json::json!({ "algorithm": "pagerank" }),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let out = payload(&body);
+        let scores = out["scores"].as_object().unwrap();
+        let mut ids: Vec<_> = scores.keys().map(String::as_str).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["0", "1", "2", "3", "4", "5"], "hidden={hidden}");
+        let total: f64 = scores.values().map(|s| s.as_f64().unwrap()).sum();
+        assert!(
+            (total - 1.0).abs() < 1e-3,
+            "PageRank sums to 1, got {total}"
+        );
+        // The two bridge ends carry most weight, and the ranking is stable on the tie.
+        let top = out["top_nodes"].as_array().unwrap();
+        assert_eq!((&top[0][0], &top[1][0]), (&2.into(), &3.into()), "{body}");
+    }
+}
+
+#[actix_rt::test]
+async fn shortest_paths_are_true_over_the_callers_view() {
+    for hidden in [false, true] {
+        let (status, body) = post_semantic(
+            two_cliques(hidden),
+            "shortest-path",
+            serde_json::json!({ "source_node_id": 0 }),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let out = payload(&body);
+        // 0-2-3-5: the shortcut through hidden 6 must not shorten it to 2.
+        let expected =
+            serde_json::json!({ "0": 0.0, "1": 1.0, "2": 1.0, "3": 2.0, "4": 3.0, "5": 3.0 });
+        assert_eq!(out["distances"], expected, "hidden={hidden}");
+        assert_eq!(out["paths"]["5"], serde_json::json!([0, 2, 3, 5]));
+    }
+}
+
+#[actix_rt::test]
+async fn what_has_no_implementation_answers_501_and_names_it() {
+    for (path, body, named) in [
+        (
+            "communities",
+            serde_json::json!({ "algorithm": "label_propagation" }),
+            "label_propagation",
+        ),
+        (
+            "communities",
+            serde_json::json!({ "algorithm": "hierarchical" }),
+            "hierarchical",
+        ),
+        (
+            "centrality",
+            serde_json::json!({ "algorithm": "betweenness" }),
+            "betweenness",
+        ),
+        (
+            "centrality",
+            serde_json::json!({ "algorithm": "eigenvector" }),
+            "eigenvector",
+        ),
+        (
+            "constraints/generate",
+            serde_json::json!({}),
+            "constraint generation",
+        ),
+    ] {
+        let (status, reply) = post_semantic(two_cliques(false), path, body).await;
+        assert_eq!(status, 501, "{path}: {reply}");
+        assert!(reply.to_string().contains(named), "{path}: {reply}");
+    }
 }

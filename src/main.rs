@@ -1,5 +1,4 @@
 // Rebuild: KE velocity fix applied
-use visionclaw_server::ports::ontology_repository::OntologyRepository;
 use visionclaw_server::services::nostr_service::NostrService;
 // SettingsActor removed - OptimizedSettingsActor in AppState is the single source of truth
 use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
@@ -693,47 +692,8 @@ async fn main() -> std::io::Result<()> {
 
     info!("Skipping bots orchestrator connection during startup (will connect on-demand)");
 
-    info!("Loading ontology graph from Oxigraph store (ADR-11)...");
-
-    let graph_data_option = match app_state.ontology_repository.load_ontology_graph().await {
-        Ok(graph_arc) => {
-            let graph = graph_arc.as_ref();
-            if !graph.nodes.is_empty() {
-                info!(
-                    "Loaded ontology graph from database: {} nodes, {} edges",
-                    graph.nodes.len(),
-                    graph.edges.len()
-                );
-                info!("Ontology classes loaded but NOT sent to actor (KG nodes will be loaded via ReloadGraphFromDatabase)");
-                Some((*graph_arc).clone())
-            } else {
-                info!("📂 Ontology database is empty - waiting for GitHub sync to populate");
-                info!("Ontology classes will be loaded after sync extracts OWL data");
-                None
-            }
-        }
-        Err(e) => {
-            error!("⚠️  Failed to load ontology graph from database: {}", e);
-            error!("⚠️  Graph will be empty until GitHub sync completes");
-            None
-        }
-    };
-
-    // CRITICAL FIX: Do NOT send ontology graph via UpdateGraphData!
-    // This would overwrite the KG nodes that should be loaded via ReloadGraphFromDatabase.
-    // The architecture is: KG nodes (from GitHub sync) with owl_class_iri links to ontology.
-    // ReloadGraphFromDatabase (sent in app_state.rs) will load all KG nodes from database.
-    // UpdateGraphData here would overwrite them with only the 1 ontology root node.
-    //
-    // Keeping graph_data_option for potential future use but not sending it to actor.
-
-    if let Some(_graph_data) = graph_data_option {
-        info!("⏭️  Ontology graph loaded but not sent to actor (will use KG nodes from ReloadGraphFromDatabase instead)");
-        info!("Ontology classes are available via API endpoints but nodes come from KG sync");
-    } else {
-        info!("⏳ GraphServiceActor will be populated by ReloadGraphFromDatabase from existing KG nodes");
-        info!("If no KG nodes exist, you can trigger GitHub sync via /api/admin/sync endpoint");
-    }
+    // Do not send the ontology graph with UpdateGraphData: it would replace the nodes that
+    // ReloadGraphFromDatabase is loading. Ontology classes are served by the API.
 
     info!("Starting HTTP server...");
 
@@ -842,17 +802,6 @@ async fn main() -> std::io::Result<()> {
         use visionclaw_server::application::PhysicsService;
         let adapter = Arc::new(tokio::sync::RwLock::new(ActixPhysicsAdapter::new()));
         web::Data::new(Arc::new(PhysicsService::new(adapter)))
-    };
-
-    // SemanticService for /api/semantic/*. Every handler there extracts
-    // web::Data<Arc<SemanticService>>, which was never registered, so each
-    // route 500'd at the extractor (estate register ER-25). The adapter starts
-    // its SemanticProcessorActor on the first initialize.
-    let semantic_service = {
-        use visionclaw_server::adapters::actix_semantic_adapter::ActixSemanticAdapter;
-        use visionclaw_server::application::semantic_service::SemanticService;
-        let adapter = Arc::new(tokio::sync::RwLock::new(ActixSemanticAdapter::new()));
-        web::Data::new(Arc::new(SemanticService::new(adapter)))
     };
 
     let bind_address = std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "0.0.0.0".to_string());
@@ -1124,7 +1073,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(settings_repo_data.clone())
             .app_data(validation_service.clone())
             .app_data(physics_service.clone())
-            .app_data(semantic_service.clone())
             // PRD-008 — XR presence handler (Quest 3 native APK)
             .app_data(presence_handler_state.clone())
             .app_data(memory_cloud_data.clone());

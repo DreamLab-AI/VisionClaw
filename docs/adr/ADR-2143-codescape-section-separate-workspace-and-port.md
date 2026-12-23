@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -449,3 +449,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `docs/PROTOCOL-registry.md`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/PROTOCOL-registry.md`: line citations into `src/` point at the current lines. The Codescape rows are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.

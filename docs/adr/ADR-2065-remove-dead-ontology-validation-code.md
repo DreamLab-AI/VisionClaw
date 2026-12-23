@@ -142,3 +142,19 @@ $ cargo check -p visionclaw-server --lib
 
 Ran on the uncommitted working tree above `verified_commit`
 (`b00c28a0d766c8cf46cd00b100dab60ef2dd74a4`); must be re-verified at the landing commit.
+
+## Amendment — 2026-12-23 (the enrichment stack and the duplicate validator are gone)
+
+A second pass over the same area, by the same rule (delete only what no live code reaches):
+
+- `OntologyEnrichmentService`, `OntologyReasoner`, `EdgeClassifier` and `OntologyConverter` in `src/services`. They were
+  reached only from each other and from two factories in `src/test_helpers.rs`, which go too.
+- `visionclaw-ontology`'s `inference`, `reasoning` and `ontology` modules, and their three re-export shims in `src/`.
+  `ontology/services/owl_validator.rs` was a second `OwlValidatorService`; production uses `services/owl_validator.rs`.
+  `CustomReasoner` and the OWL parser and cache beside it had no caller; live reasoning is the Whelk engine.
+
+The evidence above cites `gpu_semantic_analyzer.rs`, `semantic_service.rs` and `semantic_processor_actor.rs` as live. They
+were wired but answered nothing: `/api/semantic` returned empty results through them. They were removed the same day and
+the routes now run the CPU analytics. That leaves `src/services/semantic_analyzer.rs` with no caller.
+
+`visionclaw-ontology::validation`, `services`, `open_world` and `types` are in use and stay.
