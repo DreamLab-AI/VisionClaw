@@ -22,8 +22,7 @@ use visionclaw_xr_gdext::liveness::LivenessConfig;
 use visionclaw_xr_gdext::presence::PresenceInbound;
 use visionclaw_xr_gdext::runtime::runtime;
 use visionclaw_xr_gdext::secure::{
-    fingerprint_of, show_fingerprint, Dialler, Known, Problem, ProblemKind, Replacement,
-    TrustStore,
+    fingerprint_of, show_fingerprint, Dialler, Known, Problem, ProblemKind, Replacement, TrustStore,
 };
 use visionclaw_xr_gdext::transport::{spawn_graph_stream_via, spawn_presence_via};
 
@@ -286,7 +285,10 @@ fn a_changed_certificate_says_whether_it_may_replace_the_pin() {
             self_signed(params(&["localhost"])),
             Some(Replacement::SelfSigned),
         ),
-        (issued(&ca, params(&["localhost"])), Some(Replacement::Public)),
+        (
+            issued(&ca, params(&["localhost"])),
+            Some(Replacement::Public),
+        ),
         (self_signed(old), None),
         (
             issued(&authority_named("stranger"), params(&["localhost"])),

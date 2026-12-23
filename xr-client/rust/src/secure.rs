@@ -395,7 +395,7 @@ pub struct Problem {
     pub authority: String,
     pub detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub certificate: Option<SeenCertificate>,
+    pub certificate: Option<Box<SeenCertificate>>,
     /// The fingerprint that was confirmed, when another came.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
@@ -615,7 +615,7 @@ impl Judge {
 
     fn problem(&self, kind: ProblemKind, detail: &str, seen: Option<&SeenCertificate>) -> Problem {
         let mut p = Problem::new(kind, &self.authority, detail);
-        p.certificate = seen.cloned();
+        p.certificate = seen.cloned().map(Box::new);
         p
     }
 }
@@ -993,7 +993,11 @@ mod tests {
                 .unwrap_err()
                 .kind
         };
-        for host in ["visionclaw.example.org", "example.com", "a.local.example.net"] {
+        for host in [
+            "visionclaw.example.org",
+            "example.com",
+            "a.local.example.net",
+        ] {
             assert_eq!(judged(host), ProblemKind::SelfSigned, "{host}");
         }
         for host in [
