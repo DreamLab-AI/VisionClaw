@@ -1,207 +1,139 @@
-import React, { useRef, useMemo, useEffect } from 'react';
+/**
+ * Rings on the knowledge gems.
+ *
+ * A ring marks a gem, so it is drawn where a gem is: every gem of a small
+ * graph, the near gems of a large one (the gem LOD, ADR-2182 D2), and always
+ * the selected and hovered nodes. A ring per node at overview zoom was three
+ * quarters of the scene's triangles, for something smaller than its sprite.
+ *
+ * The spin runs in the vertex shader. A frame writes an instance only when the
+ * ring set, a ringed node's position or the gems' colours changed (ADR-2182
+ * D5); the colours come from the gem mesh with the highlight mask applied, so a
+ * greyed-out node's ring greys with it.
+ */
+import React, { useRef, useMemo, useEffect, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { GemNodesHandle } from './GemNodes';
+import type { GemNodesHandle, GemOverviewSource } from './GemNodes';
+import { createRingGeometry, createTslRingMaterial, type RingUniforms } from '../../../rendering/materials/KnowledgeRingMaterial';
+import { useOverviewMaterial } from '../overview/useOverviewMaterial';
+import { SPRITE_POPULATION_MIN } from '../overview/gemLod';
+import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
 
 interface KnowledgeRingsProps {
-  nodes: Array<{ id: string; metadata?: any; position?: { x: number; y: number; z: number } }>;
+  /** The knowledge population, in the order GemNodes draws it. */
+  nodes: Array<{ id: string }>;
   perNodeVisualModeMap: Map<string, string>;
   nodePositionsRef: React.RefObject<Float32Array | null>;
-  nodeIdToIndexMap: Map<string, number>;
-  connectionCountMap: Map<string, number>;
-  hierarchyMap: Map<string, any>;
-  settings: any;
-  /**
-   * Handle to the GemNodes instanced mesh whose per-instance colours mirror the
-   * node hue (computeColor). The ring reads that already-computed colour buffer
-   * and reuses it for its own instanceColor — no colour recomputation here.
-   */
-  nodeColorSourceRef?: React.RefObject<GemNodesHandle | null>;
+  /** The gem mesh the rings follow: which gems are drawn, and their colours. */
+  nodeColorSourceRef: React.RefObject<GemNodesHandle | null>;
 }
 
-// Fallback ring tint used only until the node colour buffer is populated.
-const RING_COLOR = '#4FC3F7';
 const RING_OPACITY = 0.6;
 const BASE_SCALE = 1.5;
 const ROTATION_SPEED = 0.5;
 
-// Module-scope scratch colour — reused every frame, never allocated in useFrame.
-const _ringColor = new THREE.Color();
+/**
+ * Local indices of the nodes to ring, into `out`; returns how many.
+ * `source.gems` is the gem LOD (1 = drawn), null while every gem is drawn.
+ */
+export function selectRings(
+  source: GemOverviewSource, eligible: Uint8Array, mask: Uint8Array, out: Int32Array,
+): number {
+  const n = Math.min(source.count, eligible.length, out.length);
+  const all = !source.gems && n < SPRITE_POPULATION_MIN;
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    if (!eligible[i]) continue;
+    const ri = source.renderIndex[i];
+    if (ri < 0) continue;
+    const on = all || (source.gems ? source.gems[i] !== 0
+      : ri < mask.length && (mask[ri] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) !== 0);
+    if (on) out[k++] = i;
+  }
+  return k;
+}
 
-export const KnowledgeRings: React.FC<KnowledgeRingsProps> = ({
-  nodes,
-  perNodeVisualModeMap,
-  nodePositionsRef,
-  nodeIdToIndexMap,
-  settings,
-  nodeColorSourceRef,
-}) => {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
+export const KnowledgeRings: React.FC<KnowledgeRingsProps> = ({ nodes, perNodeVisualModeMap, nodePositionsRef, nodeColorSourceRef }) => {
+  // Only nodes positively identified as knowledge: with a knowledge-dominant
+  // graph an untagged node falls back to that mode without being one.
+  const eligible = useMemo(
+    () => Uint8Array.from(nodes, (n) => (perNodeVisualModeMap.get(n.id) === 'knowledge_graph' ? 1 : 0)),
+    [nodes, perNodeVisualModeMap],
+  );
+  const [capacity, setCapacity] = useState(64);
+  const torus = useMemo(() => new THREE.TorusGeometry(1.2, 0.03, 8, 24), []);
+  const geometry = useMemo(() => createRingGeometry(torus, capacity), [torus, capacity]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => torus.dispose(), [torus]);
+  const uniforms = useMemo<RingUniforms>(() => ({
+    uAngle: { value: 0 }, uScale: { value: BASE_SCALE }, uOpacity: { value: RING_OPACITY },
+  }), []);
+  const material = useOverviewMaterial(geometry, uniforms, createTslRingMaterial);
 
-  // Pre-allocated objects to avoid GC pressure
-  const tempMatrix = useRef(new THREE.Matrix4());
-  const tempPosition = useRef(new THREE.Vector3());
-  const tempQuaternion = useRef(new THREE.Quaternion());
-  const tempScale = useRef(new THREE.Vector3());
-  const tempEuler = useRef(new THREE.Euler());
-
-  // One-shot latch: ring colours mirror the GemNodes colour buffer, which is a
-  // SEMANTIC attribute (type/quality/sssp/depth) — it only changes when node
-  // data / settings change, never frame-to-frame. We seed instanceColor once
-  // the source buffer is available and skip rewriting it every frame. Reset to
-  // false whenever the semantic inputs (or the ring set) change so colours
-  // re-seed against the freshly recomputed source buffer.
-  const colorsSeededRef = useRef(false);
-
-  const knowledgeNodes = useMemo(() => {
-    return nodes.filter((node) => {
-      const mode = perNodeVisualModeMap.get(node.id);
-      // Only show rings for nodes positively identified as knowledge_graph.
-      // Nodes without an explicit visual mode tag should NOT get rings —
-      // this prevents ontology/agent nodes from getting rings when
-      // the global graphMode happens to be 'knowledge_graph'.
-      return mode === 'knowledge_graph';
-    });
-  }, [nodes, perNodeVisualModeMap]);
-
-  // GemNodes writes setColorAt(i, …) where i is the index into THIS same `nodes`
-  // array (typeFilteredNodes). Precompute, per knowledge-ring instance, the
-  // GemNodes instance index whose already-computed colour we mirror. Built once
-  // per data change so the colour-seed loop is a flat array read (no per-ring
-  // Map.get / String() churn) and never recomputes the hue.
-  const ringColorSourceIndices = useMemo(() => {
-    const idMap = new Map<string, number>();
-    for (let i = 0; i < nodes.length; i++) idMap.set(String(nodes[i].id), i);
-    const out = new Int32Array(knowledgeNodes.length);
-    for (let i = 0; i < knowledgeNodes.length; i++) {
-      const ci = idMap.get(String(knowledgeNodes[i].id));
-      out[i] = ci === undefined ? -1 : ci;
-    }
-    return out;
-  }, [nodes, knowledgeNodes]);
-
-  // Semantic inputs changed → the GemNodes colour buffer will be recomputed, so
-  // unlatch and let the seed loop re-mirror the fresh colours once.
-  useEffect(() => {
-    colorsSeededRef.current = false;
-  }, [ringColorSourceIndices, settings]);
-
-  const geometry = useMemo(() => {
-    // tube radius is only 0.03 — 8×24 (~384 tris) reads as smooth as 32×64
-    // (~4096 tris) at any on-screen size, for ~10× fewer triangles per ring.
-    return new THREE.TorusGeometry(1.2, 0.03, 8, 24);
-  }, []);
-
-  const material = useMemo(() => {
-    return new THREE.MeshBasicMaterial({
-      // color stays white so per-instance instanceColor is shown unmodulated;
-      // vertexColors:true is what makes InstancedMesh.instanceColor take effect
-      // on a MeshBasicMaterial.
-      color: '#FFFFFF',
-      vertexColors: true,
-      transparent: true,
-      opacity: RING_OPACITY,
-      depthWrite: false,
-      toneMapped: false,
-    });
-  }, []);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      geometry.dispose();
-      material.dispose();
-    };
+  const mesh = useMemo(() => {
+    if (!material) return null;
+    const m = new THREE.Mesh(geometry, material);
+    m.name = 'knowledge-rings';
+    m.frustumCulled = false; // the centres live in instance attributes
+    m.renderOrder = 4;
+    m.layers.enable(1); // bloom
+    m.raycast = () => {};
+    return m;
   }, [geometry, material]);
 
-  // Register with bloom layers
-  useEffect(() => {
-    const mesh = meshRef.current;
-    if (mesh) {
-      if (!mesh.layers) {
-        mesh.layers = new THREE.Layers();
-      }
-      mesh.layers.set(0);
-      mesh.layers.enable(1);
-    }
-  }, [knowledgeNodes.length]);
-
-  useFrame((state) => {
-    const mesh = meshRef.current;
-    const positions = nodePositionsRef.current;
-    if (!mesh || !positions) return;
-
-    const elapsed = state.clock.elapsedTime;
-    const mat4 = tempMatrix.current;
-    const pos = tempPosition.current;
-    const quat = tempQuaternion.current;
-    const scl = tempScale.current;
-    const euler = tempEuler.current;
-
-    // Colour is a static semantic attribute (mirrors the GemNodes hue buffer).
-    // Seed it ONCE per data change — not every frame — the moment the source
-    // buffer becomes available. Steady-state frames write zero colours.
-    if (!colorsSeededRef.current) {
-      const nodeColors = nodeColorSourceRef?.current?.getColorArray?.() ?? null;
-      if (nodeColors) {
-        let colorsDirty = false;
-        for (let i = 0; i < knowledgeNodes.length; i++) {
-          const ci = ringColorSourceIndices[i];
-          if (ci < 0) continue;
-          const c3 = ci * 3;
-          if (c3 + 2 < nodeColors.length) {
-            // GemNodes colours are stored linear; copy through THREE.Color so the
-            // ring matches exactly under the same colour-management path.
-            _ringColor.setRGB(nodeColors[c3], nodeColors[c3 + 1], nodeColors[c3 + 2], THREE.LinearSRGBColorSpace);
-            mesh.setColorAt(i, _ringColor);
-            colorsDirty = true;
-          }
-        }
-        if (colorsDirty && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        colorsSeededRef.current = true;
-      }
-    }
-
-    // Per-frame: matrix only. Ring rotation is genuinely animated
-    // (elapsed * ROTATION_SPEED), so the matrix must stream every frame.
-    for (let i = 0; i < knowledgeNodes.length; i++) {
-      const node = knowledgeNodes[i];
-      const idx = nodeIdToIndexMap.get(String(node.id));
-
-      if (idx === undefined) continue;
-
-      const offset = idx * 3;
-      pos.set(positions[offset], positions[offset + 1], positions[offset + 2]);
-
-      // Per-ring tilt using node index for variety
-      const tiltOffset = (i * 0.4) % (Math.PI * 2);
-      euler.set(
-        Math.sin(tiltOffset) * 0.3,
-        elapsed * ROTATION_SPEED + tiltOffset,
-        Math.cos(tiltOffset) * 0.2,
-      );
-      quat.setFromEuler(euler);
-
-      scl.set(BASE_SCALE, BASE_SCALE, BASE_SCALE);
-
-      mat4.compose(pos, quat, scl);
-      mesh.setMatrixAt(i, mat4);
-    }
-
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.count = knowledgeNodes.length;
+  const rings = useRef({
+    idx: new Int32Array(0), count: 0,
+    eligible: null as Uint8Array | null, geometry: null as THREE.InstancedBufferGeometry | null,
+    gemVersion: -1, maskVersion: -1, colorVersion: -1,
   });
 
-  if (knowledgeNodes.length === 0) {
-    return null;
-  }
+  useFrame(({ clock }) => {
+    uniforms.uAngle.value = (clock.elapsedTime * ROTATION_SPEED) % (Math.PI * 2);
+    const positions = nodePositionsRef.current;
+    const source = nodeColorSourceRef.current?.getOverviewSource() ?? null;
+    if (!positions || !source) { geometry.instanceCount = 0; rings.current.geometry = null; return; }
 
-  return (
-    <instancedMesh
-      ref={meshRef}
-      args={[geometry, material, knowledgeNodes.length]}
-      frustumCulled={false}
-      renderOrder={4}
-    />
-  );
+    const r = rings.current;
+    const fresh = r.geometry !== geometry || r.eligible !== eligible || r.gemVersion !== source.gemVersion ||
+      r.maskVersion !== highlightMask.version;
+    if (fresh) {
+      if (r.idx.length < eligible.length) r.idx = new Int32Array(eligible.length);
+      r.count = selectRings(source, eligible, highlightMask.getMask(), r.idx);
+      r.geometry = geometry; r.eligible = eligible; r.gemVersion = source.gemVersion; r.maskVersion = highlightMask.version;
+      // The next render brings a larger geometry; until then the first rings that fit are drawn.
+      if (r.count > capacity) setCapacity(2 ** Math.ceil(Math.log2(r.count)));
+    }
+    const n = Math.min(r.count, capacity);
+
+    const aCenter = geometry.getAttribute('aCenter') as THREE.InstancedBufferAttribute;
+    const c = aCenter.array as Float32Array;
+    let moved = fresh;
+    for (let k = 0; k < n; k++) {
+      const p = source.renderIndex[r.idx[k]] * 3;
+      if (p + 2 >= positions.length) continue;
+      const o = k * 3;
+      if (c[o] === positions[p] && c[o + 1] === positions[p + 1] && c[o + 2] === positions[p + 2]) continue;
+      c[o] = positions[p]; c[o + 1] = positions[p + 1]; c[o + 2] = positions[p + 2];
+      moved = true;
+    }
+    if (moved) aCenter.needsUpdate = true;
+
+    if (fresh || r.colorVersion !== source.colorVersion) {
+      r.colorVersion = source.colorVersion;
+      const aColor = geometry.getAttribute('aColor') as THREE.InstancedBufferAttribute;
+      const aPhase = geometry.getAttribute('aPhase') as THREE.InstancedBufferAttribute;
+      for (let k = 0; k < n; k++) {
+        const i = r.idx[k];
+        (aColor.array as Float32Array).set(source.colors.subarray(i * 3, i * 3 + 3), k * 3);
+        // from the node, not the slot, so a ring keeps its angle as others come and go
+        (aPhase.array as Float32Array)[k] = (i * 0.4) % (Math.PI * 2);
+      }
+      aColor.needsUpdate = true;
+      aPhase.needsUpdate = true;
+    }
+    geometry.instanceCount = n;
+  });
+
+  return mesh ? <primitive object={mesh} /> : null;
 };

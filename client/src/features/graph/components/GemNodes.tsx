@@ -114,6 +114,9 @@ export interface GemOverviewSource {
   colors: Float32Array;
   count: number;
   colorVersion: number;
+  /** Gem LOD per instance (1 = gem drawn), null while every gem is drawn; `gemVersion` bumps when it changes. */
+  gems: Uint8Array | null;
+  gemVersion: number;
 }
 
 /** Round up to next power of 2 (minimum 1). */
@@ -487,7 +490,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       const ri = posIdxCacheRef.current;
       const cols = m?.instanceColor?.array as Float32Array | undefined;
       if (!m || !ri || !cols) return null;
-      return { renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current };
+      return {
+        renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current,
+        gems: lodActiveRef.current ? lodFlagsRef.current : null, gemVersion: lodVersionRef.current,
+      };
     },
   }), [mesh]);
 
