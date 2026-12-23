@@ -39,7 +39,7 @@ function ValidateControl() {
       onSubmit={(e) => { e.preventDefault(); if (id) void validate(id); }}
     >
       <Label htmlFor="validate-ontology-id">Ontology id</Label>
-      <div className="flex gap-2">
+      <div className="space-y-2">
         <Input
           id="validate-ontology-id"
           value={typed ?? lastId ?? ''}

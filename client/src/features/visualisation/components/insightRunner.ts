@@ -19,10 +19,17 @@ const HUB_COUNT = 12;
 const names = (xs: ReadonlyArray<{ label: string }>, n = 4) => xs.slice(0, n).map((x) => x.label).join(', ');
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Responses arrive either as the body or wrapped in `{ data }` by the API client. */
+/**
+ * The object holding `key`: the body itself, or inside the API client's `{ data }`,
+ * the server's `{ success, data }` envelope, or both. Undefined when none has it.
+ */
 const body = <T>(res: unknown, key: string): T | undefined => {
-  const r = res as Record<string, unknown> | undefined;
-  return (r && key in r ? r : (r?.data as Record<string, unknown> | undefined)) as T | undefined;
+  let r = res as Record<string, unknown> | null | undefined;
+  for (let depth = 0; r && typeof r === 'object' && depth < 3; depth++) {
+    if (key in r) return r as T;
+    r = r.data as Record<string, unknown> | undefined;
+  }
+  return undefined;
 };
 
 async function waitForCentrality(nodes: readonly AnalysisNode[], timeoutMs = 6000): Promise<boolean> {
@@ -79,8 +86,11 @@ export async function runInsightFollowUp(plan: InsightPlan, response?: unknown):
       return `${h.focus.label}: ${h.parents.length} parents (${names(h.parents) || 'none'}), ` +
         `${h.children.length} children (${names(h.children) || 'none'}). The layout keeps its physics.`;
     }
-    case 'anomalies':
-      return anomalyAnswer(body(response, 'anomalies'), nodes);
+    case 'anomalies': {
+      const found = body<Parameters<typeof anomalyAnswer>[0]>(response, 'anomalies');
+      // A reply that cannot be read is not the same as "no outliers".
+      return found ? anomalyAnswer(found, nodes) : 'The server sent no outlier result, so nothing can be said about outliers.';
+    }
     default:
       return undefined;
   }

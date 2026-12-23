@@ -65,7 +65,7 @@ export function OntologyExplorationControls({
             <span className="text-muted-foreground">Selected class: </span>
             <span className="break-words" title={selectedNode ?? undefined}>{selectedLabel ?? 'none'}</span>
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={handleFocus} disabled={!selectedNode}>
               <Crosshair className="mr-1 h-4 w-4" /> Focus
             </Button>
