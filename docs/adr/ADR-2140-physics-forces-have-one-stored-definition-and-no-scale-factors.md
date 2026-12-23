@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -296,3 +296,9 @@ Two stored values did not do what this record says of every value. Both do now:
 An identical write no longer keeps the engine awake. The new repulsion path computes the same stored force, chosen by grid shape and node count, not by a setting. `docs/reference/physics-parameters.md` describes both values. No scale factor, clamp or second copy was added.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`force_compute_actor.rs` changes in one comment only. No behaviour changes, and no value between the store and the GPU is touched.
+
+**The decision holds.** Checked by reading the diff.

@@ -123,7 +123,6 @@ const result = await unifiedApiClient.postData('/endpoint', data);
 ## Files Updated
 
 - `src/api/settingsApi.ts` - Settings API with debouncing and batching
-- `src/api/workspaceApi.ts` - Workspace CRUD operations
 - `src/api/batchUpdateApi.ts` - Batch node/edge operations
 - `src/api/analyticsApi.ts` - GPU-accelerated analytics
 - `src/api/optimizationApi.ts` - Graph optimization
