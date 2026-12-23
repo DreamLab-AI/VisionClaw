@@ -288,8 +288,8 @@ set (`FORBIDDEN_DEV_VARS`, `src/config/security_profile.rs`).
 A power user is a caller whose stored role is Admin or Owner. A key listed in
 `POWER_USER_PUBKEYS` (comma-separated) counts as an Admin only while it has no
 stored role: a listed key demoted to Editor is an Editor. A signed-in caller who
-is not a power user gets 403, not 401. Pinning nodes is the exception, and still
-goes by the list.
+is not a power user gets 403, not 401. Pinning nodes needs only the Editor role
+(ADR-2245).
 
 ### Feature Flags
 
@@ -1677,7 +1677,7 @@ Configured in `api_handler/quest3/mod.rs`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/api/graph-export` | Editor or above | Write the graph to a file (`json`, `gexf`, `graphml`, `csv`, `dot`; `compress` for gzip). The reply has `download_url` and `expires_at` |
+| POST | `/api/graph-export` | Any signed-in user | Write the graph to a file (`json`, `gexf`, `graphml`, `csv`, `dot`; `compress` for gzip). The reply has `download_url` and `expires_at` |
 | GET | `/api/graph/download/{id}` | The caller who made the export | The file, for 24 hours. Unknown, expired and other callers' exports all answer 404, as does every link from before a restart |
 | POST | `/api/graph-export/share` | Editor or above | Create a share link |
 | `*` | `/api/bots-viz/*` | No | Bot visualization data |

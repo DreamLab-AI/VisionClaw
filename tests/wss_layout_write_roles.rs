@@ -18,6 +18,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValu
 
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
+use visionclaw_server::handlers::mcp_relay_handler::mcp_relay_handler;
 use visionclaw_server::handlers::socket_flow_handler::socket_flow_handler;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
@@ -36,11 +37,21 @@ fn hex(keys: &Keys) -> String {
 
 /// Open `/wss` as `keys`, signed as the web client signs it.
 async fn dial(port: u16, keys: &Keys) -> Ws {
+    try_dial(port, "/wss", keys)
+        .await
+        .expect("a signed upgrade opens")
+}
+
+async fn try_dial(
+    port: u16,
+    path: &str,
+    keys: &Keys,
+) -> Result<Ws, tokio_tungstenite::tungstenite::Error> {
     let event = EventBuilder::new(Kind::HttpAuth, "")
         .tags([
             Tag::custom(
                 TagKind::Custom("u".into()),
-                [format!("http://127.0.0.1:{port}/wss")],
+                [format!("http://127.0.0.1:{port}{path}")],
             ),
             Tag::custom(TagKind::Custom("method".into()), ["GET"]),
             Tag::custom(
@@ -52,7 +63,7 @@ async fn dial(port: u16, keys: &Keys) -> Ws {
         .unwrap()
         .as_json();
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(event);
-    let mut req = format!("ws://127.0.0.1:{port}/wss")
+    let mut req = format!("ws://127.0.0.1:{port}{path}")
         .into_client_request()
         .unwrap();
     let headers = req.headers_mut();
@@ -66,8 +77,7 @@ async fn dial(port: u16, keys: &Keys) -> Ws {
     );
     tokio_tungstenite::connect_async(req)
         .await
-        .expect("a signed upgrade opens")
-        .0
+        .map(|(ws, _)| ws)
 }
 
 async fn send(ws: &mut Ws, kind: &str, node: u32) {
@@ -120,7 +130,7 @@ fn assert_refused(said: &[Value], action: &str, node: u32, role: &str, requires:
     let named = if requires == "editor" {
         "editor"
     } else {
-        "power-user"
+        "read-only demo"
     };
     assert!(message.contains(named), "names what is missing: {message}");
 }
@@ -136,6 +146,7 @@ async fn layout_writes_follow_the_callers_present_role() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
+    std::env::remove_var("ORCHESTRATOR_WS_URL");
     for var in ["VISIONCLAW_DEV_MODE", "ALLOW_INSECURE_DEFAULTS"] {
         std::env::remove_var(var);
     }
@@ -178,6 +189,7 @@ async fn layout_writes_follow_the_callers_present_role() {
         App::new()
             .app_data(state.clone())
             .route("/wss", web::get().to(socket_flow_handler))
+            .route("/ws/mcp-relay", web::get().to(mcp_relay_handler))
     })
     .workers(1)
     .bind("127.0.0.1:0")
@@ -261,16 +273,15 @@ async fn layout_writes_follow_the_callers_present_role() {
             ("nodeDragEndAck".to_string(), 10),
         ]
     );
-    // An Editor may drag, but a pin also needs the power-user list, as on REST.
-    for kind in ["nodePin", "nodeUnpin"] {
-        assert_refused(
-            &ask(&mut ws, kind, 9).await,
-            kind,
-            9,
-            "editor",
-            "power_user",
-        );
-    }
+    // An Editor may pin as well as drag, and loses both with the role (ADR-2245).
+    assert_done(&ask(&mut ws, "nodePin", 9).await, "nodePinAck");
+    assert_done(&ask(&mut ws, "nodeUnpin", 9).await, "nodeUnpinAck");
+    roles
+        .set(&hex(&editor), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    let said = ask(&mut ws, "nodePin", 9).await;
+    assert_refused(&said, "nodePin", 9, "viewer", "editor");
 
     // ---- a Viewer, and a signer nobody has given a role -------------------------
     for keys in [&viewer, &unlisted] {
@@ -306,4 +317,31 @@ async fn layout_writes_follow_the_callers_present_role() {
     let mut ws = dial(port, &power).await;
     let said = ask(&mut ws, "nodeUnpin", 4).await;
     assert_refused(&said, "nodeUnpin", 4, "viewer", "editor");
+
+    // ---- a read-only public demo: no role is enough --------------------------------
+    std::env::set_var("PUBLIC_DEMO", "read-only");
+    let mut ws = dial(port, &editor).await;
+    roles
+        .set(&hex(&editor), UserRole::Editor, None)
+        .await
+        .unwrap();
+    for kind in ["nodeDragStart", "nodePin", "nodeUnpin"] {
+        let said = ask(&mut ws, kind, 5).await;
+        assert_refused(&said, kind, 5, "editor", "writable_server");
+    }
+    // A socket that writes is refused at the upgrade, and only in a demo.
+    let refusal = |r: Result<Ws, tokio_tungstenite::tungstenite::Error>| match r {
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => (
+            res.status().as_u16(),
+            String::from_utf8_lossy(res.body().as_deref().unwrap_or_default()).into_owned(),
+        ),
+        other => panic!("expected a refusal: {other:?}"),
+    };
+    let (status, body) = refusal(try_dial(port, "/ws/mcp-relay", &editor).await);
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("read_only_demo"), "{body}");
+    std::env::remove_var("PUBLIC_DEMO");
+    // Past the check, it is refused only for having no orchestrator.
+    let (status, body) = refusal(try_dial(port, "/ws/mcp-relay", &editor).await);
+    assert_eq!(status, 503, "{body}");
 }

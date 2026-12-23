@@ -5,12 +5,11 @@
 //! from the corpus (`/api/files/process`, `/api/files/update_graph`,
 //! `/api/graph/update`).
 //!
-//! The first two are off unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
-//! (`middleware::unsigned_write_switch`): the first phase checks that nobody
-//! writes through them without it, the second who may once it is set. Whether
-//! the `/api/ontology/*` routes should require a human-signed decision is the
-//! owner's decision, not yet made. The table records exactly who may write
-//! through each surface, so any change to that is a visible diff. Every
+//! All three are off unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
+//! (`middleware::unsigned_write_switch`, ADR-2245): the first phase checks that
+//! nobody writes through them without it, the second who may once it is set.
+//! The table records exactly who may write through each surface, so any change
+//! to that is a visible diff. Every
 //! successful write through them is also recorded by
 //! `middleware::unsigned_write_audit` (tested there).
 //!
@@ -170,6 +169,48 @@ async fn who_may_write_through_each_unsigned_surface_today() {
             assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{path} {value:?}");
         }
     }
+    // Nor may the owner change stored facts through the ontology routes.
+    std::env::remove_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES");
+    for (method, path, refused) in [
+        ("POST", "/api/ontology/graph", true),
+        ("POST", "/api/ontology/classes", true),
+        ("PUT", "/api/ontology/classes/urn%3Ax%3AThing", true),
+        ("DELETE", "/api/ontology/classes/urn%3Ax%3AThing", true),
+        ("POST", "/api/ontology/properties", true),
+        ("PUT", "/api/ontology/properties/urn%3Ax%3Ap", true),
+        ("POST", "/api/ontology/axioms", true),
+        ("DELETE", "/api/ontology/axioms/1", true),
+        ("POST", "/api/ontology/inference", true),
+        ("POST", "/api/ontology/derived", true),
+        ("POST", "/api/ontology/derived/regenerate", true),
+        // Queries, the validator's own operations, reads and corpus reloads.
+        ("POST", "/api/ontology/query", false),
+        ("POST", "/api/ontology/sparql", false),
+        ("POST", "/api/ontology/validate", false),
+        ("DELETE", "/api/ontology/cache", false),
+        ("GET", "/api/ontology/classes", false),
+        ("GET", "/api/ontology/derived/summary", false),
+        ("POST", "/api/admin/sync", false),
+        ("POST", "/api/graph/update", false),
+    ] {
+        let uri = fresh(path);
+        let req = test::TestRequest::default()
+            .method(actix_web::http::Method::from_bytes(method.as_bytes()).unwrap())
+            .uri(&uri)
+            .insert_header(("Authorization", signed(&owner, method, &uri)))
+            .to_request();
+        let res = test::call_service(&app, req).await;
+        assert_eq!(
+            res.status() == StatusCode::FORBIDDEN,
+            refused,
+            "{method} {path}: {}",
+            res.status()
+        );
+        if refused {
+            let refusal: serde_json::Value = test::read_body_json(res).await;
+            assert_eq!(refusal["code"], "unsigned_write_disabled", "{path}");
+        }
+    }
     // Reading a decision's trace is not a write.
     let uri = fresh("/api/decisions/urn%3Ax/trace");
     let req = test::TestRequest::get()
@@ -180,6 +221,13 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         test::call_service(&app, req).await.status(),
         StatusCode::FORBIDDEN
     );
+
+    // The reloads above are on record; what follows is counted from here.
+    let before = roles
+        .unsigned_writes(None, 500)
+        .await
+        .expect("read audit")
+        .len();
 
     std::env::set_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES", "1");
     use Outcome::{Allowed as A, Forbidden as F};
@@ -275,7 +323,9 @@ async fn who_may_write_through_each_unsigned_surface_today() {
     // Each reload that got through is on record, and nobody's refused attempt
     // is. Without the application state each ended in a 500, which counts: a
     // reload may have changed the store before it failed.
-    let records = roles.unsigned_writes(None, 500).await.expect("read audit");
+    // Newest first, so those of the first phase are last.
+    let mut records = roles.unsigned_writes(None, 500).await.expect("read audit");
+    records.truncate(records.len() - before);
     for route in [
         "/api/files/process",
         "/api/files/update_graph",

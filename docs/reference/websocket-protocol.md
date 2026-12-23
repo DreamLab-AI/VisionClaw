@@ -122,8 +122,7 @@ Unknown types are logged and ignored; malformed JSON returns a
 
 #### Refused layout writes — `layoutWriteRefused` (server → client)
 
-A drag needs the Editor role; a pin or unpin also needs the caller's key on the
-power-user list (ADR-2010). The role is read for each message, so a role change
+A drag, a pin and an unpin each need the Editor role (ADR-2010, ADR-2245). The role is read for each message, so a role change
 applies to a socket that is already open, and a hold ends when its owner may no
 longer drag. A refused message is answered with:
 
@@ -135,7 +134,8 @@ longer drag. A refused message is answered with:
 ```
 
 `role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
-`editor`, or `power_user` when only that is missing. Every refused
+`editor`, or `writable_server` on a read-only public demo (`PUBLIC_DEMO`), where no
+role is enough. Every refused
 `nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
 a drag already refused are not. Clients show `message`.
 

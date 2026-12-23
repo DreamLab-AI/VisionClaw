@@ -75,6 +75,15 @@ pub struct SocketRoute {
     max_frame: Option<usize>,
 }
 
+impl SocketRoute {
+    /// Whether a read-only public demo keeps this route shut. A socket that needs
+    /// a writer's role is a write, which `PublicDemoGuard` cannot see: an upgrade
+    /// is a GET. `/ws/speech` stays open, because it checks each command itself.
+    fn shut_in_a_demo(&self) -> bool {
+        self.level != AccessLevel::ReadOnly && self.path != "/ws/speech"
+    }
+}
+
 const fn signed_in(path: &'static str, origin: OriginRule, level: AccessLevel) -> SocketRoute {
     SocketRoute {
         path,
@@ -387,6 +396,13 @@ pub(crate) async fn admit(
             .unwrap_or_else(|_| HttpResponse::TooManyRequests().finish()));
     }
     check_origin(req, route.origin)?;
+    if route.shut_in_a_demo() && crate::middleware::public_demo::public_demo_read_only() {
+        warn!("PUBLIC_DEMO: refused an upgrade on {pattern} (read-only mode)");
+        return Err(HttpResponse::Forbidden().json(serde_json::json!({
+            "error": "read_only_demo",
+            "message": "This is a public read-only demo; this connection is disabled.",
+        })));
+    }
 
     let identity = match route.sign_in {
         SignIn::Challenge => None,
@@ -527,6 +543,19 @@ mod tests {
         assert_eq!(next().await.unwrap().unwrap(), "more");
         says_lost.send_replace(true);
         assert!(next().await.is_none());
+    }
+
+    #[test]
+    fn a_read_only_demo_shuts_the_sockets_that_write() {
+        let shut: Vec<_> = SOCKET_ROUTES
+            .iter()
+            .filter(|r| r.shut_in_a_demo())
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(
+            shut,
+            ["/wss/agent-events", "/ws/mcp-relay", "/ws/client-messages"]
+        );
     }
 
     fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
