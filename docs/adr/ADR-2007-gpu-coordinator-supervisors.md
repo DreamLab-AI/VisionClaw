@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -226,5 +226,9 @@ The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 `docs/GPU-wire-abi.md` drops rows for deleted kernels. Supervisors and context sharing are unchanged; the shared context no longer carries a memory manager, which nothing allocated from.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`docs/GPU-wire-abi.md` gains a paragraph on the two new `ForceExtras` fields. Supervisors, context sharing and recovery are unchanged.
 
 **The decision holds.** Checked by reading the diff.

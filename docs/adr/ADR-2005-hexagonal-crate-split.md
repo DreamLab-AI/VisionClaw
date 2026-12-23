@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -660,5 +660,9 @@ The supervisor schedules one community run after a graph load, and the clusterin
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 The GPU actors lose the unused buffer pool, APSP module and async transfer code. No crate boundary or dependency changes.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`force_compute_actor.rs` builds the pinned mask from the hold registry. No crate boundary or dependency changes.
 
 **The decision holds.** Checked by reading the diff.

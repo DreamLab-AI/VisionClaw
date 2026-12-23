@@ -174,8 +174,11 @@ struct ForceExtras {
     class_charge: u64,
     /// Repulsion already summed by `repulsion_all_pairs_kernel`; 0 = walk the grid.
     repulsion: [u64; 3],
+    /// The hold follow (ADR-2169 item 11); absent here.
+    hold_mask: u64,
+    hold_follow_share: f32,
 }
-// SAFETY: raw device addresses as `u64`; the device struct is as many pointers.
+// SAFETY: raw device addresses as `u64` then one `f32`, laid out as the device struct.
 unsafe impl DeviceCopy for ForceExtras {}
 
 /// `SemanticConfig` from `semantic_forces.cu`, in the server's field order.

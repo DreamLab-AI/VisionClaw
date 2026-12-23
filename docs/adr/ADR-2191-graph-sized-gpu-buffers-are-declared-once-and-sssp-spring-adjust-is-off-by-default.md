@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -151,3 +151,9 @@ SSSP, its validation and its default are unchanged.
 The buffer table keeps its rules. The gate script no longer copies PTX for deleted modules, and the engine has one constructor.
 
 **The decision holds.** The lifecycle tests passed under memcheck on an RTX A6000 with 0 errors, on the branch that stacks on this one.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+The follow share reads the existing `pinned_mask` buffer. No graph-sized buffer is added, and the SSSP paths are untouched.
+
+**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.

@@ -63,6 +63,18 @@ mod lifecycle_gpu_tests;
 /// units of stretch) does not move. Nothing stored changes; the multiplier is not applied
 /// outside a hold.
 pub const HOLD_SPRING_GAIN: f32 = 20.0;
+
+/// Pinned-mask value of a node somebody is holding. Any non-zero value stops the integrator; only
+/// this one makes the node's neighbours follow (an explicit pin is 1). `HOLD_MASK_HELD` in
+/// `visionclaw_unified.cu` must match.
+pub const HOLD_MASK_HELD: i32 = 2;
+
+/// Share of a held node's neighbour's spring stiffness that its link to the held node carries
+/// (ADR-2169 item 11). Without it a neighbour followed by about one over its link count, so a
+/// graph with three times the links followed the hand a third as far. 0.3 was chosen by replaying
+/// grabs on the live graph: neighbours follow 0.41 of the drag against 0.05, and with the hand
+/// still nothing shakes more than it did. The kernel fades it for neighbours with over 64 links.
+pub const HOLD_FOLLOW_SHARE: f32 = 0.3;
 mod leiden;
 mod memory;
 mod metrics;

@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -308,3 +308,9 @@ An identical write no longer keeps the engine awake. The new repulsion path comp
 No force, setting or range changes. Community cohesion now fails with an error when its kernel is missing instead of skipping the step in silence, which is what item 4 asks for.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+While a node is held, the force pass shares out its neighbours' spring stiffness differently (ADR-2169 item 11, `HOLD_FOLLOW_SHARE`). Like item 9's gain, this is a hold-only overlay outside the stored settings; with nothing held, every stored value is applied as stored. Item 11 is proposed and awaits the owner.
+
+**The decision holds** outside a hold; inside one, ADR-2169 is the exception. Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.

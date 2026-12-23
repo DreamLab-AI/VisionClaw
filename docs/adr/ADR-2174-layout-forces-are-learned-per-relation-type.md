@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -76,5 +76,9 @@ The decision, still proposed, does not depend on these changes. Checked by readi
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 The changes to the kernel files are deletions of code nothing launched, plus the source of the community centres. No per-relation force, `SimParams` field, settings key or wire frame is added.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+The hold-only follow share is not a per-relation force and adds no `SimParams` field, settings key or wire frame.
 
 **The decision holds.** Checked by reading the diff.

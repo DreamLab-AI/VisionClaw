@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -56,7 +56,9 @@ prove release. See the [reconciliation](../reference/external-review-2026-11-02.
 
 10. **Constraints are not part of the hold (owner, 2026-11-01).** The ontology constraints act at their stored strength through a hold, the 2 s settle window and warm-up, as they do at idle; none of the hold overrides (items 5 to 9) touches them. The actor uploads the constraint set when it changes and not on every step, which is what made the constraints exert no force on bypass steps. ADR-2173 records the mechanism and the evidence.
 
-12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset. (Item 11 is reserved by pull request #81.)
+11. **Amendment, proposed 2026-12-23, awaiting the owner — the hand leads.** Item 9's gain multiplies every spring alike, so a neighbour of the held node is pulled by one spring and held back by all its others, and follows by about one over its link count. Replaying grabs on the live graph (9,909 nodes, stored settings), neighbours followed 0.14 of the drag with a third of the links and 0.05 with all 117,808 linked pairs, which is the slowness reported in the headset; time since start made no difference. While a node is held, each free neighbour now gives a share of its total spring stiffness to its held link and scales its other links down to match (`HOLD_FOLLOW_SHARE`, **0.3**), so its total stiffness is unchanged. The share fades as 64 over the link count for neighbours with more than 64 links, so that a small node does not tow a hub. The pinned mask reads 2 (`HOLD_MASK_HELD`) for a held node and 1 for an explicit pin, which leads nobody. Nothing changes outside a hold, and nothing stored changes. To withdraw it, set the share to 0. Measured on the live graph: neighbours follow 0.41 of the drag; with the hand still, the fastest node averages at most 0.41 units per tick over the first second, against 0.39 before; the graph as a whole drifts more, a median 0.04 to 0.18 units per tick against 0.004 to 0.015; 30 s after release the node is back by 0.61 of the drag against 0.68. **Not established:** how it feels in the headset or browser.
+
+12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset.
 
 ## Consequences
 - A client that relied on the drag-end pin must send `nodePin`. The XR client's own pin set (`fx/fy/fz`) is a client follow-up (ADR-2172 stops recording drag releases as pins).
@@ -188,3 +190,9 @@ The measured figures above were not taken again.
 The hold overlay, the pinned mask and the settle window are untouched; the changes are deleted kernels and the source of the community centres.
 
 **The decision holds.** The 44 force-kernel tests passed on an RTX A6000 with the change.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+Merged with the combined revamp branch, so items 11 and 12 are together for the first time. Item 11 acts only inside a GPU step, and item 12 covers the time when no step runs, so they do not overlap: with physics off a held node moves and nobody follows.
+
+The server library tests passed (2,326), with the 44 force-kernel tests and the hold and pin tests on an RTX A6000. **Item 11 is still proposed.** Not established: how it feels in a headset or browser.
