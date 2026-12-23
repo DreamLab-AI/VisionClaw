@@ -153,15 +153,11 @@ declared layer. One exception stands, as an open item of ADR-2005: `vault` may u
 server crate behind its `apply` feature, which must stay optional and off by default.
 `visionclaw-domain` may use the leaf `vault-core` (ADR-2221).
 
-**Actor extraction is unfinished**: `src/actors/*.rs` holds **25** actor
-source files while `crates/visionclaw-actors/src` holds **10** counted
-recursively (3 at the top level — `lib.rs`, `supervisor.rs`, `voice_commands.rs` —
-plus 7 under `messages/`). The live supervisor
-tree still runs from `src/actors/`, not the crate (64 `.rs` files recursively, counted 2026-11-06). The count
-was 25, fell to 23 when `ADR-2045` deleted the two dead supervision files, and is 25 again
-(new files include `position_stream.rs`, ADR-2141, and `agent_demo_director.rs`, ADR-2142, both
-in the root), so the extraction gap has widened, not narrowed. The crate still carries its own copy
-of `supervisor.rs`, which the root crate no longer has, and `voice_commands.rs` exists in
+**Actor extraction is unfinished**: `src/actors/*.rs` holds **24** actor
+source files while `crates/visionclaw-actors/src` holds **9** counted
+recursively (2 at the top level — `lib.rs`, `voice_commands.rs` —
+plus 7 under `messages/`), counted 2026-12-23. The live supervisor
+tree runs from `src/actors/`, not the crate. `voice_commands.rs` exists in
 both trees. `protected_settings_actor.rs`, formerly in both, was deleted from both on
 2026-11-06 (dead: started, never addressed).
 
@@ -171,15 +167,15 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:422`, `impl Actor` at `:1281`), started
-at `src/app_state.rs:807-809` over the Oxigraph-backed repository. It self-wires
-its children in `initialize_actors` and owns the position-broadcast path:
+(`src/actors/graph_service_supervisor.rs:265`, `impl Actor` at `:650`), started
+at `src/app_state.rs:864` over the Oxigraph-backed repository. It starts
+its children in `start_children` and owns the position-broadcast path:
 `GraphStateActor` (`graph_state_actor.rs:834`) →
 `PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1084`) →
 `ClientCoordinatorActor` (`client_coordinator_actor.rs:1151`) for WebSocket push
 (`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
-`AppState`: `MetadataActor` (`:802`), `AgentBeamActor` (`:719`, fans 0x23 agent
+`AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
 frames), plus `OntologyActor`, `MetadataActor`,
 `OptimizedSettingsActor`, `WorkspaceActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,

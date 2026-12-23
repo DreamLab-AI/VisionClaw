@@ -11,7 +11,6 @@
 //! - `types`      — ontology MCP tool surface types
 //! - `services`   — json-ld ingest pipeline, json-ld validator, OWL validator
 //!   service, ontology content analyser, ontology parser
-//! - `utils`      — local copy of time utilities (chrono wrappers)
 //!
 //! ## What stays in webxr (needs actors / GPU / config)
 //! - `services::ontology_query_service`     — needs WhelkInferenceEngine (adapters) + schema_service
@@ -21,5 +20,4 @@
 pub mod open_world;
 pub mod services;
 pub mod types;
-pub mod utils;
 pub mod validation;

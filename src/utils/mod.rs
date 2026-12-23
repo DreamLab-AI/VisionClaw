@@ -14,7 +14,7 @@ pub mod handler_commons;
 pub mod response_macros;
 // pub mod hybrid_fault_tolerance;
 // pub mod hybrid_performance_optimizer;
-pub mod json;
+pub use visionclaw_domain::utils::json;
 // REMOVED: pub mod logging; - Superseded by advanced_logging, archived to archive/legacy_code_2025_11_03/
 // Re-export advanced_logging as 'logging' for backwards compatibility
 pub mod logging {
@@ -35,7 +35,7 @@ pub mod socket_flow_constants;
 pub mod socket_flow_messages;
 pub mod sole_process;
 pub mod standard_websocket_messages;
-pub mod time;
+pub use visionclaw_domain::utils::time;
 pub mod unified_gpu_compute;
 pub mod validation;
 pub mod websocket_heartbeat;

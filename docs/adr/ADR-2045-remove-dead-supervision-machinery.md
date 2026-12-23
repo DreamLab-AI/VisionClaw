@@ -273,3 +273,6 @@ address, and a new client coordinator would have had no clients.
 
 Automatic restart, if wanted, needs a design that republishes addresses, as `PhysicsSupervisor` does for
 `ForceComputeActor`. Tests: `graph_service_supervisor::child_health_tests`.
+
+The last copy of the generic `SupervisorActor`, in `crates/visionclaw-actors/src/supervisor.rs`, is deleted too. Only its
+own tests and one drain test in `tests/orchestration_improvements_test.rs` used it.
