@@ -978,6 +978,10 @@ impl ClientCoordinatorActor {
 
     /// Read the current graph and hand it, or why it could not be read, to `then`. A read that
     /// spans a graph change is repeated, so `then` never sees a graph older than the last change.
+    ///
+    /// The supervisor answers with an empty graph, not an error, while its graph actor is missing
+    /// or does not reply. An empty graph is therefore taken as real only if the classification
+    /// lists no nodes either; otherwise it is a failed read, to be retried.
     fn with_graph<F>(&mut self, ctx: &mut Context<Self>, then: F)
     where
         F: FnOnce(&mut Self, Result<Arc<GraphData>, String>, &mut Context<Self>) + 'static,
@@ -996,12 +1000,19 @@ impl ClientCoordinatorActor {
                 }
             }
             .into_actor(self)
-            .map(move |graph, act, ctx| {
-                if act.graph_generation == generation {
-                    then(act, graph, ctx);
-                } else {
+            .map(move |graph: Result<Arc<GraphData>, String>, act, ctx| {
+                if act.graph_generation != generation {
                     act.with_graph(ctx, then);
+                    return;
                 }
+                let graph = graph.and_then(|g| {
+                    if g.nodes.is_empty() && !act.node_classes.is_empty() {
+                        Err("graph service gave no graph".to_string())
+                    } else {
+                        Ok(g)
+                    }
+                });
+                then(act, graph, ctx);
             }),
         );
     }
@@ -1030,6 +1041,13 @@ impl ClientCoordinatorActor {
             }
             Err(e) => {
                 warn!("Node set for client {} not computed: {}", client_id, e);
+                // Any set it has was computed for its previous identity. `None` is what the retry
+                // looks for.
+                if let Ok(mut manager) = act.client_manager.write() {
+                    if let Some(client) = manager.get_client_mut(client_id) {
+                        client.filter.filtered_node_ids = None;
+                    }
+                }
                 act.retry_refresh_later(ctx);
             }
         });
@@ -3031,13 +3049,16 @@ mod tests {
             positions: (0..=4).map(node).collect(),
         });
         actix::clock::sleep(Duration::from_millis(20)).await;
-        *graph.lock().unwrap() = Err("store busy".into());
-        let (_, frames) = register(&coordinator).await;
-        actix::clock::sleep(Duration::from_millis(100)).await;
-        assert!(frames.lock().unwrap().is_empty());
-        *graph.lock().unwrap() = Ok(pages(0..=4, &[]));
-        actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(100)).await;
-        assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+        // The supervisor hides an absent graph actor behind an empty graph.
+        for failure in [Err("store busy".into()), Ok(Arc::new(GraphData::default()))] {
+            *graph.lock().unwrap() = failure;
+            let (_, frames) = register(&coordinator).await;
+            actix::clock::sleep(Duration::from_millis(100)).await;
+            assert!(frames.lock().unwrap().is_empty());
+            *graph.lock().unwrap() = Ok(pages(0..=4, &[]));
+            actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(300)).await;
+            assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+        }
     }
 
     /// The set follows the identity: an owner who signs in on an open socket is streamed their own
@@ -3050,7 +3071,8 @@ mod tests {
         graph.nodes[2]
             .metadata
             .insert("owner_pubkey".into(), "owner-key".into());
-        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
+        let graph = Arc::new(graph);
+        let (coordinator, shared) = coordinator_over(graph.clone(), Duration::ZERO);
         coordinator.do_send(UpdateNodeTypeArrays {
             arrays: crate::actors::messages::NodeTypeArrays {
                 private_nodes: vec![NodeVisibility::private_owned_by(2, "owner-key")],
@@ -3068,6 +3090,8 @@ mod tests {
         let (client_id, frames) = register(&coordinator).await;
         actix::clock::sleep(Duration::from_millis(100)).await;
         assert_eq!(all_ids(&frames), [0, 1, 3, 4].into());
+        // The graph cannot be read at that moment: the retry must cover this too.
+        *shared.lock().unwrap() = Err("store busy".into());
         coordinator
             .send(AuthenticateClient {
                 client_id,
@@ -3079,7 +3103,9 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        actix::clock::sleep(Duration::from_millis(400)).await;
+        actix::clock::sleep(Duration::from_millis(50)).await;
+        *shared.lock().unwrap() = Ok(graph);
+        actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(600)).await;
         assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
     }
 

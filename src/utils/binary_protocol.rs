@@ -402,6 +402,11 @@ impl NodeClassFlags {
         Self(map)
     }
 
+    /// Whether the classification lists no node at all.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Whether the classification lists this node.
     pub fn contains(&self, node_id: u32) -> bool {
         self.0.contains_key(&node_id)
