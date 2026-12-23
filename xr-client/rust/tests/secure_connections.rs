@@ -381,6 +381,16 @@ fn an_expired_certificate_is_refused_even_when_confirmed() {
     trust.pin(&at, &id.fingerprint(), &id.pem()).unwrap();
     assert_eq!(refused(&d, &server, "localhost").kind, ProblemKind::Expired);
 
+    // By a day is out of date too.
+    let mut lately = params(&["localhost"]);
+    let yesterday = std::time::SystemTime::now() - Duration::from_secs(86_400);
+    lately.not_after = yesterday.into();
+    let id = self_signed(lately);
+    let server = serve(&id);
+    let at = format!("localhost:{}", server.at.port());
+    trust.pin(&at, &id.fingerprint(), &id.pem()).unwrap();
+    assert_eq!(refused(&d, &server, "localhost").kind, ProblemKind::Expired);
+
     let server = serve(&issued(&ca, old()));
     assert_eq!(refused(&d, &server, "localhost").kind, ProblemKind::Expired);
 }

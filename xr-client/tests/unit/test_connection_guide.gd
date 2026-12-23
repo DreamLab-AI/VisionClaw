@@ -709,3 +709,36 @@ func test_arming_one_button_does_not_arm_another() -> void:
 	await _settle(0.45)
 	assert_false(_panel()._twice(_button("Close"), "Press again"), "a first press of its own")
 	assert_not_null(_button("Connect"), "and the other is no longer armed")
+
+
+func test_only_a_refusal_of_the_key_asks_for_approval() -> void:
+	await _start("ws://127.0.0.1:9")
+	_panel().dismiss()
+	var guide: Node = _scene._guide
+	var no := {"kind": "http", "status": 403, "authority": "h:1", "detail": "Insufficient permissions for this operation"}
+	guide._on_failed(&"codescape", {"kind": "unreachable", "authority": "h:1"})
+	_scene._nostr_secret_present = false
+	guide.retry()
+	guide._on_failed(&"visionclaw", no)
+	assert_eq(_panel().screen, "problem", "with no key there is nothing to approve")
+	_scene._nostr_secret_present = true
+	guide.retry()
+	guide._on_failed(&"visionclaw", no.merged({"detail": "Origin not allowed"}, true))
+	assert_eq(_panel().screen, "problem", "an address the server does not allow is another matter")
+	guide.retry()
+	guide._on_failed(&"codescape", {"kind": "unreachable", "authority": "h:1"})
+	assert_eq(_panel().screen, "busy", "the optional source says nothing")
+	guide._on_failed(&"visionclaw", no)
+	assert_eq(_panel().screen, "approval")
+
+
+func test_an_encrypted_address_takes_one_press_and_a_lost_public_certificate_is_said() -> void:
+	await _start("ws://127.0.0.1:9")
+	var chosen: Array[String] = []
+	_panel().address_chosen.disconnect(_scene._guide._on_address_chosen)
+	_panel().address_chosen.connect(func(b: String) -> void: chosen.append(b))
+	_panel().show_address("https://server.local:3001", [] as Array[String])
+	_press("Connect")
+	assert_eq(chosen, ["wss://server.local:3001"] as Array[String])
+	_panel().show_changed({"kind": "public_lost", "authority": "h:1", "certificate": CERT})
+	assert_string_contains(_panel()._body.text, "public authority vouched for")
