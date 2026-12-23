@@ -1,9 +1,3 @@
-
-import { createLogger } from '../../utils/loggerConfig';
-import type { BroadcastAckData } from './frameTypes';
-
-const logger = createLogger('BinaryWebSocketProtocol');
-
 // ACK payload: 8 bytes sequenceId + 4 bytes nodesReceived + 8 bytes timestamp = 20 bytes
 export const BROADCAST_ACK_PAYLOAD_SIZE = 20;
 
@@ -13,7 +7,7 @@ export const BROADCAST_ACK_PAYLOAD_SIZE = 20;
  *
  * @param sequenceId - Server broadcast sequence number (from position update header)
  * @param nodesReceived - Number of nodes successfully processed
- * @returns Binary payload (caller wraps with createMessage)
+ * @returns Binary payload (the caller puts the 0x34 tag before it)
  */
 export function encodeBroadcastAckPayload(
   sequenceId: number,
@@ -39,31 +33,4 @@ export function encodeBroadcastAckPayload(
   view.setUint32(16, tsHighBits, true);
 
   return payload;
-}
-
-/**
- * Decode a broadcast acknowledgement payload.
- */
-export function decodeBroadcastAck(payload: ArrayBuffer): BroadcastAckData | null {
-  if (payload.byteLength < BROADCAST_ACK_PAYLOAD_SIZE) {
-    logger.error('Broadcast ACK payload too small');
-    return null;
-  }
-
-  const view = new DataView(payload);
-
-  // Read sequenceId (8 bytes, little-endian)
-  const lowBits = view.getUint32(0, true);
-  const highBits = view.getUint32(4, true);
-  const sequenceId = lowBits + highBits * 0x100000000;
-
-  // Read nodesReceived (4 bytes)
-  const nodesReceived = view.getUint32(8, true);
-
-  // Read timestamp (8 bytes)
-  const tsLowBits = view.getUint32(12, true);
-  const tsHighBits = view.getUint32(16, true);
-  const timestamp = tsLowBits + tsHighBits * 0x100000000;
-
-  return { sequenceId, nodesReceived, timestamp };
 }

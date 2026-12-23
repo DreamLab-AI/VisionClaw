@@ -39,9 +39,6 @@ vi.mock('../graphWorkerProxy', () => ({
     onPositionUpdate: vi.fn(() => vi.fn()),
   },
 }));
-vi.mock('../../../../services/BinaryWebSocketProtocol', () => ({
-  binaryProtocol: { setUserInteracting: vi.fn() },
-}));
 vi.mock('../../../../store/workerErrorStore', () => ({
   useWorkerErrorStore: {
     getState: () => ({ setWorkerError: vi.fn(), resetTransientErrors: vi.fn(), recordTransientError: vi.fn() }),

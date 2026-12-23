@@ -1,5 +1,5 @@
 // @ts-ignore - vitest types may not be available in all environments
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 /**
  * Integration: the real WS text handler and the real GraphDataManager.
@@ -40,6 +40,7 @@ vi.mock('../../../features/graph/managers/dataManager/restClient', () => ({
 vi.mock('../connectionManager', () => ({ emit: vi.fn(), notifyMessageHandlers: vi.fn() }));
 
 import { graphDataManager } from '../../../features/graph/managers/graphDataManager';
+import { useGraphLoadStatus } from '../../../features/graph/managers/graphLoadStatus';
 import { handleTextMessage } from '../textMessageHandler';
 import { expectFilterResponse, clearFilterResponseExpectation } from '../filterSync';
 
@@ -94,5 +95,32 @@ describe('startup topology race (real handler + real manager)', () => {
     await settle();
     expect(topologies).toEqual([94, 40]);
     expect(graphDataManager.nodeIdMap.size).toBe(40);
+  });
+});
+
+describe('server load messages (real handler + real manager)', () => {
+  const phase = () => useGraphLoadStatus.getState().status.phase;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await graphDataManager.setGraphData({ nodes: [], edges: [] });
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it('tells "still loading" from "failed", and a pushed graph clears both', async () => {
+    dispatch({ type: 'graph_loading' });
+    expect(phase()).toBe('server-loading');
+    dispatch({ type: 'graph_load_failed' });
+    expect(phase()).toBe('failed');
+    dispatch(wsLoad(3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(phase()).toBe('ready');
+  });
+
+  it('a refresh the server cannot answer ends in a failure, not in loading for ever', () => {
+    dispatch({ type: 'filter_update_error', data: { error: 'graph unavailable' } });
+    expect(phase()).toBe('failed');
   });
 });

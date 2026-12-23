@@ -10,6 +10,7 @@ const logger = createLogger('GraphCanvas');
 
 // GraphManager for rendering the actual graph
 import GraphManager from './GraphManager';
+import { KeepView } from './KeepView';
 // Render-loop diagnostics — DEV-only, lazily loaded so the module (and its
 // __perf window side effects) is tree-shaken out of production builds.
 // Arm via __perf.on() / ?perf=1 on the Vite dev server.
@@ -309,6 +310,9 @@ const GraphCanvas: React.FC = () => {
                 {/* Keep the camera projection square to the canvas — critical on
                     the WebGPU path where R3F leaves camera.aspect at 0. */}
                 <CameraAspectSync />
+
+                {/* Camera kept across a rebuild after a lost graphics device. */}
+                <KeepView />
 
                 {/* Re-attach R3F pointer events if the async-renderer +
                     StrictMode mount left them disconnected (see component). */}

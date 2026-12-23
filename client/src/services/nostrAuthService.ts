@@ -385,6 +385,11 @@ class NostrAuthService {
     return this.sessionKey !== null && this.sessionKey.expiresAt - this.sessionKey.marginMs > Date.now();
   }
 
+  /** Whether the next signed request may open the extension's prompt: it signs, and no session key is live. */
+  public mayPromptToSign(): boolean {
+    return !this.localPrivateKey && this.hasNip07Provider() && !this.hasSessionKey();
+  }
+
   /**
    * Bind a session key if none is live. Concurrent callers share one bind.
    * Resolves `true` when a live key is held afterwards.

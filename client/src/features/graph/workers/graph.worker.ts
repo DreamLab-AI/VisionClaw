@@ -1,10 +1,11 @@
 import { expose, transfer } from 'comlink';
-import { BinaryNodeData, parseBinaryFrameData, createBinaryNodeData, Vec3 } from '../../../types/binaryProtocol';
+import { openPositionFrame, type Vec3 } from '../../../types/binaryProtocol';
 import { workerLogger } from './lib/logger';
 import { findFreeMappedId } from './lib/id-mapping';
 import { isZlibCompressed, decompressZlib } from './lib/compression';
 import { tickTween } from './lib/tween';
-import { processFrameUpdates, warnUnknownNodes, WORKER_ANALYTICS_STRIDE } from './lib/binary-processor';
+import { processFrameUpdates, warnUnknownNodes } from './lib/binary-processor';
+import { HeldPositions } from './lib/held-positions';
 import { reallocateAfterRemoval, syncToSharedBuffer, initPositionBuffers } from './lib/buffer-manager';
 import { settingsIdempotencyKey } from './lib/settingsKey';
 import {
@@ -13,6 +14,14 @@ import {
 
 // Re-export types consumed by the main thread via GraphWorkerType
 export type { Node, Edge, GraphData, ForcePhysicsSettings, NodeMetadata } from './lib/types';
+
+/** What applying one position frame came to. */
+export interface FrameResult {
+  /** Records that named a node missing from the topology. */
+  unknown: number;
+  /** Comlink mode only: all current positions, transferred. In SAB mode the renderer reads the SAB. */
+  positions?: ArrayBuffer;
+}
 
 class GraphWorker {
   private graphData: GraphData = { nodes: [], edges: [] };
@@ -51,7 +60,6 @@ class GraphWorker {
   private positionView: Float32Array | null = null;
 
   private frameCount: number = 0;
-  private binaryUpdateCount: number = 0;
   private lastBinaryUpdate: number = 0;
 
   // Self-driven interpolation loop. Server frames arrive at broadcast cadence
@@ -77,28 +85,8 @@ class GraphWorker {
   private edgeSourceMap: Map<string, string[]> = new Map();
   private edgeTargetMap: Map<string, string[]> = new Map();
 
-  // Pre-allocated buffer for binary position output (reused every processBinaryData call)
-  private binaryOutputBuffer: Float32Array | null = null;
-  private binaryOutputBufferSize: number = 0;
-
-  // Per-node analytics from binary protocol V3 (ADR-031 D2): server is the sole
-  // source of truth — no client-side recompute. Indexed by nodeIndex (same order
-  // as graphData.nodes), stride WORKER_ANALYTICS_STRIDE (5):
-  // [clusterId, anomalyScore, communityId, centrality, ssspDistance].
-  // Updated every processBinaryData call from decoded server frames only.
-  private analyticsBuffer: Float32Array | null = null;
-
-  // FIX 4: JSON/binary race guard — binary frames arriving before setGraphData()
-  // are queued here and replayed once graph data is loaded.
-  private graphDataLoaded: boolean = false;
-  private pendingBinaryFrames: ArrayBuffer[] = [];
-
-  // FIX 2: Track unknown node IDs from binary stream. If binary positions arrive
-  // for nodes not in reverseNodeIdMap, it means the server added nodes (via graph
-  // mutation) that the client doesn't know about.
-  private unknownNodeIds: Set<number> = new Set();
+  private heldPositions = new HeldPositions();
   private lastUnknownNodeAlert: number = 0;
-
 
   async initialize(): Promise<void> {
     workerLogger.info('Initialize method called');
@@ -165,10 +153,7 @@ class GraphWorker {
     this.targetPositions  = newTargetPositions;
     this.velocities       = newVelocities;
 
-    // Allocate per-node analytics buffer (stride 5; ADR-031 D2). Server frames
-    // are the sole writer — no client-side recompute (ADR-031 D6/D8). Values
-    // stay zeroed until the first V3/V5 analytics frame arrives.
-    this.analyticsBuffer = new Float32Array(nodeCount * WORKER_ANALYTICS_STRIDE);
+    this.applyHeldPositions();
 
     // Write preserved positions back into graphData
     for (let i = 0; i < nodeCount; i++) {
@@ -183,17 +168,17 @@ class GraphWorker {
     workerLogger.info(`Initialized ${this.graphType} graph with ${nodeCount} nodes, ${data.edges.length} edges (${preservedCount} positions preserved, server-authoritative physics)`);
 
     this.syncToSharedBuffer();
+  }
 
-    // FIX 4: Mark graph data as loaded and replay any queued binary frames.
-    this.graphDataLoaded = true;
-    if (this.pendingBinaryFrames.length > 0) {
-      workerLogger.info(`Replaying ${this.pendingBinaryFrames.length} queued binary frames`);
-      const queued = this.pendingBinaryFrames;
-      this.pendingBinaryFrames = [];
-      for (const frame of queued) {
-        await this.processBinaryData(frame);
-      }
-    }
+  /** Nodes the stream placed before the topology named them start at that position. */
+  private applyHeldPositions(): void {
+    if (this.heldPositions.size === 0) return;
+    this.nodeIdCache.forEach((nodeId, index) => {
+      const held = this.heldPositions.take(this.nodeIdMap.get(nodeId)!);
+      if (!held) return;
+      this.currentPositions!.set(held, index * 3);
+      this.targetPositions!.set(held, index * 3);
+    });
   }
 
   async setupSharedPositions(buffer: SharedArrayBuffer): Promise<void> {
@@ -207,22 +192,16 @@ class GraphWorker {
   /**
    * D7 binary entry point — ADR-03 Phase 4.
    *
-   * SAB mode (positionView set): returns `undefined`; the renderer reads the SAB view directly.
-   * Comlink mode: returns a fresh transferred ArrayBuffer with the FULL stride-3,
-   *   node-index-ordered currentPositions — the same layout the renderer reads from the
-   *   SAB (positions[nodeIndex*3 + {0,1,2}]). Returning the stride-4 [nodeId,x,y,z] update
-   *   array here would make the renderer read node-ID fields as coordinates.
+   * Comlink mode returns the FULL stride-3, node-index-ordered currentPositions: the layout the
+   * renderer otherwise reads from the SAB (positions[nodeIndex*3 + {0,1,2}]).
    */
-  async processBinaryFrame(data: ArrayBuffer): Promise<ArrayBuffer | void> {
-    await this.processBinaryData(data);
-    if (this.positionView) {
-      return;
-    }
+  async processBinaryFrame(data: ArrayBuffer): Promise<FrameResult> {
+    const unknown = await this.applyFrame(data);
     const src = this.currentPositions;
-    if (!src) return;
-    const out = new ArrayBuffer(src.byteLength);
-    new Float32Array(out).set(src);
-    return transfer(out, [out]) as unknown as ArrayBuffer;
+    if (this.positionView || !src) return { unknown };
+    const positions = new ArrayBuffer(src.byteLength);
+    new Float32Array(positions).set(src);
+    return transfer({ unknown, positions }, [positions]);
   }
 
   private truncationWarned = false;
@@ -270,50 +249,27 @@ class GraphWorker {
     }
   }
 
-  async processBinaryData(data: ArrayBuffer): Promise<Float32Array> {
-    // FIX 4: queue binary frames that arrive before setGraphData()
-    if (!this.graphDataLoaded) {
-      this.pendingBinaryFrames.push(data.slice(0));
-      workerLogger.info(`Binary frame queued (graphData not yet loaded), queue size: ${this.pendingBinaryFrames.length}`);
-      return new Float32Array(0);
-    }
-
-    this.binaryUpdateCount = (this.binaryUpdateCount || 0) + 1;
+  /** Returns how many records named a node missing from the topology. */
+  private async applyFrame(data: ArrayBuffer): Promise<number> {
     this.lastBinaryUpdate = Date.now();
 
     if (isZlibCompressed(data)) {
       data = await decompressZlib(data);
     }
+    const frame = openPositionFrame(data);
+    if (!frame) return 0;
 
-    const frame = parseBinaryFrameData(data);
-    const nodeUpdates = frame.nodes;
-
-    // Reuse binary output buffer, only reallocate if size changed
-    const requiredBinarySize = nodeUpdates.length * 4;
-    if (!this.binaryOutputBuffer || this.binaryOutputBufferSize !== requiredBinarySize) {
-      this.binaryOutputBuffer = new Float32Array(requiredBinarySize);
-      this.binaryOutputBufferSize = requiredBinarySize;
-    }
-    const positionArray = this.binaryOutputBuffer;
-
-    // Delegate per-node update loop to binary-processor (zero allocation, typed-array only)
-    const unknownCount = processFrameUpdates(
-      {
-        nodeUpdates,
-        targetPositions: this.targetPositions!,
-        analyticsBuffer: this.analyticsBuffer,
-        positionArray,
-        reverseNodeIdMap: this.reverseNodeIdMap,
-        nodeIndexMap: this.nodeIndexMap,
-        pinnedNodeIds: this.pinnedNodeIds,
-      },
-      this.unknownNodeIds,
-    );
-
-    // FIX 2: throttled warning for unknown node IDs
-    this.lastUnknownNodeAlert = warnUnknownNodes(
-      unknownCount, this.unknownNodeIds.size, this.lastUnknownNodeAlert,
-    );
+    // Before the first topology every node is unknown, so its position is held.
+    const unknown = processFrameUpdates({
+      records: frame,
+      targetPositions: this.targetPositions ?? new Float32Array(0),
+      reverseNodeIdMap: this.reverseNodeIdMap,
+      nodeIndexMap: this.nodeIndexMap,
+      pinnedNodeIds: this.pinnedNodeIds,
+      heldPositions: this.heldPositions,
+    });
+    this.lastUnknownNodeAlert = warnUnknownNodes(unknown, this.lastUnknownNodeAlert);
+    if (!this.targetPositions) return unknown;
 
     // Server is authoritative: incoming frames land in targetPositions only, and
     // the self-driven tween loop interpolates currentPositions toward them at
@@ -330,7 +286,7 @@ class GraphWorker {
       this.ensureTweenLoop();
     }
 
-    return positionArray;
+    return unknown;
   }
 
   /**
@@ -370,19 +326,6 @@ class GraphWorker {
         this.tweenTimer = null;
       }
     }, 16);
-  }
-
-  /**
-   * FIX 2: Returns true if the binary stream has received positions for node IDs
-   * not in the current graph data. Clears the unknown set after reading.
-   */
-  async hasUnknownNodes(): Promise<boolean> {
-    const has = this.unknownNodeIds.size > 0;
-    if (has) {
-      workerLogger.info(`Clearing ${this.unknownNodeIds.size} unknown node IDs after check`);
-      this.unknownNodeIds.clear();
-    }
-    return has;
   }
 
   async getGraphData(): Promise<GraphData> {
@@ -450,10 +393,6 @@ class GraphWorker {
     this.velocities       = bufs.velocities;
   }
 
-  async createBinaryData(nodes: BinaryNodeData[]): Promise<ArrayBuffer> {
-    return createBinaryNodeData(nodes);
-  }
-
   private ensureNodeHasValidPosition(node: Node): Node {
     if (!node.position) return { ...node, position: { x: 0, y: 0, z: 0 } };
     return {
@@ -487,17 +426,6 @@ class GraphWorker {
     if (settings.snapThreshold !== undefined) this.tweenSettings.snapThreshold = Math.max(0.01, settings.snapThreshold);
     if (settings.maxDivergence !== undefined) this.tweenSettings.maxDivergence = Math.max(1, settings.maxDivergence);
     workerLogger.info(`Tweening settings updated: responseMs=${this.tweenSettings.responseMs}, snap=${this.tweenSettings.snapThreshold}`);
-  }
-
-  recomputeAnalytics(): void {
-    // ADR-031 D6/D8: the client-side Louvain/analytics shadow is removed. The
-    // server is the sole source of truth; analytics arrive on V3/V5 frames and
-    // are written by processFrameUpdates. This RPC is retained as a no-op so the
-    // worker proxy contract is unchanged, but it never fabricates client data.
-  }
-
-  async getAnalyticsBuffer(): Promise<Float32Array> {
-    return this.analyticsBuffer ?? new Float32Array(0);
   }
 
   async reheatSimulation(alpha: number = 1.0): Promise<void> {
