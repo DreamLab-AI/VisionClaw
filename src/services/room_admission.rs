@@ -344,6 +344,27 @@ mod tests {
         );
     }
 
+    /// A role that cannot be read is not a role: nobody enters on it, and the caller is told
+    /// that it is unknown, so that a member inside is not put out for one failed look.
+    #[tokio::test]
+    async fn a_role_store_that_errors_admits_nobody() {
+        let conn = Arc::new(tokio_rusqlite::Connection::open_in_memory().await.unwrap());
+        let roles = Arc::new(RoleStore::new(conn.clone()).await.unwrap());
+        let viewer = did(1);
+        roles
+            .set(viewer.pubkey_hex(), UserRole::Viewer, None)
+            .await
+            .unwrap();
+        let s = PresenceRoomSettings::from_values(None, None, None);
+        let admission = ConfiguredRoomAdmission::new(s, Some(roles));
+        let room = RoomId::parse(OTHER).unwrap();
+        assert_eq!(admission.admit(&room, &viewer).await, Ok(()));
+        conn.call(|c| c.execute("DROP TABLE user_roles", []))
+            .await
+            .unwrap();
+        assert_eq!(admission.admit(&room, &viewer).await, Err(unknown(&room)));
+    }
+
     #[tokio::test]
     async fn only_a_plain_yes_opens_the_rooms_and_never_a_private_one() {
         for (text, open) in [
