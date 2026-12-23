@@ -1240,15 +1240,10 @@ impl Handler<WriteClusterAnalytics> for ClusteringActor {
     type Result = ();
 
     /// Persist a finished clustering run's per-node `cluster_id` through the single
-    /// writer (ADR-031 D3). The spawn task in `clustering_handlers::run_clustering`
-    /// routes its final `Vec<Cluster>` here so node_analytics is populated whether
-    /// the GPU kernels or the CPU label-propagation fallback produced the result.
-    ///
-    /// `Cluster.nodes` already carry graph node ids (the kernels translate GPU
-    /// buffer indices before building clusters, and the CPU fallback emits compact
-    /// node ids), so no GPU-index translation is needed — only the shared
-    /// masked-key / 1-based / stale-reset write applied by
-    /// `write_cluster_id_from_assignments`.
+    /// writer (ADR-031 D3). `clustering::run_task` sends a finished K-means or DBSCAN
+    /// result here. `Cluster.nodes` already carry graph node ids, so only the shared
+    /// masked-key / 1-based / stale-reset write of `write_cluster_id_from_assignments`
+    /// is left to apply.
     fn handle(&mut self, msg: WriteClusterAnalytics, _ctx: &mut Self::Context) {
         let Some(ref analytics_map) = self.node_analytics else {
             warn!(
@@ -1320,10 +1315,13 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
             node_analytics: self.node_analytics.clone(),
         };
 
-        let method = msg.method.clone();
+        // The same mapping the route reports, so the reply cannot name a method that did not run.
+        let method =
+            crate::handlers::api_handler::analytics::clustering::effective_method(&msg.method);
         Box::pin(async move {
-            match method.to_lowercase().as_str() {
-                "dbscan" => {
+            match method {
+                None => Err(format!("Unsupported clustering method: {}", msg.method)),
+                Some("dbscan") => {
                     let dbscan_params = DBSCANParams {
                         epsilon: msg.params.eps.unwrap_or(0.5),
                         min_points: msg.params.min_samples.unwrap_or(5),
@@ -1331,12 +1329,12 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                     let result = actor_clone.perform_dbscan_clustering(dbscan_params).await?;
                     Ok(result.clusters)
                 }
-                "louvain" | "leiden" | "communities" => {
+                Some(community @ ("louvain" | "leiden")) => {
                     // "communities" (and "leiden") select the refined Leiden detector —
                     // the same partition that drives the Community Cohesion force, so
                     // analytics coloring matches cohesion grouping. "louvain" keeps the
                     // un-refined variant for comparison.
-                    let algorithm = if method.eq_ignore_ascii_case("louvain") {
+                    let algorithm = if community == "louvain" {
                         CommunityDetectionAlgorithm::Louvain
                     } else {
                         CommunityDetectionAlgorithm::Leiden
@@ -1373,13 +1371,12 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                         })
                         .collect())
                 }
-                _ => {
-                    // Default: K-means
+                Some(_) => {
                     let params = KMeansParams {
                         num_clusters: msg.params.num_clusters.unwrap_or(8) as usize,
                         max_iterations: msg.params.max_iterations,
                         tolerance: msg.params.convergence_threshold,
-                        seed: None,
+                        seed: msg.params.seed.map(|s| s as u32),
                     };
                     let result = actor_clone.perform_kmeans_clustering(params).await?;
                     Ok(result.clusters)

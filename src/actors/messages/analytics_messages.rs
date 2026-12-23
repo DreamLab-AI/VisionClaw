@@ -122,16 +122,10 @@ pub struct PerformGPUClustering {
     pub task_id: String,
 }
 
-/// Persist a finished clustering run's per-node assignments into the shared
-/// `node_analytics` store through the single writer (ADR-031 D3): ClusteringActor.
-///
-/// The spawn task in `clustering_handlers::run_clustering` obtains a final
-/// `Vec<Cluster>` (whose `nodes` carry graph node ids) regardless of whether the
-/// GPU kernels or the CPU label-propagation fallback produced it, then routes the
-/// assignment back through this message so `node_analytics.cluster_id` is written
-/// by the same masked-key / 1-based / stale-reset writer the GPU path uses. No
-/// second writer is introduced — ClusteringActor delegates to the shared
-/// `write_cluster_id_from_assignments` method.
+/// Persist a finished K-means or DBSCAN run's assignment into the shared `node_analytics` store
+/// through its single writer (ADR-031 D3), ClusteringActor. `clusters` is largest first and
+/// `nodes` carry graph node ids; a cluster's position + 1 is its `cluster_id`. Community runs
+/// never send this: they own `community_id`.
 #[derive(Message, Clone)]
 #[rtype(result = "()")]
 pub struct WriteClusterAnalytics {
