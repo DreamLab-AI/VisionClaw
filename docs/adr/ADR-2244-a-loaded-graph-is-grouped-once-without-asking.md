@@ -2,7 +2,7 @@
 id: ADR-2244
 title: A loaded graph is grouped into communities once, without anyone asking
 date: 2026-12-23
-decision_status: proposed
+decision_status: accepted
 implementation_status: complete
 activation_status: inactive
 supersedes: []
@@ -58,3 +58,7 @@ said whether that was ever fixed.
   `grouping_a_loaded_graph_is_retried_a_few_times_but_not_when_it_found_no_groups`,
   `an_automatic_run_repeats_the_last_chosen_community_run`.
 - The scheduling between the actors was read, not tested.
+
+## Accepted 2026-12-23
+
+The owner accepted this decision. It has not yet run on a live server.
