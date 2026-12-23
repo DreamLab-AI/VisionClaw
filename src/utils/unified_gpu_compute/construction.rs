@@ -1,7 +1,7 @@
 //! Construction and initialization of the `UnifiedGPUCompute` struct.
 
 use super::buffers::{Extent, GraphSizedBuffers};
-use super::types::{curandState, Aabb, GPUPerformanceMetrics};
+use super::types::{curandState, Aabb, ForceExtras, GPUPerformanceMetrics};
 use crate::models::constraints::ConstraintData;
 pub use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
@@ -94,6 +94,8 @@ pub struct UnifiedGPUCompute {
     pub(crate) hold_overlay: super::hold_overlay::HoldOverlay,
     /// Device address last written to the kernels' `g_edge_rest_snapshot` (0 = overlay off).
     pub(crate) edge_rest_bound: std::sync::atomic::AtomicU64,
+    /// The optional force inputs last written to the kernels' `g_force_extras`.
+    pub(crate) force_extras_bound: ForceExtras,
     /// Multiplier on `spring_k` and `max_force` while the spring term runs (a hold only).
     pub(crate) hold_spring_gain: f32,
 
@@ -501,6 +503,7 @@ impl UnifiedGPUCompute {
             edge_rest_snapshot,
             hold_overlay: Default::default(),
             edge_rest_bound: std::sync::atomic::AtomicU64::new(0),
+            force_extras_bound: ForceExtras::default(),
             hold_spring_gain: super::HOLD_SPRING_GAIN,
             force_x,
             force_y,

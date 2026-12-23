@@ -98,7 +98,7 @@ duplicates kept.
 | `plane_bias`, `layer_bias` | `force_pass_kernel` | the Z plane spring and the Y layer spring |
 | `constraints` | `force_pass_kernel` | DISTANCE, POSITION, SEPARATION and ALIGNMENT, with the progressive ramp mid-way |
 | `combined_linlog`, `combined_classic` | `force_pass_kernel` | every term together, on the LinLog/FA2 path and on the classic/SSSP path |
-| `stability_combined_*` | `force_pass_with_stability_kernel` | the same combinations on the stability path with the gate open, *as implemented* (see the departures below) |
+| `stability_combined_*` | `force_pass_with_stability_kernel` | the same combinations on the stability path with the gate open; the same body, so the same forces |
 | `snapshot_edge_rest` | `snapshot_edge_rest_kernel` | per-CSR-slot edge lengths |
 | `degree_weighted_gravity` | `degree_weighted_gravity_kernel` | undoing the uniform centring, the degree-weighted pull, the isolated-node shell |
 | `cluster_cohesion` | `cluster_cohesion_kernel` | the pull toward the assigned centroid |
@@ -157,8 +157,19 @@ affects in the same change.
 | `intended_law_dynamic_spring_is_hookean` | `semantic_forces.cu:561-563` divides by distance and then normalises, so the force is divided by `d` twice | k = 1, rest 5, d = 10: kernel 0.5, Hooke 5 |
 | `intended_law_dynamic_repulsion_type_pushes_apart` | `force_type 3` is documented as repulsion, but inside the rest length a negative strength makes it an attraction (and it carries the same 1/d) | k = −0.3, rest 150, d = 50: kernel pulls with 0.6; intended push 30 |
 | `intended_law_attribute_spring_rest_length_stays_in_bounds` | `rest = max − w(max − min)` is unclamped, so for w > 1 the rest length leaves `[rest_length_min, rest_length_max]` | min 10, max 50, w = 2, d = 20: kernel 50, in-bounds law 10 |
-| `intended_law_stability_kernel_applies_gravity` | `force_pass_with_stability_kernel` claims to mirror the main kernel but has no `gravity` term; the server selects it whenever `stability_threshold > 0` | `gravity = 0.02` on `mixed256`: up to 1.97 per node versus 0 |
-| `intended_law_stability_kernel_applies_class_repulsion` | the same kernel takes no class buffers, so there is no domain or charge modulation | `mixed256`: up to 71.8 per node (98.5 versus 32.8 on x at node 42) |
+
+## Both force kernels agree
+
+`force_pass_kernel` and `force_pass_with_stability_kernel` are launchers around one inlined body,
+`write_node_force`. The `both_kernels_*` tests require bit-identical forces from them on every
+fixture, for gravity alone, class repulsion alone, and every term together. They run the stability
+kernel with every node at rest below `min_velocity_threshold`.
+
+Until the revamp's layout-engine change the stability kernel had no `gravity` term and no class or
+charge modulation, and it returned zero force for a slow node. Two `intended_law_stability_*`
+expected-failure tests recorded the first two. `stability_combined_linlog.golden` (gravity) and
+`stability_combined_classic.golden` (gravity and class modulation) were regenerated with that
+change and for that reason only; every other golden is untouched.
 
 ## Not covered
 

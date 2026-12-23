@@ -222,3 +222,15 @@ pub type GpuKMeansMetricsOutput = (Vec<i32>, Vec<(f32, f32, f32)>, f32, u32, boo
 /// modularity, iterations performed, compact community sizes and whether it
 /// converged.
 pub type GpuCommunityOutput = (Vec<i32>, usize, f32, u32, Vec<i32>, bool);
+
+/// Device addresses of the optional force inputs the frozen kernel signatures have no parameter
+/// for: the kernels' `ForceExtras`, bound as one object through `g_force_extras`. 0 = absent.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ForceExtras {
+    /// Per-node class ids and charges, read by `force_pass_with_stability_kernel`.
+    pub class_id: u64,
+    pub class_charge: u64,
+}
+// SAFETY: `repr(C)`, only `u64` device addresses; the device struct is as many 8-byte pointers.
+unsafe impl cust::memory::DeviceCopy for ForceExtras {}

@@ -1,7 +1,7 @@
 //! Physics simulation execution pipeline (force computation, integration, stability).
 
 use super::construction::UnifiedGPUCompute;
-use super::types::{int3, thrust_sort_key_value, Aabb};
+use super::types::{int3, thrust_sort_key_value, Aabb, ForceExtras};
 use crate::models::simulation_params::{SimParams, ToSimParams};
 use anyhow::{anyhow, Result};
 use cust::context::Context;
@@ -663,7 +663,6 @@ impl UnifiedGPUCompute {
         } else {
             self.force_pass_kernel_name
         };
-        let force_pass_kernel = self._module.get_function(force_kernel_name)?;
         let stream = &self.stream;
 
         let d_sssp = if params.feature_flags
@@ -737,6 +736,12 @@ impl UnifiedGPUCompute {
             0
         };
         self.bind_edge_rest(edge_rest_raw)?;
+        self.bind_force_extras(ForceExtras {
+            class_id: self.class_id.as_device_ptr().as_raw(),
+            class_charge: self.class_charge.as_device_ptr().as_raw(),
+        })?;
+        let force_pass_kernel = self._module.get_function(force_kernel_name)?;
+        let stream = &self.stream;
 
         unsafe {
             if params.stability_threshold > 0.0 {
@@ -3189,11 +3194,15 @@ mod codescape_abi_tests {
         );
     }
 
-    /// The two optional inputs are globals, and nothing else walks the constraints.
+    /// The optional inputs are globals, and nothing else walks the constraints.
     #[test]
     fn the_optional_inputs_are_globals_and_the_dead_kernel_is_gone() {
         let ptx = crate::utils::ptx::load_ptx_sync().expect("unified PTX");
-        for symbol in ["g_constraint_index", "g_edge_rest_snapshot"] {
+        for symbol in [
+            "g_constraint_index",
+            "g_edge_rest_snapshot",
+            "g_force_extras",
+        ] {
             assert!(
                 ptx.lines()
                     .any(|l| l.contains(".global") && l.contains(symbol)),

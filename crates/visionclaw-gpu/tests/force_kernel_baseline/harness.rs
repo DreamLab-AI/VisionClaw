@@ -166,6 +166,16 @@ struct ConstraintIndexView {
 // SAFETY: two raw device addresses as `u64`; the device struct is two pointers.
 unsafe impl DeviceCopy for ConstraintIndexView {}
 
+/// `ForceExtras`: the optional inputs outside the frozen kernel signatures. 0 = absent.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+struct ForceExtras {
+    class_id: u64,
+    class_charge: u64,
+}
+// SAFETY: raw device addresses as `u64`; the device struct is as many pointers.
+unsafe impl DeviceCopy for ForceExtras {}
+
 /// `SemanticConfig` from `semantic_forces.cu`, in the server's field order.
 ///
 /// Uploaded as the 35-word image `semantic.rs::pack_config` builds: every
@@ -358,7 +368,8 @@ pub enum ForceKernel {
     /// `force_pass_kernel`, chosen when `stability_threshold <= 0`.
     Main,
     /// `force_pass_with_stability_kernel`, chosen when `stability_threshold > 0`.
-    /// Run with the gate open: all velocities 1, skip flag 0.
+    /// Run with the gate open: velocities 0 (a node at rest is computed like any other), skip
+    /// flag 0.
     Stability,
 }
 
@@ -433,10 +444,7 @@ impl Gpu {
     ) -> Forces {
         let n = fx.n();
         let stream = &self.stream;
-        let mut params = *params;
-        if which == ForceKernel::Stability {
-            params.min_velocity_threshold = 0.0;
-        }
+        let params = *params;
         self.set_params(&params);
 
         let px = up(&fx.pos.iter().map(|p| p[0]).collect::<Vec<_>>());
@@ -531,6 +539,10 @@ impl Gpu {
             rest.as_ref().map_or(0, |b| b.as_device_ptr().as_raw()),
         );
 
+        let mut extras = self
+            .unified
+            .get_global::<ForceExtras>(c"g_force_extras")
+            .expect("g_force_extras");
         let fxb = up(&vec![0f32; n]);
         let fyb = up(&vec![0f32; n]);
         let fzb = up(&vec![0f32; n]);
@@ -565,7 +577,13 @@ impl Gpu {
                 }
             }
             ForceKernel::Stability => {
-                let ones = up(&vec![1f32; n]);
+                let rest_vel = up(&vec![0f32; n]);
+                extras
+                    .copy_from(&ForceExtras {
+                        class_id: opt_ptr(&class_id).as_raw(),
+                        class_charge: opt_ptr(&class_charge).as_raw(),
+                    })
+                    .expect("bind force extras");
                 let skip = up(&[0i32]);
                 let k = self
                     .unified
@@ -576,7 +594,7 @@ impl Gpu {
                 unsafe {
                     launch!(k<<<grid(n), BLOCK, 0, stream>>>(
                         px.as_device_ptr(), py.as_device_ptr(), pz.as_device_ptr(),
-                        ones.as_device_ptr(), ones.as_device_ptr(), ones.as_device_ptr(),
+                        rest_vel.as_device_ptr(), rest_vel.as_device_ptr(), rest_vel.as_device_ptr(),
                         fxb.as_device_ptr(), fyb.as_device_ptr(), fzb.as_device_ptr(),
                         cell_start.as_device_ptr(), cell_end.as_device_ptr(),
                         sorted_idx.as_device_ptr(), keys.as_device_ptr(), dims,
@@ -595,6 +613,9 @@ impl Gpu {
         self.set_u64(c"g_edge_rest_snapshot", 0);
         sym.copy_from(&ConstraintIndexView::default())
             .expect("unbind constraint index");
+        extras
+            .copy_from(&ForceExtras::default())
+            .expect("unbind force extras");
         let (x, y, z) = (down(&fxb, n), down(&fyb, n), down(&fzb, n));
         (0..n).map(|i| [x[i], y[i], z[i]]).collect()
     }

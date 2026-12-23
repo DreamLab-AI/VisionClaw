@@ -128,7 +128,7 @@ fn run_unified(name: &str, which: ForceKernel, setup: Setup) {
     for fx in fixtures::all() {
         let (eval, params, inputs) = setup(&fx, &g);
         let got = g.force_pass(&eval, &params, &inputs, which);
-        let r = reference::force_pass(&eval, &params, &inputs, which);
+        let r = reference::force_pass(&eval, &params, &inputs);
         let ratio = reference::assert_matches(&format!("{name}/{}", fx.name), &got, &r);
         println!("  {name}/{}: reference worst |Δ|/bound {ratio:.3}", fx.name);
         golden.add(&eval, &got);
@@ -467,7 +467,7 @@ unified!(
 );
 unified!(
     /// The LinLog combination through `force_pass_with_stability_kernel` with
-    /// the gate open, as implemented (no gravity, no class modulation).
+    /// the gate open. The force is `combined_linlog`'s: both kernels share one body.
     stability_combined_linlog,
     ForceKernel::Stability,
     combined_setup
@@ -1012,44 +1012,33 @@ fn intended_law_attribute_spring_rest_length_stays_in_bounds() {
     );
 }
 
-fn stability_vs_main(name: &str, setup: Setup) {
-    let g = require_gpu(name);
-    let fx = fixtures::mixed256();
-    let (eval, p, i) = setup(&fx, &g);
-    let main = g.force_pass(&eval, &p, &i, ForceKernel::Main);
-    let stab = g.force_pass(&eval, &p, &i, ForceKernel::Stability);
-    let r = reference::force_pass(&eval, &p, &i, ForceKernel::Main);
-    let (mut worst, mut at) = (0f32, 0usize);
-    for (k, (a, b)) in main.iter().zip(&stab).enumerate() {
-        let d = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
-        if d > worst {
-            worst = d;
-            at = k;
-        }
+/// Both force kernels give the same forces, node by node, for `setup` on every fixture. The
+/// stability kernel runs with every node at rest and `min_velocity_threshold` well above that, so
+/// it also covers a node slower than the threshold.
+fn both_kernels_agree(name: &str, setup: Setup) {
+    let Some(g) = gpu(name) else { return };
+    for fx in fixtures::all() {
+        let (eval, mut p, i) = setup(&fx, &g);
+        p.min_velocity_threshold = 0.5;
+        let main = g.force_pass(&eval, &p, &i, ForceKernel::Main);
+        let stab = g.force_pass(&eval, &p, &i, ForceKernel::Stability);
+        assert!(
+            main.iter().flatten().any(|c| *c != 0.0),
+            "{name}/{}: no force at all proves nothing",
+            fx.name
+        );
+        let bits =
+            |f: &Forces| -> Vec<[u32; 3]> { f.iter().map(|v| v.map(f32::to_bits)).collect() };
+        assert_eq!(bits(&main), bits(&stab), "{name}/{}", fx.name);
     }
-    println!(
-        "{name}: largest per-node difference {worst} at node {at} (main {:?}, stability {:?})",
-        main[at], stab[at]
-    );
-    let tol = r[at].tolerance() as f32 * 2.0;
-    assert!(
-        worst <= tol.max(1e-6),
-        "INTENDED-LAW DEPARTURE: force_pass_with_stability_kernel differs from force_pass_kernel \
-         by {worst} at node {at}; it is documented as mirroring it"
-    );
 }
 
-/// EXPECTED FAILURE. `force_pass_with_stability_kernel` is documented as
-/// mirroring `force_pass_kernel` and the server switches to it whenever
-/// `stability_threshold > 0`, but it has no `gravity` term: the settings'
-/// centre pull silently disappears on that path. Case: `gravity = 0.02`
-/// alone on `mixed256`: the main kernel pulls each node by `0.02 * |p|`
-/// (up to about 2 on this fixture); the stability kernel returns 0.
+/// `gravity` acts whether or not the stability gate is on. Before the shared force body the
+/// stability kernel had no gravity term, so the centre pull vanished when the bypass ended.
 #[test]
 #[ignore = "needs a CUDA device; see README.md"]
-#[should_panic(expected = "INTENDED-LAW DEPARTURE")]
-fn intended_law_stability_kernel_applies_gravity() {
-    stability_vs_main("intended_law_stability_kernel_applies_gravity", |fx, _| {
+fn both_kernels_apply_gravity() {
+    both_kernels_agree("both_kernels_apply_gravity", |fx, _| {
         let p = SimParams {
             gravity: 0.02,
             ..base()
@@ -1058,26 +1047,28 @@ fn intended_law_stability_kernel_applies_gravity() {
     });
 }
 
-/// EXPECTED FAILURE. The same mirror claim, for class-aware repulsion: the
-/// stability kernel takes no class buffers, so same-domain pairs repel at
-/// full strength instead of 0.1x and cross-domain pairs at 1x instead of 3x.
+/// Class-aware repulsion likewise: the stability kernel used to ignore class ids and charges.
 #[test]
 #[ignore = "needs a CUDA device; see README.md"]
-#[should_panic(expected = "INTENDED-LAW DEPARTURE")]
-fn intended_law_stability_kernel_applies_class_repulsion() {
-    stability_vs_main(
-        "intended_law_stability_kernel_applies_class_repulsion",
-        |fx, _| {
-            let p = SimParams {
-                feature_flags: flags::REPULSION,
-                ..base()
-            };
-            let i = ForceInputs {
-                class_id: Some(fx.class_id.clone()),
-                class_charge: Some(fx.class_charge.clone()),
-                ..ForceInputs::default()
-            };
-            (fx.clone(), p, i)
-        },
-    );
+fn both_kernels_apply_class_repulsion() {
+    both_kernels_agree("both_kernels_apply_class_repulsion", |fx, _| {
+        let p = SimParams {
+            feature_flags: flags::REPULSION,
+            ..base()
+        };
+        let i = ForceInputs {
+            class_id: Some(fx.class_id.clone()),
+            class_charge: Some(fx.class_charge.clone()),
+            ..ForceInputs::default()
+        };
+        (fx.clone(), p, i)
+    });
+}
+
+/// Every term together, constraints included, on both repulsion laws.
+#[test]
+#[ignore = "needs a CUDA device; see README.md"]
+fn both_kernels_agree_on_every_term() {
+    both_kernels_agree("both_kernels_agree_on_every_term/linlog", combined_setup);
+    both_kernels_agree("both_kernels_agree_on_every_term/classic", classic_setup);
 }

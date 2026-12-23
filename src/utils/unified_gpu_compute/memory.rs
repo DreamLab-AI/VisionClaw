@@ -750,6 +750,17 @@ impl UnifiedGPUCompute {
         Ok(())
     }
 
+    /// Point the force kernels' `g_force_extras` at `extras`. Like [`Self::bind_edge_rest`], it
+    /// writes only on change, so a steady layout costs nothing and a re-allocated buffer is
+    /// picked up by the next launch. Every launch binds first, so a stale address is never read.
+    pub(crate) fn bind_force_extras(&mut self, extras: super::types::ForceExtras) -> Result<()> {
+        if self.force_extras_bound != extras {
+            self.write_module_global(c"g_force_extras", &extras)?;
+            self.force_extras_bound = extras;
+        }
+        Ok(())
+    }
+
     /// Write one `__device__` global of the force module and wait for the write to land.
     ///
     /// The step stream is NON_BLOCKING, so the synchronous host-to-device copy is not ordered
