@@ -482,7 +482,8 @@ export const PeopleAndRolesDialog: React.FC<PeopleAndRolesDialogProps> = ({
 }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent
-      className="flex max-h-[88vh] w-[min(56rem,94vw)] max-w-none flex-col gap-3 overflow-y-auto text-foreground"
+      // Children must not shrink, or the table becomes a second, squashed scroller.
+      className="flex max-h-[88vh] w-[min(56rem,94vw)] max-w-none flex-col gap-3 overflow-y-auto text-foreground [&>*]:shrink-0"
       onCloseAutoFocus={(e) => {
         e.preventDefault();
         returnFocus?.current?.focus();
