@@ -1,14 +1,25 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { NodePositionTexture, texelOf, POSITION_TEX_WIDTH } from '../nodePositionTexture';
+import { NodePositionTexture, texelOf, POSITION_TEX_WIDTH, LEVEL_FOCAL } from '../nodePositionTexture';
 import { LabelBudgetRunner } from '../labelRunner';
 import { LABEL_REFRESH_MS, TIER_SELECTION } from '../labelBudget';
 import { resolveInferredPairs } from '../../components/InferredEdges';
 import { resolveGraphView } from '../OverviewLayer';
-import { HIGHLIGHT_FILTERED_OUT, HIGHLIGHT_SELECTED, highlightMask } from '../../state/highlightMask';
+import {
+  HIGHLIGHT_FILTERED_OUT, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_HOVERED, HIGHLIGHT_SEARCH_HIT, HIGHLIGHT_SELECTED, highlightMask,
+} from '../../state/highlightMask';
 import { sharedNodeIndexResolver } from '../../state/nodeIndex';
 import { DEFAULT_GRAPH_VIEW } from '../../../../api/settings/defaults';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
+
+describe('NodePositionTexture focal level', () => {
+  it('marks the selected or hovered node apart from the neighbours it emphasises', () => {
+    const t = new NodePositionTexture(4);
+    const mask = new Uint8Array([HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_HOVERED, HIGHLIGHT_SEARCH_HIT]);
+    t.update(new Float32Array(12), 4, mask, 1);
+    expect([0, 1, 2, 3].map((i) => t.slot(i)[3])).toEqual([LEVEL_FOCAL, 2, LEVEL_FOCAL, 2]);
+  });
+});
 
 describe('NodePositionTexture (GPU node source)', () => {
   it('packs xyz + highlight level per render index and uploads only on change', () => {
@@ -25,7 +36,7 @@ describe('NodePositionTexture (GPU node source)', () => {
     // mask changed
     mask[1] = HIGHLIGHT_SELECTED;
     expect(t.update(pos, 2, mask, 2)).toBe(true);
-    expect(t.slot(1)[3]).toBe(2);
+    expect(t.slot(1)[3]).toBe(LEVEL_FOCAL);
     // positions changed in place
     pos[0] = 9;
     expect(t.update(pos, 2, mask, 2)).toBe(true);

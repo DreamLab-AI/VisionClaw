@@ -194,7 +194,9 @@ export async function createTslOverviewEdgeMaterial(
       const dir = select(lenPx.greaterThan(1e-4), d.div(lenPx), vec2(1, 0));
       const nrm = vec2(dir.y.negate(), dir.x);
       const greyed = a.w.lessThan(0.5).or(b.w.lessThan(0.5));
-      const emph = greyed.not().and(a.w.greaterThan(1.5).or(b.w.greaterThan(1.5)));
+      // Only links of the selected or hovered node (LEVEL_FOCAL) come to full strength.
+      // With "either end emphasised" every link of every neighbour did, which filled the view.
+      const emph = greyed.not().and(a.w.greaterThan(2.5).or(b.w.greaterThan(2.5)));
       const width = max(aWidth.add(select(emph, float(1), float(0))), float(1).div(max(u.dpr, 1)));
       const halfW = width.mul(0.5).add(0.5);
       const c = select(positionGeometry.y.lessThan(0.5), ca, cb).toVar();

@@ -64,14 +64,14 @@ describe('tube subset (ADR-2181 D3)', () => {
     expect(run(f, mask, { maxDistance: 0, budget: 10 })).toEqual([1, 2, 5]);
   });
 
-  it('focus neighbours: only edges between emphasised nodes; selected-node edges left to the highlight tubes', () => {
+  it('a selection adds no tubes of its own: its edges are the highlight tubes, and neighbour-to-neighbour links stay lines', () => {
     const f = fixture(6, pairs);
     const mask = new Uint8Array(6);
     mask[2] = HIGHLIGHT_SELECTED;
     mask[1] = mask[3] = mask[5] = HIGHLIGHT_FOCUS_NEIGHBOUR;
     mask[4] = HIGHLIGHT_FOCUS_NEIGHBOUR;
-    // 1-2, 2-3, 2-5 touch the selected node → excluded; 3-4, 4-5 join neighbours; 0-1 does not
-    expect(run(f, mask, { maxDistance: 0, budget: 10 })).toEqual([3, 4]);
+    // 1-2, 2-3, 2-5 are the highlight tubes'; 3-4 and 4-5 only join neighbours (a slab round a hub)
+    expect(run(f, mask, { maxDistance: 0, budget: 10 })).toEqual([]);
   });
 
   it('emphasis edges take priority over close-zoom edges under a tight budget', () => {
