@@ -423,3 +423,11 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 `MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.
 
 **The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
+
+## Re-verification — 2026-12-23 (`ec724b979`)
+
+`RightDrawer.tsx`: when the memory cloud is on, a visitor who cannot use it (signed out, or refused by the server) is shown Explore rather than Memory; the Memory tab stays (ADR-2243, proposed, amending §3). One drawer, three tabs, no occlusion change. **The decision holds.** `RightDrawer.test.tsx` passes.
+
+## Re-verification — 2026-12-23 (`cc2c20111`)
+
+`RightDrawer.tsx`: closing a node no longer returns to a Memory tab the drawer had opened by itself and the server has since refused (ADR-2243). `SettingsPanel.tsx` marks itself as an overlay while open, so the camera and the labels keep clear of it. The tabs, sections and their order are unchanged. **The decision holds.** `RightDrawer.test.tsx` passes.

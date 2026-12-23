@@ -24,7 +24,7 @@
  * Quad vertex `position`: x = side (−1 | +1), y = endpoint (0 = src, 1 = tgt).
  */
 import * as THREE from 'three';
-import { fadeAlphaWith, tslScalarOps } from '../../features/graph/overview/edgeStyle';
+import { breatheAlphaWith, fadeAlphaWith, tslScalarOps } from '../../features/graph/overview/edgeStyle';
 
 export interface OverviewEdgeUniformValues {
   posTex: THREE.Texture;
@@ -82,6 +82,7 @@ export function createOverviewEdgeUniforms(v: OverviewEdgeUniformValues): Overvi
     // Slow breathe, matching the XR ribbons (edge_flow_common.gdshaderinc): the
     // whole edge network swells and fades on a 36 s cosine, dipping by
     // breatheDepth at the trough. Time is fed by OverviewEdgeLines each frame.
+    // breatheAlphaWith keeps the faintest lines visible through the trough.
     // Not reduced-motion gated: it is a brightness change, nothing travels.
     uTime: { value: 0 },
     uBreathePeriod: { value: 36 },
@@ -194,7 +195,9 @@ export async function createTslOverviewEdgeMaterial(
       const dir = select(lenPx.greaterThan(1e-4), d.div(lenPx), vec2(1, 0));
       const nrm = vec2(dir.y.negate(), dir.x);
       const greyed = a.w.lessThan(0.5).or(b.w.lessThan(0.5));
-      const emph = greyed.not().and(a.w.greaterThan(1.5).or(b.w.greaterThan(1.5)));
+      // Only links of the selected or hovered node (LEVEL_FOCAL) come to full strength.
+      // With "either end emphasised" every link of every neighbour did, which filled the view.
+      const emph = greyed.not().and(a.w.greaterThan(2.5).or(b.w.greaterThan(2.5)));
       const width = max(aWidth.add(select(emph, float(1), float(0))), float(1).div(max(u.dpr, 1)));
       const halfW = width.mul(0.5).add(0.5);
       const c = select(positionGeometry.y.lessThan(0.5), ca, cb).toVar();
@@ -204,7 +207,7 @@ export async function createTslOverviewEdgeMaterial(
       const alpha = fade.mul(u.opacity).toVar();
       // swell = 0.5 - 0.5*cos(2*pi*t/period): 0 at the peak, 1 at the trough.
       const swell = float(0.5).sub(float(0.5).mul(cos(float(6.28318531).mul(u.time).div(max(u.breathePeriod, 0.001)))));
-      alpha.assign(alpha.mul(float(1).sub(clamp(u.breatheDepth, 0, 1).mul(swell))));
+      alpha.assign(breatheAlphaWith(tslScalarOps(T), alpha, u.breatheDepth, swell));
       If(greyed, () => { alpha.assign(min(alpha, u.grey)); });
       If(emph, () => { alpha.assign(1); });
       // Last: the user switched this relation off, so a hovered end does not bring it back.

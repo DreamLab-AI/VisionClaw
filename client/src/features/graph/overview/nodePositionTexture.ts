@@ -3,7 +3,8 @@
  *
  * One RGBA float texture indexed by the shared node render index
  * (state/nodeIndex.ts): texel i = (x, y, z, level), where level is node i's
- * ADR-2183 highlight level (0 greyed, 1 normal, 2 emphasised). Overview edges
+ * ADR-2183 highlight level (0 greyed, 1 normal, 2 emphasised), or LEVEL_FOCAL
+ * for the selected or hovered node. Overview edges
  * fetch both endpoints from it and overview sprites fetch their centre from it,
  * so neither keeps a per-edge or per-node CPU loop: the only per-frame CPU work
  * is this texture's refill, and it runs only when the drawn positions or the
@@ -16,9 +17,16 @@
  */
 import * as THREE from 'three';
 import { PositionSnapshot } from '../hooks/edgeBufferPlan';
-import { highlightLevel } from '../state/highlightMask';
+import { highlightLevel, HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED } from '../state/highlightMask';
 
 export const POSITION_TEX_WIDTH = 2048;
+/**
+ * The texel level of the selected or hovered node itself: emphasised like its
+ * neighbours (sprites treat any level above 1.5 alike), and the only level that
+ * brings an edge to full strength.
+ */
+export const LEVEL_FOCAL = 3;
+const FOCAL = HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED;
 
 /** Texel (x, y) of render index `i`. */
 export function texelOf(i: number, width = POSITION_TEX_WIDTH): [number, number] {
@@ -65,6 +73,9 @@ export class NodePositionTexture {
     return tex;
   }
 
+  /** Whether any node was SELECTED at the last upload (background links recede then). */
+  hasSelection = false;
+
   /**
    * Refill from the drawn positions (xyz per render index) and the highlight
    * mask (one byte of bits per render index). Returns true when it uploaded.
@@ -82,14 +93,18 @@ export class NodePositionTexture {
       for (const l of this.listeners) l();
     }
     const d = this.data;
+    let seen = 0;
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
       const i4 = i * 4;
       d[i4] = positions[i3];
       d[i4 + 1] = positions[i3 + 1];
       d[i4 + 2] = positions[i3 + 2];
-      d[i4 + 3] = i < mask.length ? highlightLevel(mask[i]) : 1;
+      const bits = i < mask.length ? mask[i] : 0;
+      d[i4 + 3] = bits & FOCAL ? LEVEL_FOCAL : i < mask.length ? highlightLevel(bits) : 1;
+      seen |= bits;
     }
+    this.hasSelection = (seen & HIGHLIGHT_SELECTED) !== 0;
     this._count = n;
     this.snapshot.record(positions);
     this.maskVersion = maskVersion;

@@ -8,12 +8,12 @@
  * edge adjacency (CSR) from a small set of seed nodes instead of scanning
  * every edge:
  *
- *   1. emphasis edges, always first: every edge touching a HOVERED node, and
- *      every edge whose two endpoints are both emphasised (SELECTED, HOVERED or
- *      FOCUS_NEIGHBOUR), i.e. the focus → neighbour edges. Edges touching a
- *      SELECTED node are left out: the highlight GlassEdges (on the bloom
- *      layer) already draws them, and drawing them twice z-fights;
- *   2. close-zoom edges: edges touching the nodes nearest the camera within
+ *   1. emphasis edges, always first: every edge touching a HOVERED node. Edges
+ *      of a SELECTED node are left out: the highlight GlassEdges (on the bloom
+ *      layer) already draws them, and drawing them twice z-fights. Links that
+ *      only join two neighbours of the selection stay overview lines: round a
+ *      hub there are thousands of them and as tubes they filled the view;
+ *   2. close-zoom edges (none while a node is selected, so its own links stand out): edges touching the nodes nearest the camera within
  *      `maxDistance` (nearest node first), while the budget lasts.
  *
  * The total never exceeds `budget`. The result is in plan edge order so the
@@ -161,19 +161,15 @@ export function selectTubeEdges(
   // 1. emphasis edges
   for (let k = 0; k < emphasisCount && count < budget; k++) {
     const n = emphasis[k];
-    if (n >= adjacency.nodeCount) continue;
-    const hovered = (bitsOf(n) & HIGHLIGHT_HOVERED) !== 0;
-    for (let j = offsets[n]; j < offsets[n + 1]; j++) {
-      const e = edges[j];
-      const other = plan.srcIdx[e] === n ? plan.tgtIdx[e] : plan.srcIdx[e];
-      if (!hovered && !(bitsOf(other) & EMPHASIS)) continue;
-      if (!take(e)) break;
-    }
+    if (n >= adjacency.nodeCount || !(bitsOf(n) & HIGHLIGHT_HOVERED)) continue;
+    for (let j = offsets[n]; j < offsets[n + 1]; j++) if (!take(edges[j])) break;
   }
 
   // 2. close-zoom edges around the nearest nodes
   const lim2 = lod.maxDistance > 0 ? lod.maxDistance * lod.maxDistance : 0;
-  if (lim2 > 0 && count < budget) {
+  let selecting = false;
+  for (let k = 0; k < emphasisCount && !selecting; k++) selecting = (bitsOf(emphasis[k]) & HIGHLIGHT_SELECTED) !== 0;
+  if (lim2 > 0 && !selecting && count < budget) {
     const nodeCount = Math.min(adjacency.nodeCount, Math.floor(positions.length / 3));
     let m = 0;
     for (let n = 0; n < nodeCount; n++) {

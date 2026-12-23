@@ -32,6 +32,15 @@ describe('selectGemLod (ADR-2182 D2)', () => {
     expect(out[9]).toBe(1);
   });
 
+  it('a greyed node is never a gem, however near, unless it is forced', () => {
+    const out = new Uint8Array(10);
+    const skip = new Uint8Array(10); skip[9] = skip[8] = 1;
+    const forced = new Uint8Array(10); forced[8] = 1;
+    const n = selectGemLod({ positions, renderIndex, count: 10, camX: 0, camY: 0, camZ: 0, lodDistance: 25, budget: 1, forced, skip }, out, createGemLodScratch());
+    expect(Array.from(out)).toEqual([0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+    expect(n).toBe(2); // the skipped one did not use the budget
+  });
+
   it('at overview distance there are no gems (LOD switch)', () => {
     const out = new Uint8Array(10).fill(1);
     expect(selectGemLod({ positions, renderIndex, count: 10, camX: 0, camY: 0, camZ: 900, lodDistance: 90, budget: 100 }, out, createGemLodScratch())).toBe(0);

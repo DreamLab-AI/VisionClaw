@@ -372,3 +372,11 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 `cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verification — 2026-12-23 (`ec724b979`)
+
+`sceneFitBounds.ts`: the `'knowledge'` scope now takes the body that holds the graph and frames its outline (ADR-2243, proposed). The `'graphs'` and `'scene'` results, which the Camera and Done-rule clauses rest on, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
+
+## Re-verification — 2026-12-23 (`cc2c20111`)
+
+`sceneFitBounds.ts`: the `'knowledge'` scope keeps all but far strays and leaves room for labels, and the file gains the framing of a selected node with its neighbours (ADR-2243, proposed). `sceneFitBounds()` and `fitPose()`, which the `'graphs'` and `'scene'` scopes use, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
