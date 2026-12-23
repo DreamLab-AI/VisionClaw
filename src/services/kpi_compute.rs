@@ -539,7 +539,15 @@ pub struct KpiComputeService {
     kpi_repo: Arc<SqliteKpiRepository>,
     enrichment_repo: Arc<SqliteEnrichmentRepository>,
     harness: Arc<LivenessHarness>,
+    /// The last summary computed, served again until [`SNAPSHOT_INTERVAL_MS`]
+    /// has passed. Held while computing, so callers that arrive together share
+    /// one snapshot set.
+    last: tokio::sync::Mutex<Option<KpiSummary>>,
 }
+
+/// At most one snapshot set is persisted per this interval, however often the
+/// summary is read.
+pub const SNAPSHOT_INTERVAL_MS: i64 = 5 * 60 * 1000;
 
 impl KpiComputeService {
     pub fn new(
@@ -551,6 +559,7 @@ impl KpiComputeService {
             kpi_repo,
             enrichment_repo,
             harness,
+            last: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -558,11 +567,30 @@ impl KpiComputeService {
         chrono::Utc::now().timestamp_millis()
     }
 
+    /// The read path for `GET /api/kpi/summary`: the last summary if it is
+    /// younger than [`SNAPSHOT_INTERVAL_MS`], else a new one
+    /// ([`Self::compute_and_persist`]).
+    pub async fn current_summary(&self) -> Result<KpiSummary, String> {
+        self.summary_at(Self::now_ms()).await
+    }
+
+    async fn summary_at(&self, now_ms: i64) -> Result<KpiSummary, String> {
+        let mut last = self.last.lock().await;
+        if let Some(summary) = last.as_ref() {
+            // A clock that stepped back gives a negative age: compute again.
+            if (0..SNAPSHOT_INTERVAL_MS).contains(&(now_ms - summary.computed_at_ms)) {
+                return Ok(summary.clone());
+            }
+        }
+        let summary = self.compute_and_persist().await?;
+        *last = Some(summary.clone());
+        Ok(summary)
+    }
+
     /// Compute both live KPIs over `[now - KPI_WINDOW_MS, now]` from real source
     /// events, persist a snapshot with lineage for each, fire `CANARY-VC-REC4-KPI`,
-    /// and return the four-tile summary. This is the read path for
-    /// `GET /api/kpi/summary`: a read computes fresh and persists, so the stored
-    /// series always traces to the events that produced it.
+    /// and return the four-tile summary. A new value is always persisted with
+    /// its lineage, so the stored series traces to the events that produced it.
     pub async fn compute_and_persist(&self) -> Result<KpiSummary, String> {
         let now = Self::now_ms();
         let window_start = now.saturating_sub(KPI_WINDOW_MS);
@@ -900,6 +928,35 @@ pub async fn run_agent_event_tap(kpi_repo: Arc<SqliteKpiRepository>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reads within the interval share one snapshot set; the first read after
+    /// it adds the next.
+    #[tokio::test]
+    async fn one_snapshot_set_per_interval_however_often_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        let kpis = Arc::new(SqliteKpiRepository::open(&path("kpi")).await.unwrap());
+        let enrichment = SqliteEnrichmentRepository::open(&path("enrichment"))
+            .await
+            .unwrap();
+        let canaries = crate::adapters::SqliteCanaryRepository::open(&path("canary"))
+            .await
+            .unwrap();
+        let service = KpiComputeService::new(
+            kpis.clone(),
+            Arc::new(enrichment),
+            Arc::new(LivenessHarness::new(Arc::new(canaries))),
+        );
+        let (a, b) = tokio::join!(service.current_summary(), service.current_summary());
+        let at = a.unwrap().computed_at_ms;
+        assert_eq!(b.unwrap().computed_at_ms, at, "together: one computation");
+        let last = at + SNAPSHOT_INTERVAL_MS - 1;
+        assert_eq!(service.summary_at(last).await.unwrap().computed_at_ms, at);
+        let count = || kpis.snapshot_count(KPI_TRUST_VARIANCE);
+        assert_eq!(count().await.unwrap(), 1);
+        service.summary_at(last + 1).await.unwrap();
+        assert_eq!(count().await.unwrap(), 2);
+    }
 
     #[test]
     fn augmentation_ratio_divides_volume_by_escalations() {

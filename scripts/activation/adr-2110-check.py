@@ -20,6 +20,12 @@ fixtures and delete them afterwards:
               it no longer writes the case tables, whose only writer is the
               case state machine). A decision accepted instead is the failure.
 
+The trace, the inbox and the case history need a power user. Set
+ADR2110_PROBE_NOSTR_PRIVKEY to the 64-hex key of one and each request to them is
+signed with NIP-98, by nostr-tools from the client's own node_modules. Without
+it they are sent unsigned, which only the dev bypass (VISIONCLAW_DEV_MODE=1)
+accepts. The key is passed to node on stdin and never printed.
+
 Output: one JSON object on stdout. Diagnostics go to stderr.
 """
 
@@ -28,6 +34,7 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
 import sys
 import time
 import urllib.error
@@ -73,6 +80,40 @@ def http(method, url, body=None, headers=None, timeout=30):
         return status, json.loads(raw)
     except ValueError:
         return status, raw[:500]
+
+
+# Signs one NIP-98 event with the client's nostr-tools: {key, url, method} in, header out.
+SIGN_JS = """
+import { finalizeEvent } from 'nostr-tools/pure';
+import { hexToBytes } from 'nostr-tools/utils';
+import { getToken } from 'nostr-tools/nip98';
+let input = '';
+for await (const chunk of process.stdin) input += chunk;
+const { key, url, method } = JSON.parse(input);
+const secret = hexToBytes(key);
+process.stdout.write(await getToken(url, method, (event) => finalizeEvent(event, secret), true));
+"""
+
+
+def signed_http(method, url, body=None):
+    """`http`, signed as the probe's power user when a key is configured."""
+    key = os.environ.get("ADR2110_PROBE_NOSTR_PRIVKEY", "").strip()
+    if not key:
+        return http(method, url, body)
+    try:
+        signed = subprocess.run(
+            ["node", "--input-type=module", "-e", SIGN_JS], cwd=os.path.join(APP_ROOT, "client"),
+            input=json.dumps({"key": key, "url": url, "method": method}),
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, f"could not sign the request: {type(e).__name__}"
+    if signed.returncode != 0 or not signed.stdout.startswith("Nostr "):
+        # node's message may quote its input, so it is not repeated here.
+        return None, "could not sign the request: nostr-tools refused the key or is not installed"
+    return http(method, url, body, {"Authorization": signed.stdout})
+
+
+UNSIGNED_NOTE = ("401/403: the dev bypass is off, so set ADR2110_PROBE_NOSTR_PRIVKEY to a power user's key")
 
 
 def result(name, ok, evidence, notes=None):
@@ -156,10 +197,12 @@ def probe_trace():
                 (base_event + off, 0, 0, now_ms - off, PROBE_DID, action,
                  f"urn:kg:adr2110-probe-{off}", target, intent))
         con.commit()
-        status, body = http("GET", f"{NGINX}/api/trace?agent={PROBE_DID}&window_ms=3600000")
+        status, body = signed_http("GET", f"{NGINX}/api/trace?agent={PROBE_DID}&window_ms=3600000")
         ev["http_status"] = status
-        notes = []
+        notes = [UNSIGNED_NOTE] if status in (401, 403) else []
         ok = status == 200 and isinstance(body, dict)
+        if status is None:
+            notes.append(str(body))
         records = [r for r in (body.get("records", []) if isinstance(body, dict) else [])
                    if r.get("agent_did") == PROBE_DID]
         ev["records_returned"] = len(records)
@@ -249,12 +292,11 @@ def probe_broker():
     """
     ev = {}
     notes = []
-    s, inbox = http("GET", f"{NGINX}/api/broker/inbox")
+    s, inbox = signed_http("GET", f"{NGINX}/api/broker/inbox")
     ev["inbox_status"] = s
     if s != 200 or not isinstance(inbox, dict):
         return result("broker_rationale_gate", False, ev,
-                      [f"GET /api/broker/inbox answered {s}; a 401/403 means the dev bypass is off — "
-                       "sign NIP-98 as a power user"])
+                      [f"GET /api/broker/inbox answered {s}. {UNSIGNED_NOTE}"])
     ev["inbox_total"] = inbox.get("total")
     case = next((c for c in inbox.get("cases", [])
                  if (c.get("metadata") or {}).get("risk_tier") in ("high", "critical")), None)
@@ -270,7 +312,7 @@ def probe_broker():
     tier = md.get("risk_tier")
 
     def history():
-        hs, hb = http("GET", f"{NGINX}/api/broker/cases/{case_id}/history")
+        hs, hb = signed_http("GET", f"{NGINX}/api/broker/cases/{case_id}/history")
         if hs != 200 or not isinstance(hb, dict):
             return hs, None, None
         return hs, len(hb.get("decisions", [])), hb.get("status")
@@ -287,7 +329,7 @@ def probe_broker():
         body = {"outcome": "approve"}
         if reasoning is not None:
             body["reasoning"] = reasoning
-        s, rb = http("POST", f"{NGINX}/api/broker/cases/{case_id}/decide", body)
+        s, rb = signed_http("POST", f"{NGINX}/api/broker/cases/{case_id}/decide", body)
         rec = {"route": "operator", "rationale": label, "status": s,
                "body": rb if isinstance(rb, dict) else str(rb)[:200]}
         good = (s == 422 and isinstance(rb, dict) and rb.get("code") == "rationale_required"
