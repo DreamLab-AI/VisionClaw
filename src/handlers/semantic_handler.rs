@@ -434,6 +434,22 @@ mod response_gate_tests {
         assert!(shortest_paths_of(&view(), 99, true).is_none());
     }
 
+    /// `source_node_id` is a node id, not a position in the node list: with ids 0, 1, 2, 4 at
+    /// positions 0 to 3, 4 is a source and 3 (the last position) is not.
+    #[test]
+    fn a_source_is_named_by_node_id_not_by_position() {
+        let v = view();
+        assert_eq!(
+            v.nodes.iter().map(|n| n.id).collect::<Vec<_>>(),
+            [0, 1, 2, 4]
+        );
+        let out = shortest_paths_of(&v, 4, true).unwrap();
+        assert_eq!(out.source_node, 4);
+        assert_eq!(out.distances[&4], 0.0);
+        assert_eq!(out.distances[&2], 5.0);
+        assert!(shortest_paths_of(&v, 3, true).is_none());
+    }
+
     /// Review item (VC-25 Open): modularity used to pass through from the whole-graph run. A
     /// gated caller's modularity is that of their view's partition, and the hidden node is in
     /// no community.
