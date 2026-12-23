@@ -2750,6 +2750,9 @@ func _build_reasoning_ui() -> void:
 	var ivbox: VBoxContainer = approve_button.get_parent().get_parent() as VBoxContainer
 	var buttons_row: Node = approve_button.get_parent()
 	_panel_anchor_top = intervention_panel.anchor_top
+	# The rows need more height than the panel's slot. Grow upwards: growing down put
+	# Approve and Deny below the edge of the HUD, out of the ray's reach.
+	intervention_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_reasoning_label = _mk_label("", "The reasoning sent with your decision")
 	_reasoning_label.name = "ReasoningLabel"
 	_reasoning_label.autowrap_mode = TextServer.AUTOWRAP_WORD
