@@ -32,7 +32,7 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 1. **Shape.** A head with a visor in front, and below it a neck and chest without arms or legs. The body is placed by the head alone: under it, upright, turned the way it faces. No movement is drawn that was not tracked.
 2. **Hands** point along the controller's aim. The thumb is on the inner side; the left cuff is pale, the right one dark.
 3. **Look.** SHA-256 of the lower-case key picks one of eight colours and one of eight markings (none to three bands, with or without a pale crown), so it is the same on every headset. Two people can get the same look; it is never changed to avoid that, and the name is what identifies.
-4. **Labels.** The badge keeps its words, in one line of small print, and goes beyond 2.6 m unless it warns that nobody checked the key. Names are cut at 24 characters.
+4. **Labels.** The badge keeps its words, in one line of small print, and goes beyond 2.6 m unless it warns that nobody checked the key. Names are kept to one line, so that one cannot cover the badge, and cut at 24 characters. All labels go at 5 m with the rest of the level of detail, as before.
 5. **Starting spots.** A newcomer sends no pose until it has settled. It waits for a pose from everybody on the `joined` list, one second and a fifth more for each of them at most and four in all, and takes the first spot clear of them by 0.9 m, leaving one free for each who said nothing. It stays where it is if that is clear.
 6. The spot is taken once for a room, by moving the `XROrigin3D` in the dark, and never after the user has moved it or while they hold something. Nothing on the wire changes.
 

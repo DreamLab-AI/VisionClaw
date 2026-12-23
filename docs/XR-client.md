@@ -397,7 +397,7 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   dark. Once for a room, and not if the user has moved the rig, teleported, entered a volume or is holding something. A recentring by
   the runtime moves the head within the rig and does not trigger it.
 - **Who it is.** The name is the person's own choice; with none set, the last four characters of their
-  key are added to it; it is cut at 24 characters. The badge shows the end of the key and who checked it: "key checked by server" for every
+  key are added to it; line breaks and other control characters in it are shown as spaces, so that it stays clear of the badge; it is cut at 24 characters. The badge shows the end of the key and who checked it: "key checked by server" for every
   peer. The tick is for a check this headset makes itself, and nothing does so yet.
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
