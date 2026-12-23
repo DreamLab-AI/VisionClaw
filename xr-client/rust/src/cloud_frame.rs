@@ -360,11 +360,6 @@ mod godot_api_impl {
             })
         }
 
-        #[func]
-        fn default_cloud_scale(&self) -> f32 {
-            DEFAULT_CLOUD_SCALE
-        }
-
         /// The memory body's size relative to one graph (10): world-sized
         /// helpers drawn at the cloud (hover label, reach) scale with it.
         #[func]

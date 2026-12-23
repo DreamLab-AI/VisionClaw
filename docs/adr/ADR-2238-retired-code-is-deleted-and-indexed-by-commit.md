@@ -128,6 +128,24 @@ Worth writing afresh first: sync regression, ontology actor and physics paramete
 | Task hooks, agent setup | `hooks/`, `aqe-setup.sh` | none |
 | One-off migrations and packaging | `migrations/001_fix_ontology_schema.sql`, `init-vircadia-db.sql`, `assemble-blobs.sh`, `concatenate-pipeline.sh`, `generate_pipeline_context.sh`, `production-entrypoint.sh`, `verify-no-legacy.sh`, `verify-phase3-optimizations.sh`, `take-screenshot.js` | `scripts/production-startup.sh` for the entry point |
 
+### Headset functions no scene calls (all at BASE)
+
+Under `xr-client/rust/src/`. Most were one-line doors into Rust state that stays.
+
+| Job | Function or signal | Now |
+|---|---|---|
+| Per-node position and colour signals, and the change filter behind them | `position_updated`, `node_visuals_updated`, `VisualsKey`, `ingest_frame` in `binary_protocol.rs` | the render store packs MultiMesh buffers |
+| Node lookups | `get_node_ids`, `nodes_near`, `render_aabb`, `is_type_visible`, `highlight_flags_of`, `highlight_version` in `binary_protocol.rs`; `aabb_percentile` in `render_store.rs` | `node_ids_for_mask`, `nodes_near_masked`, `render_aabb_ids`, `highlight_level_of` |
+| Attention heat switch and reading | `set_attention_heat`, `get_node_heat` in `binary_protocol.rs` | heat stays on; `RenderStore::set_heat_enabled` and `heat_of` |
+| Agent liveness readings and status by hand | `last_agent_action_age_ms`, `agent_actions_total`, `apply_agent_state` in `binary_protocol.rs` | `agent_count`; agent state arrives as frames |
+| Highest-centrality subset | `visible_subset` and `select_top_by_centrality` in `lod.rs` | the packer's budget |
+| Placement band, cloud scale, gaze source and origin, attention target, microphone state, route query | `set_band` in `proxemics.rs`, `default_cloud_scale` in `cloud_frame.rs`, `last_origin` and `last_source_is_eye` in `gaze.rs`, `attention_tag` and `attention_node` in `avatar_state.rs`, `mic_enabled` in `pulse.rs`, `query_text` in `memory_route.rs` | the Rust types behind each class |
+| Haptic signal | `haptic_pulse` in `interaction.rs` | `trigger_haptic_pulse` in the scene scripts |
+
+Kept, though no scene calls them: `search_labels` (headset search is not wired up yet), the
+diagnostics named by ADR-2018, ADR-2034 and ADR-2109, the voice functions, and
+`ingest_pose_bytes`, whose file has other work in progress.
+
 Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
 removed; nothing in them is worth mining. The localhost TLS key in that folder stays in
 history and must not be reused.
