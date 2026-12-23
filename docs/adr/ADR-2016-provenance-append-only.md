@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -325,3 +325,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs`: formatting only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`oxigraph_ontology_repository.rs`: the derived `:summary` graph is replaced in one update that clears and inserts that graph alone (`replace_derived_summary`). Nothing clears or deletes from `GRAPH_PROVENANCE`. The decision holds. Checked by reading the diff.

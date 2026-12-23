@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -128,3 +128,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/services/github_sync_service.rs`: the sync statistics also list the pages stored (`processed_pages`), so the older reload routes can keep their reply shapes. Otherwise `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` runs that same sync, so it now follows the stored quality gates too. The switches are unchanged. The decision holds. Checked by reading the diff.

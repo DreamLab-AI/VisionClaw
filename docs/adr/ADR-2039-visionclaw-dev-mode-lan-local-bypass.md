@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -236,3 +236,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/main.rs`: start-up claims the pod store as well as the data directory, and the binary has two commands, `fold-respelt-keys` and `root-access-rule`, which run before the server starts and only print unless given `--apply`; any other first word that is not a flag is refused with exit code 2. The bypass, its switch and its release stub are untouched.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/settings/auth_extractor.rs`: a signed caller's power-user standing comes from the stored role, and a refusal answers 403. `try_dev_bypass` and its compile-time and run-time conditions are unchanged. The decision holds. Checked by reading the diff.
