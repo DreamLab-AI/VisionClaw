@@ -26,8 +26,6 @@ import {
   processMessageQueue,
   startHeartbeat,
   stopHeartbeat,
-  clearReconnectTimeout,
-  attemptReconnect,
   sendAuthOnConnect,
   registerMessageHandler,
   registerBinaryMessageHandler,
@@ -41,6 +39,15 @@ import {
   getHandlerState,
   resetHandlerState,
 } from './connectionManager';
+
+import {
+  beginConnecting,
+  stopReconnecting,
+  scheduleReconnect,
+  installWakeListeners,
+  resetReconnect,
+  getReconnectTimer,
+} from './reconnect';
 
 import {
   initializeBatchQueue,
@@ -119,6 +126,13 @@ export const useWebSocketStore = create<WebSocketState>()(
       notifyConnectionStateHandlers(get().connectionState);
     };
 
+    // Sockets close() ended. Their `close` event arrives later, perhaps after a new connect().
+    const closedByUs = new WeakSet<WebSocket>();
+    // The attempt that is still signing its upgrade (no socket yet), so callers share it.
+    let opening: Promise<void> | null = null;
+    // Raised by close(), so an attempt still signing opens nothing.
+    let generation = 0;
+
     // Defer settings subscription to avoid circular import initialization crash.
     queueMicrotask(() => {
       let previousCustomBackendUrl = useSettingsStore.getState().settings?.system?.customBackendUrl;
@@ -146,122 +160,128 @@ export const useWebSocketStore = create<WebSocketState>()(
       });
     });
 
+    const openSocket = async (): Promise<void> => {
+      const state = get();
+      const startedIn = generation;
+      try {
+        if (debugState.isEnabled()) {
+          logger.info(`Connecting to WebSocket at ${state.url}`);
+        }
+
+        const signedUpgrade = !nostrAuth.isDevMode();
+        const protocols = signedUpgrade
+          ? await signedWebSocketProtocols(state.url, nostrAuth)
+          : [];
+        if (startedIn !== generation) return;
+        const socket = new WebSocket(state.url, protocols);
+        socket.binaryType = 'arraybuffer';
+
+        socket.onopen = () => {
+          if (get().socket !== null && get().socket !== socket) return;
+
+          set({ socket, isConnected: true });
+          updateConnectionState('connected', undefined, Date.now());
+
+          webSocketRegistry.register('graph', state.url, socket);
+          webSocketEventBus.emit('connection:open', { name: 'graph', url: state.url });
+
+          if (debugState.isEnabled()) {
+            logger.info('WebSocket connection established');
+          }
+
+          if (!signedUpgrade) sendAuthOnConnect(socket, state.url);
+
+          // The server keeps the node filter per connection: establish it
+          // once here (forced, de-duplicated thereafter by filterSync).
+          syncFilterToServer(get, { force: true });
+
+          initializeBatchQueue(get);
+          setupFilterSubscription(get);
+          notifyConnectionStatusHandlers(true);
+          startHeartbeat(get);
+          processMessageQueue(get, set);
+        };
+
+        // ADR-03 D2: single-flight binary-frame discipline. The dispatcher
+        // is per-connection so in-flight/pending buffers never leak across
+        // reconnects. See binaryFrameDispatcher.ts.
+        const binaryDispatcher = createBinaryFrameDispatcher(get, set);
+
+        socket.onmessage = createMessageHandler(
+          socket,
+          get,
+          set,
+          binaryDispatcher,
+          () => processMessageQueue(get, set),
+        );
+
+        socket.onclose = (event: CloseEvent) => {
+          if (get().socket !== null && get().socket !== socket) return;
+
+          webSocketEventBus.emit('connection:close', {
+            name: 'graph',
+            code: event.code,
+            reason: event.reason,
+          });
+          // close() has already updated the state.
+          if (closedByUs.has(socket)) return;
+
+          set({ isConnected: false, isServerReady: false });
+          stopHeartbeat();
+          webSocketRegistry.unregister('graph');
+
+          if (debugState.isEnabled()) {
+            logger.info(`WebSocket connection closed: ${event.code} ${event.reason}`);
+          }
+
+          notifyConnectionStatusHandlers(false);
+
+          scheduleReconnect(get, set, updateConnectionState);
+        };
+
+        socket.onerror = (event: Event) => {
+          if (get().socket !== null && get().socket !== socket) return;
+
+          const errorMessage = event instanceof ErrorEvent ? event.message : 'Unknown WebSocket error';
+          logger.error('WebSocket error:', { event, message: errorMessage });
+          webSocketEventBus.emit('connection:error', { name: 'graph', error: errorMessage });
+          updateConnectionState('failed', errorMessage);
+        };
+
+        set({ socket });
+
+        return new Promise<void>((resolve, reject) => {
+          socket.addEventListener('open', () => resolve(), { once: true });
+          // Every failure ends in `close`; after `open` this reject does nothing.
+          socket.addEventListener('close', () => reject(new Error('WebSocket connection failed')), { once: true });
+        });
+      } catch (error) {
+        logger.error('Error establishing WebSocket connection:', createErrorMetadata(error));
+        // No socket exists, so no close event will schedule the retry.
+        if (startedIn === generation) scheduleReconnect(get, set, updateConnectionState);
+        throw error;
+      }
+    };
+
     return {
       // ── Initial state ────────────────────────────────────────────
       ...createInitialState(),
 
       // ── Actions ──────────────────────────────────────────────────
 
-      connect: async () => {
-        const state = get();
-        if (state.socket && (state.socket.readyState === WebSocket.CONNECTING || state.socket.readyState === WebSocket.OPEN)) {
-          return;
+      connect: () => {
+        const { socket } = get();
+        if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) {
+          return Promise.resolve();
         }
-
-        try {
-          if (debugState.isEnabled()) {
-            logger.info(`Connecting to WebSocket at ${state.url}`);
-          }
-
-          const signedUpgrade = !nostrAuth.isDevMode();
-          const protocols = signedUpgrade
-            ? await signedWebSocketProtocols(state.url, nostrAuth)
-            : [];
-          const socket = new WebSocket(state.url, protocols);
-          socket.binaryType = 'arraybuffer';
-
-          socket.onopen = () => {
-            if (get().socket !== null && get().socket !== socket) return;
-
-            set({ socket, isConnected: true, reconnectAttempts: 0 });
-            updateConnectionState('connected', undefined, Date.now());
-
-            webSocketRegistry.register('graph', state.url, socket);
-            webSocketEventBus.emit('connection:open', { name: 'graph', url: state.url });
-
-            if (debugState.isEnabled()) {
-              logger.info('WebSocket connection established');
-            }
-
-            if (!signedUpgrade) sendAuthOnConnect(socket, state.url);
-
-            // The server keeps the node filter per connection: establish it
-            // once here (forced, de-duplicated thereafter by filterSync).
-            syncFilterToServer(get, { force: true });
-
-            initializeBatchQueue(get);
-            setupFilterSubscription(get);
-            notifyConnectionStatusHandlers(true);
-            startHeartbeat(get);
-            processMessageQueue(get, set);
-          };
-
-          // ADR-03 D2: single-flight binary-frame discipline. The dispatcher
-          // is per-connection so in-flight/pending buffers never leak across
-          // reconnects. See binaryFrameDispatcher.ts.
-          const binaryDispatcher = createBinaryFrameDispatcher(get, set);
-
-          socket.onmessage = createMessageHandler(
-            socket,
-            get,
-            set,
-            binaryDispatcher,
-            () => processMessageQueue(get, set),
-          );
-
-          socket.onclose = (event: CloseEvent) => {
-            if (get().socket !== null && get().socket !== socket) return;
-
-            set({ isConnected: false, isServerReady: false });
-            stopHeartbeat();
-
-            webSocketRegistry.unregister('graph');
-            webSocketEventBus.emit('connection:close', {
-              name: 'graph',
-              code: event.code,
-              reason: event.reason,
-            });
-
-            if (debugState.isEnabled()) {
-              logger.info(`WebSocket connection closed: ${event.code} ${event.reason}`);
-            }
-
-            notifyConnectionStatusHandlers(false);
-
-            const isNormalClosure = event.code === 1000 || event.code === 1001;
-            const wasCleanShutdown = event.wasClean;
-
-            if (!isNormalClosure || !wasCleanShutdown) {
-              updateConnectionState('reconnecting', event.reason);
-              attemptReconnect(get, set, updateConnectionState);
-            } else {
-              updateConnectionState('disconnected');
-            }
-          };
-
-          socket.onerror = (event: Event) => {
-            if (get().socket !== null && get().socket !== socket) return;
-
-            const errorMessage = event instanceof ErrorEvent ? event.message : 'Unknown WebSocket error';
-            logger.error('WebSocket error:', { event, message: errorMessage });
-            webSocketEventBus.emit('connection:error', { name: 'graph', error: errorMessage });
-            updateConnectionState('failed', errorMessage);
-          };
-
-          set({ socket });
-
-          return new Promise<void>((resolve, reject) => {
-            socket.addEventListener('open', () => resolve(), { once: true });
-            socket.addEventListener('error', () => {
-              if (socket.readyState !== WebSocket.OPEN) {
-                reject(new Error('WebSocket connection failed'));
-              }
-            }, { once: true });
-          });
-        } catch (error) {
-          logger.error('Error establishing WebSocket connection:', createErrorMetadata(error));
-          throw error;
-        }
+        if (opening) return opening;
+        beginConnecting();
+        installWakeListeners(get, set);
+        const attempt = openSocket().finally(() => {
+          if (opening === attempt) opening = null;
+        });
+        opening = attempt;
+        return attempt;
       },
 
       disconnect: () => {
@@ -270,10 +290,14 @@ export const useWebSocketStore = create<WebSocketState>()(
       },
 
       close: () => {
+        // Also ends an attempt that has no socket yet: one being signed, or waiting to retry.
+        stopReconnecting();
+        generation++;
+        opening = null;
         const state = get();
         if (state.socket) {
+          closedByUs.add(state.socket);
           stopHeartbeat();
-          clearReconnectTimeout();
           webSocketRegistry.unregister('graph');
           destroyBatchQueue();
           cleanupFilterSubscriptions();
@@ -481,6 +505,7 @@ export const useWebSocketStore = create<WebSocketState>()(
         state.disconnectSolid();
 
         resetHandlerState();
+        resetReconnect();
         resetBinaryState();
         resetFilterState();
 
@@ -491,6 +516,7 @@ export const useWebSocketStore = create<WebSocketState>()(
         const handlerState = getHandlerState();
         return {
           ...handlerState,
+          reconnectTimeout: getReconnectTimer(),
           positionBatchQueue: getPositionBatchQueue(),
         };
       }

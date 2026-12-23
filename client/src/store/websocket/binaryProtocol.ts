@@ -28,6 +28,7 @@ import {
   emit,
   notifyBinaryMessageHandlers,
 } from './connectionManager';
+import { markStreamLive } from './reconnect';
 import { pushTransientBeams } from '../transientBeamStore';
 import { useAgentTargetStore } from '../agentTargetStore';
 import { isAgentStateFrame } from '../../services/binaryProtocol/agentActionPayload';
@@ -408,6 +409,8 @@ async function handleLegacyBinaryData(
     logger.error('Error processing legacy binary data:', createErrorMetadata(error));
     return;
   }
+
+  markStreamLive(get, set as Parameters<typeof markStreamLive>[1]);
 
   // Applied: acknowledge THIS chunk by the sequence it carried (ADR-2141). The server marks its
   // nodes as held by this client and builds the next chunk. A frame with no sequence (V3) has

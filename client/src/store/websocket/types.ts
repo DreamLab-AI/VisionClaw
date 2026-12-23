@@ -127,9 +127,7 @@ export interface WebSocketState {
   // Statistics
   statistics: WebSocketStatistics;
 
-  // Configuration
-  reconnectInterval: number;
-  maxReconnectAttempts: number;
+  /** Failures since the stream last delivered a position frame; there is no limit. */
   reconnectAttempts: number;
 
   // Actions
