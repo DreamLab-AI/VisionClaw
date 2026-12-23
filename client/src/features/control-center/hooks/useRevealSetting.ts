@@ -3,12 +3,13 @@
  * emitter) to the shell. design-spec.md §3.4, §5.3, §6.3.
  *
  * On a reveal event {group, testid}: open the panel to that group → hydrate its
- * loadPaths → after the body renders, scroll the target control into view, flash
+ * loadPaths → unfold its subsection if that is an advanced one → after the body renders, scroll the target control into view, flash
  * a 600ms highlight ring (WP1's `.cc-reveal-highlight`), and move focus to it.
  */
 
 import { useEffect } from 'react';
-import { GROUP_BY_ID } from '../registry/settingsRegistry';
+import { GROUP_BY_ID, testIdFor } from '../registry/settingsRegistry';
+import { isAdvancedSubsection, subsectionKey } from '../registry/advancedSubsections';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 
@@ -36,6 +37,10 @@ export function useRevealSetting(): void {
       openGroup(group);
 
       const g = GROUP_BY_ID[group];
+      const subsection = g?.fields.find((f) => testIdFor(f, group) === testid)?.subgroup;
+      if (subsection && isAdvancedSubsection(group, subsection)) {
+        useControlCenterUI.getState().setSubsectionUnfolded(subsectionKey(group, subsection), true);
+      }
       const hydrated = g
         ? useSettingsStore.getState().ensureLoaded(g.loadPaths)
         : Promise.resolve();
