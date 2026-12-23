@@ -54,6 +54,8 @@ describe('advanced subsections', () => {
 
   it('jumping to a setting unfolds the subsection it is in', () => {
     vi.spyOn(useSettingsStore.getState(), 'ensureLoaded').mockResolvedValue(undefined);
+    // The hook focuses the control a frame later, by when this test's window is gone.
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
     renderHook(() => useRevealSetting());
     act(() => {
       window.dispatchEvent(
