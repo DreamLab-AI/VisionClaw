@@ -14,6 +14,10 @@ const SERVERS := "servers"
 const RECENT := "recent"
 const RECENT_MAX: int = 4
 
+## Set by `restore` when what was stored could not all be read back, and ever after: a server
+## may then seem new that was confirmed before.
+static var damaged: bool = false
+
 
 static func _load() -> ConfigFile:
 	var cfg := ConfigFile.new()
@@ -21,19 +25,41 @@ static func _load() -> ConfigFile:
 	return cfg
 
 
+# Written beside the file and moved over it, so that an app stopped in mid-write leaves
+# the old one whole.
+static func _save(cfg: ConfigFile) -> Error:
+	var path: String = HeadsetConfig.file()
+	var err: Error = cfg.save(path + ".tmp")
+	if err != OK:
+		return err
+	return DirAccess.rename_absolute(path + ".tmp", path)
+
+
 ## Tells the native side what was stored. Once, before anything connects.
 static func restore() -> void:
-	var cfg := _load()
-	if not cfg.has_section(SERVERS):
+	var path: String = HeadsetConfig.file()
+	var cfg := ConfigFile.new()
+	var unread: bool = FileAccess.file_exists(path) and cfg.load(path) != OK
+	var lost: bool = unread
+	if cfg.has_section(SERVERS):
+		for authority: String in cfg.get_section_keys(SERVERS):
+			var kept: Variant = cfg.get_value(SERVERS, authority)
+			if not kept is Dictionary:
+				lost = true
+			elif (kept as Dictionary).has("fingerprint"):
+				if not ServerTrust.pin(authority, str(kept["fingerprint"]), str(kept.get("certificate", ""))):
+					lost = true
+			elif kept.get("public", false) == true:
+				ServerTrust.mark_public(authority)
+			else:
+				lost = true
+	damaged = lost or cfg.get_value("state", "damaged", false) == true
+	if not lost:
 		return
-	for authority: String in cfg.get_section_keys(SERVERS):
-		var kept: Variant = cfg.get_value(SERVERS, authority)
-		if not kept is Dictionary:
-			continue
-		if (kept as Dictionary).has("fingerprint"):
-			ServerTrust.pin(authority, str(kept["fingerprint"]), str(kept.get("certificate", "")))
-		elif kept.get("public", false) == true:
-			ServerTrust.mark_public(authority)
+	push_warning("NetTrust: %s could not all be read; a copy is kept beside it" % path)
+	DirAccess.copy_absolute(path, path + ".damaged")
+	cfg.set_value("state", "damaged", true)
+	_save(cfg)
 
 
 ## Trusts exactly this certificate at `authority`, now and from now on.
@@ -58,7 +84,7 @@ static func store(authority: String) -> void:
 	if before is Dictionary and (before as Dictionary).recursive_equal(known, 2):
 		return
 	cfg.set_value(SERVERS, authority, known if not known.is_empty() else null)
-	cfg.save(HeadsetConfig.file())
+	_save(cfg)
 
 
 ## What an HTTP request to `base` must be given. A confirmed certificate is the only one it
@@ -106,8 +132,21 @@ static func recent() -> Array[Dictionary]:
 	return out
 
 
+# An address from the environment or an edited file may carry a password or a token. Only
+# what could have been typed on the panel is copied anywhere.
+static func _without_credentials(server: Dictionary) -> Dictionary:
+	var out: Dictionary = server.duplicate()
+	for key: String in out:
+		if str(out[key]) != "" and not ServerTrust.read_address(str(out[key])).has("base"):
+			out[key] = ""
+	return out
+
+
 ## Puts `server` first, once.
 static func add_recent(server: Dictionary) -> void:
+	server = _without_credentials(server)
+	if str(server.get("ws", "")) == "":
+		return
 	var list: Array = [server]
 	for e: Dictionary in recent():
 		if str(e["ws"]) != str(server["ws"]) and list.size() < RECENT_MAX:
@@ -116,14 +155,15 @@ static func add_recent(server: Dictionary) -> void:
 	if cfg.get_value(RECENT, "list", []) == list:
 		return
 	cfg.set_value(RECENT, "list", list)
-	cfg.save(HeadsetConfig.file())
+	_save(cfg)
 
 
 ## Makes `server` the one this headset starts with.
 static func save_server(server: Dictionary) -> void:
+	server = _without_credentials(server)
 	var cfg := _load()
 	for key: String in ["ws", "http", "codescape"]:
 		var name: String = "codescape_ws" if key == "codescape" else "backend_" + key
 		var v: String = str(server.get(key, ""))
 		cfg.set_value(HeadsetConfig.SECTION, name, v if v != "" else null)
-	cfg.save(HeadsetConfig.file())
+	_save(cfg)

@@ -42,6 +42,7 @@ func after_each() -> void:
 
 func _wipe() -> void:
 	HeadsetConfig.chosen = {}
+	NetTrust.damaged = false
 	if FileAccess.file_exists(HeadsetConfig.TEST_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH))
 
@@ -445,3 +446,41 @@ func test_only_a_certificate_that_could_be_trusted_is_offered_in_the_old_ones_pl
 	await _press_twice("Trust the new one", "Press again to trust it")
 	assert_eq(ServerTrust.known("h:1"), {"public": true})
 	ServerTrust.forget("h:1")
+
+
+func test_a_damaged_record_of_certificates_is_not_passed_over_in_silence() -> void:
+	var at := "home.local:3001"
+	var cfg := ConfigFile.new()
+	cfg.set_value("servers", at, {"fingerprint": "00:11", "certificate": "nonsense"})
+	cfg.save(HeadsetConfig.TEST_PATH)
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	NetTrust.restore()
+	assert_true(NetTrust.damaged)
+	await _start("ws://127.0.0.1:9")
+	_scene._guide._on_failed(&"visionclaw", _question(at))
+	assert_string_contains(_panel()._body.text, "damaged")
+
+
+func test_a_settings_file_that_cannot_be_read_is_kept_aside() -> void:
+	var f := FileAccess.open(HeadsetConfig.TEST_PATH, FileAccess.WRITE)
+	var text := "[headset]\nbackend_ws=\"wss://a.local:1\"\n[servers]\n\"b.local:1\"={\"public\": tr"
+	f.store_string(text)
+	f.close()
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	NetTrust.restore()
+	assert_true(NetTrust.damaged)
+	assert_eq(FileAccess.get_file_as_string(HeadsetConfig.TEST_PATH + ".damaged"), text)
+	NetTrust.restore()
+	assert_true(NetTrust.damaged, "still said after the file has been rewritten")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH + ".damaged"))
+
+
+func test_a_credential_in_a_configured_address_is_not_copied_about() -> void:
+	NetTrust.add_recent({"ws": "wss://me:hunter2@h:1", "http": "", "codescape": ""})
+	NetTrust.add_recent({"ws": "wss://h:2", "http": "https://me:hunter2@h:2", "codescape": ""})
+	NetTrust.save_server({"ws": "wss://h:2", "http": "https://me:hunter2@h:2", "codescape": ""})
+	assert_false(FileAccess.get_file_as_string(HeadsetConfig.TEST_PATH).contains("hunter2"))
+	assert_eq(NetTrust.recent().size(), 1)
+	await _start("ws://127.0.0.1:9")
+	_panel().show_address("wss://me:hunter2@h:1", [] as Array[String])
+	assert_false(_panel()._entry.text.contains("hunter2"))

@@ -133,7 +133,9 @@ func show_first_use(p: Dictionary) -> void:
 	var cert: Dictionary = p.get("certificate", {})
 	_say(("%s signs its own certificate, so nobody else vouches for it. Compare this fingerprint with the "
 			+ "SHA-256 fingerprint of the certificate on the server, or in a browser on the server itself. "
-			+ "Trust it only if every pair is the same.") % p.get("authority", ""))
+			+ "Trust it only if every pair is the same.") % p.get("authority", "")
+			+ (" This headset's record of confirmed certificates was damaged, so it may have confirmed another for this server before."
+			if p.get("damaged", false) else ""))
 	_content.add_child(_fingerprint(str(cert.get("fingerprint", "")), 46, XRTheme.TEXT))
 	_content.add_child(_facts(cert))
 	_button("Do not trust", closed.emit)
@@ -223,6 +225,8 @@ func dismiss() -> void:
 
 # Addresses are shown as a browser has them.
 static func _shown(base: String) -> String:
+	if base != "" and not ServerTrust.read_address(base).has("base"):
+		return ""  # one with a password or a token in it, from outside the panel
 	return base.replace("wss://", "https://").replace("ws://", "http://")
 
 

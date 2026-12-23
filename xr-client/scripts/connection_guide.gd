@@ -182,7 +182,7 @@ func _on_failed(conn_id: StringName, problem: Dictionary) -> void:
 			return
 		_waiting = false
 		if str(problem["kind"]) == "first_use":
-			panel.show_first_use(problem)
+			panel.show_first_use(problem.merged({"damaged": NetTrust.damaged}))
 			_opened("Is this your server?")
 		else:
 			panel.show_changed(problem)
