@@ -7227,14 +7227,11 @@ dependencies = [
  "nostr-bbs-core",
  "ontomark-compile",
  "ontomark-parse",
- "oxrdf",
  "oxttl",
- "rayon",
  "rdfs-certificate",
  "regex",
  "serde",
  "serde_json",
- "serde_yaml",
  "sha2 0.10.9",
  "similar",
  "tempfile",
@@ -7298,17 +7295,10 @@ name = "visionclaw-actors"
 version = "0.1.0"
 dependencies = [
  "actix",
- "actix-rt",
- "anyhow",
  "chrono",
- "log",
  "serde",
  "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
  "uuid",
- "validator",
  "visionclaw-domain",
 ]
 
@@ -7355,12 +7345,10 @@ dependencies = [
 name = "visionclaw-contracts"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "insta",
  "serde",
  "serde_json",
  "ts-rs",
- "uuid",
 ]
 
 [[package]]
@@ -7393,14 +7381,9 @@ dependencies = [
 name = "visionclaw-gpu"
 version = "0.1.0"
 dependencies = [
- "cudarc",
  "cust",
- "cust_core",
  "log",
- "once_cell",
- "tokio",
  "visionclaw-analytics-oracle",
- "visionclaw-domain",
 ]
 
 [[package]]
@@ -7444,14 +7427,11 @@ name = "visionclaw-ontology"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
  "blake3",
  "chrono",
  "dashmap",
- "futures",
  "horned-owl",
  "log",
- "lru 0.16.4",
  "once_cell",
  "oxigraph",
  "regex",
@@ -7464,7 +7444,6 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "visionclaw-domain",
- "whelk",
 ]
 
 [[package]]
@@ -7480,7 +7459,6 @@ dependencies = [
  "serde",
  "serde_json",
  "static_assertions",
- "thiserror 2.0.21",
  "visionclaw-domain",
  "visionclaw-wire",
 ]
@@ -7635,7 +7613,6 @@ version = "0.2.1"
 dependencies = [
  "bytes",
  "criterion",
- "nalgebra",
  "proptest",
  "serde",
  "thiserror 2.0.21",
