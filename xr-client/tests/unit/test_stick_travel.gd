@@ -11,9 +11,6 @@ func before_each() -> void:
 	_tracker = XRControllerTracker.new()
 	_tracker.name = &"right_hand"
 	XRServer.add_tracker(_tracker)
-	# Pointing at the floor, a good metre ahead.
-	_tracker.set_pose(&"aim", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-45.0)), Vector3(0.2, 1.2, 0.0)),
-			Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
 
 
 func after_each() -> void:
@@ -31,6 +28,9 @@ func _make(profile: String) -> Node3D:
 	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
 	cam.current = true
 	cam.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.6, 0.0))
+	# Pointing at the floor, a good metre ahead.
+	_tracker.set_pose(&"aim", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-45.0)), Vector3(0.2, 1.2, 0.0)),
+			Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
 	return scene
 
 
@@ -89,6 +89,21 @@ func test_nothing_turns_while_a_hand_holds_something() -> void:
 	_tracker.set_input(&"primary", Vector2(0.9, 0.0))
 	scene._update_stick()
 	assert_almost_eq(_yaw(scene), 0.0, 1e-3)
+
+
+func test_losing_the_headset_while_aiming_goes_nowhere() -> void:
+	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	_push(scene, Vector2(0.0, 0.9))
+	assert_true(scene._stick.target.is_finite())
+	scene._xr_focused = false
+	_push(scene, Vector2.ZERO, 120)
+	assert_eq(origin.global_position, Vector3.ZERO)
+	scene._xr_focused = true
+	_push(scene, Vector2(0.0, 0.9))
+	_tracker.invalidate_pose(&"aim")
+	_push(scene, Vector2.ZERO, 120)
+	assert_eq(origin.global_position, Vector3.ZERO, "nor when the controller is lost")
 
 
 func test_the_list_is_the_controllers_whose_main_input_is_a_stick() -> void:

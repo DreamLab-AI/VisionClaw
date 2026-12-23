@@ -306,6 +306,51 @@ func test_a_key_without_a_role_is_told_what_to_do_and_asks_again_slowly() -> voi
 	assert_string_contains(_scene.hud._notice_text, "let in")
 
 
+func test_bare_hands_press_the_panel_only_while_the_app_has_the_headset() -> void:
+	const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
+	await _start("ws://127.0.0.1:9")
+	var head := Transform3D(Basis.IDENTITY, Vector3(0.0, 1.6, 0.0))
+	var cam: XRCamera3D = _scene.get_node("XROrigin3D/XRCamera3D")
+	cam.current = true
+	cam.transform = head
+	var hand: RefCounted = FakeHand.new(1)
+	hand.point_at("open", Vector3(0.0, 1.9, -6.0), head)
+	for i: int in 40:
+		_scene._physics_process(0.011)
+	_panel().show_first_use({"kind": "first_use", "authority": "h:1", "certificate": {"fingerprint": "AB:".repeat(31) + "CD"}})
+	_scene.summon_hud()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var button: Button = _button("Trust this server")
+	var uv: Vector2 = button.get_global_rect().get_center() / Vector2(1280.0, 800.0)
+	var quad: Node3D = _scene.hud.get_node("HudPanel")
+	var at: Vector3 = quad.global_transform * Vector3((uv.x - 0.5) * 1.4, (0.5 - uv.y) * 0.875, 0.0)
+	var n: Vector3 = quad.global_basis.z.normalized()
+	_scene._xr_focused = false
+	_scene._apply_hands_focus()
+	_poke(hand, at, n)
+	assert_eq(button.text, "Trust this server", "the headset's menu is up")
+	assert_false(_scene._hands._meshes[1].visible)
+	_scene._xr_focused = true
+	_scene._apply_hands_focus()
+	hand.point_at("open", Vector3(0.0, 1.9, -6.0), head)
+	for i: int in 40:
+		_scene._physics_process(0.011)
+	_poke(hand, at, n)
+	assert_eq(button.text, "Press again to trust it")
+	_scene._app_paused = true
+	_scene._apply_hands_focus()
+	assert_eq(button.text, "Trust this server", "a half-made confirmation does not wait")
+	hand.remove()
+
+
+func _poke(hand: RefCounted, at: Vector3, n: Vector3) -> void:
+	for d: float in [0.08, 0.06, 0.04, 0.02, 0.0, -0.01]:
+		hand.finger_at(at + n * d, -n)
+		for i: int in 6:
+			_scene._physics_process(0.011)
+
+
 func test_a_headset_with_no_server_is_asked_for_one() -> void:
 	await _start("ws://127.0.0.1:9")
 	HeadsetConfig.chosen = {}

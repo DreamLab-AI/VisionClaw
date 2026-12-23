@@ -76,6 +76,12 @@ func _physics_process(_delta: float) -> void:
 		_scene.summon_hud()
 
 
+## The headset's menu is up or the app is paused: a half-made confirmation is off.
+func focus_lost() -> void:
+	if panel != null:
+		panel.disarm()
+
+
 ## Dial again now, after the wearer asked for it.
 func retry() -> void:
 	_waiting = true

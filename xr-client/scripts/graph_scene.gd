@@ -3441,8 +3441,11 @@ func _set_hands_focus(on: bool) -> void:
 
 
 func _apply_hands_focus() -> void:
+	var on: bool = _xr_focused and not _app_paused
 	if _hands != null:
-		_hands.set_focused(_xr_focused and not _app_paused)
+		_hands.set_focused(on)
+	if _guide != null and not on:
+		_guide.focus_lost()
 
 
 func _build_room() -> void:
@@ -3602,7 +3605,8 @@ func _apply_refresh_rate() -> void:
 # The right thumbstick turns and teleports (stick_travel.gd), but not while a hand holds
 # something: that would swing it round the user.
 func _update_stick() -> void:
-	if not right_controller.get_is_active() or _any_grab_id() != -1 or _two_hand_active \
+	# Losing the headset's focus lets the stick go too, and that must not teleport.
+	if not right_controller.get_has_tracking_data() or not _xr_focused or _app_paused or _any_grab_id() != -1 or _two_hand_active \
 			or _box_grab_ctrl != null or _hud_grab_controller != null:
 		_stick.stop()
 		return

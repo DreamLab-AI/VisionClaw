@@ -8,12 +8,15 @@ extends Node
 ## The room is dimmed: labels and links are drawn for a dark ground, and a white wall would
 ## swallow them.
 
-const DIM: float = 0.55
+const DIM: float = 0.5
+## Beyond everything that is drawn; the veil only fills what is empty.
+const VEIL_M: float = 90.0
 
 var on: bool = false
 var _scene: Node = null
 var _env: Environment = null
 var _before: Dictionary = {}
+var _veil: MeshInstance3D = null
 
 
 func setup(scene: Node) -> void:
@@ -53,12 +56,38 @@ func clear_scene(want: bool) -> void:
 		_env = world.environment
 		_before = {"mode": _env.background_mode, "colour": _env.background_color, "clear": get_viewport().transparent_bg}
 		_env.background_mode = Environment.BG_COLOR
-		_env.background_color = Color(0.0, 0.0, 0.0, DIM)
+		_env.background_color = Color(0.0, 0.0, 0.0, 0.0)
 		get_viewport().transparent_bg = true
+		if _veil == null:
+			_build_veil()
 	else:
 		_env.background_mode = _before["mode"]
 		_env.background_color = _before["colour"]
 		get_viewport().transparent_bg = _before["clear"]
+	if _veil != null:
+		_veil.visible = want
 	# The floor drawn 200 m wide would cover the real one.
-	if space != null and space.has_method("set_floor_hidden"):
-		space.set_floor_hidden(want)
+	if space != null and space.has_method("set_over_room"):
+		space.set_over_room(want)
+
+
+# A transparent viewport clears to nothing whatever the background's alpha, so the veil is a
+# sphere round the head, drawn before all else that is transparent.
+func _build_veil() -> void:
+	var ball := SphereMesh.new()
+	ball.radius = VEIL_M
+	ball.height = VEIL_M * 2.0
+	ball.radial_segments = 16
+	ball.rings = 8
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat.albedo_color = Color(0.0, 0.0, 0.0, DIM)
+	mat.render_priority = Material.RENDER_PRIORITY_MIN
+	ball.material = mat
+	_veil = MeshInstance3D.new()
+	_veil.name = "RoomVeil"
+	_veil.mesh = ball
+	_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_scene.get_node("XROrigin3D/XRCamera3D").add_child(_veil)

@@ -42,14 +42,18 @@ func _init() -> void:
 	name = "ConnectionPanel"
 	visible = false
 	z_index = 20
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin := MarginContainer.new()
+	for side: String in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 22)
+	add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	add_child(box)
-	_title = _label("", 36, XRTheme.CYAN)
+	box.add_theme_constant_override("separation", 14)
+	margin.add_child(box)
+	_title = _label("", 40, XRTheme.CYAN)
 	_title.name = "Title"
 	box.add_child(_title)
-	_body = _label("", 26, XRTheme.TEXT)
+	_body = _label("", 28, XRTheme.TEXT)
 	_body.name = "Body"
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_body)
@@ -64,7 +68,7 @@ func _init() -> void:
 	box.add_child(_buttons)
 	_timer = Timer.new()
 	_timer.one_shot = true
-	_timer.timeout.connect(_disarm)
+	_timer.timeout.connect(disarm)
 	add_child(_timer)
 
 
@@ -127,7 +131,7 @@ func show_first_use(p: Dictionary) -> void:
 	_say(("%s signs its own certificate, so nobody else vouches for it. Compare this fingerprint with the "
 			+ "SHA-256 fingerprint of the certificate on the server, or in a browser on the server itself. "
 			+ "Trust it only if every pair is the same.") % p.get("authority", ""))
-	_content.add_child(_fingerprint(str(cert.get("fingerprint", "")), 30, XRTheme.TEXT))
+	_content.add_child(_fingerprint(str(cert.get("fingerprint", "")), 46, XRTheme.TEXT))
 	_content.add_child(_facts(cert))
 	_button("Do not trust", closed.emit)
 	_confirm("Trust this server", "Press again to trust it", func() -> void: trusted.emit(problem))
@@ -159,17 +163,17 @@ func show_approval(authority: String, short: String, npub: String) -> void:
 	_open("approval", "Waiting for approval", WARN)
 	_say(("%s does not know this headset yet, so it cannot let you into the room. "
 			+ "Ask its owner to open People and roles and give this key a role:") % authority)
-	var s := _label(short, 52, XRTheme.TEXT)
+	var s := _label(short, 64, XRTheme.TEXT)
 	s.name = "ShortKey"
 	_content.add_child(s)
-	_content.add_child(_label("The whole key", 22, XRTheme.MUTED))
+	_content.add_child(_label("The whole key", 26, XRTheme.MUTED))
 	var groups: PackedStringArray = []
 	for i: int in range(0, npub.length(), 7):
 		groups.append(npub.substr(i, 7))
-	var whole := _label("   ".join(groups.slice(0, 5)) + "\n" + "   ".join(groups.slice(5)), 30, XRTheme.TEXT)
+	var whole := _label("   ".join(groups.slice(0, 5)) + "\n" + "   ".join(groups.slice(5)), 38, XRTheme.TEXT)
 	whole.name = "WholeKey"
 	_content.add_child(whole)
-	_content.add_child(_label("This key is not a secret. The headset asks again every minute.", 22, XRTheme.MUTED))
+	_content.add_child(_label("This key is not a secret. The headset asks again every minute.", 26, XRTheme.MUTED))
 	_button("Close", closed.emit)
 	_button("Another server", func() -> void: address_chosen.emit(""))
 	_button("Try now", retry_pressed.emit, true)
@@ -184,7 +188,7 @@ func show_problem(title: String, text: String) -> void:
 
 
 func dismiss() -> void:
-	_disarm()
+	disarm()
 	screen = ""
 	problem = {}
 	visible = false
@@ -199,7 +203,7 @@ static func _shown(base: String) -> String:
 
 func _set_typed(text: String) -> void:
 	typed = text.left(MAX_CHARS)
-	_disarm()
+	disarm()
 	_entry.text = "%s|" % typed
 
 
@@ -223,9 +227,9 @@ func _twice(button: Button, again: String) -> bool:
 	if _armed == button:
 		if Time.get_ticks_msec() - _armed_ms < CONFIRM_MIN_GAP_MS:
 			return false
-		_disarm()
+		disarm()
 		return true
-	_disarm()
+	disarm()
 	_armed = button
 	_armed_text = button.text
 	_armed_ms = Time.get_ticks_msec()
@@ -234,7 +238,8 @@ func _twice(button: Button, again: String) -> bool:
 	return false
 
 
-func _disarm() -> void:
+## Forgets the first of two presses.
+func disarm() -> void:
 	if _timer.is_inside_tree():
 		_timer.stop()
 	if is_instance_valid(_armed):
@@ -245,7 +250,7 @@ func _disarm() -> void:
 # --- building ---------------------------------------------------------------------------
 
 func _open(what: String, title: String, colour: Color) -> void:
-	_disarm()
+	disarm()
 	screen = what
 	problem = {}
 	for box: Container in [_content, _buttons]:
@@ -310,14 +315,14 @@ func _fingerprint(text: String, font_size: int, colour: Color) -> GridContainer:
 
 func _captioned(caption: String, text: String, colour: Color) -> VBoxContainer:
 	var box := VBoxContainer.new()
-	box.add_child(_label(caption, 22, XRTheme.MUTED))
-	box.add_child(_fingerprint(text, 26, colour))
+	box.add_child(_label(caption, 26, XRTheme.MUTED))
+	box.add_child(_fingerprint(text, 36, colour))
 	return box
 
 
 func _facts(cert: Dictionary) -> Label:
 	var names: Array = cert.get("names", [])
 	var l := _label("Made for %s. Valid until %s." % [", ".join(names.slice(0, 6)), cert.get("not_after", "")],
-			22, XRTheme.MUTED)
+			26, XRTheme.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
