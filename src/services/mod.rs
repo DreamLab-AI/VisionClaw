@@ -65,12 +65,10 @@ pub mod ontology_visibility;
 pub mod pathfinding;
 pub mod semantic_type_registry;
 pub mod speech_service;
-pub mod speech_voice_integration;
 pub mod standing;
 pub mod voice_authority;
 pub mod voice_clarification;
 pub mod voice_context_manager;
-pub mod voice_tag_manager;
 // W-E transaction spine (ADR-049 / DDD-020): idempotency store, write-ahead
 // intent log, deterministic receipt builder. Pure/in-memory, store-agnostic.
 pub mod ontology_conflict_gate;

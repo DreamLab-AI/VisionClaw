@@ -465,10 +465,8 @@ impl SpeechSocket {
                     // COM-15: a command addressed to a selected
                     // agent's did:nostr takes the GOVERNED voice
                     // path (signed 31402 → /v1/voice-intent → PocketTts
-                    // ack). Only an UNBOUND command reaches the
-                    // settings assistant — a bound command never
-                    // does (falsification clause 2). A malformed DID
-                    // is dropped here, not silently misrouted.
+                    // ack). An unbound command, or one with a malformed
+                    // DID, is refused with the reason (ADR-2247).
                     let bound_did = voice_req
                         .actor_did
                         .clone()
@@ -553,77 +551,16 @@ impl SpeechSocket {
                             }
                         };
                         ctx.spawn(fut.into_actor(self));
-                    } else if self.is_swarm_command(&voice_req.text) {
-                        self.handle_swarm_voice_command(&voice_req.text, ctx);
-                    } else if let Some(speech_service) = &self.app_state.speech_service {
-                        let speech_service = speech_service.clone();
-                        let addr = ctx.address();
-                        let fut = async move {
-                            let session_id = voice_req
-                                .session_id
-                                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-
-                            match speech_service
-                                .process_voice_command_with_tags(
-                                    voice_req.text.clone(),
-                                    session_id,
-                                    &caller,
-                                )
-                                .await
-                            {
-                                Ok(response) => {
-                                    let msg = json!({
-                                        "type": "voice_response",
-                                        "data": {
-                                            "text": response,
-                                            "isFinal": true,
-                                            "timestamp": std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .unwrap_or_default()
-                                                .as_millis()
-                                        }
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                                Err(_) => {
-                                    match speech_service
-                                        .process_voice_command(voice_req.text, &caller)
-                                        .await
-                                    {
-                                        Ok(response) => {
-                                            let msg = json!({
-                                                "type": "voice_response",
-                                                "data": {
-                                                    "text": response,
-                                                    "isFinal": true,
-                                                    "timestamp": std::time::SystemTime::now()
-                                                        .duration_since(std::time::UNIX_EPOCH)
-                                                        .unwrap_or_default()
-                                                        .as_millis()
-                                                }
-                                            })
-                                            .to_string();
-                                            let _ = addr.try_send(ErrorMessage(msg));
-                                        }
-                                        Err(e) => {
-                                            let msg = json!({
-                                                "type": "error",
-                                                "message": format!("Voice command failed: {}", e)
-                                            })
-                                            .to_string();
-                                            let _ = addr.try_send(ErrorMessage(msg));
-                                        }
-                                    }
-                                }
-                            }
-                        };
-                        ctx.spawn(fut.into_actor(self));
                     } else {
-                        ctx.text(
-                            json!({"type": "error", "message": "Speech service not available"})
-                                .to_string(),
-                        );
+                        // Nothing acts on a typed command that names no agent.
+                        let message = if voice_req.actor_did.is_some() {
+                            "The actorDid is not a valid did:nostr identity, so the command was \
+                             not sent."
+                        } else {
+                            "This command names no agent, so nothing was done. Select an agent \
+                             and send it again."
+                        };
+                        ctx.text(json!({"type": "error", "message": message}).to_string());
                     }
                 } else {
                     ctx.text(
@@ -962,26 +899,6 @@ impl SpeechSocket {
                 Ok(GovernedVoiceResult::Dispatched(ack))
             }
         }
-    }
-
-    fn is_swarm_command(&self, text: &str) -> bool {
-        let text_lower = text.to_lowercase();
-        text_lower.contains("swarm")
-            || text_lower.contains("spawn agents")
-            || text_lower.contains("create hive")
-            || text_lower.contains("start swarm")
-            || text_lower.contains("stop swarm")
-            || text_lower.contains("agent status")
-            || text_lower.contains("docker hive")
-    }
-
-    fn handle_swarm_voice_command(&self, _text: &str, ctx: &mut ws::WebsocketContext<Self>) {
-        let error_msg = json!({
-            "type": "error",
-            "message": "Swarm voice commands deprecated - use API endpoints instead"
-        })
-        .to_string();
-        ctx.text(error_msg);
     }
 }
 

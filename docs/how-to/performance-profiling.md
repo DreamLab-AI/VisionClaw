@@ -8,6 +8,10 @@ updated-date: 2026-05-28
 
 # Performance Profiling Guide
 
+> **Out of date (2026-12-23).** The server no longer has the `iters_since_full` counter or the periodic full
+> broadcast that parts of this page describe: delivery is paced by each client's acknowledgements (ADR-2141).
+> The kernel timing sections still apply.
+
 This guide walks through locating and diagnosing performance bottlenecks in VisionClaw across four domains: GPU physics, WebSocket/broadcast throughput, client rendering, and graph-store queries. Each section gives concrete commands, observable symptoms, and the expected baseline numbers derived from the benchmark suite.
 
 > **Graph store changed (ADR-2004)**: the graph store is now an **embedded Oxigraph** RDF triple store (W3C SPARQL 1.1, RocksDB-backed, in-process). There is no separate Neo4j container, Bolt port, `cypher-shell`, or Neo4j Browser. Cypher/`EXPLAIN`/`PROFILE` examples below are retained for historical context only and **no longer apply** — profile graph queries against the in-process Oxigraph store and SPARQL.
@@ -93,16 +97,6 @@ VISIONCLAW_CUDA_TIMING=1 ./visionclaw 2>&1 | grep '\[ForceComputeActor\]' | tee 
 
 There is no receipted GPU-versus-CPU baseline yet (see [Performance benchmarks](../reference/performance-benchmarks.md)). Judge degradation against the 60 FPS frame budget: if total frame time exceeds 16.7 ms, the simulation is degraded.
 
-### Monitoring the Periodic Broadcast Counter
-
-The most common silent failure in the GPU pipeline is the periodic full broadcast not firing. This happens when `iters_since_full` increments indefinitely without triggering a reset. To check:
-
-```bash
-# Via REST endpoint
-curl -s http://localhost:8080/api/physics/stats | jq '.iters_since_full, .last_full_broadcast_at'
-```
-
-If `iters_since_full` is above 300 and `last_full_broadcast_at` is stale (more than 6 seconds ago at 60 FPS), the broadcast pipeline is broken. Check whether `filtered_indices.is_empty()` is `false` AND `iters_since_full >= 300` — both branches in `force_compute_actor.rs` must check the interval.
 
 ### Deep Profiling with nvprof / Nsight Compute
 
@@ -464,7 +458,6 @@ Use these thresholds to judge whether observed performance is within tolerance. 
 | `ncu` (Nsight Compute) | Kernel occupancy, memory throughput, warp efficiency | `ncu --target-processes all -- ./visionclaw` |
 | `nvprof` (CUDA < 12) | Kernel timelines, memory bandwidth (legacy) | `nvprof --log-file out.log ./visionclaw` |
 | `VISIONCLAW_WS_TRACE=1` | Binary WebSocket frame sizes, per-client throughput | Environment variable before process start |
-| `GET /api/physics/stats` | `iters_since_full`, KE, convergence state, broadcast timestamps | Always available; no flag needed |
 | `GET /api/broadcast/stats` | Delta filter hit rate, nodes per frame, last full broadcast | Always available |
 | `GET /api/ontology-physics/constraints` | `gpu_failure_count`, `cpu_fallback_count` per constraint type | Always available |
 | Prometheus + Grafana | Long-term metric trends, frame rate drift, memory growth | Deploy `docker-compose.monitoring.yml` |

@@ -45,7 +45,6 @@ graph TD
     AppRoot --> GitHubSync["GitHubSyncActor"]
     AppRoot --> SemanticProc["SemanticProcessorActor"]
     AppRoot --> OptSettings["OptimizedSettingsActor"]
-    AppRoot --> Workspace["WorkspaceActor"]
     AppRoot --> Ontology["OntologyActor"]
 
     GSS --> GraphState["GraphStateActor"]
@@ -96,11 +95,10 @@ The 23 named actors (excluding the ephemeral `WebSocketSession × N` instances):
 16. `ClientCoordinatorActor`
 17. `SemanticProcessorActor`
 18. `OptimizedSettingsActor`
-19. `WorkspaceActor`
-20. `OntologyActor`
-21. `GitHubSyncActor`
-22. `AgentMonitorActor`
-23. `TaskOrchestratorActor`
+19. `OntologyActor`
+20. `GitHubSyncActor`
+21. `AgentMonitorActor`
+22. `TaskOrchestratorActor`
 
 ---
 
@@ -364,17 +362,6 @@ Subscribed to `GraphUpdateEvent` from `GraphStateActor`; invalidates embedding c
 | Mailbox | Unbounded |
 
 Thin actor wrapper over the `SettingsRepository` port. Provides actor-addressable settings access for components that cannot use `async_trait` directly. Uses `SqliteSettingsRepository` as the backing adapter with LRU TTL caching (default 300s, ~90× speedup for cache hits).
-
----
-
-### WorkspaceActor
-
-| Property | Value |
-|---|---|
-| Supervisor | `AppSupervisor` |
-| Mailbox | Unbounded |
-
-Multi-tenant workspace management. Routes graph operations to the correct per-workspace repository instance. Enforces workspace-level access control.
 
 ---
 
@@ -734,6 +721,6 @@ let constrained = self.constraint_actor.send(ApplyConstraints(combined)).await?;
 
 ## See Also
 
-- [Backend CQRS Pattern](backend-cqrs-pattern.md) — hexagonal architecture, 9 ports, 12 adapters, 114 handlers
+- [Backend CQRS Pattern](backend-cqrs-pattern.md) — hexagonal architecture, 7 ports, 10 adapters, 114 handlers
 - [Physics & GPU Engine](physics-gpu-engine.md) — GPU supervisor and CUDA force computation
 - [System Overview](system-overview.md) — complete hexagonal architecture migration overview

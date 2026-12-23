@@ -178,7 +178,7 @@ its children in `start_children` and owns the position-broadcast path:
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
 `AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
 frames), plus `OntologyActor`, `MetadataActor`,
-`OptimizedSettingsActor`, `WorkspaceActor`,
+`OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).

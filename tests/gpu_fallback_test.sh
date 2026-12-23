@@ -237,22 +237,12 @@ test_compute_performance() {
         fi
     else
         # Fallback test using physics endpoint
-        log "Testing fallback compute via physics endpoint"
-        local physics_test='{
-            "springK": 0.1,
-            "repelK": 2.0,
-            "damping": 0.95,
-            "iterations": 100
-        }'
-        
+        log "Reading the physics settings instead"
         local physics_response
-        physics_response=$(curl -s -X POST \
-            -H "Content-Type: application/json" \
-            -d "$physics_test" \
-            "http://$API_HOST:$API_PORT/api/physics/update" 2>/dev/null || echo "")
+        physics_response=$(curl -s "http://$API_HOST:$API_PORT/api/settings/physics" 2>/dev/null || echo "")
         
         if [[ -n "$physics_response" ]] && [[ "$physics_response" != *"error"* ]]; then
-            success "Fallback compute test via physics endpoint successful"
+            success "Physics settings answered"
         else
             error "Compute performance test failed"
             return 1

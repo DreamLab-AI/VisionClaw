@@ -79,7 +79,6 @@ All JSON responses use the `StandardResponse<T>` envelope:
         (name = "ontology", description = "OWL ontology reasoning and class hierarchy"),
         (name = "semantic", description = "Semantic search and intelligent pathfinding"),
         (name = "export", description = "Graph export in JSON, GraphML, GEXF, CSV formats"),
-        (name = "workspace", description = "Workspace and graph state management"),
         (name = "analytics", description = "Graph analytics, clustering, and community detection"),
         (name = "websocket", description = "Real-time WebSocket connections")
     ),
@@ -90,17 +89,12 @@ All JSON responses use the `StandardResponse<T>` envelope:
         update_graph,
         get_physics_settings,
         update_physics_settings,
-        start_physics_simulation,
-        stop_physics_simulation,
-        get_physics_status,
     ),
     components(
         schemas(
             StandardResponseHealth,
             StandardResponseGraph,
             StandardResponsePhysicsSettings,
-            StandardResponseSimulationStart,
-            StandardResponseSimulationStatus,
             StandardResponseUnit,
             ErrorResponse,
             HealthResponse,
@@ -112,11 +106,6 @@ All JSON responses use the `StandardResponse<T>` envelope:
             MetadataEntry,
             PaginatedGraphResponse,
             PhysicsSettingsDoc,
-            StartSimulationRequest,
-            StartSimulationResponse,
-            SimulationStatusResponse,
-            GpuStatusInfo,
-            StatisticsInfo,
             NodeResponse,
             EdgeResponse,
             AddNodeRequest,
@@ -225,48 +214,6 @@ pub async fn get_physics_settings() {}
 )]
 pub async fn update_physics_settings() {}
 
-/// Start physics simulation
-#[utoipa::path(
-    post,
-    path = "/physics/start",
-    tag = "physics",
-    summary = "Start physics simulation",
-    description = "Starts the GPU-accelerated force-directed layout simulation.",
-    request_body = StartSimulationRequest,
-    responses(
-        (status = 200, description = "Simulation started", body = StandardResponseSimulationStart),
-        (status = 500, description = "Failed to start simulation"),
-    )
-)]
-pub async fn start_physics_simulation() {}
-
-/// Stop physics simulation
-#[utoipa::path(
-    post,
-    path = "/physics/stop",
-    tag = "physics",
-    summary = "Stop physics simulation",
-    description = "Stops the running physics simulation.",
-    responses(
-        (status = 200, description = "Simulation stopped"),
-        (status = 500, description = "Failed to stop simulation"),
-    )
-)]
-pub async fn stop_physics_simulation() {}
-
-/// Get physics simulation status
-#[utoipa::path(
-    get,
-    path = "/physics/status",
-    tag = "physics",
-    summary = "Get physics simulation status",
-    description = "Returns whether the simulation is running, GPU status, and performance statistics.",
-    responses(
-        (status = 200, description = "Simulation status", body = StandardResponseSimulationStatus),
-    )
-)]
-pub async fn get_physics_status() {}
-
 // ============================================================================
 // STANDARD RESPONSE ENVELOPE SCHEMAS
 // ============================================================================
@@ -308,32 +255,6 @@ pub struct StandardResponsePhysicsSettings {
     pub success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<PhysicsSettingsDoc>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    pub timestamp: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<String>,
-}
-
-/// Standard API response wrapper for StartSimulationResponse
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct StandardResponseSimulationStart {
-    pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<StartSimulationResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    pub timestamp: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<String>,
-}
-
-/// Standard API response wrapper for SimulationStatusResponse
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct StandardResponseSimulationStatus {
-    pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<SimulationStatusResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub timestamp: String,
@@ -537,92 +458,6 @@ pub struct PhysicsSettingsDoc {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(minimum = 20, maximum = 10000)]
     pub stream_ack_timeout_ms: Option<u32>,
-}
-
-/// Request to start physics simulation - matches physics_handler::StartSimulationRequest
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct StartSimulationRequest {
-    /// Named parameter profile
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile_name: Option<String>,
-    /// Time step override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_step: Option<f32>,
-    /// Damping override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub damping: Option<f32>,
-    /// Spring constant override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spring_constant: Option<f32>,
-    /// Repulsion strength override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repulsion_strength: Option<f32>,
-    /// Attraction strength override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub attraction_strength: Option<f32>,
-    /// Max velocity override
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_velocity: Option<f32>,
-    /// Convergence threshold
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub convergence_threshold: Option<f32>,
-    /// Max iterations
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_iterations: Option<u32>,
-    /// Auto-stop when converged
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auto_stop_on_convergence: Option<bool>,
-}
-
-/// Start simulation response - matches physics_handler::StartSimulationResponse
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct StartSimulationResponse {
-    /// Simulation run identifier
-    pub simulation_id: String,
-    /// Current status
-    pub status: String,
-}
-
-/// Simulation status response - matches physics_handler::SimulationStatusResponse
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct SimulationStatusResponse {
-    /// Active simulation ID (if running)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub simulation_id: Option<String>,
-    /// Whether the simulation is currently running
-    pub running: bool,
-    /// GPU device information
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpu_status: Option<GpuStatusInfo>,
-    /// Performance statistics
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub statistics: Option<StatisticsInfo>,
-}
-
-/// GPU device information
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct GpuStatusInfo {
-    /// GPU device name
-    pub device_name: String,
-    /// CUDA compute capability
-    pub compute_capability: String,
-    /// Total GPU memory in MB
-    pub total_memory_mb: usize,
-    /// Free GPU memory in MB
-    pub free_memory_mb: usize,
-}
-
-/// Simulation performance statistics
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct StatisticsInfo {
-    /// Total simulation steps executed
-    pub total_steps: u64,
-    /// Average step computation time in ms
-    pub average_step_time_ms: f32,
-    /// Average system energy
-    pub average_energy: f32,
-    /// GPU memory used in MB
-    pub gpu_memory_used_mb: f32,
 }
 
 // ============================================================================

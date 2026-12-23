@@ -20,8 +20,6 @@ pub struct VoiceCommand {
     pub respond_via_voice: bool,
 
     pub session_id: String,
-
-    pub voice_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,8 +31,6 @@ pub struct SwarmVoiceResponse {
     pub metadata: Option<HashMap<String, String>>,
 
     pub follow_up: Option<String>,
-
-    pub voice_tag: Option<String>,
 
     pub is_final: Option<bool>,
 }
@@ -150,7 +146,6 @@ impl VoiceCommand {
             context: None,
             respond_via_voice: true,
             session_id,
-            voice_tag: None,
         })
     }
 
@@ -222,7 +217,6 @@ impl VoiceCommand {
             use_voice: true,
             metadata: None,
             follow_up: None,
-            voice_tag: None,
             is_final: Some(true),
         }
     }

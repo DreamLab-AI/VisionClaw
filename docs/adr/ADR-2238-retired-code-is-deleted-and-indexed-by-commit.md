@@ -49,7 +49,7 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 
 | Feature | Path at the commit | Last live | Also mine | Now |
 |---|---|---|---|---|
-| Saved workspaces: create, archive, favourite, live sync | `api/workspaceApi.ts`, `hooks/useWorkspaces.ts` at BASE | never | `src/handlers/workspace_handler.rs`, still on main | nothing in the client; the server's `/api/workspace` routes remain |
+| Saved workspaces: create, archive, favourite, live sync | `api/workspaceApi.ts`, `hooks/useWorkspaces.ts` at BASE | never | `64dee47ed` for the server side, below | nothing (ADR-2247) |
 | Constraint definitions API | `api/constraintsApi.ts` at BASE | never | | the settings and physics routes |
 | LiveKit spatial voice rooms | `services/LiveKitVoiceService.ts` at BASE | never | `dac27e30b:client/src/services/VoiceOrchestrator.ts` | ADR-2160 (proposed) |
 | SpaceMouse navigation, first version | `features/visualisation/controls/SpacePilotController.ts`, `features/visualisation/hooks/useSpacePilot.ts` | `7a558f810` | `dac27e30b` for its connect button | `features/control-center/status/useSpacePilot.ts` |
@@ -116,6 +116,32 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 `crates/visionclaw-gpu/tests/kernel_inventory.rs` fails when a kernel has two definitions or no
 caller.
 
+### Withdrawn by the owner on 2026-12-23 (ADR-2247), all at `64dee47ed`
+
+These worked, or partly worked, and were withdrawn by choice. Paths are from the repository root. Three files
+changed slightly afterwards (role checks and log privacy), so take the newer text from `3ffdfe35c`:
+`physics_handler.rs`, `speech_voice_integration.rs` and `PushToTalkService.ts`. The tests for these features,
+and the older voice guide `docs/how-to/integration/voice-integration.md`, are at the same commit.
+
+| Feature | Path | What stopped it being used | Now |
+|---|---|---|---|
+| Browser voice: talk button, transcript overlay, push-to-talk bound to the selected agent, microphone capture, spoken replies | `client/src/components/VoiceButton.tsx`, `VoiceIndicator.tsx` (same folder), `client/src/features/voice/`, `client/src/hooks/useVoiceInteraction.ts`, `client/src/services/VoiceWebSocketService.ts`, `PushToTalkService.ts`, `AudioInputService.ts`, `AudioOutputService.ts`, `AudioContextManager.ts` (same folder), `client/public/audio-processor.js` | no page mounted the button; its speech recogniser is one nothing here starts | the server's `/ws/speech`, and voice in Codescape |
+| Voice availability notice | `client/src/features/control-center/status/voiceSupport.ts` | it reported on the row above | nothing |
+| Tagged voice commands | `src/services/voice_tag_manager.rs`, `src/services/speech_voice_integration.rs`, `src/tests/voice_tag_integration_test.rs` | the supervisor that acted on them had gone, so each reply was a notice | a typed command that names no agent is refused |
+| Saved workspaces, server side | `src/handlers/workspace_handler.rs`, `src/actors/workspace_actor.rs`, `crates/visionclaw-domain/src/models/workspace.rs`, `src/models/workspace.rs`, the messages in `crates/visionclaw-actors/src/messages/graph_messages.rs` | no screen; any Editor could change anyone's | `/api/workspace` answers 410; `data/workspaces.json` is left alone |
+| Physics control addresses and their stand-in engine | `src/handlers/physics_handler.rs`, `src/application/physics_service.rs`, `src/adapters/actix_physics_adapter.rs`, `crates/visionclaw-adapters/src/messages.rs`, `crates/visionclaw-domain/src/ports/gpu_physics_adapter.rs`, `gpu_semantic_analyzer.rs` (same folder) | they ran a private engine with no GPU and reported success | `/api/physics` answers 410; `/api/settings/physics` and `/wss` do the work |
+| Head-tracked parallax (webcam) | `client/src/hooks/useHeadTracking.ts`, `client/src/features/visualisation/components/HeadTrackedParallaxController.tsx`, `client/public/models/face_landmarker.task`, package `@mediapipe/tasks-vision` 0.10.21 | the page's own security policy blocked its runtime; no switch | the headset |
+
+### Large files taken out of the tree, all at `64dee47ed`
+
+Deleting them makes a checkout and an image build smaller. It does not shrink the history.
+
+| Files | Path | Size | Now |
+|---|---|---|---|
+| Raw per-claim outputs of the Hooke memory experiments | `crates/hooke-memory/results/**/*.jsonl` | 61 MB | the score files stay beside them |
+| September 2026 walkthrough video | `docs/assets/media/2026-09-02-immersive-agent-actions.mp4` | 65 MB | the copy GitHub hosts, linked from `README.md` |
+| Ontology evaluation slides | `archive/visionclaw-docs/eval/linkedin-slides/`, `ontology-augment-linkedin-deck.pdf` (same folder) | 19 MB | `deck.tex` and `deck.pdf` in that folder |
+
 ### Tests
 
 At BASE the 42 root test files were commented out. The commit given is the last with running code.
@@ -177,8 +203,7 @@ history and must not be reused.
 ## Consequences
 
 - The tree is smaller and a test file or feature folder means what its name says.
-- Kept although nothing loads them: push-to-talk and browser voice (unfinished), and
-  `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
+- Kept although nothing loads it: `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
 - Some server and client rows are deleted by the revamp branches that replaced them, not by
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.

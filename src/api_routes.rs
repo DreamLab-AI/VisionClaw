@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
-    multi_mcp_websocket_handler, pages_handler, validation_handler, workspace_handler,
+    multi_mcp_websocket_handler, pages_handler, retired_handler, validation_handler,
 };
 use crate::middleware::listed_sockets::listed_sockets_only;
 use crate::middleware::{PublicDemoGuard, RateLimit, RbacGate};
@@ -131,13 +131,12 @@ pub fn configure(
         // reason: the `/graph` scope there would answer 404.
         .configure(|cfg| graph_export_handler::configure_download(cfg, graph_export.clone()))
         .configure(api_handler::config)
-        .configure(workspace_handler::config)
+        .configure(retired_handler::config)
         .configure(admin_sync_handler::configure_routes)
         .configure(validation_handler::config)
         // Pipeline admin routes removed (SQLite-specific handlers deleted in Oxigraph migration, ADR-11)
         // Cypher query endpoint removed (handler deleted in Oxigraph migration, ADR-11)
         // Phase 5: Hexagonal architecture handlers
-        .configure(handlers::configure_physics_routes)
         .configure(handlers::configure_schema_routes)
         .configure(handlers::configure_nl_query_routes)
         .configure(handlers::configure_jev_routes)

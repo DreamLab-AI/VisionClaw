@@ -1,0 +1,71 @@
+//! Addresses of features that have been withdrawn (ADR-2247).
+//!
+//! Each answers `410 Gone` with a machine-readable code and a sentence saying
+//! what to use instead, so a caller learns the feature went away on purpose
+//! rather than guessing at a 404. `ADR-2238` says which commit holds the code.
+//! The `/api` gate still applies: a write needs the role it always needed.
+
+use actix_web::{web, HttpRequest, HttpResponse};
+
+const WORKSPACES: &str = "Saved workspaces were withdrawn: no screen ever opened one. A file of \
+     workspaces saved earlier is left on the server untouched.";
+
+const PHYSICS: &str = "These addresses drove a stand-in engine, never the layout on screen, and were \
+     withdrawn. Layout settings are at /api/settings/physics; nodes are moved and pinned over /wss.";
+
+/// Mount the withdrawn addresses under the caller's `/api` scope.
+pub fn config(cfg: &mut web::ServiceConfig) {
+    cfg.service(
+        web::scope("/workspace").default_service(web::to(|req: HttpRequest| async move {
+            gone(&req, WORKSPACES)
+        })),
+    )
+    .service(
+        web::scope("/physics").default_service(web::to(|req: HttpRequest| async move {
+            gone(&req, PHYSICS)
+        })),
+    );
+}
+
+/// The answer of a withdrawn address.
+fn gone(req: &HttpRequest, message: &str) -> HttpResponse {
+    log::info!("{} {} was withdrawn (ADR-2247)", req.method(), req.path());
+    HttpResponse::Gone().json(serde_json::json!({
+        "success": false,
+        "code": "feature_withdrawn",
+        "error": message,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{http::Method, test, App};
+
+    #[actix_web::test]
+    async fn every_withdrawn_address_says_it_is_gone() {
+        let app =
+            test::init_service(App::new().service(web::scope("/api").configure(config))).await;
+        for (method, path) in [
+            (Method::GET, "/api/workspace/list"),
+            (Method::POST, "/api/workspace/create"),
+            (Method::GET, "/api/workspace/count"),
+            (Method::PUT, "/api/workspace/some-id"),
+            (Method::DELETE, "/api/workspace/some-id"),
+            (Method::POST, "/api/workspace/some-id/favorite"),
+            (Method::POST, "/api/workspace/some-id/archive"),
+            (Method::GET, "/api/physics/status"),
+            (Method::POST, "/api/physics/start"),
+            (Method::POST, "/api/physics/nodes/pin"),
+            (Method::GET, "/api/physics/settle-mode"),
+        ] {
+            let req = test::TestRequest::default()
+                .method(method.clone())
+                .uri(path);
+            let res = test::call_service(&app, req.to_request()).await;
+            assert_eq!(res.status(), 410, "{method} {path}");
+            let body: serde_json::Value = test::read_body_json(res).await;
+            assert_eq!(body["code"], "feature_withdrawn");
+        }
+    }
+}

@@ -22,8 +22,6 @@ import { AgentOverlay } from '../../bots/components';
 // Agent action connections visualization
 // SpacePilot Integration - using simpler version that works with useFrame
 import SpacePilotSimpleIntegration from '../../visualisation/components/SpacePilotSimpleIntegration';
-// Head Tracking for Parallax
-import { HeadTrackedParallaxController } from '../../visualisation/components/HeadTrackedParallaxController';
 // XR Support - causes graph to disappear
 // import XRController from '../../xr/components/XRController';
 // import XRVisualisationConnector from '../../xr/components/XRVisualisationConnector';
@@ -404,9 +402,6 @@ const GraphCanvas: React.FC = () => {
                 />
                 {}
                 <SpacePilotSimpleIntegration orbitControlsRef={orbitControlsRef} />
-
-                {}
-                <HeadTrackedParallaxController />
 
                 {}
                 {}

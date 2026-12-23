@@ -12,7 +12,6 @@ vi.mock('../../../../rendering/GemPostProcessing', () => ({ GemPostProcessing: n
 vi.mock('../GraphManager', () => ({ default: none }));
 vi.mock('../../../bots/components', () => ({ AgentOverlay: none }));
 vi.mock('../../../visualisation/components/SpacePilotSimpleIntegration', () => ({ default: none }));
-vi.mock('../../../visualisation/components/HeadTrackedParallaxController', () => ({ HeadTrackedParallaxController: none }));
 vi.mock('../../../visualisation/components/WasmSceneEffects', () => ({ default: none }));
 vi.mock('../../../visualisation/components/EmbeddingCloudLayer', () => ({ default: none }));
 vi.mock('../../../control-center/echo/EchoPulseLayer', () => ({ default: none }));

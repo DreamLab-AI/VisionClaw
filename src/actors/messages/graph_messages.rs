@@ -1,5 +1,5 @@
 //! Graph-domain messages: node/edge CRUD, graph data queries, metadata operations,
-//! workspace management, and graph supervision.
+//! and graph supervision.
 //!
 //! ## Split (ADR-090 Phase A3+)
 //! Domain-safe types live in `visionclaw_actors::messages::graph_messages` and
@@ -26,14 +26,11 @@ use crate::utils::socket_flow_messages::BinaryNodeData;
 // ---------------------------------------------------------------------------
 
 pub use visionclaw_actors::messages::graph_messages::{
-    AddEdge, AddNode, AddNodesFromMetadata, ArchiveWorkspace, AutoBalanceNotification,
-    BuildGraphFromMetadata, CreateWorkspace, DeleteWorkspace, GetAutoBalanceNotifications,
-    GetGraphData, GetMetadata, GetNodeIdMapping, GetNodeMap, GetNodePositions, GetNodeTypeArrays,
-    GetWorkspace, GetWorkspaceCount, GetWorkspaces, InitializeActor, LoadWorkspaces, NodeIdMapping,
-    NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata,
-    SaveWorkspaces, ToggleFavoriteWorkspace, UpdateGraphData, UpdateMetadata,
-    UpdateNodeFromMetadata, UpdateNodeTypeArrays, UpdateWorkspace, WorkspaceChangeType,
-    WorkspaceStateChanged,
+    AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
+    GetAutoBalanceNotifications, GetGraphData, GetMetadata, GetNodeIdMapping, GetNodeMap,
+    GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays,
+    ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata, UpdateGraphData,
+    UpdateMetadata, UpdateNodeFromMetadata, UpdateNodeTypeArrays,
 };
 
 // ---------------------------------------------------------------------------

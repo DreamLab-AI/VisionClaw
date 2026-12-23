@@ -3,7 +3,7 @@
 //! Ports extracted here (all shipped):
 //! - `InferenceEngine` — Phase 2
 //! - `OntologyRepository`, `owl_types` — Phase 2
-//! - `GpuPhysicsAdapter`, `GpuSemanticAnalyzer` — Phase 1b (unblocked once
+//! - `PathfindingResult` — Phase 1b (unblocked once
 //!   GraphData became a canonical domain type)
 //!
 //! Ports that remain in `src/ports/` of the webxr crate:
@@ -14,7 +14,6 @@
 //!
 //! These will move when their dependencies are extracted in a future phase.
 
-pub mod gpu_physics_adapter;
 pub mod gpu_semantic_analyzer;
 pub mod inference_engine;
 pub mod ontology_repository;
@@ -22,15 +21,6 @@ pub mod owl_types;
 pub mod settings_repository;
 
 // Convenience re-exports
-pub use gpu_physics_adapter::{
-    GpuDeviceInfo, GpuPhysicsAdapter, GpuPhysicsAdapterError, NodeForce, PhysicsParameters,
-    PhysicsStatistics, PhysicsStepResult,
-};
-pub use gpu_semantic_analyzer::{
-    ClusteringAlgorithm, CommunityDetectionResult, GpuSemanticAnalyzer, GpuSemanticAnalyzerError,
-    ImportanceAlgorithm, OptimizationResult, PathfindingResult, SemanticConstraintConfig,
-    SemanticStatistics,
-};
 pub use inference_engine::{InferenceEngine, InferenceEngineError, InferenceStatistics};
 pub use ontology_repository::{
     OntologyMetrics, OntologyRepository, OntologyRepositoryError, PathfindingCacheEntry,

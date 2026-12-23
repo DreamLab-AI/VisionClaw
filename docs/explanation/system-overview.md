@@ -105,7 +105,7 @@ data.
 
 **Hexser handlers (44).** The application layer is hexagonal: 19 `DirectiveHandler`
 implementations (writes) and 25 `QueryHandler` implementations (reads) sit behind
-9 ports with 12 concrete adapters. The Directive/Query split is a typing
+7 ports with 10 concrete adapters. The Directive/Query split is a typing
 discipline, not a runtime message bus — **there is no CQRS dispatch bus**. The
 bus was removed under [ADR-089](../archive/adr/ADR-089-cqrs-bus-removal.md); handlers are
 invoked directly as plain async calls, which removed a layer of indirection
@@ -233,7 +233,7 @@ tiers; the cryptographic primitive is the coordination primitive.
 | Client source | 465 `.ts`/`.tsx` (422 non-test), ~103K LOC, 16 modules |
 | Actor types | 35 service spine (19 service + 16 GPU); 45 incl. WS sessions |
 | Hexser handlers | 44 (19 Directive / 25 Query), no CQRS bus (ADR-089) |
-| Ports / adapters | 9 ports, 12 adapters |
+| Ports / adapters | 7 ports, 10 adapters |
 | Workspace members | 19: the root package and 18 crates |
 | CUDA kernels | 82 `__global__` across 9 `.cu` files, ~5,854 LOC |
 | Live graph scale | 17,147 nodes captured |

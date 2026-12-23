@@ -24,7 +24,7 @@ use crate::actors::ontology_actor::OntologyActor;
 use crate::actors::GPUManagerActor;
 use crate::actors::{
     AgentBeamActor, AgentMonitorActor, ClientCoordinatorActor, MetadataActor,
-    OptimizedSettingsActor, TaskOrchestratorActor, WorkspaceActor,
+    OptimizedSettingsActor, TaskOrchestratorActor,
 };
 use crate::config::feature_access::FeatureAccess;
 use crate::config::AppFullSettings;
@@ -346,7 +346,6 @@ pub struct AppState {
     /// The shared agents demo (ADR-2142): one director whose action frames reach every client.
     pub agent_demo_addr: Addr<crate::actors::AgentDemoDirector>,
     pub agent_monitor_addr: Addr<AgentMonitorActor>,
-    pub workspace_addr: Addr<WorkspaceActor>,
     pub ontology_actor_addr: Option<Addr<OntologyActor>>,
     pub github_client: Arc<GitHubClient>,
     pub content_api: Arc<ContentAPI>,
@@ -1178,9 +1177,6 @@ impl AppState {
 
         if let Some(ref _gpu_addr) = gpu_manager_addr {}
 
-        info!("[AppState::new] Starting WorkspaceActor");
-        let workspace_addr = WorkspaceActor::new().start();
-
         info!("[AppState::new] Starting OntologyActor");
         let ontology_actor_addr = {
             let mut ontology_actor = OntologyActor::new();
@@ -1423,7 +1419,6 @@ impl AppState {
             client_manager_addr,
             agent_demo_addr,
             agent_monitor_addr,
-            workspace_addr,
             ontology_actor_addr,
             github_client,
             content_api,
@@ -1654,10 +1649,6 @@ impl AppState {
 
     pub fn get_metadata_addr(&self) -> &Addr<MetadataActor> {
         &self.metadata_addr
-    }
-
-    pub fn get_workspace_addr(&self) -> &Addr<WorkspaceActor> {
-        &self.workspace_addr
     }
 
     pub fn get_ontology_actor_addr(&self) -> Option<&Addr<OntologyActor>> {

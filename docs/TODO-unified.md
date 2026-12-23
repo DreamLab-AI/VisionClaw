@@ -200,7 +200,6 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | CONTRACTS-F10 | Agent-action envelope: failure_mode and authority_class are dropped by VisionClaw, and intent is never emitted | agent-control-api | visionclaw | untriaged | open | 2026-12-21 |
 | CONTRACTS-F16 | VisionClaw's submodules lag the audit pins: agentbox by 51 commits, codescape by 6 | release-pins | visionclaw, codescape | untriaged | open | 2026-12-21 |
 | CONTRACTS-F18 | The legacy :9500 MCP-TCP poll has no producer in any pinned repository | agent-control-api | visionclaw | untriaged | open | 2026-12-21 |
-| VCS-07 | `/api/physics/*` drives a private `PhysicsOrchestratorActor` with `gpu_compute_addr=None` and returns success while nothing reaches the device | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCS-13 | `ElevationActor` and `DecisionElevationActor` carry copied PR-poll loops | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCS-01 (also EST-01) | Four MCP TCP client stacks talk to `:9500` | agent-control-api | visionclaw | untriaged | open | 2026-12-21 |
 | VCS-05 | The 9-file `settings_handler` module and the YAML `UserSettings` store compile but are dead | none | visionclaw | untriaged | open | 2026-12-21 |

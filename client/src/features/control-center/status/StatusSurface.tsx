@@ -18,7 +18,6 @@
 
 import React, { useState } from 'react';
 import { Activity, Bot } from 'lucide-react';
-import { voiceSupportIssues } from './voiceSupport';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useWebSocketStatus } from './useConnectionTelemetry';
 import { useSpacePilot } from './useSpacePilot';
@@ -41,13 +40,12 @@ export const StatusSurface: React.FC = () => {
   const websocketStatus = useWebSocketStatus();
   const spacePilot = useSpacePilot();
   const agentCount = useBotsDataOptional()?.botsData?.nodeCount ?? 0;
-  const [voiceIssues] = useState(voiceSupportIssues);
   // Settings changes the server does not have (failed, sync off, or made before load):
   // shown here so a lost change is never only a debug log line.
   const unsaved = useSettingsSyncStatus((s) => s.unsaved);
   const unsavedCount = Object.keys(unsaved).length;
   const label = [
-    voiceIssues.length ? 'System status (voice unavailable)' : 'System status',
+    'System status',
     unsavedCount ? `${unsavedCount} settings not saved on the server` : '',
   ].filter(Boolean).join('; ');
 
@@ -79,16 +77,6 @@ export const StatusSurface: React.FC = () => {
           <Bot size={11} aria-hidden="true" />
           {agentCount.toLocaleString()}
         </span>
-        {voiceIssues.length > 0 && (
-          <span
-            data-testid="status-voice-dot"
-            className="inline-block h-1.5 w-1.5 rounded-full"
-            style={{ background: '#f59e0b' }}
-            role="img"
-            aria-label="Voice unavailable"
-            title={`Voice unavailable: ${voiceIssues.join('; ')}`}
-          />
-        )}
         {unsavedCount > 0 && (
           <span
             data-testid="status-unsaved-settings"

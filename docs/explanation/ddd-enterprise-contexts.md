@@ -873,20 +873,6 @@ The enterprise contexts add the following node types to the existing type system
 
 The following are cross-cutting infrastructure concerns consumed by all 17 bounded contexts. They are **not** DDD bounded contexts in the enterprise sense — they carry no enterprise domain logic, define no organisational ubiquitous language, and are not bounded by a strategic domain decision. They are shared platform plumbing.
 
-### Workspace Context (Infrastructure)
-
-**Domain**: persisted graph configurations — layout, physics parameters, node filters — saved as named workspaces per authenticated user.
-
-**Aggregate**: `Workspace` (id, name, description, type: `personal | team | public`, status: `active | archived`, WorkspaceSettings: autoSave, syncEnabled, collaborationEnabled, backupEnabled, maxMembers).
-
-**Runtime**: `WorkspaceActor` (Actix actor) manages in-memory state; persistence via `workspace_handler.rs` REST API backed by the same storage layer as the rest of the platform.
-
-**Relationship to enterprise BCs**: Workspaces are consumed by all 17 BCs — a broker session review, a KPI dashboard configuration, a policy audit layout can each be saved as a workspace. No enterprise domain logic lives here; workspaces are a UI persistence mechanism, not a domain object. BC11–BC17 reference workspace IDs by convention, not by domain invariant.
-
-**API**: `GET/POST /api/workspace/list`, `POST /api/workspace/create`, `GET|PUT|DELETE /api/workspace/{id}`, `POST /api/workspace/{id}/favorite|archive`. All routes require authentication; rate-limited to 60 requests/minute.
-
----
-
 ### Monitoring/Health Context (Infrastructure)
 
 **Domain**: operational health signals for the running VisionClaw platform instance.

@@ -21,13 +21,12 @@ use crate::utils::mcp_connection::{
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::{SinkExt, StreamExt};
-use log::{debug, error, info, warn};
+use log::{debug, error, info};
 use tokio::net::TcpStream;
 use url::Url;
 // DEPRECATED: call_task_orchestrate_docker removed - use TaskOrchestratorActor
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::services::voice_context_manager::VoiceContextManager;
-use crate::services::voice_tag_manager::{TaggedVoiceResponse, VoiceTagManager};
 use chrono;
 use reqwest::Client;
 use uuid::Uuid;
@@ -64,10 +63,6 @@ pub struct SpeechService {
     http_client: Arc<Client>,
 
     context_manager: Arc<VoiceContextManager>,
-
-    tag_manager: Arc<VoiceTagManager>,
-
-    tts_response_rx: Option<Arc<Mutex<mpsc::Receiver<TaggedVoiceResponse>>>>,
 }
 
 impl SpeechService {
@@ -81,12 +76,6 @@ impl SpeechService {
 
         let (transcription_tx, _) = broadcast::channel(100);
 
-        let (tts_response_tx, tts_response_rx) = mpsc::channel(100);
-
-        let mut tag_manager = VoiceTagManager::new();
-        tag_manager.set_tts_sender(tts_response_tx);
-        let tag_manager = Arc::new(tag_manager);
-
         let service = SpeechService {
             sender,
             settings,
@@ -96,13 +85,9 @@ impl SpeechService {
             transcription_tx,
             http_client,
             context_manager: Arc::new(VoiceContextManager::new()),
-            tag_manager,
-            tts_response_rx: Some(Arc::new(Mutex::new(tts_response_rx))),
         };
 
         service.start(rx);
-
-        service.start_tagged_tts_handler();
 
         service
     }
@@ -822,52 +807,6 @@ impl SpeechService {
         });
     }
 
-    fn start_tagged_tts_handler(&self) {
-        if let Some(rx) = &self.tts_response_rx {
-            let rx = Arc::clone(rx);
-            let sender = Arc::clone(&self.sender);
-            let tag_manager = Arc::clone(&self.tag_manager);
-
-            task::spawn(async move {
-                let mut receiver = rx.lock().await;
-
-                while let Some(tagged_response) = receiver.recv().await {
-                    info!(
-                        "Processing tagged TTS response: {} (tag: {})",
-                        tagged_response.response.text,
-                        tagged_response.tag.short_id()
-                    );
-
-                    let Some(listener) = tagged_response.tag.owner.clone() else {
-                        warn!(
-                            "Tagged response {} names no user, so it is not spoken",
-                            tagged_response.tag.short_id()
-                        );
-                        continue;
-                    };
-                    let tts_command = SpeechCommand::TextToSpeech {
-                        text: tagged_response.response.text.clone(),
-                        options: SpeechOptions::default(),
-                        listener,
-                    };
-
-                    if let Err(e) = sender.lock().await.send(tts_command).await {
-                        error!("Failed to send tagged response to TTS: {}", e);
-                    } else {
-                        debug!(
-                            "Successfully routed tagged response {} to TTS",
-                            tagged_response.tag.short_id()
-                        );
-                    }
-
-                    tag_manager.cleanup_expired_commands().await;
-                }
-
-                info!("Tagged TTS response handler terminated");
-            });
-        }
-    }
-
     pub async fn initialize(&self) -> VisionClawResult<()> {
         let command = SpeechCommand::Initialize;
         self.sender.lock().await.send(command).await.map_err(|e| {
@@ -1075,42 +1014,6 @@ impl SpeechService {
 
     pub async fn session_needs_follow_up(&self, session_id: &str) -> bool {
         self.context_manager.needs_follow_up(session_id).await
-    }
-
-    pub fn get_tag_manager(&self) -> Arc<VoiceTagManager> {
-        Arc::clone(&self.tag_manager)
-    }
-
-    pub async fn process_voice_command_with_tags(
-        &self,
-        text: String,
-        session_id: String,
-        caller: &SpeechCaller,
-    ) -> VisionClawResult<String> {
-        use crate::services::speech_voice_integration::VoiceSwarmIntegration;
-
-        match VoiceSwarmIntegration::process_voice_command_with_tags(
-            self,
-            text,
-            session_id,
-            &caller.pubkey,
-            Arc::clone(&self.tag_manager),
-        )
-        .await
-        {
-            Ok(tag) => Ok(format!(
-                "Voice command processed with tag: {}",
-                tag.short_id()
-            )),
-            Err(e) => {
-                error!("Failed to process tagged voice command: {}", e);
-                Err(VisionClawError::Speech(
-                    VisionSpeechError::AudioProcessingFailed {
-                        reason: format!("Tagged voice command failed: {}", e),
-                    },
-                ))
-            }
-        }
     }
 
     fn is_voice_command(text: &str) -> bool {
