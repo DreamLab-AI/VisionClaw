@@ -429,6 +429,8 @@ func test_others_see_a_bare_hand_where_it_is_while_it_touches_a_panel() -> void:
 	var scene: Node3D = await _make_scene()
 	_point(scene, RIGHT, "open", FAR)
 	scene.summon_hud()
+	scene.hud._show_tab("help")  # text under the finger: a press here changes no setting
+	await get_tree().process_frame
 	var panel: Node3D = scene.hud.get_node("HudPanel")
 	var normal: Vector3 = panel.global_basis.z.normalized()
 	var sent := SentPose.new()
