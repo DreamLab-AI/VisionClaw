@@ -518,6 +518,128 @@ __global__ void compute_lof_kernel(
     lof_scores[idx] = lof;
 }
 
+// -----------------------------------------------------------------------------
+// LOF in three stages over an exact neighbour table.
+//
+// compute_lof_kernel above regathers every neighbourhood it reads, about k * k
+// gathers per point, and finds neighbours through a grid whose extent the caller
+// must match to the layout. Here all pairs are compared once, so no grid is
+// involved, and each later stage reads the finished output of the one before.
+// -----------------------------------------------------------------------------
+
+// Neighbours stored per point: k (at most LOF_MAX_K) plus ties at the k-th distance.
+#define LOF_ROW 64
+
+// Stage 1: neighbour indices and ascending distances of every point.
+// `radius` limits how far a neighbour may be; pass INFINITY for no limit.
+// Coincident points are not neighbours, as in lof_gather_neighbors.
+__global__ void lof_knn_kernel(
+    const float* __restrict__ pos_x,
+    const float* __restrict__ pos_y,
+    const float* __restrict__ pos_z,
+    int* __restrict__ neighbours,      // [num_nodes * LOF_ROW]
+    float* __restrict__ distances,     // [num_nodes * LOF_ROW]
+    int* __restrict__ counts,          // [num_nodes]
+    const int num_nodes,
+    const int k_neighbors,
+    const float radius)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= num_nodes) return;
+    const int k = max(1, min(k_neighbors, LOF_MAX_K));
+
+    int nbr_idx[LOF_ROW];
+    float nbr_dist[LOF_ROW];
+    int count = 0;
+
+    const float x = pos_x[idx], y = pos_y[idx], z = pos_z[idx];
+    for (int j = 0; j < num_nodes; j++) {
+        if (j == idx) continue;
+        const float dx = x - pos_x[j];
+        const float dy = y - pos_y[j];
+        const float dz = z - pos_z[j];
+        const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (!(dist > 0.0f && dist <= radius)) continue;
+        if (count == LOF_ROW && dist >= nbr_dist[LOF_ROW - 1]) continue;
+
+        int slot = min(count, LOF_ROW - 1);
+        while (slot > 0 && nbr_dist[slot - 1] > dist) {
+            nbr_dist[slot] = nbr_dist[slot - 1];
+            nbr_idx[slot] = nbr_idx[slot - 1];
+            slot--;
+        }
+        nbr_dist[slot] = dist;
+        nbr_idx[slot] = j;
+        if (count < LOF_ROW) count++;
+    }
+
+    // Breunig's N_k includes every point at the k-th distance; the tolerance keeps
+    // a geometric tie from being split by rounding.
+    if (count > k) {
+        const float kth = nbr_dist[k - 1];
+        int kept = k;
+        while (kept < count && nbr_dist[kept] <= kth + 1e-6f * fmaxf(1.0f, kth)) kept++;
+        count = kept;
+    }
+
+    const size_t row = (size_t)idx * LOF_ROW;
+    for (int i = 0; i < count; i++) {
+        neighbours[row + i] = nbr_idx[i];
+        distances[row + i] = nbr_dist[i];
+    }
+    counts[idx] = count;
+}
+
+// Stage 2: local reachability density. A point's k-distance is the last distance in
+// its row; reachability uses the neighbour's k-distance, not the point's own.
+__global__ void lof_density_kernel(
+    const int* __restrict__ neighbours,
+    const float* __restrict__ distances,
+    const int* __restrict__ counts,
+    float* __restrict__ local_densities,
+    const int num_nodes)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= num_nodes) return;
+
+    const size_t row = (size_t)idx * LOF_ROW;
+    const int count = counts[idx];
+    float reach_sum = 0.0f;
+    for (int i = 0; i < count; i++) {
+        const int o = neighbours[row + i];
+        const int o_count = counts[o];
+        const float o_kdist = o_count > 0 ? distances[(size_t)o * LOF_ROW + o_count - 1] : 0.0f;
+        reach_sum += fmaxf(distances[row + i], o_kdist);
+    }
+    local_densities[idx] = reach_sum > 0.0f ? (float)count / reach_sum : 0.0f;
+}
+
+// Stage 3: LOF(p) = mean lrd of p's neighbours / lrd(p). A point with no neighbour in
+// range has no neighbourhood to stand out from, and scores 1 (inlier).
+__global__ void lof_score_kernel(
+    const int* __restrict__ neighbours,
+    const int* __restrict__ counts,
+    const float* __restrict__ local_densities,
+    float* __restrict__ lof_scores,
+    const int num_nodes)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= num_nodes) return;
+
+    const size_t row = (size_t)idx * LOF_ROW;
+    const float lrd_self = local_densities[idx];
+    float sum = 0.0f;
+    int n = 0;
+    for (int i = 0; i < counts[idx]; i++) {
+        const float lrd = local_densities[neighbours[row + i]];
+        if (lrd > 0.0f) {
+            sum += lrd;
+            n++;
+        }
+    }
+    lof_scores[idx] = (n > 0 && lrd_self > 0.0f) ? (sum / (float)n) / lrd_self : 1.0f;
+}
+
 // Z-score anomaly detection kernel
 __global__ void compute_zscore_kernel(
     const float* __restrict__ feature_data,

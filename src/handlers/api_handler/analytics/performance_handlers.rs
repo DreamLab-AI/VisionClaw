@@ -1,12 +1,62 @@
 use actix_web::{web, HttpResponse, Result};
 use log::{debug, error, info, warn};
 
-use crate::actors::messages::GetPhysicsStats;
+use crate::actors::gpu::force_compute_actor::PhysicsStats;
+use crate::actors::messages::{GetGPUStatus, GetPhysicsStats};
 use crate::AppState;
 use crate::{ok_json, service_unavailable};
 
-use super::real_gpu_functions::get_real_gpu_physics_stats;
-use super::types::{GPUPhysicsStats, StatsResponse, SystemMetrics};
+use super::types::{GPUPhysicsStats, StatsResponse, StressMajorizationStats, SystemMetrics};
+
+/// Edges in the layout. The force actor counts entries of its adjacency, which holds every edge
+/// from both ends.
+fn edge_count(stats: &PhysicsStats) -> u32 {
+    stats.edges_count / 2
+}
+
+/// The physics part of the stats reply: what the force actor measured, and by name what it did
+/// not. Its kinetic energy and total force are left out because it answers with estimates from
+/// the settings while the GPU is busy, and nothing in the answer says which kind it is.
+fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStats {
+    let unavailable = [
+        "kinetic_energy",
+        "total_forces",
+        "kernel_mode",
+        "num_constraints",
+        "num_isolation_layers",
+        "stress_majorization_interval",
+        "last_stress_majorization",
+        "has_advanced_features",
+        "has_dual_graph_features",
+        "has_visual_analytics_features",
+        "stress_safety_stats",
+    ];
+    GPUPhysicsStats {
+        iteration_count: stats.iteration_count,
+        nodes_count: stats.nodes_count,
+        edges_count: edge_count(stats),
+        kinetic_energy: 0.0,
+        total_forces: 0.0,
+        gpu_enabled,
+        compute_mode: format!("{:?}", stats.compute_mode),
+        kernel_mode: String::new(),
+        num_nodes: stats.nodes_count,
+        num_edges: edge_count(stats),
+        num_constraints: 0,
+        num_isolation_layers: 0,
+        stress_majorization_interval: 0,
+        last_stress_majorization: 0,
+        gpu_failure_count: stats.gpu_failure_count,
+        has_advanced_features: false,
+        has_dual_graph_features: false,
+        has_visual_analytics_features: false,
+        stress_safety_stats: StressMajorizationStats {
+            unavailable: true,
+            ..Default::default()
+        },
+        unavailable: unavailable.map(str::to_string).to_vec(),
+    }
+}
 
 pub(crate) async fn calculate_network_metrics(
     _app_state: &AppState,
@@ -58,42 +108,13 @@ pub async fn get_performance_stats(app_state: web::Data<AppState>) -> Result<Htt
     let physics_stats: Option<GPUPhysicsStats> =
         if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
             match gpu_addr.send(GetPhysicsStats).await {
-                Ok(Ok(stats)) => Some(GPUPhysicsStats {
-                    iteration_count: stats.iteration_count,
-                    nodes_count: stats.nodes_count,
-                    edges_count: stats.edges_count,
-                    kinetic_energy: stats.average_velocity,
-                    total_forces: 0.0,
-                    gpu_enabled: true,
-                    compute_mode: format!("{:?}", stats.compute_mode),
-                    kernel_mode: String::new(),
-                    num_nodes: stats.nodes_count,
-                    num_edges: stats.edges_count,
-                    num_constraints: 0,
-                    num_isolation_layers: 0,
-                    stress_majorization_interval: 0,
-                    last_stress_majorization: 0,
-                    gpu_failure_count: stats.gpu_failure_count,
-                    has_advanced_features: false,
-                    has_dual_graph_features: false,
-                    has_visual_analytics_features: false,
-                    stress_safety_stats: super::types::StressMajorizationStats {
-                        total_runs: 0,
-                        successful_runs: 0,
-                        failed_runs: 0,
-                        consecutive_failures: 0,
-                        emergency_stopped: false,
-                        last_error: String::new(),
-                        average_computation_time_ms: 0,
-                        success_rate: 0.0,
-                        is_emergency_stopped: false,
-                        emergency_stop_reason: String::new(),
-                        avg_computation_time_ms: 0,
-                        avg_stress: 0.0,
-                        avg_displacement: 0.0,
-                        is_converging: false,
-                    },
-                }),
+                Ok(Ok(stats)) => {
+                    let initialised = gpu_addr
+                        .send(GetGPUStatus)
+                        .await
+                        .is_ok_and(|status| status.is_initialized);
+                    Some(physics_stats_from(&stats, initialised))
+                }
                 Ok(Err(e)) => {
                     warn!("Failed to get physics stats: {}", e);
                     None
@@ -139,7 +160,7 @@ pub async fn get_performance_stats(app_state: web::Data<AppState>) -> Result<Htt
 
     ok_json!(StatsResponse {
         success: true,
-        physics_stats: get_real_gpu_physics_stats(&app_state).await,
+        physics_stats,
         visual_analytics_metrics: None,
         system_metrics: Some(system_metrics),
         error: None,
@@ -213,7 +234,7 @@ pub async fn get_gpu_status(app_state: web::Data<AppState>) -> Result<HttpRespon
                     "compute": {
                         "kernel_mode": "advanced",
                         "nodes_processed": stats.nodes_count,
-                        "edges_processed": stats.edges_count,
+                        "edges_processed": edge_count(&stats),
                         "iteration_count": stats.iteration_count
                     },
                     "analytics": {
@@ -360,4 +381,51 @@ pub async fn get_gpu_features(app_state: web::Data<AppState>) -> Result<HttpResp
     };
 
     ok_json!(features)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_carry_the_measured_counts_and_name_what_was_not_measured() {
+        let stats = physics_stats_from(
+            &PhysicsStats {
+                iteration_count: 412,
+                gpu_failure_count: 1,
+                current_params: Default::default(),
+                compute_mode: crate::utils::unified_gpu_compute::ComputeMode::Basic,
+                nodes_count: 100,
+                edges_count: 1_462,
+                average_velocity: 3.0,
+                kinetic_energy: 9.0,
+                total_forces: 5.0,
+                last_step_duration_ms: 0.0,
+                fps: 0.0,
+                num_edges: 1_462,
+                total_force_calculations: 0,
+            },
+            true,
+        );
+        let json = serde_json::to_value(&stats).unwrap();
+        // The adjacency holds 1,462 entries; two edges per node was the invented figure.
+        assert_eq!(json["edges_count"], 731);
+        assert_eq!(json["num_edges"], 731);
+        assert_eq!(json["iteration_count"], 412);
+        assert_eq!(json["gpu_failure_count"], 1);
+        for name in json["unavailable"].as_array().unwrap() {
+            let name = name.as_str().unwrap();
+            let value = json.get(name).unwrap_or_else(|| panic!("no field {name}"));
+            if name == "stress_safety_stats" {
+                assert_eq!(value["unavailable"], true);
+                assert_eq!(value["success_rate"], 0.0);
+                assert_eq!(value["avg_stress"], 0.0);
+            } else {
+                assert!(
+                    *value == 0 || *value == 0.0 || *value == false || *value == "",
+                    "{name} is listed as unavailable but reads {value}"
+                );
+            }
+        }
+    }
 }
