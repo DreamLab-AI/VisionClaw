@@ -177,10 +177,8 @@ its children in `initialize_actors` and owns the position-broadcast path:
 `GraphStateActor` (`graph_state_actor.rs:834`) →
 `PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1084`) →
 `ClientCoordinatorActor` (`client_coordinator_actor.rs:1151`) for WebSocket push
-(`graph_service_supervisor.rs:2010,2025`). The live `ClientCoordinatorActor` is
-started directly in `AppState` (`src/app_state.rs:709`) and rebound into the
-supervisor via `SetClientCoordinatorAddr` (`src/app_state.rs:944` region) because
-the supervisor's own child has an empty client registry. Peer actors started in
+(`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
+register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
 `AppState`: `MetadataActor` (`:802`), `AgentBeamActor` (`:719`, fans 0x23 agent
 frames), plus `OntologyActor`, `MetadataActor`,
 `OptimizedSettingsActor`, `WorkspaceActor`,
@@ -199,12 +197,15 @@ drain/`InitiateGracefulShutdown` path, but `SupervisorActor::new` was called onl
 `Escalate` arm only logged because the type carried no parent field. Its one non-test coupling was
 `GraphServiceSupervisor`'s `parent_supervisor` field, settable only by `SetParentSupervisor` —
 which nothing ever sent, so the field was permanently `None` and the escalation branch always took
-the stop path; field, message, handler and branch were removed with the file, and `Escalate` now
-states that it is the top of the tree. A second, fully independent mechanism,
+the stop path; field, message, handler and branch were removed with the file. A second, fully independent mechanism,
 `ActorLifecycleManager` (formerly `src/actors/lifecycle.rs`) with its own
 `PhysicsOrchestratorActor`/`SemanticProcessorActor` pair,
 `initialize_actor_system`/`shutdown_actor_system` and a health monitor, was never called from
 anywhere and was removed entirely.
+
+`GraphServiceSupervisor` reports, it does not restart (ADR-2045 amendment, 2026-12-23). Every 30 s
+it checks that each child's address is still connected. A child that has stopped is logged once and
+added to `AppState::degraded_reason`, so `/readyz` answers 503 until the server is restarted.
 
 **GPU tree** — root `GPUManagerActor` (`src/actors/gpu/gpu_manager_actor.rs:57`,
 `impl Actor` at `:146`), started at `src/app_state.rs:943` when GPU is enabled.

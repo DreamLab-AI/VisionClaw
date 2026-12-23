@@ -17,6 +17,7 @@ use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
 use visionclaw_server::actors::graph_service_supervisor::GraphServiceSupervisor;
 use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
+use visionclaw_server::actors::ClientCoordinatorActor;
 use visionclaw_server::handlers::graph_access::current_graph;
 use visionclaw_server::handlers::{configure_pathfinding_routes, configure_semantic_routes};
 use visionclaw_server::ports::knowledge_graph_repository::{
@@ -125,7 +126,11 @@ impl KnowledgeGraphRepository for FixedRepo {
 const MISSING_APP_DATA: &str = "Requested application data is not configured correctly";
 
 fn supervisor() -> actix::Addr<GraphServiceSupervisor> {
-    GraphServiceSupervisor::new(Arc::new(FixedRepo::default())).start()
+    GraphServiceSupervisor::new(
+        Arc::new(FixedRepo::default()),
+        ClientCoordinatorActor::new().start(),
+    )
+    .start()
 }
 
 /// Two triangles, {0,1,2} and {3,4,5}, joined by the edge 2-3; every edge weighs 1. With
@@ -162,7 +167,11 @@ async fn post_semantic(
     path: &str,
     body: serde_json::Value,
 ) -> (u16, serde_json::Value) {
-    let addr = GraphServiceSupervisor::new(Arc::new(FixedRepo(graph))).start();
+    let addr = GraphServiceSupervisor::new(
+        Arc::new(FixedRepo(graph)),
+        ClientCoordinatorActor::new().start(),
+    )
+    .start();
     addr.send(ReloadGraphFromDatabase)
         .await
         .expect("supervisor is running")

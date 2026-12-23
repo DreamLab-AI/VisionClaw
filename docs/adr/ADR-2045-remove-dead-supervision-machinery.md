@@ -254,3 +254,22 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/mod.rs`: comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Amendment — 2026-12-23 (the supervisor reports a lost child, and restarts nothing)
+
+This record calls `GraphServiceSupervisor` the real supervision path. It could not detect a dead child: a 15 s timer
+marked every child healthy whose address was stored, whether or not the actor was running. Nothing sent `RestartActor`,
+`RestartAllActors`, `SupervisorMessage` or `GetSupervisorStatus`, and nothing filled the message buffer that a restart
+would replay. A restart would also have been wrong as written: other parts of the server hold the graph state actor's
+address, and a new client coordinator would have had no clients.
+
+- The self-heartbeat is replaced by `Addr::connected()` on each child every 30 s. A loss is logged once and added to
+  `AppState::degraded_reason`, so `/readyz` answers 503 and names the actor. **Operators:** an orchestrator that restarts
+  on failed readiness will now restart the server after an actor dies; before, it kept serving without that actor.
+- The restart, backoff, escalation, buffering and routing code, including the `Escalate` branch described above, is
+  deleted as unreachable.
+- `GraphServiceSupervisor::new` takes `AppState`'s `ClientCoordinatorActor`. It no longer starts one of its own to be
+  replaced by `SetClientCoordinatorAddr`, which is deleted.
+
+Automatic restart, if wanted, needs a design that republishes addresses, as `PhysicsSupervisor` does for
+`ForceComputeActor`. Tests: `graph_service_supervisor::child_health_tests`.

@@ -56,11 +56,7 @@ pub use client_coordinator_actor::{
     ClientCoordinatorActor, ClientCoordinatorStats, ClientManager, ClientState,
 };
 pub use gpu::GPUManagerActor;
-pub use graph_service_supervisor::{
-    ActorHealth, ActorHeartbeat, ActorType, BackoffStrategy, GetSupervisorStatus,
-    GraphServiceSupervisor, GraphSupervisionStrategy, RestartActor, RestartAllActors,
-    RestartPolicy, SupervisorMessage, SupervisorStatus,
-};
+pub use graph_service_supervisor::GraphServiceSupervisor;
 pub use graph_state_actor::GraphStateActor;
 pub use messages::*;
 pub use messaging::{
@@ -98,7 +94,5 @@ pub use workspace_actor::WorkspaceActor;
 // `SupervisorActor::new` was called only from its own `#[cfg(test)]` module
 // and `InitiateGracefulShutdown` was never sent. Its one non-test coupling was
 // `GraphServiceSupervisor`'s `parent_supervisor` field and the
-// `SetParentSupervisor` message — but that message was never SENT by anything,
-// so the field was permanently `None` and the `Escalate` branch always took
-// the stop path. Both were removed with it, and `Escalate` now says plainly
-// that it is the top of the tree.
+// `SetParentSupervisor` message, which nothing sent. Both were removed with it,
+// and the supervisor's own unreachable restart and escalation code later followed.

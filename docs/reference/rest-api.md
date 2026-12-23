@@ -1617,12 +1617,12 @@ scope). All are open to a caller who has not signed in, so none may start a proc
 | Method | Path | Kind | Description |
 |--------|------|------|-------------|
 | GET | `/api/healthz` | Liveness | Returns `200 {"status":"alive"}` immediately with no subsystem checks. Use for the container/orchestrator liveness probe |
-| GET | `/api/readyz` | Readiness | Returns `200 {"status":"ready"}` when the app can serve traffic; returns `503 {"status":"not_ready","reason":...}` while the app is in a DEGRADED state (e.g. the embedded Oxigraph store failed to populate). Use for the readiness/healthcheck probe |
+| GET | `/api/readyz` | Readiness | Returns `200 {"status":"ready"}` when the app can serve traffic; returns `503 {"status":"not_ready","reason":...}` while the app is in a DEGRADED state (e.g. the embedded Oxigraph store failed to populate, or a graph service actor has stopped). Use for the readiness/healthcheck probe |
 | GET | `/api/health` | Liveness | Status and server version, with no subsystem checks |
 | GET | `/api/health/physics` | Diagnostics | Physics-simulation health and parameter sanity |
 
 > **Probe vs diagnostic**: `/api/healthz` and `/api/readyz` are the cheap probes for orchestration —
-> `healthz` never fails while the process is up; `readyz` reflects DEGRADED startup state.
+> `healthz` never fails while the process is up; `readyz` reflects DEGRADED state.
 > `/api/health/physics` asks the graph, GPU and settings actors, so it is not suitable as a
 > high-frequency probe.
 
