@@ -605,3 +605,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/voice_interface_actor.rs`: as in `elevation_actor.rs`, for spoken settings changes; no module moved between crates.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Note — 2026-12-23: the uncalled application modules are gone
+
+`src/application` no longer has `knowledge_graph`, `physics`, `settings` or `events`, and the second physics port
+(`src/ports/physics_simulator.rs`) and its adapter are deleted. No handler constructed any of their query or directive
+types except one settings load, which now awaits `SettingsRepository::load_all_settings` directly. The live physics port
+is `GpuPhysicsAdapter`. The layer rule is unchanged: `application/graph`, `application/ontology` and `physics_service`
+still reach storage and actors through ports.

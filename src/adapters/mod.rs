@@ -9,7 +9,6 @@
 //! - `actor_graph_repository` (actors::graph_state_actor)
 //! - `actix_physics_adapter` (actors::physics_orchestrator_actor)
 //! - `oxigraph_graph_repository` (actors::graph_actor + utils::socket_flow_messages)
-//! - `physics_orchestrator_adapter` (actors::*)
 //! - `sqlite_settings_repository` (config::AppFullSettings)
 
 pub mod actor_graph_repository;
@@ -31,8 +30,6 @@ pub mod oxigraph_ontology_repository {
 
 #[cfg(feature = "gpu")]
 pub mod actix_physics_adapter;
-
-pub mod physics_orchestrator_adapter;
 
 pub use actor_graph_repository::ActorGraphRepository;
 

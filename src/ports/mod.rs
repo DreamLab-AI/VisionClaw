@@ -7,7 +7,6 @@
 
 // Legacy ports (to be refactored)
 pub mod graph_repository;
-pub mod physics_simulator;
 
 // Webxr-local ports
 pub mod knowledge_graph_repository;
@@ -15,7 +14,6 @@ pub mod settings_repository;
 
 // Legacy exports
 pub use graph_repository::GraphRepository;
-pub use physics_simulator::PhysicsSimulator;
 
 // New hexser-based exports (canonical paths in visionclaw-domain)
 pub use knowledge_graph_repository::KnowledgeGraphRepository;
