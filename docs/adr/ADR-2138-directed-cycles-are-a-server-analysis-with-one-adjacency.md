@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -186,3 +186,14 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/rust/src/render_store.rs`: masked nearest-node query, drawn node scale, grey for community 0. The cycle overlay and its order below a query mark are untouched.
+- `xr-client/scripts/hud.gd`: rail width, Key, Help and Pins text, and the case panel's growth. The Shapes page is unchanged.
+
+**The decision holds.** The client still carries no cycle analysis of its own.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.

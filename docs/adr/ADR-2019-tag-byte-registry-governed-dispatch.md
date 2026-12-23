@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: eba81532aced55cd53edc37655571a49e3846c04
+verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, src/protocols/binary_settings_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -318,3 +318,13 @@ Governed-path change since `81e711267`: `xr-client/rust/src/binary_protocol.rs` 
 ## Re-verification — 2026-11-10 (`eba81532a`)
 
 Governed-path change since `7bd25427e`: `xr-client/rust/src/binary_protocol.rs`: `cargo fmt` (`05a057268`, layout only) and the clippy clean-up (`f3d5acc43`), the `stream_live` signal (`:1315`) and `set_local_quality_filter` (`:1749`). No tag byte, opcode constant, dispatch arm or registry entry is allocated or changed; a grep of the diff for `PROTOCOL_`, `OPCODE_`, `MSG_` and hex tag literals returns nothing. Current dispatch anchors: `decode_position_frame_with_sequence` `:671`, `OPCODE_BROADCAST_ACK` `:723`, `MSG_AGENT_ACTION` `:1028`, the agent-action route at the head of `emit_frame` `:2812`. `docs/reference/binary-protocol.md` was rewritten in the same slice (`eba81532a`) to describe only the dispatch this record governs (V5/V3, `0x23`, `0x34`). **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/rust/src/binary_protocol.rs`: three additions for GDScript (`nodes_near_masked`, `drawn_scale_of`, `has_communities`) and the shared class-mask test behind them. No decoder, encoder, tag or record field is touched.
+
+**The decision holds.** Tag dispatch and the rejection of unknown tags are unchanged.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.

@@ -326,3 +326,18 @@ func test_a_pairing_code_is_shown_with_the_device_key():
 	assert_true(hud.pairing_code_notice(201, "{}").contains("Could not get a pairing code"))
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+# The panel holds more rows than its slot in the scene: a long summary must push it
+# up, never push the buttons off the bottom of the HUD.
+func test_approve_and_deny_stay_on_the_hud() -> void:
+	var hud: Node3D = await _make_hud()
+	var screen := Rect2(Vector2.ZERO, Vector2((hud.get_node("HudViewport") as SubViewport).size))
+	for summary: String in ["x", "Merge two duplicate concepts, keeping the older page and its links. ".repeat(4)]:
+		hud.show_case("case-30", summary)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for b: Button in _buttons(hud):
+			assert_true(screen.encloses(b.get_global_rect()), "%s at %s is inside %s" % [b.name, b.get_global_rect(), screen])
+	hud.queue_free()
+	await get_tree().process_frame

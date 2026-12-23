@@ -117,9 +117,9 @@ func _process(_delta: float) -> void:
     _focus.global_position = frame * position_in_graph
     # A world-space billboard remains at the target's actual depth in both eyes.
     _focus.global_basis = camera.global_basis
-    # Production node buffers compensate GraphRoot scale; the largest centrality
-    # node has 0.114 m diameter at factor 1, inside this 0.18 m marker.
-    var size_factor: float = maxf(float(_scene.get("_node_size_factor")), 0.5)
+    # The largest node has 0.114 m diameter at the 3 cm base radius, inside this
+    # 0.18 m marker; the scene scales it with the radius of the node's own volume.
+    var size_factor: float = float(_scene.call("focus_ring_scale", active_id)) if _scene.has_method("focus_ring_scale") else 1.0
     _focus.scale = Vector3.ONE * size_factor
     _focus_material.set_shader_parameter("focus_color", GRAB_COLOR if grabbed >= 0 else HOVER_COLOR)
 

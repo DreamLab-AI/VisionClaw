@@ -170,8 +170,16 @@ func test_roster_teleport_and_comfort_actions_are_routed_not_unknown() -> void:
 	(scene.get_node("XROrigin3D/XRCamera3D") as Camera3D).current = true
 	scene._teleport_active = false
 	scene._teleport_pulse_id = -1
+	scene._reduced_motion = false
 	scene._on_hud_control("teleport:42")
 	assert_true(scene._teleport_active, "roster teleport starts the glide")
+	# With Reduce motion on (the default) it goes through the portal dim instead.
+	scene._teleport_active = false
+	scene._teleport_pulse_id = -1
+	scene._reduced_motion = true
+	scene._on_hud_control("teleport:42")
+	assert_false(scene._teleport_active, "no glide under Reduce motion")
+	assert_true(scene._portals.is_transitioning(), "a cut in the dark is under way")
 	assert_eq(scene._teleport_pulse_id, 42, "and highlights the target node")
 	# Comfort toggles are owned by spatial_environment; GraphScene must not treat
 	# them as unknown (it returns before the match).

@@ -125,3 +125,13 @@ behavioural half stays open. The receipt to fill is specified in
 **The owner may reverse this.** It was a recommendation of the December review, not ruled on by the owner. To reverse it, let `_on_approve_pressed` and `_on_deny_pressed` in `xr-client/scripts/hud.gd` call `_submit_decision` directly. Either way the human still approves each decision on their own signer (ADR-2233).
 
 **Tests.** `xr-client/tests/unit/test_hud_intervention.gd`, seven tests, headless; all seven failed before the change. **Not tested:** a headset, or whether 6 and 0.4 seconds feel right in the hand.
+
+## Note — 2026-12-23: what counts as a press
+
+**The rule was right, but "press" was not defined.** Each panel compared the trigger with 0.6 while the ray was on it. A trigger held in from elsewhere therefore pressed the button it was swept onto, Approve included, and a trigger resting near 0.6 pressed repeatedly.
+
+**Changed.** A press begins when the trigger passes 0.7 and ends below 0.4, and is tracked per hand whether or not the ray is on a panel. It belongs to whatever it began on until it ends, so a button fires only if the press began on that panel, and at most once per pull. The same press then cannot grab a node or select an agent. A trigger still held after the wand loses tracking is not a new press. The radial menu's guard for a trigger held while it opens is kept.
+
+**Also found.** Approve and Deny were drawn below the edge of the HUD and could not be reached at all; the panel now grows upwards.
+
+**Tests.** `xr-client/tests/unit/test_press_ownership.gd` drives the whole scene with scripted trackers; `test_approve_and_deny_stay_on_the_hud` checks the buttons. Both failed before. **Not tested:** a headset, or whether 0.7 and 0.4 suit a real trigger.

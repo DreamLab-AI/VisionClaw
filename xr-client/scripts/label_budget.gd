@@ -6,8 +6,8 @@ extends RefCounted
 ## candidates in front of the eye within LABEL_REACH_M, Rust ranks them
 ## (`BinaryProtocolClient.rank_labels`: wire centrality, then degree, then id;
 ## greyed-out and unlabelled nodes dropped), and `select` here takes the pinned
-## nodes first, then the ranked ones, skipping any whose projected direction
-## falls in a cell already labelled (the coarse collision grid of ADR-2186 D2).
+## nodes first, then the ranked ones, skipping any whose title would print over one
+## already taken (the collision rule of ADR-2186 D2, on each title's own rectangle).
 ##
 ## Budget. The desktop default is 40 overview + 40 cursor + 100 selection
 ## labels (ADR-2186 D1). The headset's is DEFAULT_BUDGET = 8 ranked labels plus
@@ -24,28 +24,30 @@ const DEFAULT_BUDGET: int = 8
 const PINNED_MAX: int = 4
 const POOL_SIZE: int = DEFAULT_BUDGET + PINNED_MAX
 ## Candidates gathered per refresh (nearest within reach, before ranking).
-const CANDIDATES: int = 64
+## Wide enough to reach past the nearest cluster of a dense graph.
+const CANDIDATES: int = 192
 ## Reach of the label candidates in world metres, and where their fade starts.
 const LABEL_REACH_M: float = 1.5
 const LABEL_FULL_M: float = 1.0
-## Labelled nodes within this distance turn see-through so their text reads through
-## the sphere (the pre-ADR-2188 proximity reach); further out they stay opaque.
+## Labelled nodes within this distance turn see-through so labels behind them read
+## through the sphere (the pre-ADR-2188 proximity reach); further out they stay opaque.
 const SPHERE_FADE_M: float = 0.5
 ## Candidates outside this half-angle of the view direction are not labelled.
 const VIEW_HALF_ANGLE_DEG: float = 55.0
-## Collision grid cell, as an angle (about 2.5°: a short title at 1 m), at text
-## scale 1; the scene multiplies it by the Encode › Labels text scale.
-const CELL_RAD: float = 0.045
+## Average advance of one title character at text scale 1, metres (32 px font at
+## 0.6 mm per px), for the collision rectangles.
+const TITLE_CHAR_M: float = 0.0105
 
 
 ## Choose the labelled ids: `pinned` first (always shown, deduplicated, at most
 ## PINNED_MAX), then `ranked` in order until `budget` ranked labels are taken.
-## `cells` maps id → Vector2i grid cell; a ranked id whose cell is taken by an
-## earlier label is skipped. Ids without a cell never collide.
+## `rect_for` gives an id's title rectangle (`rect_of`), null when out of view. A ranked
+## id that is out of view, or whose title would overlap an earlier one, is skipped. It is
+## asked only until the budget is full, so a long candidate list stays cheap.
 static func select(pinned: PackedInt32Array, ranked: PackedInt32Array, budget: int = DEFAULT_BUDGET,
-		cells: Dictionary = {}) -> PackedInt32Array:
+		rect_for: Callable = Callable()) -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var taken := {}
+	var taken: Array[Rect2] = []
 	var used := {}
 	for id: int in pinned:
 		if out.size() >= PINNED_MAX:
@@ -54,35 +56,69 @@ static func select(pinned: PackedInt32Array, ranked: PackedInt32Array, budget: i
 			continue
 		used[id] = true
 		out.append(id)
-		if cells.has(id):
-			taken[cells[id]] = true
+		var p: Variant = rect_for.call(id) if rect_for.is_valid() else null
+		if p != null:
+			taken.append(p)
 	var n: int = 0
 	for id: int in ranked:
 		if n >= budget:
 			break
 		if used.has(id):
 			continue
-		if cells.has(id):
-			var c: Vector2i = cells[id]
-			if taken.has(c):
+		if rect_for.is_valid():
+			var r: Variant = rect_for.call(id)
+			if r == null or taken.any(func(t: Rect2) -> bool: return t.intersects(r)):
 				continue
-			taken[c] = true
+			taken.append(r)
 		used[id] = true
 		out.append(id)
 		n += 1
 	return out
 
 
-## Grid cell of a world point seen from a camera transform, or null when it is
-## behind the eye or outside VIEW_HALF_ANGLE_DEG.
-static func cell_of(cam: Transform3D, world_pos: Vector3, cell_rad: float = CELL_RAD) -> Variant:
+## Clear space between a node's sphere and the text above it, metres.
+const STAND_OFF_GAP_M: float = 0.006
+## Half the height of a title line at text scale 1 (32 px at 0.6 mm per px).
+const TITLE_HALF_M: float = 0.0125
+
+
+## Where a title stands so its own sphere never covers it: above the drawn radius along
+## the camera's up, and as far towards the eye as the sphere's near face. `below_m` is
+## the room a detail line under the title needs, at text scale 1.
+static func stand_off(node: Vector3, radius: float, cam: Transform3D, text_scale: float = 1.0, below_m: float = 0.0) -> Vector3:
+	var to_eye: Vector3 = cam.origin - node
+	var dist: float = to_eye.length()
+	# Never past the eye when a node is touching it.
+	var forward: Vector3 = to_eye / dist * minf(radius, dist * 0.5) if dist > 1.0e-4 else Vector3.ZERO
+	var lift: float = radius + STAND_OFF_GAP_M + (TITLE_HALF_M + below_m) * text_scale
+	return node + forward + cam.basis.y.normalized() * lift
+
+
+## Merges ranked lists by taking one from each in turn, so no volume crowds out another.
+static func interleave(lists: Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var longest: int = 0
+	for l: PackedInt32Array in lists:
+		longest = maxi(longest, l.size())
+	for i: int in longest:
+		for l: PackedInt32Array in lists:
+			if i < l.size():
+				out.append(l[i])
+	return out
+
+
+## Angular rectangle (radians) of a title of `chars` characters centred at `world_pos`,
+## seen from a camera transform; null when that point is behind the eye or outside
+## VIEW_HALF_ANGLE_DEG.
+static func rect_of(cam: Transform3D, world_pos: Vector3, chars: int, text_scale: float = 1.0) -> Variant:
 	var local: Vector3 = cam.affine_inverse() * world_pos
 	var forward: float = -local.z
 	if forward <= 1e-4:
 		return null
 	if local.length() > 0.0 and acos(clampf(forward / local.length(), -1.0, 1.0)) > deg_to_rad(VIEW_HALF_ANGLE_DEG):
 		return null
-	return Vector2i(floori(atan2(local.x, forward) / cell_rad), floori(atan2(local.y, forward) / cell_rad))
+	var size := Vector2(atan2(TITLE_CHAR_M * chars * text_scale, forward), atan2(TITLE_HALF_M * 2.0 * text_scale, forward))
+	return Rect2(Vector2(atan2(local.x, forward), atan2(local.y, forward)) - size * 0.5, size)
 
 
 ## Encode › Labels steps (ADR-2189, audit finding 13). The budget never exceeds

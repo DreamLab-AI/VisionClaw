@@ -52,7 +52,7 @@ fn community_mode_restores_the_golden_ratio_hue() {
     s.set_node_domain(1, "robotics");
     s.set_color_mode(ColorMode::Community);
     let buf = s.build_node_buffer(&ids(&[1]), 1.0, 0.7, 1.9);
-    assert!(close(colour_of(&buf, 0), community_color(7, 0.0, 1)));
+    assert!(close(colour_of(&buf, 0), community_color(7, 0.0)));
     s.set_color_mode(ColorMode::Domain);
     let buf = s.build_node_buffer(&ids(&[1]), 1.0, 0.7, 1.9);
     assert!(close(
