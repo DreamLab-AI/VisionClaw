@@ -185,6 +185,16 @@ describe('bound session key (ADR-2205)', () => {
     expect(signEvent).toHaveBeenCalledTimes(0);
   });
 
+  it('does not send a role change signed by an account other than the signed-in one', async () => {
+    await nostrAuth.login();
+    // The person switches the extension to another of their accounts; the page still shows the first.
+    const other = generateSecretKey();
+    signEvent.mockImplementation(async (e: any) => finalizeEvent(e, other));
+    await expect(
+      computeAuthHeaders(`${ORIGIN}/api/admin/rbac/users/abc/role`, 'PUT', '{}'),
+    ).rejects.toThrow(/not the signed-in user/);
+  });
+
   it('shares one bind between concurrent first requests', async () => {
     await nostrAuth.login();
     await nostrAuth.logout();
