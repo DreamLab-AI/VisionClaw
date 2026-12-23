@@ -125,6 +125,9 @@ pub struct UnifiedGPUCompute {
     pub(crate) allocated_edges: usize,
     pub max_grid_cells: usize,
     pub(crate) iteration: i32,
+    /// The (temperature, cooling rate) being annealed, or `None` to start again at the next
+    /// integrated step. See `sync_anneal_start`.
+    pub(crate) annealing: Option<(f32, f32)>,
 
     pub(crate) zero_buffer: Vec<i32>,
 
@@ -534,6 +537,7 @@ impl UnifiedGPUCompute {
             allocated_nodes,
             allocated_edges,
             max_grid_cells,
+            annealing: None,
             iteration: 0,
             zero_buffer: vec![0i32; max_grid_cells],
 

@@ -5,7 +5,7 @@ version: 0.1.11
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.11 (2026-12-23): layout engine — both force kernels are launchers around one inlined body, `write_node_force`, so gravity and class repulsion no longer stop when the stability bypass ends; a third optional-input global, `g_force_extras`, carries the class buffers to `force_pass_with_stability_kernel`; new `repulsion_all_pairs_kernel`, chosen per step when the grid is small on every axis or the graph has few nodes, hands its sums to the force body through the same global. Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
+  - "0.1.11 (2026-12-23): layout engine — both force kernels are launchers around one inlined body, `write_node_force`, so gravity and class repulsion no longer stop when the stability bypass ends; a third optional-input global, `g_force_extras`, carries the class buffers to `force_pass_with_stability_kernel`; new `repulsion_all_pairs_kernel`, chosen per step when the grid is small on every axis or the graph has few nodes, hands its sums to the force body through the same global; the temperature decay counts from the new global `g_anneal_start`, not from engine start. Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
   - "0.1.10 (2026-11-10): ADR-2191 review round 1 — SSSP `delta` validated (HTTP 400; engine minimum 1/4096 of the largest edge weight) and the bucket loop bounded (64 buckets, then plain relaxation); invariant 9 widened to all node-indexed state on any graph change; a failed growth leaves the engine intact; stored `ssspEnabled: true` migrated once to false with the row archived"
   - "0.1.9 (2026-11-10): ADR-2191 (physics rework stage S1a) — every graph-sized device buffer is declared once in `buffers.rs` and replaced together on resize (eight were never resized before); SSSP distances are discarded on every graph change and reach the force kernels only when current and at least `num_nodes` long; SSSP delta-stepping corrected and output-verified against CPU Dijkstra; `relabel_communities_kernel` bounds its label; `ENABLE_SSSP_SPRING_ADJUST` is off by default (`ssspEnabled` defaults to false). Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
   - "0.1.8 (2026-11-01): ADR-2169 amendment (spring mode while held) and the integration of the two physics branches — the hold overlay's rest-length buffer reaches the force kernels through the `__device__` global `g_edge_rest_snapshot` (null = overlay off), not a kernel parameter; the constraint index is ONE global struct `g_constraint_index` {offsets, ids} written in a single 16-byte copy (null offsets = no constraints, there is no unindexed walk); both force kernels share one `edge_spring_scale` device function; the unlaunched `blend_semantic_physics_forces` kernel is deleted. New `edge_rest_snapshot` device buffer (one float per CSR edge slot, sized to `allocated_edges`) and `snapshot_edge_rest_kernel`. Kernel arities (`force_pass_kernel` 30, `force_pass_with_stability_kernel` 29), `SimParams` (212 B), the feature word and its 7 bits are unchanged"
@@ -159,6 +159,13 @@ no parameter for; null means absent. The host mirror is `types.rs::ForceExtras`,
 use the same cutoff and the same pair law (`add_pair_repulsion`), so they differ only in summation
 order. An all-pairs step skips the grid build and sort. A reader of the grid outside the step (local
 outlier factor) calls `ensure_spatial_grid` first.
+
+### Temperature anneal (`g_anneal_start`)
+
+`integrate_pass_kernel` adds noise of size `temperature * (1 - cooling_rate)^(iteration -
+g_anneal_start)`. The host moves the start (`memory.rs::sync_anneal_start`) to the current step when
+`temperature` or `cooling_rate` changes, on a new CSR or a resize, and on a reheat.
+`c_params.iteration` remains the lifetime step counter: constraint ramps and the noise sequence use it.
 
 ### Layout params — DAG-rank / radial
 
@@ -323,7 +330,7 @@ race-free single launch. A three-pass implementation remains a performance optio
 7. The force kernels' arities (`force_pass_kernel` 30, ADR-2143 I7; `force_pass_with_stability_kernel`
    29) and `c_params` (212 bytes) do not change for optional per-launch inputs: they travel in
    `__device__` globals bound with `get_global`: `g_constraint_index` (ADR-2173),
-   `g_edge_rest_snapshot` (ADR-2169 item 8) and `g_force_extras`. A node's constraint list is ascending and holds each
+   `g_edge_rest_snapshot` (ADR-2169 item 8), `g_force_extras` and `g_anneal_start`. A node's constraint list is ascending and holds each
    constraint once, so accumulation order, and the result, equals a walk over every constraint.
    `codescape_abi_tests` reads the built PTX and asserts the arities and `c_params[212]`.
 8. Every device buffer whose length follows the node or edge count is declared once in

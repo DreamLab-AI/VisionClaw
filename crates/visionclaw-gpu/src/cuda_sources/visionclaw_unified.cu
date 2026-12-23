@@ -178,6 +178,12 @@ struct ForceExtras {
 };
 __device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr};
 
+// The iteration at which the current anneal began. Read only by the temperature decay in
+// integrate_pass_kernel: c_params.iteration counts every step since the engine started, so a
+// decay over it alone reached zero within minutes and the temperature setting then did nothing.
+// The host moves it when a temperature setting or the graph changes, or on a reheat.
+__device__ int g_anneal_start = 0;
+
 // Constraint kinds enum — LIVE-KERNEL numbering. The OWL→constraint mapper
 // (ADR-098 D1) emits these integers DIRECTLY; it does NOT route through the
 // divergent domain `ConstraintKind` enum (verified-topology break #3). The old
@@ -1222,14 +1228,14 @@ __global__ void integrate_pass_kernel(
     }
 
     // Simulated-annealing jitter: per-node random velocity perturbation whose
-    // magnitude is proportional to temperature and decays with iteration via
-    // cooling_rate. Consumes c_params.temperature (previously uploaded but never
+    // magnitude is proportional to temperature and decays, via cooling_rate, with
+    // the steps taken since the anneal began (g_anneal_start). Consumes c_params.temperature (previously uploaded but never
     // read by the kernel). Uses the shared c_params.seed so runs are reproducible.
     if (c_params.temperature > 0.0f) {
-        // Exponential anneal: effective_temp = temperature * (1 - cooling_rate)^iteration.
+        // Exponential anneal: effective_temp = temperature * (1 - cooling_rate)^(steps since start).
         float decay = 1.0f - c_params.cooling_rate;
         decay = fmaxf(decay, 0.0f);
-        float effective_temp = c_params.temperature * powf(decay, (float)c_params.iteration);
+        float effective_temp = c_params.temperature * powf(decay, (float)(c_params.iteration - g_anneal_start));
         if (effective_temp > 1e-6f) {
             curandState rng;
             // Unique, reproducible per-node/per-iteration sequence.

@@ -280,6 +280,8 @@ impl UnifiedGPUCompute {
     pub(crate) fn invalidate_graph_derived_state(&mut self) {
         self.sssp_available = false;
         self.sssp_device_distances = None;
+        // A new graph explores at full temperature again.
+        self.restart_annealing();
     }
 
     /// Discards every piece of host-tracked state that is indexed by node and was set for the

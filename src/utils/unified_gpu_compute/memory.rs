@@ -761,6 +761,23 @@ impl UnifiedGPUCompute {
         Ok(())
     }
 
+    /// Take the temperature back to its full setting at the next integrated step (a reheat).
+    pub fn restart_annealing(&mut self) {
+        self.annealing = None;
+    }
+
+    /// Count the temperature decay from this step if the temperature or cooling rate changed, or
+    /// a restart was asked for. `params.iteration` stays the lifetime step counter, which
+    /// constraint ramps and the noise sequence depend on.
+    pub(crate) fn sync_anneal_start(&mut self, temperature: f32, cooling_rate: f32) -> Result<()> {
+        let wanted = Some((temperature, cooling_rate));
+        if self.annealing != wanted {
+            self.write_module_global(c"g_anneal_start", &self.iteration)?;
+            self.annealing = wanted;
+        }
+        Ok(())
+    }
+
     /// Write one `__device__` global of the force module and wait for the write to land.
     ///
     /// The step stream is NON_BLOCKING, so the synchronous host-to-device copy is not ordered

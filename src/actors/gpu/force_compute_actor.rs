@@ -108,6 +108,8 @@ pub struct ForceComputeActor {
     skipped_frames: u32,
 
     reheat_factor: f32,
+    /// A reheat was asked for since the last step: the next one restarts the temperature anneal.
+    anneal_restart: bool,
 
     stability_iterations: u32,
 
@@ -271,6 +273,7 @@ impl ForceComputeActor {
             is_computing: false,
             skipped_frames: 0,
             reheat_factor: 0.0,
+            anneal_restart: false,
             stability_iterations: 0,
             // Start with warmup so the initial random layout converges while
             // broadcasting position updates.  Without this, the stability check
@@ -375,6 +378,13 @@ impl ForceComputeActor {
         if !paused {
             self.settle_stable_frames = 0;
         }
+    }
+
+    /// Shake the layout with random velocities for the next steps and take the temperature back to
+    /// its full setting.
+    fn reheat(&mut self, factor: f32) {
+        self.reheat_factor = factor;
+        self.anneal_restart = true;
     }
 
     /// The forces on the graph changed, so the layout has somewhere to go. Keep the stability gate
@@ -2299,6 +2309,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         }
         let reheat_factor = overrides.reheat;
         let impulse = std::mem::take(&mut self.pending_impulse);
+        let anneal_restart = std::mem::take(&mut self.anneal_restart);
         let current_iteration = self.gpu_state.iteration_count;
 
         // Log GPU params on first iteration to verify non-zero values
@@ -2341,6 +2352,9 @@ impl Handler<ComputeForces> for ForceComputeActor {
                     }
                 };
 
+                if anneal_restart {
+                    unified_compute.restart_annealing();
+                }
                 if reheat_factor > 0.0 {
                     // Debug, not info: this runs once per step for minutes after a settings
                     // change, and at info it buried every other line of the log.
@@ -2952,7 +2966,7 @@ impl Handler<SetRadialLayout> for ForceComputeActor {
         // equilibrium. Force a modest reheat + stability-bypass so the graph always
         // re-settles onto the new shells.
         if result.is_ok() {
-            self.reheat_factor = self.reheat_factor.max(1.5);
+            self.reheat(self.reheat_factor.max(1.5));
             self.wake("radial layout", 900);
         }
 
@@ -3176,7 +3190,7 @@ impl ForceComputeActor {
         } else {
             1.0
         };
-        self.reheat_factor = reheat;
+        self.reheat(reheat);
 
         // The new parameters take effect on the NEXT step (a snapshot taken now would just be
         // the pre-reheat layout); the stream then carries the morph to every client as the
@@ -4178,7 +4192,7 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
 
         // Trigger a full reheat so the simulation re-explores from the new positions
         self.wake("positions reset", WAKE_STEPS);
-        self.reheat_factor = 1.0;
+        self.reheat(1.0);
         self.stability_iterations = 0;
         self.gpu_state.iteration_count = 0;
         self.publish_frozen_frame(true);

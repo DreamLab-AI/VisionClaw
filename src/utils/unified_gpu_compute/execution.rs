@@ -1073,6 +1073,7 @@ impl UnifiedGPUCompute {
 
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 8);
 
+        self.sync_anneal_start(params.temperature, params.cooling_rate)?;
         let integrate_pass_kernel = self._module.get_function(self.integrate_pass_kernel_name)?;
         let stream = &self.stream;
         // SAFETY: Integration kernel launch is safe because:
@@ -1866,6 +1867,57 @@ mod grid_gpu_tests {
         g.repulsion_path_override = Some(RepulsionPath::Grid);
         g.execute(params()).expect("execute");
         assert!(g.spatial_grid_current, "a grid step leaves a current grid");
+    }
+
+    /// The temperature setting works however long the server has been up, and each change, reheat
+    /// or new graph starts the anneal again. The decay used to run over the lifetime step counter,
+    /// so after 15,000 steps at the default cooling rate it had multiplied the noise by 3e-7.
+    #[test]
+    fn temperature_still_moves_the_layout_after_fifteen_thousand_steps() {
+        let Some((_ctx, mut g)) = gpu() else { return };
+        let mut cold = params();
+        cold.warmup_iterations = 0;
+        cold.temperature = 0.0;
+        cold.cooling_rate = 0.001;
+        cold.adaptive_speed = 0; // no swing memory, so a run depends on its start alone
+        for _ in 0..15_000 {
+            g.execute(cold).expect("step");
+        }
+        let from = g.get_node_positions().expect("positions");
+        // Twenty steps from the same state, as (mean distance from the cold run, that run).
+        let mut run = |p: SimParams, restart: bool| -> Vec<f32> {
+            g.upload_positions(&from.0, &from.1, &from.2)
+                .expect("positions");
+            g.reset_velocities().expect("velocities");
+            if restart {
+                g.restart_annealing();
+            }
+            for _ in 0..20 {
+                g.execute(p).expect("step");
+            }
+            g.get_node_positions().expect("positions").0
+        };
+        let mean = |a: &[f32], b: &[f32]| -> f32 {
+            a.iter().zip(b).map(|(u, v)| (u - v).abs()).sum::<f32>() / N as f32
+        };
+        let still = run(cold, false);
+        assert!(
+            mean(&still, &run(cold, false)) < 1e-3,
+            "control: repeatable"
+        );
+
+        let mut warm = cold;
+        warm.temperature = 0.6;
+        warm.cooling_rate = 0.5; // gone after a few steps, so a restart is visible
+        let changed = mean(&still, &run(warm, false));
+        assert!(changed > 1e-3, "temperature 0.6 moved nodes by {changed}");
+        let decayed = mean(&still, &run(warm, false));
+        assert!(decayed < changed / 100.0, "the anneal must end: {decayed}");
+        let reheated = mean(&still, &run(warm, true));
+        assert!(
+            reheated > changed / 10.0,
+            "a reheat restarts it: {reheated}"
+        );
     }
 
     /// The grid and all-pairs paths lay the same graph out the same way.
@@ -3416,6 +3468,7 @@ mod codescape_abi_tests {
             "g_constraint_index",
             "g_edge_rest_snapshot",
             "g_force_extras",
+            "g_anneal_start",
         ] {
             assert!(
                 ptx.lines()
