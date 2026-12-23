@@ -55,3 +55,48 @@ func test_action_map_has_no_static_eye_gaze_binding():
 	var src := _read("res://openxr_action_map.tres")
 	assert_false(src.contains("eyes_ext"), "no static /user/eyes_ext path in the action map")
 	assert_false(src.contains("eye_gaze_interaction"), "no static eye-gaze interaction profile")
+
+
+func test_the_hand_profile_binds_a_pinch_as_a_pull():
+	# ADR-2242: a pinch bound to the stick (a Vector2 action) did nothing, and "ready"
+	# flags bound to stick clicks would have tapped the beat whenever a hand was in view.
+	var actions := {}
+	var map: OpenXRActionMap = load("res://openxr_action_map.tres")  # kept: freeing it empties its profiles
+	for p: OpenXRInteractionProfile in map.interaction_profiles:
+		if p.interaction_profile_path == "/interaction_profiles/ext/hand_interaction_ext":
+			for b: OpenXRIPBinding in p.bindings:
+				actions[b.binding_path] = b.action.resource_name
+	for side in ["left", "right"]:
+		assert_eq(actions["/user/hand/%s/input/pinch_ext/value" % side], "trigger")
+		assert_eq(actions["/user/hand/%s/input/grasp_ext/value" % side], "grip")
+	for path: String in actions:
+		assert_false(path.ends_with("ready_ext"), path)
+
+
+func test_hand_tracking_is_asked_for_on_android_only():
+	for s in ["hand_tracking", "hand_tracking_unobstructed_data_source", "hand_interaction_profile"]:
+		var key := "xr/openxr/extensions/%s" % s
+		assert_true(ProjectSettings.get_setting(key + ".android", false), s)
+		assert_false(ProjectSettings.get_setting(key, false), "a tethered headset is as before")
+
+
+func test_the_quest_asks_only_for_permissions_it_uses():
+	var cfg := ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var asked := []
+	for key in cfg.get_section_keys("preset.0.options"):
+		if key.begins_with("permissions/") and typeof(cfg.get_value("preset.0.options", key)) == TYPE_BOOL and cfg.get_value("preset.0.options", key):
+			asked.append(key.trim_prefix("permissions/"))
+	asked.sort()
+	assert_eq(asked, ["internet", "record_audio"])
+	assert_eq(Array(cfg.get_value("preset.0.options", "permissions/custom_permissions")), ["com.oculus.permission.HAND_TRACKING"])
+	var doc := _read("res://permissions-required.md")
+	for p in ["INTERNET", "RECORD_AUDIO", "HAND_TRACKING"]:
+		assert_string_contains(doc, p)
+
+
+func test_the_quest_manifest_offers_hands_without_requiring_them():
+	var src := _read("res://addons/visionclaw_quest/quest_export.gd")
+	assert_string_contains(src, "oculus.software.handtracking\\\" android:required=\\\"false")
+	assert_string_contains(src, "com.oculus.intent.category.VR")
+	assert_true(ProjectSettings.get_setting("editor_plugins/enabled").has("res://addons/visionclaw_quest/plugin.cfg"))
