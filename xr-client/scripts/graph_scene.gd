@@ -1019,6 +1019,8 @@ var _room: Node = null           # passthrough.gd
 var _stick := StickTravel.new()
 # The room's socket waits for the wearer's answer about a certificate.
 var _room_waits: bool = false
+# The room's upgrade was answered 401 or 403, which only the server's owner can change.
+var _room_refused: bool = false
 # This key's place in the room was taken by a newer session: do not go back in unasked.
 var _presence_replaced: bool = false
 # The last refusal the user was told of, so that each retry does not repeat it.
@@ -2517,6 +2519,9 @@ func _on_conn_refused(conn_id: StringName, _cap: String, label: String) -> void:
 # Operator pressed Reconnect on the Session tab: force-reconnect both sockets now.
 func _on_hud_reconnect() -> void:
 	if _guide != null:
+		if not _guide.has_server():
+			_guide.ask_first_address()
+			return
 		_guide.asked_again()
 	_reset_reconnect_state()
 	_attempt_connect()
@@ -2527,6 +2532,9 @@ func redial() -> void:
 	if _vc_conn.is_connected_now():
 		_reset_reconnect_state()
 		_connect_presence()
+		# A source with a certificate of its own waits for this too.
+		for conn: Node in _conns.values():
+			conn.resume()
 	else:
 		_on_hud_reconnect()
 
@@ -3268,6 +3276,7 @@ func connect_to_server(
 func _reset_reconnect_state() -> void:
 	_presence_replaced = false
 	_room_waits = false
+	_room_refused = false
 	_presence_refusal = 0
 	_presence_reconnect_attempts = 0
 	_presence_reconnect_timer = -1.0
@@ -5269,7 +5278,7 @@ func _backoff_delay(attempts: int) -> float:
 func _schedule_presence_reconnect() -> void:
 	_presence_reconnect_attempts += 1
 	_presence_reconnect_timer = _backoff_delay(_presence_reconnect_attempts)
-	if _presence_refusal == PRESENCE_NOT_ADMITTED:
+	if _presence_refusal == PRESENCE_NOT_ADMITTED or _room_refused:
 		_presence_reconnect_timer = RECONNECT_MAX_DELAY_SEC  # only its owner can change that
 	push_warning("GraphScene: presence reconnect attempt %d in %.1fs" % [
 		_presence_reconnect_attempts, _presence_reconnect_timer])
@@ -5352,6 +5361,7 @@ func _on_presence_connection_changed(connected: bool) -> void:
 		_presence_reconnect_attempts = 0
 		_presence_reconnect_timer = -1.0
 		_presence_refusal = 0
+		_room_refused = false
 		if _guide != null:
 			_guide.admitted()
 	else:
@@ -5367,6 +5377,7 @@ func _on_presence_connection_changed(connected: bool) -> void:
 func _on_presence_failed(json: String) -> void:
 	var why: Variant = JSON.parse_string(json)
 	_room_waits = why is Dictionary and NetTrust.asks_wearer(why)
+	_room_refused = why is Dictionary and NetTrust.is_refusal(why)
 	if why is Dictionary and _guide != null:
 		_guide.room_failed(why)
 

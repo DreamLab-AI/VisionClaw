@@ -18,6 +18,10 @@ var _scene: Node3D = null
 var _hud: Node3D = null
 # Set while the wearer waits for an attempt they asked for on the panel.
 var _waiting: bool = false
+# The room has refused this key and not yet let it in.
+var _awaiting_approval: bool = false
+## A headset on its own, with no desktop's default to fall back on.
+var standalone: bool = OS.has_feature("android")
 # The question last put, so that a repeat of it does not open the panel again.
 var _asked: String = ""
 var _warned: bool = false
@@ -44,8 +48,8 @@ func setup(scene: Node3D, hud: Node3D) -> void:
 
 ## Whether there is a server to dial. A headset on its own that was never given one is asked
 ## for it instead of dialling itself.
-func has_server(standalone: bool = OS.has_feature("android")) -> bool:
-	return not standalone or HeadsetConfig.value("XR_BACKEND_WS") != ""
+func has_server(alone: bool = standalone) -> bool:
+	return not alone or HeadsetConfig.value("XR_BACKEND_WS") != ""
 
 
 func ask_address(note: String = "") -> void:
@@ -102,7 +106,8 @@ func not_admitted(pubkey_hex: String) -> void:
 	_line("waiting for approval")
 	# The server was reached and is the right one: come back to it next time.
 	_keep()
-	if panel == null or not _ask("approval " + pubkey_hex):
+	_awaiting_approval = true
+	if panel == null or _typing() or not _ask("approval " + pubkey_hex):
 		return
 	panel.show_approval(_authority(), ServerTrust.short_npub(pubkey_hex), ServerTrust.npub(pubkey_hex))
 	_opened("This headset needs approval")
@@ -110,8 +115,8 @@ func not_admitted(pubkey_hex: String) -> void:
 
 ## The room let this headset in.
 func admitted() -> void:
-	var asked: bool = _asked.begins_with("approval")
-	if asked:
+	if _awaiting_approval:
+		_awaiting_approval = false
 		_asked = ""
 		_line("")
 		_hud.flash_notice("You have been let in.", 8.0)
@@ -145,14 +150,18 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 		return
 	var base: String = _scene._conns[conn_id].ws_base
 	NetTrust.store(NetTrust.authority_of(base))  # it may have shown a public certificate
+	# Another server's question is not answered by this one coming up.
+	var question: bool = panel != null and panel.screen in ["first_use", "changed", "replace"] \
+			and str(panel.problem.get("authority", "")) == NetTrust.authority_of(base)
 	if conn_id != &"visionclaw":
+		if question or (panel != null and panel.screen == "busy" and _graph_up()):
+			_close()
 		return
-	if not _asked.begins_with("approval"):
+	if not _awaiting_approval:
 		_line("")
-	_keep()
-	if _asked != "" and not _asked.begins_with("approval"):
 		_asked = ""
-	if panel != null and panel.screen in ["busy", "first_use", "changed", "problem"]:
+	_keep()
+	if question or (panel != null and panel.screen in ["busy", "problem"]):
 		_close()
 	if exposed() and not _warned:
 		_warned = true
@@ -174,7 +183,8 @@ func _on_failed(conn_id: StringName, problem: Dictionary) -> void:
 	var says: PackedStringArray = words(problem)
 	if conn_id == &"visionclaw":
 		_line(says[0].to_lower())
-	if panel == null:
+	# Nothing takes the keyboard away from somebody typing another address.
+	if panel == null or _typing():
 		return
 	if question:
 		var cert: Dictionary = problem.get("certificate", {})
@@ -187,7 +197,7 @@ func _on_failed(conn_id: StringName, problem: Dictionary) -> void:
 		else:
 			panel.show_changed(problem)
 			_opened("The server's certificate has changed")
-	elif _waiting or (_standalone() and _ask("problem " + str(problem.get("kind", "")))):
+	elif _waiting or (standalone and _ask("problem " + str(problem.get("kind", "")))):
 		_waiting = false
 		panel.show_problem(says[0], says[1])
 		_opened("Not connected")
@@ -246,9 +256,6 @@ func _on_address_chosen(base: String) -> void:
 		ask_address()
 		return
 	var server := {"ws": base, "http": "", "codescape": ""}
-	var before: Dictionary = _server()
-	if before["ws"] != "":
-		NetTrust.add_recent(before)
 	for e: Dictionary in NetTrust.recent():
 		if NetTrust.authority_of(str(e["ws"])) == NetTrust.authority_of(base) and str(e["ws"]) == base:
 			server = e  # with whatever else was set for it
@@ -259,6 +266,7 @@ func _on_address_chosen(base: String) -> void:
 	}
 	_waiting = true
 	_asked = ""
+	_awaiting_approval = false
 	_warned = false
 	_line("")
 	panel.show_busy(_authority())
@@ -333,8 +341,9 @@ func _graph_up() -> bool:
 	return _scene._vc_conn.is_connected_now()
 
 
-func _standalone() -> bool:
-	return OS.has_feature("android")
+# The wearer is on the address screen of their own accord.
+func _typing() -> bool:
+	return not _waiting and panel.screen == "address"
 
 
 func _line(text: String) -> void:

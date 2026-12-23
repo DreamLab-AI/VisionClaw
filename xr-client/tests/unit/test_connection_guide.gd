@@ -265,7 +265,8 @@ func test_choosing_a_server_moves_there_and_remembers_both() -> void:
 	assert_has(new.served, "/wss")
 	assert_eq(_saved().get_value("headset", "backend_ws"), "ws://127.0.0.1:%d" % new.port())
 	var recent: Array = NetTrust.recent().map(func(e: Dictionary) -> String: return e["ws"])
-	assert_eq(recent, ["ws://127.0.0.1:%d" % new.port(), "wss://127.0.0.1:%d" % new.port(), "ws://127.0.0.1:%d" % old.port()])
+	assert_eq(recent, ["ws://127.0.0.1:%d" % new.port(), "ws://127.0.0.1:%d" % old.port()],
+			"an address that never answered takes no place in the list")
 
 
 func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
@@ -522,3 +523,78 @@ func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
 
 func test_no_message_suggests_giving_up_encryption() -> void:
 	assert_false(Guide.words({"kind": "not_tls", "authority": "h:1"})[1].contains("http://"))
+
+
+func test_a_question_does_not_take_the_keyboard_away() -> void:
+	await _start("ws://127.0.0.1:9")
+	var guide: Node = _scene._guide
+	guide.ask_address()
+	_panel()._set_typed("half-typed")
+	guide._on_failed(&"visionclaw", _question())
+	guide.not_admitted("ab".repeat(32))
+	assert_eq(_panel().screen, "address")
+	assert_eq(_panel().typed, "half-typed")
+
+
+func test_the_graph_coming_up_leaves_another_servers_question() -> void:
+	await _start("ws://127.0.0.1:9")
+	_scene._guide._on_failed(&"codescape", _question("10.0.0.9:3001"))
+	assert_eq(_panel().screen, "first_use")
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_eq(_panel().screen, "first_use")
+
+
+func test_trusting_codescapes_own_certificate_dials_it_again() -> void:
+	var graph: RefCounted = _server(false)
+	var code: RefCounted = _server()
+	OS.set_environment("XR_CODESCAPE_WS", "wss://127.0.0.1:%d" % code.port())
+	await _start("ws://127.0.0.1:%d" % graph.port())
+	assert_true(await _screen("first_use"))
+	assert_true(await _until(_up))
+	assert_eq(_panel().screen, "first_use", "the graph coming up does not answer it")
+	await _press_twice("Trust this server", "Press again to trust it")
+	assert_true(await _until(func() -> bool:
+		return code.served.any(func(path: String) -> bool: return path.ends_with("/wss"))), "dialled again")
+	assert_true(await _until(func() -> bool: return _panel().screen == ""), "and out of the way")
+
+
+func test_approval_after_try_now_is_still_announced() -> void:
+	var server: RefCounted = _server(false)
+	server.refuse_room = 4403
+	await _start("ws://127.0.0.1:%d" % server.port())
+	_scene._nostr_secret_present = true
+	assert_true(await _screen("approval"))
+	assert_true(await _until(_up))
+	_press("Try now")
+	_scene._on_presence_connection_changed(true)
+	assert_string_contains(_scene.hud._notice_text, "let in")
+	assert_does_not_have(_scene.hud._conn_status_label.text.split(" "), "approval)")
+	assert_false(_scene.hud._conn_status_label.text.contains("waiting"), _scene.hud._conn_status_label.text)
+
+
+func test_a_room_refused_at_the_door_is_asked_again_slowly() -> void:
+	await _start("ws://127.0.0.1:9")
+	_scene._on_presence_failed(JSON.stringify({"kind": "http", "status": 403, "authority": "h:1", "detail": ""}))
+	_scene._on_presence_connection_changed(false)
+	assert_eq(_scene._presence_reconnect_timer, 60.0)
+
+
+func test_a_headset_with_no_server_is_not_sent_to_itself_by_reconnect() -> void:
+	await _start("ws://127.0.0.1:9")
+	HeadsetConfig.chosen = {}
+	_scene._guide.standalone = true
+	_scene._on_hud_reconnect()
+	assert_eq(_panel().screen, "address")
+
+
+func test_the_end_of_a_long_address_stays_in_sight() -> void:
+	await _start("ws://127.0.0.1:9")
+	var recent: Array[String] = []
+	_panel().show_address("", recent)
+	_panel()._set_typed("a-very-long-name-of-a-server.".repeat(5) + "example.org:3001")
+	await get_tree().process_frame
+	var entry: Label = _panel()._entry
+	assert_true(entry.text.ends_with("example.org:3001|"), entry.text)
+	var width: float = entry.get_theme_font("font").get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			entry.get_theme_font_size("font_size")).x
+	assert_lte(width, entry.size.x)

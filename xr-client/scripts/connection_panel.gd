@@ -15,6 +15,8 @@ const XRTheme := preload("res://scripts/xr_theme.gd")
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._:"]
 const SNIPPETS: Array[String] = ["https://", ".local", "/", "[", "]"]
 const MAX_CHARS: int = 200
+# The entry's width before it is first laid out.
+const ENTRY_MIN_W: float = 1100.0
 const KEY_H: float = 56.0
 # As the HUD's approval buttons: the second press must be another press, and soon.
 const CONFIRM_MIN_GAP_MS: int = 400
@@ -88,7 +90,6 @@ func show_address(current: String, recent: Array[String], note: String = "") -> 
 	_entry.custom_minimum_size.y = KEY_H
 	_entry.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_entry.clip_text = true
-	_entry.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_entry.add_theme_stylebox_override("normal", XRTheme.box(Color("0f1c2e"), XRTheme.CYAN))
 	_content.add_child(_entry)
 	if not recent.is_empty():
@@ -233,7 +234,18 @@ static func _shown(base: String) -> String:
 func _set_typed(text: String) -> void:
 	typed = text.left(MAX_CHARS)
 	disarm()
-	_entry.text = "%s|" % typed
+	_entry.text = _tail("%s|" % typed)
+
+
+# The end of a long address is where the typing is, so the beginning goes out of sight.
+func _tail(text: String) -> String:
+	var font: Font = _entry.get_theme_font("font")
+	var size_px: int = _entry.get_theme_font_size("font_size")
+	var room: float = maxf(_entry.size.x, ENTRY_MIN_W) - 40.0
+	var shown: String = text
+	while shown.length() > 2 and font.get_string_size(shown, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > room:
+		shown = "…" + shown.substr(2 if shown.begins_with("…") else 1)
+	return shown
 
 
 func _submit() -> void:
