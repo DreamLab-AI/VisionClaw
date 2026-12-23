@@ -142,8 +142,10 @@ fn validate_clustering_params(request: &ClusteringRequest) -> Result<(), String>
         }
         "dbscan" => {
             if let Some(eps) = request.params.eps {
-                if eps <= 0.0 || eps > 10.0 {
-                    return Err("eps must be between 0.0 and 10.0".to_string());
+                // No upper limit, as on /clustering/dbscan: eps is a distance in the layout, and
+                // the useful range grows with the layout's size.
+                if !(eps.is_finite() && eps > 0.0) {
+                    return Err("eps must be a finite number above 0.0".to_string());
                 }
             }
             if let Some(min_samples) = request.params.min_samples {
@@ -300,6 +302,18 @@ mod tests {
                 "kmeans" => assert_eq!(p.num_clusters, Some(12)),
                 _ => assert_eq!((p.eps, p.min_samples), (Some(4.5), Some(7))),
             }
+        }
+    }
+
+    #[actix_rt::test]
+    async fn dbscan_accepts_a_radius_that_suits_a_large_layout() {
+        let r = run("dbscan", serde_json::json!({"eps": 15.0}), Some(false)).await;
+        assert_eq!(r.task.status, "completed");
+        assert_eq!(r.messages[0].params.eps, Some(15.0));
+        for eps in [0.0, -1.0] {
+            let r = run("dbscan", serde_json::json!({ "eps": eps }), Some(false)).await;
+            assert_eq!(r.task.status, "failed");
+            assert!(r.messages.is_empty());
         }
     }
 
