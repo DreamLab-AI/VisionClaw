@@ -173,3 +173,17 @@ func test_the_badge_is_small_print() -> void:
 	av.set_viewer_distance(4.0)
 	assert_true(badge.visible, "a warning is always shown")
 	assert_eq(av.shown_name("x".repeat(40), "").length(), 24)
+
+
+# The name is the other person's text. A line break in it would grow the plate over the badge, where
+# it could hide a warning or write its own.
+func test_a_name_is_one_line() -> void:
+	var av: Node3D = AvatarScene.instantiate()
+	add_child_autofree(av)
+	var forged: String = "Bob\n\nkey checked\r\tby%sserver%s" % [char(0x2028), char(0x85)]
+	av.set_avatar_identity(forged, "did:nostr:" + "a".repeat(64), av.Proof.NOBODY)
+	var shown: String = (av.get_node("Head/Nameplate") as Label3D).text
+	for code: int in [0x09, 0x0a, 0x0d, 0x85, 0x2028, 0x2029]:
+		assert_false(shown.contains(char(code)), "U+%04X" % code)
+	assert_string_starts_with(shown, "Bob")
+	assert_string_starts_with(av.shown_name("\n%s\n" % char(0x2029), "did:nostr:abcd1234"), "XR User 1234")

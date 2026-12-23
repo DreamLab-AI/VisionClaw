@@ -148,10 +148,21 @@ func set_proof(proof: Proof) -> void:
 
 ## The name to show. People who have not chosen one are told apart by the end of their key.
 static func shown_name(display_name: String, did: String) -> String:
-	var chosen: String = display_name.strip_edges()
+	var chosen: String = _one_line(display_name).strip_edges()
 	if chosen != "" and chosen != DEFAULT_DISPLAY_NAME:
 		return chosen if chosen.length() <= NAME_MAX_CHARS else chosen.left(NAME_MAX_CHARS - 1) + "…"
 	return ("%s %s" % [DEFAULT_DISPLAY_NAME, did.right(4)]).strip_edges()
+
+
+# The name is the other person's text, and nothing on the way here limits what is in it. A line
+# break would grow the plate over the badge, where it could hide a warning or write its own.
+static func _one_line(text: String) -> String:
+	var line: String = ""
+	for i: int in text.length():
+		var code: int = text.unicode_at(i)
+		var breaks: bool = code < 0x20 or (code >= 0x7f and code <= 0x9f) or code == 0x2028 or code == 0x2029
+		line += " " if breaks else text[i]
+	return line
 
 
 func _refresh_did_badge() -> void:
