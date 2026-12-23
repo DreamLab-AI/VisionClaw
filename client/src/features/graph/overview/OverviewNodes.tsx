@@ -26,8 +26,8 @@ import {
 } from '../../../rendering/materials/OverviewNodeMaterial';
 import { enableBloom } from '../../../rendering/bloomLayer';
 import { nodeEncoding } from '../state/nodeEncoding';
-import { highlightMask, highlightLevel, HIGHLIGHT_LEVEL_EMPHASISED } from '../state/highlightMask';
-import { EMPHASIS_SCALE, backgroundFromSetting } from './highlightVisual';
+import { highlightMask, highlightLevel, HIGHLIGHT_LEVEL_EMPHASISED, HIGHLIGHT_SELECTED } from '../state/highlightMask';
+import { EMPHASIS_SCALE, backgroundFromSetting, glows } from './highlightVisual';
 import { useOverviewMaterial } from './useOverviewMaterial';
 import { buildFault, isOverviewFaulted, overviewPositionsReady, setOverviewLive } from './overviewLive';
 import { useRenderFaultWatch } from './useRenderFaultWatch';
@@ -167,6 +167,7 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, style }) 
           if (ri < mask.length && highlightLevel(mask[ri]) === HIGHLIGHT_LEVEL_EMPHASISED) n++;
         }
       }
+      const selection = (highlightMask.presentFlags & HIGHLIGHT_SELECTED) !== 0;
       if (n > haloCapacity) { setHaloCapacity(nextPow2(n)); l.maskVersion = -1; return; }
       const sa = geo.getAttribute('aSize').array as Float32Array;
       const ca = geo.getAttribute('aColor').array as Float32Array;
@@ -177,7 +178,7 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, style }) 
       if (n > 0) {
         for (let i = 0; i < count && k < n; i++) {
           const ri = src.renderIndex[i];
-          if (!(ri < mask.length && highlightLevel(mask[ri]) === HIGHLIGHT_LEVEL_EMPHASISED)) continue;
+          if (ri >= mask.length || !glows(mask[ri], n, selection)) continue;
           hi[k] = ri; hs[k] = sa[i];
           hc[k * 3] = ca[i * 3]; hc[k * 3 + 1] = ca[i * 3 + 1]; hc[k * 3 + 2] = ca[i * 3 + 2];
           k++;

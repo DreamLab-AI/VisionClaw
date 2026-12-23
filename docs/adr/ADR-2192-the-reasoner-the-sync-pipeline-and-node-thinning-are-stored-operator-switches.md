@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -188,3 +188,21 @@ The stored switches and their defaults are unchanged.
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`force_compute_actor.rs` and `physics_messages.rs`: an initial layout when physics is stored off (ADR-2241), which leaves the stored switch as it is. The switches of this record and the constraint sources are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. No operator switch changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. No operator switch or its default changes.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).

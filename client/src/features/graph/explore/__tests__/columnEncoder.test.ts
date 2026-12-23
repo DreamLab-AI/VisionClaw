@@ -120,6 +120,16 @@ describe("legend for colorBy 'scheme' (today's look)", () => {
     expect(e.note).toMatch(/authority/);
   });
 
+  it('domain: every domain has its own row, so a swatch is never "Other" for a coloured node', () => {
+    const many = Array.from({ length: 19 }, (_, i) => node(100 + i, `d${i}`, { domain: `domain-${i}` }));
+    const t = buildNodeColumns(many, { indexMap: new Map(many.map((n, i) => [String(n.id), i])) });
+    for (const e of [createSchemeLegend(t, 'domain')[0], createColumnEncoding(t, 'domain', 'none').legend.entries[0]]) {
+      if (e.kind !== 'categorical') throw new Error('categorical');
+      expect(e.swatches).toHaveLength(19);
+      expect(e.other).toBe(0);
+    }
+  });
+
   it('community: the shared group colours, unassigned rows labelled', () => {
     communityColours.setCounts(new Map([[3, 2], [7, 1]]));
     const a = new Float32Array(nodes.length * ANALYTICS_STRIDE);

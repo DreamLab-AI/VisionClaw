@@ -19,10 +19,11 @@
 import React, { useState } from 'react';
 import { Activity, Bot } from 'lucide-react';
 import { voiceSupportIssues } from './voiceSupport';
-import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useWebSocketStatus } from './useConnectionTelemetry';
 import { useSpacePilot } from './useSpacePilot';
 import { StatusFlyout } from './StatusFlyout';
+import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
+import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import { useSettingsSyncStatus, describeUnsaved } from '../../../store/settingsSyncStatus';
 
 function dotColor(status: 'connected' | 'connecting' | 'disconnected'): string {
@@ -40,7 +41,9 @@ export const StatusSurface: React.FC = () => {
 
   const websocketStatus = useWebSocketStatus();
   const spacePilot = useSpacePilot();
-  const agentCount = useBotsDataOptional()?.botsData?.nodeCount ?? 0;
+  // The same count as the Agents pill and the flyout: roster records plus agents heard from on the stream.
+  const rosterCount = useBotsDataOptional()?.botsData?.nodeCount ?? 0;
+  const agentCount = Math.max(useAgentRows().length, rosterCount);
   const [voiceIssues] = useState(voiceSupportIssues);
   // Settings changes the server does not have (failed, sync off, or made before load):
   // shown here so a lost change is never only a debug log line.

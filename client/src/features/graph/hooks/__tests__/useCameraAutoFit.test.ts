@@ -1,0 +1,94 @@
+/** ADR-2243: the first fit follows late panels and a growing graph, and stops for the user. */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, cleanup } from '@testing-library/react';
+import * as THREE from 'three';
+
+const three = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock('@react-three/fiber', () => ({ useThree: () => three.current }));
+
+import { useCameraAutoFit } from '../useCameraAutoFit';
+
+/** `n` nodes in a cube of half-size `r`, far from the origin so every row counts as placed. */
+const cube = (n: number, r: number) => Float32Array.from({ length: n * 3 }, (_, i) =>
+  (((i * 7919) % 1000) / 500 - 1) * r + 300);
+
+let canvas: HTMLCanvasElement;
+let camera: THREE.PerspectiveCamera;
+let panel: HTMLElement;
+const panelRect = { left: 0, top: 0, width: 0, height: 0 };
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  canvas = document.createElement('canvas');
+  Object.defineProperty(canvas, 'clientWidth', { value: 1280 });
+  Object.defineProperty(canvas, 'clientHeight', { value: 800 });
+  panel = document.createElement('div');
+  panel.setAttribute('data-scene-occluder', '');
+  Object.assign(panelRect, { left: 0, top: 0, width: 0, height: 0 });
+  panel.getBoundingClientRect = () => ({ ...panelRect, right: panelRect.left + panelRect.width, bottom: panelRect.top + panelRect.height }) as DOMRect;
+  document.body.append(canvas, panel);
+  camera = new THREE.PerspectiveCamera(75, 1.6, 0.1, 5000);
+  three.current = { camera, controls: { target: new THREE.Vector3(), update: () => {} }, gl: { domElement: canvas } };
+});
+afterEach(() => { cleanup(); panel.remove(); canvas.remove(); vi.useRealTimers(); });
+
+function mount(count = 200, positions = cube(count, 100)) {
+  const ref = { current: positions };
+  const hook = renderHook(({ n }) => useCameraAutoFit(ref, n), { initialProps: { n: count } });
+  hook.result.current.tickFit();
+  return { ref, hook, at: camera.position.clone() };
+}
+const moved = (from: THREE.Vector3) => camera.position.distanceTo(from) > 1;
+const openPanel = () => Object.assign(panelRect, { left: 880, top: 0, width: 400, height: 800 });
+
+describe('useCameraAutoFit follow-up', () => {
+  it('reframes once a panel has settled, not while nothing changes', () => {
+    const { at } = mount();
+    vi.advanceTimersByTime(3000);
+    expect(moved(at)).toBe(false);
+    openPanel();
+    vi.advanceTimersByTime(500);
+    expect(moved(at)).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(moved(at)).toBe(true);
+  });
+
+  it('reframes a graph that grows after the first fit, with the rows it has now', () => {
+    const { ref, hook, at } = mount(50, cube(50, 40));
+    ref.current = cube(400, 200);
+    hook.rerender({ n: 400 });
+    vi.advanceTimersByTime(1500);
+    expect(moved(at)).toBe(true);
+    const grown = camera.position.clone();
+    // as far away as a fresh fit of the grown graph would be
+    const fresh = mount(400, cube(400, 200)).at;
+    expect(grown.distanceTo(fresh)).toBeLessThan(1);
+  });
+
+  it.each([
+    ['a press on the canvas', () => canvas.dispatchEvent(new Event('pointerdown'))],
+    ['the wheel', () => canvas.dispatchEvent(new Event('wheel'))],
+    ['a camera moved by anything else', () => camera.position.x += 5],
+  ])('%s ends it', (_name, touch) => {
+    mount();
+    touch();
+    const at = camera.position.clone();
+    openPanel();
+    vi.advanceTimersByTime(5000);
+    expect(moved(at)).toBe(false);
+  });
+
+  it('holdCamera and unmounting end it; it ends by itself after a while', () => {
+    const { hook } = mount();
+    expect(vi.getTimerCount()).toBe(1);
+    hook.result.current.holdCamera();
+    expect(vi.getTimerCount()).toBe(0);
+    const second = mount();
+    expect(vi.getTimerCount()).toBe(1);
+    second.hook.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    mount();
+    vi.advanceTimersByTime(21_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

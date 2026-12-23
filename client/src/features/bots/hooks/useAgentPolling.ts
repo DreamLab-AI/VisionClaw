@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { agentPollingService, AgentSwarmData, PollingConfig } from '../services/AgentPollingService';
 import type { BotsAgent, BotsEdge } from '../types/BotsTypes';
+import { figure, reportedFigures } from '../agentFigures';
+import { rosterStatus } from '../agentState';
 import { createLogger } from '../../../utils/loggerConfig';
 import { agentTelemetry } from '../../../telemetry/AgentTelemetry';
 import { badgeFromNodeMetadata, edgeInfoFromWire } from '../chain/chainPayments';
@@ -34,20 +36,20 @@ export function transformAgentData(data: AgentSwarmData): {
 
   const agents = agentNodes.map(node => {
     const agentType = node.metadata?.agent_type || node.type || 'specialist';
+    // The MCP client stamps `created_at` with the time of each poll, so an age of zero says nothing.
+    const age = figure(node.metadata?.age) || undefined;
 
     return {
       id: node.metadataId || String(node.id),
       name: node.label || `Agent-${node.id}`,
       type: agentType as BotsAgent['type'],
-      status: (node.metadata?.status || 'active') as BotsAgent['status'],
+      status: rosterStatus(node.metadata?.status),
       wireId: node.id,
-      cpuUsage: parseFloat(node.metadata?.cpu_usage || '0'),
-      memoryUsage: parseFloat(node.metadata?.memory_usage || '0'),
-      health: parseFloat(node.metadata?.health || '100'),
-      workload: parseFloat(node.metadata?.workload || '0'),
-      tokens: parseInt(node.metadata?.tokens || '0'),
-      createdAt: node.metadata?.created_at || new Date().toISOString(),
-      age: parseInt(node.metadata?.age || '0'),
+      ...reportedFigures(node.metadata),
+      tokens: figure(node.metadata?.tokens),
+      createdAt: (age !== undefined && node.metadata?.created_at) || undefined,
+      age,
+      targetNodeId: figure(node.metadata?.target_node_id),
       swarmId: node.metadata?.swarm_id,
       parentQueenId: node.metadata?.parent_queen_id,
       capabilities: node.metadata?.capabilities ?
@@ -78,27 +80,26 @@ export function transformAgentData(data: AgentSwarmData): {
   return { agents, edges };
 }
 
-/** Whether a polled agent differs from the cached one in anything drawn. */
+/** Whether a polled agent differs from the cached one in anything shown. */
 export function agentChanged(prev: BotsAgent, next: BotsAgent): boolean {
-  return (
-    prev.wireId !== next.wireId ||
-    prev.status !== next.status ||
-    prev.health !== next.health ||
-    prev.did_nostr !== next.did_nostr ||
-    // S5: a new fold height or balance, or an anchor change, must redraw the badge.
-    JSON.stringify(prev.chain ?? null) !== JSON.stringify(next.chain ?? null)
-  );
+  return JSON.stringify(prev) !== JSON.stringify(next);
 }
 
 /** Whether a polled edge differs from the cached one in anything drawn. */
 export function edgeChanged(prev: BotsEdge, next: BotsEdge): boolean {
   return (
+    prev.id !== next.id ||
     prev.dataVolume !== next.dataVolume ||
     prev.messageCount !== next.messageCount ||
     prev.type !== next.type ||
     // S5: a payment moving from unsettled to settled must redraw its label.
     JSON.stringify(prev.chainPayment ?? null) !== JSON.stringify(next.chainPayment ?? null)
   );
+}
+
+/** Whether the latest poll's list differs from the one held: a departure counts as much as an arrival. */
+function listChanged<T>(prev: T[], next: T[], changed: (a: T, b: T) => boolean): boolean {
+  return prev.length !== next.length || next.some((item, i) => changed(prev[i], item));
 }
 
 export interface UseAgentPollingOptions {
@@ -129,9 +130,11 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
   const { enabled = true, config, onError } = options;
   
   
-  const agentsMapRef = useRef<Map<string, BotsAgent>>(new Map());
-  const edgesMapRef = useRef<Map<string, BotsEdge>>(new Map());
+  // The latest poll's lists. Replaced, never merged: what the server no longer lists is gone.
+  const agentsRef = useRef<BotsAgent[]>([]);
+  const edgesRef = useRef<BotsEdge[]>([]);
   const lastUpdateRef = useRef<number>(0);
+  const failedRef = useRef(false);
   
   const [state, setState] = useState<AgentPollingState>({
     agents: [],
@@ -149,44 +152,24 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
     const { agents, edges } = transformAgentData(data);
     const now = Date.now();
 
-    
-    let hasAgentChanges = false;
-    agents.forEach(agent => {
-      const existing = agentsMapRef.current.get(agent.id);
-      if (!existing || agentChanged(existing, agent)) {
-        hasAgentChanges = true;
-        agentsMapRef.current.set(agent.id, agent);
-      }
-    });
 
-    
-    let hasEdgeChanges = false;
-    const newEdgeIds = new Set<string>();
-    edges.forEach(edge => {
-      newEdgeIds.add(edge.id);
-      const existing = edgesMapRef.current.get(edge.id);
-      if (!existing || edgeChanged(existing, edge)) {
-        hasEdgeChanges = true;
-        edgesMapRef.current.set(edge.id, edge);
-      }
-    });
+    const hasAgentChanges = listChanged(agentsRef.current, agents, agentChanged);
+    const hasEdgeChanges = listChanged(edgesRef.current, edges, edgeChanged);
+    if (hasAgentChanges) agentsRef.current = agents;
+    if (hasEdgeChanges) edgesRef.current = edges;
 
-    
-    edgesMapRef.current.forEach((edge, id) => {
-      if (!newEdgeIds.has(id)) {
-        edgesMapRef.current.delete(id);
-        hasEdgeChanges = true;
-      }
-    });
-
-    
-    if (hasAgentChanges || hasEdgeChanges || now - lastUpdateRef.current > 5000) {
+    // The first success is published even when empty; so is the first one after a failure.
+    if (
+      hasAgentChanges || hasEdgeChanges || failedRef.current ||
+      lastUpdateRef.current === 0 || now - lastUpdateRef.current > 5000
+    ) {
       lastUpdateRef.current = now;
+      failedRef.current = false;
 
       setState(prev => ({
         ...prev,
-        agents: Array.from(agentsMapRef.current.values()),
-        edges: Array.from(edgesMapRef.current.values()),
+        agents: agentsRef.current,
+        edges: edgesRef.current,
         metadata: data.metadata ? {
           totalAgents: data.metadata.total_agents,
           activeAgents: data.metadata.active_agents,
@@ -194,7 +177,7 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
           completedTasks: data.metadata.completed_tasks,
           avgSuccessRate: data.metadata.avg_success_rate,
           totalTokens: data.metadata.total_tokens
-        } : prev.metadata,
+        } : undefined,
         lastUpdate: now,
         error: null
       }));
@@ -218,6 +201,7 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
   const handleErrorRef = useRef<(error: Error) => void>(undefined);
   handleErrorRef.current = (error: Error) => {
     logger.error('Polling error:', error);
+    failedRef.current = true;
     setState(prev => ({ ...prev, error }));
     onError?.(error);
   };
@@ -227,11 +211,14 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
   }, []);
 
   
+  // Compared by value: `configure` restarts the loop, which polls at once, so a caller passing a new but
+  // equal object on every render would defeat both the interval and the backoff.
+  const configKey = config ? JSON.stringify(config) : '';
   useEffect(() => {
-    if (config) {
-      agentPollingService.configure(config);
+    if (configKey) {
+      agentPollingService.configure(JSON.parse(configKey) as Partial<PollingConfig>);
     }
-  }, [config]);
+  }, [configKey]);
 
   
   useEffect(() => {

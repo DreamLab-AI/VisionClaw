@@ -4,7 +4,9 @@
  * Three tabs share one place on screen, so none can cover another:
  *  - Explore (ADR-2185 ExplorePanel): opened from the dock or '/'.
  *  - Memory (Memory explorer): available while the embedding cloud is on, and
- *    shown when the cloud is switched on and the drawer is closed.
+ *    shown when the cloud is switched on and the drawer is closed. A visitor who
+ *    may not use it (signed out, or refused by the server) gets Explore instead
+ *    (ADR-2243).
  *  - Node (NodeDetailPanel): shown when a node is selected; closing it
  *    deselects the node and returns to the tab shown before it. New data for the
  *    selected node (`node-updated`) refreshes the label and never changes tab.
@@ -26,6 +28,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { useSettingsStore } from '../../../store/settingsStore';
+import { useMemoryCloudStore } from '../../visualisation/memoryCloud/memoryCloudInstance';
 import { useControlCenterUI, type DrawerTab } from '../state/useControlCenterUI';
 import { ExplorePanel } from '../integrationSlots';
 import MemoryExplorerPanel from '../../visualisation/memoryCloud/MemoryExplorerPanel';
@@ -141,13 +144,33 @@ export const RightDrawer: React.FC = () => {
   // The memory tab exists while the cloud is on. Switching the cloud on shows
   // it if the drawer is closed (the explorer used to appear on its own).
   const prevCloudRef = useRef(false);
+  // True while Memory is the drawer's own choice: until the user picks a tab or closes
+  // the drawer. A look at a node keeps it, because closing the node returns to Memory.
+  const unaskedMemoryRef = useRef(false);
+  const memoryShownRef = useRef(false);
+  const cloudRefused = useMemoryCloudStore((s) => s.status === 'forbidden');
   useEffect(() => {
     if (cloudOn && !prevCloudRef.current && useControlCenterUI.getState().drawerTab === null) {
-      openDrawer('memory');
+      const usable = useSettingsStore.getState().authenticated && useMemoryCloudStore.getState().status !== 'forbidden';
+      unaskedMemoryRef.current = usable;
+      openDrawer(usable ? 'memory' : 'explore');
     }
     if (!cloudOn) dismissDrawerTab('memory');
     prevCloudRef.current = cloudOn;
   }, [cloudOn, openDrawer, dismissDrawerTab]);
+
+  // A signed-in visitor without power-user access only finds out when the server
+  // refuses the cloud.
+  useEffect(() => {
+    if (tab === 'explore' || tab === null) {
+      if (memoryShownRef.current) unaskedMemoryRef.current = false;
+      memoryShownRef.current = false;
+    } else if (tab === 'memory') memoryShownRef.current = true;
+    if (tab === 'memory' && cloudRefused && unaskedMemoryRef.current) {
+      unaskedMemoryRef.current = false;
+      openDrawer('explore');
+    }
+  }, [tab, cloudRefused, openDrawer]);
 
   useEffect(() => {
     if (tab === 'explore') setExploreMounted(true);
@@ -224,6 +247,7 @@ export const RightDrawer: React.FC = () => {
       if (next < 0) return;
       e.preventDefault();
       const id = tabs[next].id;
+      unaskedMemoryRef.current = false;
       openDrawer(id);
       tabRefs.current[id]?.focus();
     },
@@ -294,7 +318,7 @@ export const RightDrawer: React.FC = () => {
                 aria-controls={panelId(t.id)}
                 tabIndex={selected ? 0 : -1}
                 title={t.id === 'node' && nodeLabel ? nodeLabel : undefined}
-                onClick={() => openDrawer(t.id)}
+                onClick={() => { unaskedMemoryRef.current = false; openDrawer(t.id); }}
                 onKeyDown={onTabKeyDown}
                 className={
                   'px-2.5 py-1 rounded-full text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +

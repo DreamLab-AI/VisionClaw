@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -263,8 +263,20 @@ The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `sr
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The bypass is unchanged, and it opens no presence room: admission looks only at the key and its stored role.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 Compose's default role is Viewer and the request extractor derives the pin right from the role (ADR-2245). The bypass itself is untouched.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The LAN and local bypass and its rules are untouched.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

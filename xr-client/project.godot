@@ -23,6 +23,10 @@ driver/enable_input=true
 
 [autoload]
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/visionclaw_quest/plugin.cfg")
+
 [debug]
 
 settings/stdout/print_fps=true
@@ -54,7 +58,7 @@ common/max_physics_steps_per_frame=8
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=0
 viewport/hdr_2d=false
@@ -68,7 +72,12 @@ openxr/view_configuration=1
 openxr/reference_space=2
 openxr/environment_blend_mode=0
 openxr/foveation_level=0
+openxr/foveation_level.android=2
 openxr/foveation_dynamic=false
+openxr/foveation_dynamic.android=true
 openxr/submit_depth_buffer=true
 openxr/startup_alert=false
+openxr/extensions/hand_tracking.android=true
+openxr/extensions/hand_tracking_unobstructed_data_source.android=true
+openxr/extensions/hand_interaction_profile.android=true
 shaders/use_xr_shaders=true

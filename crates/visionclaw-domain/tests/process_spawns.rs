@@ -65,6 +65,12 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         1,
         "the test binary itself, to read the log of a spoken task in the test that it stays out",
     ),
+    (
+        "src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs",
+        1,
+        "the test binary itself, because the fault it tests for (dropping the last GPU engine) \
+         would kill the whole test run",
+    ),
 ];
 
 const SPAWN_CALLS: &[&str] = &["Command::new(", "libc::fork(", "libc::exec", ".exec()"];

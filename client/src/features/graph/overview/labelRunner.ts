@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GroupName } from './groupNames';
+import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { highlightMask } from '../state/highlightMask';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
@@ -184,6 +185,8 @@ export class LabelBudgetRunner {
     clusterMinDistance = 0,
     measure: LabelMeasure | null = null,
     names: readonly GroupName[] = [],
+    /** Overlays covering part of the view, view px. */
+    covered: readonly LabelBox[] | null = null,
   ): LabelSelection {
     this.nodes = nodes; this.names = names; this.measure = measure; this.fontPx = fontPx;
     this.lastRunMs = nowMs;
@@ -238,6 +241,8 @@ export class LabelBudgetRunner {
       count: n, order: this.order, priority: this.priority, bits: this.bits,
       sx: this.sx, sy: this.sy, onScreen: this.onScreen, viewWidth: W, viewHeight: H,
       boxOf: this.nodeBox,
+      covered,
+      focalPx: FOCAL_RING_PX / 2,
       names: { count: names.length, boxOf: this.nameBox },
       clusters: { count: this._clusters.count, sx: this._clusters.sx, sy: this._clusters.sy, boxOf: this.clusterBox },
       // Finer than a label, so a box marks little more than it covers.

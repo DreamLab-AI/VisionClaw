@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -647,6 +647,12 @@ No crate, workspace member or dependency between crates moved.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/actors/presence_actor.rs`: a newer session of a key replaces the older, and poses go out on the room's timer (ADR-2237). It stays in the root crate and still uses the validators and the codec of `visionclaw-xr-presence`; that crate's admission port now answers through a boxed future from `std`, with no new dependency. No crate, workspace member or dependency between crates moved.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
@@ -672,3 +678,21 @@ The GPU actors lose the unused buffer pool, APSP module and async transfer code.
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) adds messages inside the existing actors and no new layer.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`src/actors` gains one internal message, `InitialLayout`, from the GPU actor to the orchestrator (ADR-2241). No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. `presence_actor.rs` comes from the presence branch (ADR-2236, ADR-2237) and adds no layer.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).

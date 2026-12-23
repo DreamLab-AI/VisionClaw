@@ -4,6 +4,9 @@ import { Card } from '../../design-system/components/Card';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../../design-system/components/Select';
 import { Button } from '../../design-system/components/Button';
 import { Input } from '../../design-system/components/Input';
+import { useAgentTargetStore } from '../../../store/agentTargetStore';
+import { agentState, stateColour } from '../agentState';
+import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
@@ -46,7 +49,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   onAgentSelect
 }) => {
   const { botsData } = useBotsData();
-  const [selectedAgent, setSelectedAgent] = useState<BotsAgent | null>(null);
+  const [pickedId, setPickedId] = useState<string | undefined>(undefined);
   const [taskDescription, setTaskDescription] = useState('');
   const [taskStatus, setTaskStatus] = useState<{
     id?: string;
@@ -61,20 +64,16 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   }>({ status: 'idle' });
 
 
-  useEffect(() => {
-    if (!botsData || !botsData.agents) {
-      setSelectedAgent(null);
-      return;
-    }
-
-    if (selectedAgentId) {
-      const agent = botsData.agents.find(a => a.id === selectedAgentId);
-      setSelectedAgent(agent || null);
-    } else if (botsData.agents.length > 0 && !selectedAgent) {
-      
-      setSelectedAgent(botsData.agents[0]);
-    }
-  }, [botsData, selectedAgentId, selectedAgent]);
+  // Read from the roster on every render: a held record goes stale, and the agent may have left.
+  const agents = botsData?.agents ?? [];
+  // The first agent is only the starting choice. It is then held: this panel can stop an agent, so the one it
+  // acts on must not change because another left or sorted ahead.
+  const currentId = selectedAgentId ?? pickedId ?? agents[0]?.id;
+  if (currentId !== undefined && currentId !== pickedId) setPickedId(currentId);
+  const selectedAgent: BotsAgent | null = agents.find(a => a.id === currentId) ?? null;
+  const wireId = selectedAgent?.wireId;
+  const lifecycle = useAgentTargetStore(s => (wireId === undefined ? undefined : s.agents.get(agentWireId(wireId))));
+  const state = agentState(lifecycle, selectedAgent ?? undefined);
 
   // A newly-selected agent may have a different interruptibility, so clear any
   // disclosed "not interruptible" state when the selection changes.
@@ -84,7 +83,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
   const handleAgentChange = (value: string) => {
     const agent = botsData?.agents.find(a => a.id === value);
-    setSelectedAgent(agent || null);
+    setPickedId(agent?.id);
     if (onAgentSelect && agent) {
       onAgentSelect(agent.id);
     }
@@ -133,25 +132,12 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
     return (
       <Card className={className}>
         <div className="p-4">
-          <h3 className="text-lg font-semibold mb-3">Agent Details</h3>
-          <p className="text-sm text-gray-500">No agents available</p>
+          <h3 className="text-sm font-semibold mb-1">Agent Details</h3>
+          <p className="text-xs text-muted-foreground">No roster agents to steer.</p>
         </div>
       </Card>
     );
   }
-
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      active: 'bg-green-500',
-      busy: 'bg-yellow-500',
-      idle: 'bg-gray-500',
-      error: 'bg-red-500',
-      initializing: 'bg-blue-500',
-      terminating: 'bg-purple-500',
-      offline: 'bg-gray-800'
-    };
-    return colors[status] || 'bg-gray-500';
-  };
 
   const formatDuration = (ms: number) => {
     const seconds = Math.floor(ms / 1000);
@@ -166,8 +152,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   return (
     <Card className={className}>
       <div className="p-4">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold">Agent Details</h3>
+        <div className="flex flex-col gap-2 mb-3">
+          <h3 className="text-sm font-semibold">Agent Details</h3>
           <div className="w-48">
           <Select
             value={selectedAgent?.id || ''}
@@ -191,68 +177,70 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
           <div className="space-y-4">
             {}
             <div className="flex items-center gap-3">
-              <div className={`w-3 h-3 rounded-full ${getStatusColor(selectedAgent.status)}`} />
+              <div data-testid="agent-state-dot" aria-hidden="true" className="w-3 h-3 rounded-full" style={{ background: stateColour(state) }} />
               <div>
                 <h4 className="font-semibold">{selectedAgent.name || selectedAgent.id}</h4>
-                <p className="text-sm text-gray-600">
-                  {selectedAgent.type} • {selectedAgent.status}
+                <p className="text-sm text-muted-foreground">
+                  {selectedAgent.type} • {state}
                 </p>
               </div>
             </div>
 
             {}
+            {/* Only the figures the producer sent. */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Health</div>
-                <div className="text-lg font-semibold">{selectedAgent.health.toFixed(1)}%</div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Success Rate</div>
-                <div className="text-lg font-semibold">
-                  {(selectedAgent.successRate || 0).toFixed(1)}%
+              {([
+                ['Health', selectedAgent.health, '%'],
+                ['Success Rate', selectedAgent.successRate, '%'],
+                [selectedAgent.containerFigures ? 'Container CPU' : 'CPU Usage', selectedAgent.cpuUsage, '%'],
+                // Only the container's memory has a stated unit; the MCP and REST producers name none.
+                selectedAgent.containerFigures
+                  ? ['Container Memory', selectedAgent.memoryUsage, ' MB']
+                  : ['Memory Usage', selectedAgent.memoryUsage, ''],
+              ] as Array<[string, number | undefined, string]>).map(([label, value, unit]) => value !== undefined && (
+                <div key={label} className="bg-muted rounded p-3">
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                  <div className="text-lg font-semibold">{value.toFixed(1)}{unit}</div>
                 </div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">CPU Usage</div>
-                <div className="text-lg font-semibold">{selectedAgent.cpuUsage.toFixed(1)}%</div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Memory Usage</div>
-                <div className="text-lg font-semibold">{selectedAgent.memoryUsage.toFixed(1)}%</div>
-              </div>
+              ))}
             </div>
 
-            {}
+            {[selectedAgent.tasksActive, selectedAgent.tasksCompleted, selectedAgent.declaredIntent, selectedAgent.currentTask].some(v => v !== undefined && v !== '') && (
             <div>
               <h5 className="font-semibold text-sm mb-2">Task Activity</h5>
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Active Tasks:</span>
-                  <span className="font-medium">{selectedAgent.tasksActive || 0}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Completed Tasks:</span>
-                  <span className="font-medium">{selectedAgent.tasksCompleted || 0}</span>
-                </div>
+                {selectedAgent.tasksActive !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Active Tasks:</span>
+                    <span className="font-medium">{selectedAgent.tasksActive}</span>
+                  </div>
+                )}
+                {selectedAgent.tasksCompleted !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Completed Tasks:</span>
+                    <span className="font-medium">{selectedAgent.tasksCompleted}</span>
+                  </div>
+                )}
                 {/* D7 (PRD-023 / ADR-130 register position — pre-action intent
                     legibility): the DECLARED intent, shown before the agent acts,
                     so the operator sees "about to: <declared action>" and not only
                     past activity. Rendered only when the producer declared an
                     intent; absent otherwise (never fabricated). */}
                 {selectedAgent.declaredIntent && (
-                  <div className="mt-2 p-2 bg-amber-50 rounded border border-amber-200">
-                    <div className="text-xs text-amber-700 font-semibold">Declared Intent</div>
+                  <div className="mt-2 p-2 bg-amber-500/10 rounded border border-amber-500/40">
+                    <div className="text-xs text-amber-300 font-semibold">Declared Intent</div>
                     <div className="text-sm mt-1">About to: {selectedAgent.declaredIntent}</div>
                   </div>
                 )}
                 {selectedAgent.currentTask && (
-                  <div className="mt-2 p-2 bg-blue-50 rounded">
-                    <div className="text-xs text-blue-600 font-semibold">Current Task</div>
+                  <div className="mt-2 p-2 bg-sky-500/10 rounded">
+                    <div className="text-xs text-sky-300 font-semibold">Current Task</div>
                     <div className="text-sm mt-1">{selectedAgent.currentTask}</div>
                   </div>
                 )}
               </div>
             </div>
+            )}
 
             {}
             {selectedAgent.capabilities && selectedAgent.capabilities.length > 0 && (
@@ -262,7 +250,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                   {selectedAgent.capabilities.map((cap, index) => (
                     <span
                       key={index}
-                      className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded"
+                      className="text-xs px-2 py-1 bg-sky-500/15 text-sky-300 rounded"
                     >
                       {cap}
                     </span>
@@ -277,15 +265,15 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 <h5 className="font-semibold text-sm mb-2">Token Usage</h5>
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Total Tokens:</span>
+                    <span className="text-muted-foreground">Total Tokens:</span>
                     <span className="font-medium">{selectedAgent.tokens.toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Token Rate:</span>
-                    <span className="font-medium">
-                      {(selectedAgent.tokenRate || 0).toFixed(1)} tokens/min
-                    </span>
-                  </div>
+                  {selectedAgent.tokenRate !== undefined && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Token Rate:</span>
+                      <span className="font-medium">{selectedAgent.tokenRate.toFixed(1)} tokens/min</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -296,16 +284,16 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 <h5 className="font-semibold text-sm mb-2">Multi-Agent Information</h5>
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Multi-Agent ID:</span>
+                    <span className="text-muted-foreground">Multi-Agent ID:</span>
                     <span className="font-mono text-xs">{String((selectedAgent as unknown as Record<string, unknown>).multiAgentId)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Mode:</span>
+                    <span className="text-muted-foreground">Mode:</span>
                     <span className="font-medium">{selectedAgent.agentMode || 'unknown'}</span>
                   </div>
                   {selectedAgent.parentQueenId && (
                     <div className="flex justify-between">
-                      <span className="text-gray-600">Parent:</span>
+                      <span className="text-muted-foreground">Parent:</span>
                       <span className="font-mono text-xs">{selectedAgent.parentQueenId}</span>
                     </div>
                   )}
@@ -314,13 +302,13 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             )}
 
             {}
-            <div className="pt-3 border-t border-gray-200">
+            <div className="pt-3 border-t border-border">
               <h5 className="font-semibold text-sm mb-2">Submit Task to Swarm</h5>
               <div className="space-y-2">
                 <div>
-                  <label className="text-xs text-gray-600">Task Description</label>
+                  <label className="text-xs text-muted-foreground">Task Description</label>
                   <textarea
-                    className="w-full mt-1 p-2 text-sm border rounded resize-none"
+                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded resize-none"
                     rows={3}
                     placeholder="Enter task description..."
                     value={taskDescription}
@@ -329,9 +317,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-600">Priority</label>
+                  <label className="text-xs text-muted-foreground">Priority</label>
                   <select
-                    className="w-full mt-1 p-2 text-sm border rounded"
+                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded"
                     value={taskPriority}
                     onChange={(e) => setTaskPriority(e.target.value as 'low' | 'medium' | 'high' | 'critical')}
                     disabled={taskStatus.status === 'submitting' || taskStatus.status === 'running'}
@@ -448,10 +436,10 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
                 {interruptStatus.message && (
                   <div className={`p-2 rounded text-xs ${
-                    interruptStatus.status === 'error' ? 'bg-red-50 text-red-600' :
-                    interruptStatus.status === 'not-interruptible' ? 'bg-amber-50 text-amber-700' :
-                    interruptStatus.status === 'done' ? 'bg-green-50 text-green-600' :
-                    'bg-blue-50 text-blue-600'
+                    interruptStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
+                    interruptStatus.status === 'not-interruptible' ? 'bg-amber-500/10 text-amber-300' :
+                    interruptStatus.status === 'done' ? 'bg-emerald-500/10 text-emerald-300' :
+                    'bg-sky-500/10 text-sky-300'
                   }`}>
                     {interruptStatus.message}
                   </div>
@@ -460,10 +448,10 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 {}
                 {taskStatus.message && (
                   <div className={`p-2 rounded text-xs ${
-                    taskStatus.status === 'error' ? 'bg-red-50 text-red-600' :
-                    taskStatus.status === 'completed' ? 'bg-green-50 text-green-600' :
-                    taskStatus.status === 'running' || taskStatus.status === 'submitting' ? 'bg-blue-50 text-blue-600' :
-                    'bg-gray-50 text-gray-600'
+                    taskStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
+                    taskStatus.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
+                    taskStatus.status === 'running' || taskStatus.status === 'submitting' ? 'bg-sky-500/10 text-sky-300' :
+                    'bg-muted text-muted-foreground'
                   }`}>
                     {taskStatus.message}
                     {taskStatus.id && (
@@ -473,9 +461,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                     )}
                     {taskStatus.status === 'running' && taskStatus.progress !== undefined && (
                       <div className="mt-2">
-                        <div className="w-full bg-gray-200 rounded-full h-1.5">
+                        <div className="w-full bg-muted rounded-full h-1.5">
                           <div
-                            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300"
+                            className="bg-sky-500/100 h-1.5 rounded-full transition-all duration-300"
                             style={{ width: `${taskStatus.progress}%` }}
                           />
                         </div>
@@ -487,12 +475,14 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             </div>
 
             {}
-            <div className="pt-3 border-t border-gray-200 text-xs text-gray-500">
-              Agent Age: {formatDuration(selectedAgent.age)}
-            </div>
+            {selectedAgent.age !== undefined && (
+              <div className="pt-3 border-t border-border text-xs text-muted-foreground">
+                Agent Age: {formatDuration(selectedAgent.age)}
+              </div>
+            )}
           </div>
         ) : (
-          <p className="text-sm text-gray-500">Select an agent to view details</p>
+          <p className="text-sm text-muted-foreground">Select an agent to view details</p>
         )}
       </div>
     </Card>

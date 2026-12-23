@@ -2,9 +2,14 @@
 //!
 //! Composes [`visionclaw_xr_presence::PresenceRoom`] aggregate. One actor per
 //! active room id. Subscribers register via [`JoinRoom`] with a recipient
-//! [`Addr`]; the actor pushes [`BroadcastFrame`] messages to all peers when a
-//! session ingests a pose frame, and removes shutdown-pending rooms via
-//! [`LeaveRoom`].
+//! [`Addr`]; the room's own timer ([`FAN_OUT_HZ`]) sends each of them the others'
+//! poses as [`BroadcastFrame`]s, and [`LeaveRoom`] removes shutdown-pending
+//! rooms.
+//!
+//! What is sent does not depend on how fast poses arrive (ADR-2237). Only the
+//! newest pose of each member is kept. A session that is slow to take what it was
+//! sent is skipped until it has caught up and then gets the newest, while people
+//! coming and going are always announced.
 //!
 //! Room events ([`RoomEventEnvelope`]) follow the carriers defined in
 //! `docs/ddd-xr-godot-context.md` §4.1: JSON over `/ws/presence`. Every
@@ -28,11 +33,17 @@ use visionclaw_xr_presence::{
     Transform, ValidationError,
 };
 
-const TICK_HZ: u64 = 90;
-const TICK_INTERVAL: Duration = Duration::from_micros(1_000_000 / TICK_HZ);
+/// How often the room sends out poses. A headset sends its own about 18 times a second, so this
+/// adds at most 33 ms.
+const FAN_OUT_HZ: u64 = 30;
+const FAN_OUT_INTERVAL: Duration = Duration::from_micros(1_000_000 / FAN_OUT_HZ);
+/// How often sessions that have gone are looked for.
+const SWEEP_INTERVAL: Duration = Duration::from_millis(100);
 const VIOLATION_WINDOW: Duration = Duration::from_secs(1);
 const VIOLATION_KICK_THRESHOLD: usize = 10;
-const BACKPRESSURE_LIMIT: usize = 3;
+/// Pose frames a session may have been sent and not yet taken. Six are 200 ms, which leaves a
+/// session on a long but healthy connection its full rate.
+const MAX_UNANSWERED_POSE_FRAMES: usize = 6;
 
 /// Default max head→hand reach (m) when `PRESENCE_HAND_REACH_M` is unset (#4).
 /// More generous than the crate's 1.2m validator default so tall users and
@@ -137,6 +148,19 @@ pub struct BroadcastFrame {
     pub broadcast_sequence: u64,
 }
 
+/// A session's client has received the pose frame with this broadcast sequence, and every one sent
+/// to it before.
+#[derive(Message, Debug)]
+#[rtype(result = "()")]
+pub struct PosesDelivered {
+    pub avatar_id: AvatarId,
+    /// Ignored unless this is the member's present session.
+    pub session: SessionId,
+    pub broadcast_sequence: u64,
+}
+
+/// Enter a room. The sender has verified the key behind `did`: if that key is already in the
+/// room, this session takes its place and the older one is told with [`SessionReplaced`].
 #[derive(Message, Debug)]
 #[rtype(result = "Result<JoinAck, JoinRejection>")]
 pub struct JoinRoom {
@@ -144,7 +168,19 @@ pub struct JoinRoom {
     pub metadata: AvatarMetadata,
     pub frame_recipient: Recipient<BroadcastFrame>,
     pub event_recipient: Recipient<RoomEventEnvelope>,
+    pub replaced_recipient: Recipient<SessionReplaced>,
 }
+
+/// Tells one stay of a member in a room from the next. An avatar id is derived from the key, so
+/// it is the same for a session and for the one that replaced it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionId(u64);
+
+/// The same key has joined again from another connection, and this session is no longer in the
+/// room.
+#[derive(Message, Debug, Clone, Copy)]
+#[rtype(result = "()")]
+pub struct SessionReplaced;
 
 /// One existing room member as seen at join time, pairing the domain metadata
 /// with the transport `local_id` the broadcast frames will tag this avatar's
@@ -159,13 +195,13 @@ pub struct MemberSnapshot {
 #[derive(Debug, Clone)]
 pub struct JoinAck {
     pub avatar_id: AvatarId,
+    /// To be given with everything this session sends the room.
+    pub session: SessionId,
     pub members: Vec<MemberSnapshot>,
 }
 
 #[derive(Debug, Clone, thiserror::Error, Serialize)]
 pub enum JoinRejection {
-    #[error("avatar already present in room")]
-    DuplicateMember,
     #[error("room is full")]
     RoomFull,
     #[error("internal room error: {0}")]
@@ -176,12 +212,16 @@ pub enum JoinRejection {
 #[rtype(result = "()")]
 pub struct LeaveRoom {
     pub avatar_id: AvatarId,
+    /// Ignored unless this is the member's present session.
+    pub session: SessionId,
 }
 
 #[derive(Message, Debug)]
 #[rtype(result = "IngestOutcome")]
 pub struct IngestPose {
     pub avatar_id: AvatarId,
+    /// Refused unless this is the member's present session.
+    pub session: SessionId,
     pub frame_bytes: Vec<u8>,
 }
 
@@ -208,6 +248,7 @@ pub struct RoomStatsSnapshot {
     pub broadcast_sequence: u64,
     pub poses_ingested_total: u64,
     pub poses_rejected_total: u64,
+    /// Bytes and frames handed to sessions: one frame for each session it went to.
     pub broadcast_bytes_total: u64,
     pub broadcast_frames_total: u64,
 }
@@ -240,19 +281,33 @@ pub enum RoomEventEnvelope {
 }
 
 struct Subscriber {
+    session: SessionId,
     frame_recipient: Recipient<BroadcastFrame>,
     event_recipient: Recipient<RoomEventEnvelope>,
-    queue_depth: usize,
+    replaced_recipient: Recipient<SessionReplaced>,
+    /// The newest [`LatestPose::version`] this session has been sent.
+    seen: u64,
+    /// Broadcast sequences of the pose frames it has not yet taken, oldest first.
+    unanswered: VecDeque<u64>,
     violations: VecDeque<Instant>,
+}
+
+/// A member's newest pose, as it goes on the wire after the `local_id`.
+struct LatestPose {
+    /// Rises by one with every pose the room takes in, whoever's it is.
+    version: u64,
+    payload: Vec<u8>,
 }
 
 pub struct PresenceActor {
     room_id: RoomId,
     room: PresenceRoom,
     subscribers: HashMap<AvatarId, Subscriber>,
-    pending_poses: HashMap<AvatarId, Vec<u8>>,
+    poses: HashMap<AvatarId, LatestPose>,
+    pose_version: u64,
     avatar_id_to_local: HashMap<AvatarId, u32>,
     next_local_id: u32,
+    next_session: u64,
     broadcast_sequence: u64,
     bounds: Aabb,
     max_velocity_mps: f32,
@@ -261,7 +316,7 @@ pub struct PresenceActor {
     /// generous 1.5m so tall users / extended controllers are not false-kicked).
     hand_reach_m: f32,
     /// ADR-2020 co-presence (opcode 0x44): last published social state per agent.
-    /// Held apart from `pending_poses` so the two opcodes operate independently.
+    /// Held apart from `poses` so the two opcodes operate independently.
     agent_presence: HashMap<AvatarId, AgentPresenceEntry>,
     /// Broadcast sequence for the 0x44 channel. Separate from the 0x43 pose
     /// sequence: the two are independent streams and must not share a counter.
@@ -279,9 +334,11 @@ impl PresenceActor {
             room: PresenceRoom::new(room_id.clone()),
             room_id,
             subscribers: HashMap::new(),
-            pending_poses: HashMap::new(),
+            poses: HashMap::new(),
+            pose_version: 0,
             avatar_id_to_local: HashMap::new(),
             next_local_id: 1,
+            next_session: 1,
             broadcast_sequence: 0,
             bounds: Aabb::symmetric(50.0),
             max_velocity_mps: 20.0,
@@ -376,30 +433,28 @@ impl PresenceActor {
         id
     }
 
-    fn build_broadcast_frame(&mut self) -> Option<Vec<u8>> {
-        if self.pending_poses.is_empty() {
+    /// The poses of everyone but `receiver` that are newer than `seen`, as one 0x43 sibling frame.
+    fn poses_for(&self, receiver: &AvatarId, seen: u64, sequence: u64) -> Option<Vec<u8>> {
+        let fresh: Vec<(u32, &[u8])> = self
+            .poses
+            .iter()
+            .filter(|(id, pose)| *id != receiver && pose.version > seen)
+            .filter_map(|(id, pose)| {
+                Some((*self.avatar_id_to_local.get(id)?, pose.payload.as_slice()))
+            })
+            .collect();
+        if fresh.is_empty() {
             return None;
         }
-        self.broadcast_sequence = self.broadcast_sequence.wrapping_add(1);
-        let user_count = self.pending_poses.len() as u16;
-        let mut buf: Vec<u8> = Vec::with_capacity(
-            1 + 8 + 4 + 2 + self.pending_poses.values().map(|v| v.len()).sum::<usize>(),
-        );
+        let payload_len: usize = fresh.iter().map(|(_, payload)| 4 + payload.len()).sum();
+        let mut buf: Vec<u8> = Vec::with_capacity(1 + 8 + 4 + 2 + payload_len);
         buf.push(PREAMBLE_OPCODE);
-        buf.extend_from_slice(&self.broadcast_sequence.to_le_bytes());
-        let room_id_u32 = u32::from_le_bytes([
-            self.room_id.wire_hash()[0],
-            self.room_id.wire_hash()[1],
-            self.room_id.wire_hash()[2],
-            self.room_id.wire_hash()[3],
-        ]);
-        buf.extend_from_slice(&room_id_u32.to_le_bytes());
-        buf.extend_from_slice(&user_count.to_le_bytes());
-
-        let drained: Vec<(AvatarId, Vec<u8>)> = self.pending_poses.drain().collect();
-        for (avatar_id, payload) in drained {
-            buf.extend_from_slice(&self.local_id_for(&avatar_id).to_le_bytes());
-            buf.extend_from_slice(&payload);
+        buf.extend_from_slice(&sequence.to_le_bytes());
+        buf.extend_from_slice(&self.room_id.wire_hash()[..4]);
+        buf.extend_from_slice(&(fresh.len() as u16).to_le_bytes());
+        for (local_id, payload) in fresh {
+            buf.extend_from_slice(&local_id.to_le_bytes());
+            buf.extend_from_slice(payload);
         }
         Some(buf)
     }
@@ -485,8 +540,8 @@ impl PresenceActor {
     /// Encode and dispatch one or more `0x44` deltas to the room.
     ///
     /// `exclude` is the publisher, which does not need its own state echoed
-    /// back. Kept entirely separate from `dispatch_broadcast`: a co-presence
-    /// update must never flush pending poses, and a pose broadcast must never
+    /// back. Kept entirely separate from `fan_out`: a co-presence
+    /// update must never flush poses, and a pose broadcast must never
     /// carry social state.
     fn broadcast_agent_presence(
         &mut self,
@@ -557,42 +612,51 @@ impl PresenceActor {
         retired
     }
 
-    fn dispatch_broadcast(&mut self, sender: &AvatarId) {
-        let Some(frame_bytes) = self.build_broadcast_frame() else {
+    /// Send every session the poses it has not seen, its own left out.
+    ///
+    /// A session with [`MAX_UNANSWERED_POSE_FRAMES`] still on their way, or with a full mailbox, is
+    /// passed over. Nothing is queued for it: when it has caught up it is sent the newest poses,
+    /// and those in between are never sent.
+    fn fan_out(&mut self) {
+        let sequence = self.broadcast_sequence.wrapping_add(1);
+        let mut sent = Vec::new();
+        for (id, sub) in &self.subscribers {
+            if sub.unanswered.len() >= MAX_UNANSWERED_POSE_FRAMES {
+                debug!(avatar = %id, "passing over a session that has fallen behind");
+                continue;
+            }
+            let Some(bytes) = self.poses_for(id, sub.seen, sequence) else {
+                continue;
+            };
+            let len = bytes.len() as u64;
+            let frame = BroadcastFrame {
+                bytes,
+                broadcast_sequence: sequence,
+            };
+            // A session that has gone is left to the sweep.
+            if sub.frame_recipient.try_send(frame).is_ok() {
+                sent.push((id.clone(), len));
+            }
+        }
+        if sent.is_empty() {
             return;
-        };
-        self.stats.broadcast_frames_total += 1;
-        self.stats.broadcast_bytes_total += frame_bytes.len() as u64;
-        let envelope = BroadcastFrame {
-            bytes: frame_bytes,
-            broadcast_sequence: self.broadcast_sequence,
-        };
-        let mut to_drop: Vec<AvatarId> = Vec::new();
-        for (id, sub) in self.subscribers.iter_mut() {
-            if id == sender {
-                continue;
-            }
-            if !sub.frame_recipient.connected() {
-                to_drop.push(id.clone());
-                continue;
-            }
-            if sub.queue_depth >= BACKPRESSURE_LIMIT {
-                debug!(
-                    avatar = %id,
-                    queue_depth = sub.queue_depth,
-                    "dropping oldest queued frame (backpressure)"
-                );
-                sub.queue_depth = sub.queue_depth.saturating_sub(1);
-            }
-            if sub.frame_recipient.try_send(envelope.clone()).is_ok() {
-                sub.queue_depth += 1;
-            } else {
-                to_drop.push(id.clone());
+        }
+        self.broadcast_sequence = sequence;
+        for (id, len) in sent {
+            self.stats.broadcast_frames_total += 1;
+            self.stats.broadcast_bytes_total += len;
+            if let Some(sub) = self.subscribers.get_mut(&id) {
+                sub.seen = self.pose_version;
+                sub.unanswered.push_back(sequence);
             }
         }
-        for id in to_drop {
-            self.cleanup_subscriber(&id);
-        }
+    }
+
+    /// Whether `session` is the one `avatar_id` is in the room with now.
+    fn is_present(&self, avatar_id: &AvatarId, session: SessionId) -> bool {
+        self.subscribers
+            .get(avatar_id)
+            .is_some_and(|sub| sub.session == session)
     }
 
     fn cleanup_subscriber(&mut self, avatar_id: &AvatarId) {
@@ -604,14 +668,16 @@ impl PresenceActor {
         if self.subscribers.remove(avatar_id).is_some() {
             let _ = self.room.leave(avatar_id);
             self.avatar_id_to_local.remove(avatar_id);
-            self.pending_poses.remove(avatar_id);
+            self.poses.remove(avatar_id);
             self.stats.member_count = self.subscribers.len();
             let envelope = RoomEventEnvelope::AvatarLeft {
                 avatar_id: avatar_id.to_string(),
                 did: did_str,
             };
+            // `do_send` cannot be refused by a full mailbox: whoever missed this would go on
+            // seeing someone who has gone.
             for s in self.subscribers.values() {
-                let _ = s.event_recipient.try_send(envelope.clone());
+                s.event_recipient.do_send(envelope.clone());
             }
         }
     }
@@ -641,8 +707,9 @@ impl Actor for PresenceActor {
     type Context = Context<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        info!(room = %self.room_id, "presence actor started @ {} Hz", TICK_HZ);
-        ctx.run_interval(TICK_INTERVAL * 10, |act, ctx| {
+        info!(room = %self.room_id, "presence actor started @ {} Hz", FAN_OUT_HZ);
+        ctx.run_interval(FAN_OUT_INTERVAL, |act, _| act.fan_out());
+        ctx.run_interval(SWEEP_INTERVAL, |act, ctx| {
             act.evict_disconnected_subscribers();
             act.shutdown_if_empty(ctx);
         });
@@ -656,8 +723,8 @@ impl Actor for PresenceActor {
 impl Broadcaster for PresenceActor {
     fn broadcast(&self, _room: &RoomId, _frame: &[u8]) {
         // Trait impl exists for crate composability; the actor's own
-        // `dispatch_broadcast` is the live path — `&self` here cannot
-        // mutate subscriber queue depth.
+        // `fan_out` is the live path — `&self` here cannot record what
+        // each subscriber has been sent.
     }
 }
 
@@ -677,25 +744,36 @@ impl PresenceActor {
     ) -> Result<JoinAck, JoinRejection> {
         // A session that died since the last sweep must not hold a place.
         self.evict_disconnected_subscribers();
+        // Nor one whose connection dropped without a word: its key has come back, so the older
+        // session is over, however alive it still looks.
+        let returning = AvatarId::from_did(&msg.did);
+        if let Some(older) = self.subscribers.get(&returning) {
+            info!(room = %self.room_id, avatar = %returning, "a new session replaces the older one");
+            older.replaced_recipient.do_send(SessionReplaced);
+            self.cleanup_subscriber(&returning);
+        }
         let display_name = msg.metadata.display_name.clone();
         let did = msg.metadata.did.clone();
         let avatar_id = self
             .room
             .join(msg.did.clone(), msg.metadata.clone())
             .map_err(|e| match e {
-                visionclaw_xr_presence::RoomError::DuplicateDid { .. } => {
-                    JoinRejection::DuplicateMember
-                }
                 visionclaw_xr_presence::RoomError::RoomFull { .. } => JoinRejection::RoomFull,
                 other => JoinRejection::Internal(other.to_string()),
             })?;
 
+        let session = SessionId(self.next_session);
+        self.next_session += 1;
         self.subscribers.insert(
             avatar_id.clone(),
             Subscriber {
+                session,
                 frame_recipient: msg.frame_recipient,
                 event_recipient: msg.event_recipient,
-                queue_depth: 0,
+                replaced_recipient: msg.replaced_recipient,
+                // Nothing seen: the first frame carries where everyone is now.
+                seen: 0,
+                unanswered: VecDeque::new(),
                 violations: VecDeque::new(),
             },
         );
@@ -713,7 +791,7 @@ impl PresenceActor {
         };
         for (peer_id, peer) in self.subscribers.iter() {
             if peer_id != &avatar_id {
-                let _ = peer.event_recipient.try_send(join_event.clone());
+                peer.event_recipient.do_send(join_event.clone());
             }
         }
 
@@ -738,7 +816,11 @@ impl PresenceActor {
             count = self.subscribers.len(),
             "avatar joined"
         );
-        Ok(JoinAck { avatar_id, members })
+        Ok(JoinAck {
+            avatar_id,
+            session,
+            members,
+        })
     }
 }
 
@@ -746,8 +828,11 @@ impl Handler<LeaveRoom> for PresenceActor {
     type Result = ();
 
     fn handle(&mut self, msg: LeaveRoom, ctx: &mut Self::Context) -> Self::Result {
-        self.cleanup_subscriber(&msg.avatar_id);
-        self.shutdown_if_empty(ctx);
+        // A replaced session leaves late, and must not take its replacement with it.
+        if self.is_present(&msg.avatar_id, msg.session) {
+            self.cleanup_subscriber(&msg.avatar_id);
+            self.shutdown_if_empty(ctx);
+        }
     }
 }
 
@@ -761,7 +846,7 @@ impl Handler<IngestPose> for PresenceActor {
 
 impl PresenceActor {
     fn handle_ingest(&mut self, msg: IngestPose, ctx: &mut Context<Self>) -> IngestOutcome {
-        if !self.subscribers.contains_key(&msg.avatar_id) {
+        if !self.is_present(&msg.avatar_id, msg.session) {
             return IngestOutcome::ValidationFailed("not a room member".into());
         }
         self.stats.poses_ingested_total += 1;
@@ -811,15 +896,37 @@ impl PresenceActor {
 
         // Strip outer envelope (opcode + len + room_hash + avatar_id_len +
         // avatar_id) — keep only per-avatar payload (timestamp + mask + transforms).
+        // Exactly that: the decoder lets a message run on past its transforms, and in a
+        // sibling frame those bytes would be read as the next member's pose.
         let body_start = 1 + 2 + 16 + 1 + msg.avatar_id.as_str().len();
-        if body_start >= msg.frame_bytes.len() {
+        let body_len = 8 + 1 + usize::from(decoded.frame.transform_count()) * Transform::WIRE_SIZE;
+        let Some(payload) = msg.frame_bytes.get(body_start..body_start + body_len) else {
             return IngestOutcome::ValidationFailed("truncated body".into());
-        }
-        let payload = msg.frame_bytes[body_start..].to_vec();
-        self.pending_poses.insert(msg.avatar_id.clone(), payload);
-
-        self.dispatch_broadcast(&msg.avatar_id);
+        };
+        let payload = payload.to_vec();
+        self.pose_version += 1;
+        self.poses.insert(
+            msg.avatar_id,
+            LatestPose {
+                version: self.pose_version,
+                payload,
+            },
+        );
         IngestOutcome::Accepted
+    }
+}
+
+impl Handler<PosesDelivered> for PresenceActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: PosesDelivered, _ctx: &mut Self::Context) -> Self::Result {
+        if !self.is_present(&msg.avatar_id, msg.session) {
+            return;
+        }
+        if let Some(sub) = self.subscribers.get_mut(&msg.avatar_id) {
+            sub.unanswered
+                .retain(|sequence| *sequence > msg.broadcast_sequence);
+        }
     }
 }
 
@@ -879,12 +986,15 @@ impl Handler<RoomStats> for PresenceActor {
 mod tests {
     use super::*;
     use actix::Arbiter;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use visionclaw_xr_presence::{wire::encode, PoseFrame};
 
+    #[derive(Default)]
     struct CollectActor {
         frames: Arc<Mutex<Vec<BroadcastFrame>>>,
         events: Arc<Mutex<Vec<RoomEventEnvelope>>>,
+        replaced: Arc<AtomicUsize>,
     }
 
     impl Actor for CollectActor {
@@ -902,6 +1012,14 @@ mod tests {
         type Result = ();
         fn handle(&mut self, msg: RoomEventEnvelope, _: &mut Context<Self>) {
             self.events.lock().unwrap().push(msg);
+        }
+    }
+
+    /// Stays alive, as a session on a dead connection does.
+    impl Handler<SessionReplaced> for CollectActor {
+        type Result = ();
+        fn handle(&mut self, _: SessionReplaced, _: &mut Context<Self>) {
+            self.replaced.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -943,6 +1061,7 @@ mod tests {
         let collector = CollectActor {
             frames: frames.clone(),
             events: events.clone(),
+            ..Default::default()
         }
         .start();
 
@@ -953,6 +1072,7 @@ mod tests {
                 metadata: meta(&d, "alice"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -962,6 +1082,7 @@ mod tests {
         actor
             .send(LeaveRoom {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
             })
             .await
             .unwrap();
@@ -980,11 +1101,13 @@ mod tests {
         let collector_a = CollectActor {
             frames: frames_a.clone(),
             events: events_a,
+            ..Default::default()
         }
         .start();
         let collector_b = CollectActor {
             frames: frames_b.clone(),
             events: events_b,
+            ..Default::default()
         }
         .start();
 
@@ -997,6 +1120,7 @@ mod tests {
                 metadata: meta(&d_a, "alice"),
                 frame_recipient: collector_a.clone().recipient(),
                 event_recipient: collector_a.clone().recipient(),
+                replaced_recipient: collector_a.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1008,6 +1132,7 @@ mod tests {
                 metadata: meta(&d_b, "bob"),
                 frame_recipient: collector_b.clone().recipient(),
                 event_recipient: collector_b.clone().recipient(),
+                replaced_recipient: collector_b.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1018,13 +1143,14 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack_a.avatar_id.clone(),
+                session: ack_a.session,
                 frame_bytes: bytes,
             })
             .await
             .unwrap();
         assert_eq!(outcome, IngestOutcome::Accepted);
 
-        actix_rt::time::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         assert!(
             frames_a.lock().unwrap().is_empty(),
             "sender must not receive own frame"
@@ -1041,7 +1167,12 @@ mod tests {
             .start();
         let frames = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
-        let collector = CollectActor { frames, events }.start();
+        let collector = CollectActor {
+            frames,
+            events,
+            ..Default::default()
+        }
+        .start();
 
         let d = did(0x42);
         let ack = actor
@@ -1050,6 +1181,7 @@ mod tests {
                 metadata: meta(&d, "eve"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1061,6 +1193,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
                 frame_bytes: bytes,
             })
             .await
@@ -1086,7 +1219,12 @@ mod tests {
             .start();
         let frames = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
-        let collector = CollectActor { frames, events }.start();
+        let collector = CollectActor {
+            frames,
+            events,
+            ..Default::default()
+        }
+        .start();
 
         let d = did(0x55);
         let ack = actor
@@ -1095,6 +1233,7 @@ mod tests {
                 metadata: meta(&d, "stretch"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1113,6 +1252,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
                 frame_bytes: bytes,
             })
             .await
@@ -1135,6 +1275,9 @@ mod tests {
         AgentPresence::new(activity, gaze, attn)
     }
 
+    /// Several turns of the room's timer, on a busy machine too.
+    const SETTLE: Duration = Duration::from_millis(250);
+
     /// Join `d` to `actor`, returning its avatar id.
     async fn join(
         actor: &Addr<PresenceActor>,
@@ -1142,17 +1285,27 @@ mod tests {
         name: &str,
         collector: &Addr<CollectActor>,
     ) -> AvatarId {
+        enter(actor, d, name, collector).await.avatar_id
+    }
+
+    /// Join `d` to `actor`.
+    async fn enter(
+        actor: &Addr<PresenceActor>,
+        d: &Did,
+        name: &str,
+        collector: &Addr<CollectActor>,
+    ) -> JoinAck {
         actor
             .send(JoinRoom {
                 did: d.clone(),
                 metadata: meta(d, name),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
             .unwrap()
-            .avatar_id
     }
 
     type Collected<T> = Arc<Mutex<Vec<T>>>;
@@ -1167,6 +1320,7 @@ mod tests {
         let addr = CollectActor {
             frames: frames.clone(),
             events: events.clone(),
+            ..Default::default()
         }
         .start();
         (addr, frames, events)
@@ -1201,7 +1355,7 @@ mod tests {
             "first publication must broadcast, got {outcome:?}"
         );
 
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
 
         // The peer received a real 0x44 frame that decodes back to what was sent.
         let received = frames_b.lock().unwrap().clone();
@@ -1272,7 +1426,8 @@ mod tests {
         let actor = PresenceActor::new(sample_room()).start();
         let (coll_a, _, _) = collector();
         let (coll_b, _, _) = collector();
-        let a = join(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let ack = enter(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let a = ack.avatar_id;
         // A second member keeps the room alive: leaving the LAST member stops the
         // actor entirely, which would test mailbox shutdown rather than authority.
         let _b = join(&actor, &did(0x20), "agent-b", &coll_b).await;
@@ -1280,6 +1435,7 @@ mod tests {
         actor
             .send(LeaveRoom {
                 avatar_id: a.clone(),
+                session: ack.session,
             })
             .await
             .unwrap();
@@ -1414,7 +1570,7 @@ mod tests {
             AgentPresenceOutcome::Unchanged
         );
 
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         assert_eq!(
             frames_b.lock().unwrap().len(),
             1,
@@ -1485,7 +1641,7 @@ mod tests {
             "a retired agent attends to nothing"
         );
 
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         let events = events_b.lock().unwrap().clone();
         assert!(
             events.iter().any(|e| matches!(
@@ -1503,7 +1659,8 @@ mod tests {
         let actor = PresenceActor::new(sample_room()).start();
         let (coll_a, _, _) = collector();
         let (coll_b, frames_b, _) = collector();
-        let a = join(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let ack = enter(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let a = ack.avatar_id;
         let _b = join(&actor, &did(0x20), "agent-b", &coll_b).await;
 
         // Presence alone: exactly one 0x44 frame, no 0x43 frame.
@@ -1518,7 +1675,7 @@ mod tests {
             })
             .await
             .unwrap();
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         {
             let f = frames_b.lock().unwrap();
             assert_eq!(f.len(), 1);
@@ -1530,6 +1687,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: a.clone(),
+                session: ack.session,
                 frame_bytes: encode(&sample_frame(1_000), &sample_room(), &a)
                     .unwrap()
                     .to_vec(),
@@ -1537,7 +1695,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(outcome, IngestOutcome::Accepted);
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
 
         let f = frames_b.lock().unwrap().clone();
         assert_eq!(f.len(), 2, "one presence frame and one pose frame");
@@ -1569,7 +1727,7 @@ mod tests {
             })
             .await
             .unwrap();
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         let f = frames_b.lock().unwrap().clone();
         assert_eq!(f.len(), 3);
         assert_eq!(f[2].bytes[0], OPCODE_AGENT_PRESENCE);
@@ -1606,7 +1764,7 @@ mod tests {
             .await
             .unwrap();
 
-        actix::clock::sleep(Duration::from_millis(50)).await;
+        actix::clock::sleep(SETTLE).await;
         let f = frames_b.lock().unwrap().clone();
         assert_eq!(f.len(), 2);
         let batch = decode_agent_presence(&f[1].bytes).expect("decodes");
@@ -1616,6 +1774,256 @@ mod tests {
         assert!(
             delta.attention.is_none(),
             "unchanged attention must be elided"
+        );
+    }
+
+    // ── ADR-2237: one key, one session ─────────────────────────────────────
+
+    async fn pose(actor: &Addr<PresenceActor>, who: &JoinAck, at_us: u64) -> IngestOutcome {
+        let bytes = encode(&sample_frame(at_us), &sample_room(), &who.avatar_id).unwrap();
+        actor
+            .send(IngestPose {
+                avatar_id: who.avatar_id.clone(),
+                session: who.session,
+                frame_bytes: bytes.to_vec(),
+            })
+            .await
+            .unwrap()
+    }
+
+    #[actix::test]
+    async fn a_second_session_of_a_key_replaces_the_first() {
+        let actor = PresenceActor::new(sample_room())
+            .with_max_members(2)
+            .start();
+        let old = CollectActor::default();
+        let replaced = old.replaced.clone();
+        let old = old.start();
+        let (peer, _, peer_events) = collector();
+        let (new, _, _) = collector();
+        let _peer = enter(&actor, &did(0x20), "peer", &peer).await;
+        let first = enter(&actor, &did(0x10), "alice", &old).await;
+        // The room is full, and the returning key still has its place.
+        let second = enter(&actor, &did(0x10), "alice", &new).await;
+
+        assert_eq!(second.avatar_id, first.avatar_id);
+        assert_ne!(second.session, first.session);
+        assert_eq!(second.members.len(), 2, "one place, not two");
+        assert_eq!(
+            pose(&actor, &second, 1_000_000).await,
+            IngestOutcome::Accepted
+        );
+
+        // Whatever the first session still had to say is ignored, its leaving included.
+        assert!(matches!(
+            pose(&actor, &first, 2_000_000).await,
+            IngestOutcome::ValidationFailed(_)
+        ));
+        actor
+            .send(LeaveRoom {
+                avatar_id: first.avatar_id.clone(),
+                session: first.session,
+            })
+            .await
+            .unwrap();
+        assert_eq!(actor.send(ListMembers).await.unwrap().len(), 2);
+        assert_eq!(
+            pose(&actor, &second, 3_000_000).await,
+            IngestOutcome::Accepted
+        );
+
+        actix::clock::sleep(SETTLE).await;
+        assert_eq!(replaced.load(Ordering::SeqCst), 1, "the first is told once");
+        let kinds: Vec<_> = peer_events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| match e {
+                RoomEventEnvelope::AvatarJoined { .. } => "joined",
+                RoomEventEnvelope::AvatarLeft { .. } => "left",
+                RoomEventEnvelope::AgentPresenceExpired { .. } => "expired",
+            })
+            .collect();
+        assert_eq!(kinds, ["joined", "left", "joined"]);
+    }
+
+    // ── ADR-2237: poses go out on the room's timer ─────────────────────────
+
+    /// The `(local_id, timestamp_us)` of each pose in a 0x43 sibling frame whose poses are heads
+    /// alone, as [`head_at`] makes them.
+    fn poses_in(frame: &BroadcastFrame) -> Vec<(u32, u64)> {
+        const POSE: usize = 4 + 8 + 1 + 28;
+        let b = &frame.bytes;
+        assert_eq!(b[0], PREAMBLE_OPCODE);
+        assert_eq!(b[1..9], frame.broadcast_sequence.to_le_bytes());
+        let count = u16::from_le_bytes([b[13], b[14]]) as usize;
+        assert_eq!(b.len(), 15 + count * POSE);
+        (0..count)
+            .map(|i| &b[15 + i * POSE..])
+            .map(|p| {
+                (
+                    u32::from_le_bytes(p[..4].try_into().unwrap()),
+                    u64::from_le_bytes(p[4..12].try_into().unwrap()),
+                )
+            })
+            .collect()
+    }
+
+    async fn head_at(actor: &Addr<PresenceActor>, who: &JoinAck, at_us: u64) {
+        let frame = PoseFrame {
+            timestamp_us: at_us,
+            head: Transform::identity(),
+            left_hand: None,
+            right_hand: None,
+        };
+        let bytes = encode(&frame, &sample_room(), &who.avatar_id).unwrap();
+        let outcome = actor
+            .send(IngestPose {
+                avatar_id: who.avatar_id.clone(),
+                session: who.session,
+                frame_bytes: bytes.to_vec(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(outcome, IngestOutcome::Accepted);
+    }
+
+    fn local_id(ack: &JoinAck) -> u32 {
+        let me = ack
+            .members
+            .iter()
+            .find(|m| AvatarId::from_did(&m.metadata.did) == ack.avatar_id);
+        me.unwrap().local_id
+    }
+
+    #[actix::test]
+    async fn each_member_gets_the_others_poses_and_never_its_own() {
+        let actor = PresenceActor::new(sample_room()).start();
+        let mut members = Vec::new();
+        for (byte, name) in [(0x10, "a"), (0x20, "b"), (0x30, "c")] {
+            let (coll, frames, _) = collector();
+            members.push((enter(&actor, &did(byte), name, &coll).await, frames, coll));
+        }
+        // All three move between two turns of the timer, or near enough.
+        for (ack, _, _) in &members {
+            head_at(&actor, ack, 1_000_000).await;
+        }
+        actix::clock::sleep(SETTLE).await;
+        for (ack, frames, _) in &members {
+            let mut seen: Vec<u32> = frames
+                .lock()
+                .unwrap()
+                .iter()
+                .flat_map(poses_in)
+                .map(|(id, _)| id)
+                .collect();
+            seen.sort_unstable();
+            let mut others: Vec<u32> = members.iter().map(|(m, _, _)| local_id(m)).collect();
+            others.retain(|id| *id != local_id(ack));
+            assert_eq!(seen, others, "each other member once, and not itself");
+        }
+    }
+
+    /// A receiver reads a sibling frame entry by entry, so bytes a sender adds after its
+    /// transforms would be read as the next member's pose, under any `local_id` it chose.
+    #[actix::test]
+    async fn bytes_after_a_pose_are_not_passed_on() {
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let (coll_b, _, _) = collector();
+        let (coll_c, frames, _) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        let b = enter(&actor, &did(0x20), "b", &coll_b).await;
+        for (who, extra) in [(&a, 64), (&b, 0)] {
+            let frame = PoseFrame {
+                timestamp_us: 5,
+                head: Transform::identity(),
+                left_hand: None,
+                right_hand: None,
+            };
+            let mut bytes = encode(&frame, &sample_room(), &who.avatar_id)
+                .unwrap()
+                .to_vec();
+            bytes.extend(std::iter::repeat(0xff).take(extra));
+            let outcome = actor
+                .send(IngestPose {
+                    avatar_id: who.avatar_id.clone(),
+                    session: who.session,
+                    frame_bytes: bytes,
+                })
+                .await
+                .unwrap();
+            assert_eq!(outcome, IngestOutcome::Accepted);
+        }
+        enter(&actor, &did(0x30), "c", &coll_c).await;
+        actix::clock::sleep(SETTLE).await;
+        let mut seen: Vec<(u32, u64)> = frames.lock().unwrap().iter().flat_map(poses_in).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, [(local_id(&a), 5), (local_id(&b), 5)]);
+    }
+
+    #[actix::test]
+    async fn a_late_joiner_is_sent_where_everyone_is_though_nobody_moves() {
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        head_at(&actor, &a, 7).await;
+        actix::clock::sleep(SETTLE).await;
+        let (coll_b, frames, _) = collector();
+        enter(&actor, &did(0x20), "b", &coll_b).await;
+        actix::clock::sleep(SETTLE).await;
+        let frames = frames.lock().unwrap().clone();
+        assert_eq!(frames.len(), 1, "once, not on every turn");
+        assert_eq!(poses_in(&frames[0]), [(local_id(&a), 7)]);
+    }
+
+    #[actix::test]
+    async fn a_slow_session_misses_poses_that_are_out_of_date_and_no_comings_or_goings() {
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let (slow_coll, frames, events) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        let slow = enter(&actor, &did(0x20), "slow", &slow_coll).await;
+        // It takes nothing it is sent, for some twenty turns.
+        const LAST: u64 = 40;
+        for step in 1..=LAST {
+            head_at(&actor, &a, step * 50_000).await;
+            actix::clock::sleep(Duration::from_millis(17)).await;
+        }
+        actix::clock::sleep(SETTLE).await;
+        let before = frames.lock().unwrap().clone();
+        assert_eq!(before.len(), MAX_UNANSWERED_POSE_FRAMES, "then no more");
+        assert_ne!(poses_in(before.last().unwrap())[0].1, LAST * 50_000);
+
+        // People come and go meanwhile, and it hears of it.
+        let (coll_c, _, _) = collector();
+        let c = enter(&actor, &did(0x30), "c", &coll_c).await;
+        actor
+            .send(LeaveRoom {
+                avatar_id: c.avatar_id,
+                session: c.session,
+            })
+            .await
+            .unwrap();
+        actix::clock::sleep(SETTLE).await;
+        assert_eq!(events.lock().unwrap().len(), 2, "one came and went");
+        assert_eq!(actor.send(ListMembers).await.unwrap().len(), 2, "it stays");
+
+        // It catches up: one frame, with the newest pose and none of those in between.
+        actor
+            .send(PosesDelivered {
+                avatar_id: slow.avatar_id.clone(),
+                session: slow.session,
+                broadcast_sequence: before.last().unwrap().broadcast_sequence,
+            })
+            .await
+            .unwrap();
+        actix::clock::sleep(SETTLE).await;
+        let after = frames.lock().unwrap().clone();
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(
+            poses_in(after.last().unwrap()),
+            [(local_id(&a), LAST * 50_000)]
         );
     }
 }

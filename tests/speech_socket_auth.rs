@@ -347,7 +347,7 @@ impl World {
             ),
             seen_nonces: new_seen_nonce_cache(),
             max_members_per_room: rooms.max_members_per_room,
-            admission: Arc::new(ConfiguredRoomAdmission::new(rooms)),
+            admission: Arc::new(ConfiguredRoomAdmission::new(rooms, Some(roles.clone()))),
         });
         let solid = handlers::init_solid_state().await;
         let graph_export = web::Data::new(handlers::graph_export_handler::GraphExportHandler::new(

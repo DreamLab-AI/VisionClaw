@@ -70,6 +70,33 @@ describe('label budget (ADR-2186)', () => {
     expect(sel).toEqual([[5, TIER_SELECTION], [4, TIER_SELECTION]]);
   });
 
+  describe('labels that could not be read (ADR-2243)', () => {
+    const box = (i: number, out: LabelBox) => { const x = [30, 500, 900][i]; out.x0 = x - 50; out.x1 = x + 50; out.y0 = 90; out.y1 = 110; };
+    const make = (extra: Partial<LabelFrame>) => frame(3, { priority: [3, 2, 1], sx: [30, 500, 900], sy: [100, 100, 100], ...extra });
+
+    it('a label cut by the edge of the view gives its place to the next', () => {
+      const f = { ...make({}), boxOf: box };
+      expect(run(f, { budget: 2, dynamicBudget: 1, selectedBudget: 0 }).map(([i]) => i)).toEqual([1, 2]);
+    });
+
+    it('no neighbour is labelled across the ring of the selected node', () => {
+      const bits = new Uint8Array([HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR]);
+      // the selected node's own label is far above it; the neighbour's falls on the node
+      const boxOf = (i: number, out: LabelBox) => { out.x0 = 480; out.x1 = 520; out.y0 = i ? 495 : 300; out.y1 = out.y0 + 10; };
+      const f = { ...frame(2, { priority: [1, 2], bits, sx: [500, 500], sy: [500, 510] }), boxOf };
+      expect(run(f).map(([i]) => i)).toEqual([0, 1]);
+      expect(run({ ...f, focalPx: 20 }).map(([i]) => i)).toEqual([0]);
+    });
+
+    it('nothing is labelled under a panel, except the selected node', () => {
+      const covered = [{ x0: 400, y0: 0, x1: 600, y1: 400 }, { x0: -900, y0: 0, x1: -10, y1: 2000 }];
+      const f = { ...make({}), boxOf: box, covered };
+      expect(run(f).map(([i]) => i)).toEqual([2]);
+      const bits = new Uint8Array(3); bits[1] = HIGHLIGHT_SELECTED;
+      expect(run({ ...f, bits })[0]).toEqual([1, TIER_SELECTION]);
+    });
+  });
+
   it('removes screen-space collisions: the lower-priority label in a taken cell is skipped', () => {
     const sx = [10, 12, 500];
     const sy = [10, 11, 10];

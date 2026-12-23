@@ -267,6 +267,14 @@
   pointer-events: none;
 }
 .cc-corner > * { pointer-events: auto; }
+/* A chip whose panel opens above the dock instead of over its first controls. The space between the
+   panel and the chip belongs to the dock, so the wrapper takes no clicks there. */
+.cc-corner > .cc-corner-raised { pointer-events: none; }
+.cc-corner-raised > * { pointer-events: auto; }
+.cc-corner-raised > .cc-corner-raised__panel {
+  margin-bottom: max(0px, calc(var(--cc-dock-clearance) - var(--cc-edge) - var(--cc-chip-row)));
+  max-height: min(70vh, calc(100vh - var(--cc-dock-clearance) - 2 * var(--cc-edge)));
+}
 .cc-corner--left { left: var(--cc-edge); }
 .cc-corner--right { right: var(--cc-edge); flex-direction: row-reverse; }
 

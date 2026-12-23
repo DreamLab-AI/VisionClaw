@@ -1,10 +1,12 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.31
+version: 0.1.33
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.33 (2026-12-23): `/ws/presence`: a room admits only keys with a role (ADR-2236); close code 4410 added; the `0x43` fan-out runs on a timer, leaves out the receiver's own pose, and is followed by a WebSocket ping that carries its sequence (ADR-2237). No frame layout changes."
+  - "0.1.32 (2026-12-23): with physics off, a graph not yet laid out gets one initial layout (ADR-2241, proposed); no frame changes."
   - "0.1.31 (2026-12-23): node holds while physics is switched off (ADR-2169 item 12); no frame changes."
   - "0.1.30 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; a `filter_update` that leaves out the linked-page scope keeps the session's, which starts as the stored `nodeFilter` setting; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
@@ -147,7 +149,7 @@ path is `openPositionFrame` (`client/src/types/binaryProtocol.ts:220-240`) — i
 rejects a frame shorter than 9 bytes (the client-side equivalent of the server's
 `payload.len() < WIRE_V5_SEQ_SIZE` reject in `decode_node_data`), decodes the body from
 offset 9, and surfaces the sequence as the broadcast-ack sequence at
-`client/src/store/websocket/binaryProtocol.ts:231`. The web decoder now also **declines** V2 and
+`client/src/store/websocket/binaryProtocol.ts:232`. The web decoder now also **declines** V2 and
 any unrecognised version instead of decoding them: it previously parsed 36-byte V2 records and,
 in its `default` arm, re-read an unknown frame from offset 0 as 36-byte records whenever the
 length divided by 36 — **fabricating nodes at arbitrary positions from arbitrary payloads. That
@@ -177,8 +179,11 @@ utf8][u64 timestamp_us LE][u8 transform_mask]` then present transforms (28 bytes
 head/left/right order. `transform_mask` bits: `head 0b001`, `left 0b010`, `right 0b100`
 (`wire.rs:18-20`) — a presence bitmask, not a count, so asymmetric hand presence round-trips.
 Server broadcast sibling-envelope for fan-out: `[0x43][u64 broadcast_seq LE][u32 room_id LE][u16
-user_count LE]` (`src/actors/presence_actor.rs:49`, client parse
-`xr-client/rust/src/presence.rs:144`).
+user_count LE]` (`PresenceActor::poses_for` in `src/actors/presence_actor.rs`, client parse
+`decode_sibling_frame` in `xr-client/rust/src/presence.rs`). It holds the poses of members other than
+the receiver that are newer than the last it was sent. The server follows it with a WebSocket `Ping` whose
+payload is `broadcast_seq` (u64 LE); the standard `Pong` echoes it and is the only acknowledgement
+(ADR-2237).
 
 ### `0x44` — Agent co-presence
 
@@ -252,7 +257,7 @@ Rules:
 - a connection holds at most **2** nodes at once (one per hand); a third `nodeDragStart` is refused with a warning;
 - any number of connections may hold different nodes at once; if two hold the **same** node the last write wins, and a release counts only from the node's current owner;
 - a hold ends on `nodeDragEnd`, after 2 s without an update (drag timeout), or when the connection closes; the node then rejoins the simulation. An explicit pin on it is untouched;
-- while physics is switched off no step runs: a held node follows the hand, every other node keeps still, and the released node stays where it was put (ADR-2169 item 12, owner-accepted 2026-12-23);
+- while physics is switched off and the graph is laid out no step runs (a graph not yet laid out first gets one initial layout, in which holds act as with physics on: ADR-2241, proposed): a held node follows the hand, every other node keeps still, and the released node stays where it was put (ADR-2169 item 12, owner-accepted 2026-12-23);
 - while physics is on and any node is held, by any connection, the GPU steps every tick (no stability skip, no equilibrium pause) and the stored `globalSpeed` is floored at 2.0 (ADR-2169 decision 6, owner-accepted 2026-11-01); the same holds for 2 s after the last release. While held, an elastic spring term runs with `spring_k` and `max_force` multiplied by 20 and the Verlet integrator; at release the springs end (the node is placed, nothing pulls it back to its pre-grab shape) and Verlet runs on for the 2 s (ADR-2169 items 8 and 9). Damping is always the stored value. Every client receives the result in the ordinary position stream (V3/V5, paced per client by the ack protocol, ADR-2141); the drag path broadcasts nothing itself.
 
 ### Second producer: Codescape (`:4100`, ADR-2143)
@@ -299,7 +304,7 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
-| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` admits a key with a role, or for a private room one on its list (close 4403), and the room's member cap applies (close 4409); a newer session of the same key closes the older (4410) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
 | `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |

@@ -1,5 +1,5 @@
-//! Who may enter an XR presence room, over the real `/ws/presence` handshake (ADR-2157
-//! decisions 8 and 9, first step).
+//! Who may enter an XR presence room, and what its members see of each other, over the real `/ws/presence` handshake (ADR-2157
+//! decisions 8 and 9, first step; ADR-2236, ADR-2237).
 //!
 //! A real actix server, a real WebSocket client and real BIP-340 signatures: the server decides
 //! from the key that signed its challenge, never from a field the client sends.
@@ -15,8 +15,11 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
 };
+use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+use visionclaw_xr_presence::{encode, AvatarId, Did, PoseFrame, RoomId, Transform};
 
 /// The room the headset opens when `XR_ROOM_URN` is unset (`graph_scene.gd`).
 const DEMO_ROOM: &str = "urn:visionclaw:room:sha256-12-deadbeefcafe";
@@ -50,15 +53,27 @@ fn pubkey(key: &Keypair) -> String {
     key.x_only_public_key().0.to_string()
 }
 
-/// Start a server with these three settings and return its presence URL.
+/// Start a server whose rooms are open to any key, as for a demonstration, with these three
+/// settings, and return its presence URL.
 async fn serve(max_members: Option<&str>, private: Option<&str>, members: Option<&str>) -> String {
-    let settings = PresenceRoomSettings::from_values(max_members, private, members);
+    let settings = PresenceRoomSettings::from_values(max_members, private, members)
+        .admitting_any_key(Some("1"));
+    serve_with(settings, None).await
+}
+
+/// An empty role store.
+async fn role_store() -> Arc<RoleStore> {
+    let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+    Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap())
+}
+
+async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>>) -> String {
     let state = web::Data::new(PresenceHandlerState {
         registry: new_room_registry(),
         identity_verifier: Arc::new(NostrIdentityVerifier::new()),
         seen_nonces: new_seen_nonce_cache(),
         max_members_per_room: settings.max_members_per_room,
-        admission: Arc::new(ConfiguredRoomAdmission::new(settings)),
+        admission: Arc::new(ConfiguredRoomAdmission::new(settings, roles)),
     });
     let server = HttpServer::new(move || {
         App::new()
@@ -124,8 +139,84 @@ fn members_file(dir: &tempfile::TempDir, text: &str) -> String {
     path.to_str().unwrap().to_owned()
 }
 
+/// With nothing configured, the headset's default room is for people this server knows.
 #[actix_web::test]
-async fn the_demo_room_needs_no_configuration() {
+async fn the_default_room_admits_only_keys_with_a_role() {
+    let roles = role_store().await;
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, Some(roles.clone())).await;
+    let (known, stranger) = (key(), key());
+    roles
+        .set(&pubkey(&known), UserRole::Viewer, None)
+        .await
+        .unwrap();
+
+    let refused = enter(&url, DEMO_ROOM, &stranger).await;
+    assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+    // Naming someone who has a role, without their key, fails the handshake itself.
+    let claimed = format!("did:nostr:{}", pubkey(&known));
+    let impostor = enter_as(&url, DEMO_ROOM, &stranger, &claimed).await;
+    assert_eq!(impostor.close_code(), Some(4401), "{impostor:?}");
+    // Nor is there another room to slip into.
+    let elsewhere = enter(
+        &url,
+        "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa",
+        &stranger,
+    )
+    .await;
+    assert_eq!(elsewhere.close_code(), Some(4403), "{elsewhere:?}");
+
+    let admitted = enter(&url, DEMO_ROOM, &known).await;
+    let Entry::Joined(_, frame) = &admitted else {
+        panic!("a key with a role may enter: {admitted:?}")
+    };
+    assert_eq!(frame["members"].as_array().unwrap().len(), 1);
+
+    // A role given later opens the door without a restart.
+    roles
+        .set(&pubkey(&stranger), UserRole::Editor, None)
+        .await
+        .unwrap();
+    let now = enter(&url, DEMO_ROOM, &stranger).await;
+    assert_eq!(now.close_code(), None, "{now:?}");
+}
+
+/// Taking a role away puts its holder out of the room, though they say nothing.
+#[actix_web::test]
+async fn a_member_who_loses_their_role_is_put_out_of_the_default_room() {
+    let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+    let conn = Arc::new(conn);
+    let roles = Arc::new(RoleStore::new(conn.clone()).await.unwrap());
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, Some(roles.clone())).await;
+    let mut inside = Vec::new();
+    let (stays, goes) = (key(), key());
+    for k in [&stays, &goes] {
+        roles.set(&pubkey(k), UserRole::Editor, None).await.unwrap();
+        let Entry::Joined(socket, _) = enter(&url, DEMO_ROOM, k).await else {
+            panic!("a key with a role may enter")
+        };
+        inside.push(socket);
+    }
+    let gone = pubkey(&goes);
+    conn.call(move |c| c.execute("DELETE FROM user_roles WHERE pubkey = ?1", [gone]))
+        .await
+        .unwrap();
+    let endings = futures::future::join_all(inside.iter_mut().map(|s| ending(s, 3))).await;
+    assert_eq!(endings, [None, Some(4403)]);
+}
+
+/// Nobody can be told apart without roles, so nobody enters.
+#[actix_web::test]
+async fn without_a_role_store_the_default_room_is_shut() {
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, None).await;
+    let refused = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+}
+
+#[actix_web::test]
+async fn a_demonstration_can_open_the_rooms_to_any_key() {
     let url = serve(None, None, None).await;
     let mut inside = Vec::new();
     for _ in 0..3 {
@@ -176,16 +267,24 @@ async fn the_cap_is_configurable() {
     assert_eq!(c.close_code(), Some(4409), "{c:?}");
 }
 
-/// Hex has two cases, so one key can spell its DID many ways. They are one person.
+/// Hex has two cases, so one key can spell its DID many ways. They are one person, who has one
+/// place: coming back, as a headset whose connection dropped does, takes it over at once.
 #[actix_web::test]
-async fn one_key_takes_one_place_however_it_spells_its_did() {
-    let url = serve(None, None, None).await;
+async fn one_key_takes_one_place_and_its_newest_session_has_it() {
+    let url = serve(Some("2"), None, None).await;
+    let _peer = enter(&url, DEMO_ROOM, &key()).await;
     let k = key();
-    let first = enter(&url, DEMO_ROOM, &k).await;
-    assert_eq!(first.close_code(), None, "{first:?}");
+    let Entry::Joined(mut first, _) = enter(&url, DEMO_ROOM, &k).await else {
+        panic!("there is room")
+    };
     let shouted = format!("did:nostr:{}", pubkey(&k).to_uppercase());
     let again = enter_as(&url, DEMO_ROOM, &k, &shouted).await;
-    assert_eq!(again.close_code(), Some(4400), "{again:?}");
+    let Entry::Joined(mut second, frame) = again else {
+        panic!("the same key may come back: {again:?}")
+    };
+    assert_eq!(frame["members"].as_array().unwrap().len(), 2);
+    assert_eq!(ending(&mut first, 5).await, Some(4410));
+    assert_eq!(ending(&mut second, 2).await, None, "the first left alone");
 }
 
 /// The same for a room id: every spelling is one room, with one set of places.
@@ -328,4 +427,120 @@ async fn a_list_that_cannot_be_read_refuses_the_private_room_only() {
         let public = enter(&url, DEMO_ROOM, &member).await;
         assert_eq!(public.close_code(), None, "{case}: {public:?}");
     }
+}
+
+/// Someone in the demo room who sends poses.
+struct Walker {
+    socket: Box<Socket>,
+    avatar: AvatarId,
+    /// What the room calls this member's poses.
+    local_id: u64,
+}
+
+impl Walker {
+    async fn enter(url: &str, key: &Keypair) -> Walker {
+        let entry = enter(url, DEMO_ROOM, key).await;
+        let Entry::Joined(socket, joined) = entry else {
+            panic!("may enter: {entry:?}")
+        };
+        let did = format!("did:nostr:{}", pubkey(key));
+        let members = joined["members"].as_array().unwrap();
+        let me = members.iter().find(|m| m["did"] == did.as_str()).unwrap();
+        Walker {
+            socket,
+            avatar: AvatarId::from_did(&Did::parse(did).unwrap()),
+            local_id: me["local_id"].as_u64().unwrap(),
+        }
+    }
+
+    /// Stand `step` centimetres along the x axis, at `step` twentieths of a second.
+    async fn step(&mut self, step: u64) {
+        let frame = PoseFrame {
+            timestamp_us: step * 50_000,
+            head: Transform {
+                position: [step as f32 / 100.0, 1.6, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            left_hand: None,
+            right_hand: None,
+        };
+        let room = RoomId::parse(DEMO_ROOM).unwrap();
+        let bytes = encode(&frame, &room, &self.avatar).unwrap().to_vec();
+        self.socket.send(Message::Binary(bytes)).await.unwrap();
+    }
+
+    /// The frames of poses that arrive until `seconds` pass without one: for each pose in a frame,
+    /// whose it is and how far along the x axis they stand, in centimetres.
+    async fn see(&mut self, seconds: f32) -> Vec<Vec<(u64, u64)>> {
+        const POSE: usize = 4 + 8 + 1 + 28;
+        let wait = std::time::Duration::from_secs_f32(seconds);
+        let mut frames = Vec::new();
+        while let Ok(message) = tokio::time::timeout(wait, self.socket.next()).await {
+            let Message::Binary(bytes) = message.expect("still connected").unwrap() else {
+                continue;
+            };
+            assert_eq!(bytes[0], 0x43);
+            let poses = bytes[15..].chunks_exact(POSE).map(|pose| {
+                let id = u32::from_le_bytes(pose[..4].try_into().unwrap());
+                let x = f32::from_le_bytes(pose[13..17].try_into().unwrap());
+                (u64::from(id), (x * 100.0).round() as u64)
+            });
+            frames.push(poses.collect());
+        }
+        frames
+    }
+}
+
+/// The whole of it: two people this server knows see each other move, neither is shown themself,
+/// and a key it does not know is refused.
+#[actix_web::test]
+async fn two_members_see_each_other_and_a_stranger_sees_neither() {
+    let roles = role_store().await;
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, Some(roles.clone())).await;
+    let (a, b) = (key(), key());
+    for k in [&a, &b] {
+        roles.set(&pubkey(k), UserRole::Viewer, None).await.unwrap();
+    }
+    let mut a = Walker::enter(&url, &a).await;
+    let mut b = Walker::enter(&url, &b).await;
+    assert_ne!(a.local_id, b.local_id);
+    let stranger = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(stranger.close_code(), Some(4403), "{stranger:?}");
+
+    for step in 1..=20 {
+        a.step(step).await;
+        b.step(100 + step).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let (seen_by_a, seen_by_b) = futures::join!(a.see(1.0), b.see(1.0));
+    for (seen, other, last) in [(seen_by_a, b.local_id, 120), (seen_by_b, a.local_id, 20)] {
+        let poses: Vec<(u64, u64)> = seen.into_iter().flatten().collect();
+        assert!(!poses.is_empty());
+        assert!(poses.iter().all(|(id, _)| *id == other), "{poses:?}");
+        assert!(poses.windows(2).all(|w| w[0].1 < w[1].1), "{poses:?}");
+        assert_eq!(poses.last(), Some(&(other, last)), "where they stand now");
+    }
+}
+
+/// A headset that stalls is not sent all it missed: it comes back to where people are.
+#[actix_web::test]
+async fn a_client_that_stalls_comes_back_to_the_newest_pose() {
+    let url = serve(None, None, None).await;
+    let mut walker = Walker::enter(&url, &key()).await;
+    let mut stalled = Walker::enter(&url, &key()).await;
+    const STEPS: u64 = 60;
+    for step in 1..=STEPS {
+        walker.step(step).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    // It has not read its socket once in three seconds.
+    let seen = stalled.see(1.0).await;
+    assert!(
+        seen.len() < STEPS as usize / 3,
+        "{} frames had piled up",
+        seen.len()
+    );
+    let last = seen.last().unwrap();
+    assert_eq!(last.as_slice(), [(walker.local_id, STEPS)]);
 }

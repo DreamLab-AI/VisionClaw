@@ -4,7 +4,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useAgentTargetStore } from '@/store/agentTargetStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { agentMarkers } from '@/features/bots/agentMarkerPass';
-import { agentMarkerColour, agentWireId } from '@/features/bots/virtualAgents';
+import { AGENT_MARKER_RADIUS, agentMarkerColour, agentWireId } from '@/features/bots/virtualAgents';
 import { getVisionClawColors } from '@/features/bots/components/BotsShared';
 import { useBotsDataOptional } from '@/features/bots/contexts/BotsDataContext';
 import { agentMarkerSelection, indexAgentsByWire } from '@/features/bots/agentSelection';
@@ -27,13 +27,26 @@ const _c = new THREE.Color();
 
 const INITIAL_CAPACITY = 64;
 
+/**
+ * Give the mesh its colour buffer before the first draw. The mesh mounts with no agents, three compiles its
+ * shader then, and a buffer that `setColorAt` creates later is not noticed: every marker stays white.
+ */
+export function withInstanceColour(mesh: THREE.InstancedMesh): void {
+  if (mesh.instanceColor) return;
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3).fill(1), 3);
+}
+
 interface Props {
   /** Sphere radius in world units. */
   radius?: number;
 }
 
-export const VirtualAgentMarkers: React.FC<Props> = ({ radius = 2.2 }) => {
+export const VirtualAgentMarkers: React.FC<Props> = ({ radius = AGENT_MARKER_RADIUS }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  const attach = React.useCallback((mesh: THREE.InstancedMesh | null) => {
+    if (mesh) withInstanceColour(mesh);
+    meshRef.current = mesh;
+  }, []);
   const [capacity, setCapacity] = React.useState(INITIAL_CAPACITY);
   const geometry = useMemo(() => new THREE.SphereGeometry(1, 16, 12), []);
   const material = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
@@ -80,7 +93,7 @@ export const VirtualAgentMarkers: React.FC<Props> = ({ radius = 2.2 }) => {
   return (
     <instancedMesh
       key={capacity}
-      ref={meshRef}
+      ref={attach}
       args={[geometry, material, capacity]}
       frustumCulled={false}
       name="virtual-agent-markers"

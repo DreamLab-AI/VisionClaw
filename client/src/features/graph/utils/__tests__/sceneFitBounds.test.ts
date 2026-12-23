@@ -10,6 +10,10 @@ import {
   knowledgeBodyBounds,
   normaliseFitTarget,
   fitIncludesCloud,
+  focusBodyPoints,
+  fitPosePoints,
+  neighbourhoodPoints,
+  FIT_LABEL_ROOM,
   DEFAULT_FIT_TARGET,
   type CloudFitInput,
   type Rect,
@@ -290,5 +294,128 @@ describe('fitPose', () => {
     const d: Vec3 = [pose.position[0] - pose.target[0], pose.position[1] - pose.target[1], pose.position[2] - pose.target[2]];
     expect(d[1] / d[2]).toBeCloseTo(0.3, 5);
     expect(d[2]).toBeGreaterThan(fit.radius);
+  });
+});
+
+// ── the body that holds the graph (ADR-2243) ──
+describe('the focus body is the one that holds the graph', () => {
+  const f = separatedFrame();
+  const local = robustBounds(blob.flat(), blob.length)!;
+  const rows = (v: 0 | 1, pts: Vec3[]) => pts.flatMap((p) => place(f, v, p));
+  const centreNear = (c: Vec3, at: Vec3) => Math.hypot(c[0] - at[0], c[1] - at[1], c[2] - at[2]);
+
+  it('all nodes in the ontology body: frames it where it is, not the empty knowledge vertex', () => {
+    const pos = new Float32Array(rows(Vertex.Ontology, blob));
+    const fit = knowledgeBodyBounds(pos, blob.length)!;
+    expect(centreNear(fit.centre, place(f, Vertex.Ontology, local.centre))).toBeLessThan(1e-3);
+    expect(fit.radius).toBeCloseTo(local.radius, 3);
+  });
+
+  it('a handful of knowledge rows does not win over thousands of ontology rows', () => {
+    const pos = new Float32Array([...rows(Vertex.Knowledge, blob.slice(0, 3)), ...rows(Vertex.Ontology, blob)]);
+    const fit = knowledgeBodyBounds(pos, pos.length / 3)!;
+    expect(centreNear(fit.centre, place(f, Vertex.Ontology, local.centre))).toBeLessThan(1e-3);
+    expect(focusBodyPoints(pos, pos.length / 3)!.length).toBeLessThanOrEqual(blob.length * 3);
+  });
+
+  it('points exclude non-finite rows and the far tail', () => {
+    const pos = new Float32Array([...rows(Vertex.Knowledge, blob), NaN, 0, 0, ...place(f, Vertex.Knowledge, [0, 5000, 0])]);
+    const pts = focusBodyPoints(pos, pos.length / 3)!;
+    expect(Math.max(...pts)).toBeLessThan(1000);
+    expect([...pts].every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('focusBodyPoints keeps the whole body', () => {
+  // A dense core with a long thin spire, like the live layout: 2% of the rows, up to 2.5 core heights up.
+  const f = separatedFrame();
+  const core: Vec3[] = Array.from({ length: 980 }, (_, i) => [((i * 7) % 100) - 50, ((i * 13) % 100) - 50, ((i * 29) % 100) - 50]);
+  const spire: Vec3[] = Array.from({ length: 20 }, (_, i) => [0, 60 + i * 5, 0]);
+  const top = (rows: Vec3[]) => {
+    const pos = new Float32Array(rows.flatMap((p) => place(f, Vertex.Ontology, p)));
+    const pts = focusBodyPoints(pos, rows.length)!;
+    return Math.max(...Array.from({ length: pts.length / 3 }, (_, i) => pts[i * 3 + 1]));
+  };
+
+  it('a sparse spire is part of the graph, a lone stray far beyond it is not', () => {
+    expect(top([...core, ...spire])).toBeCloseTo(155, 3);
+    expect(top([...core, ...spire, [0, 900, 0]])).toBeCloseTo(155, 3);
+  });
+});
+
+describe('neighbourhoodPoints', () => {
+  const at = (n: number): Vec3[] => Array.from({ length: n }, (_, i) => [i + 1, 0, 0]);
+  it('frames the node first, then every neighbour of a small node', () => {
+    expect([...neighbourhoodPoints([0, 0, 0], [[500, 0, 0], [2, 0, 0], [NaN, 0, 0]])]).toEqual([0, 0, 0, 2, 0, 0, 500, 0, 0]);
+    expect([...neighbourhoodPoints([1, 2, 3], [])]).toEqual([1, 2, 3]);
+  });
+  it('leaves out the farthest tenth of a hub', () => {
+    const pts = neighbourhoodPoints([0, 0, 0], at(300));
+    expect(pts.length / 3).toBe(271);
+    expect(Math.max(...pts)).toBe(270);
+  });
+});
+
+describe('fitPosePoints', () => {
+  const view = { width: 1600, height: 1000 };
+  const free: Rect = { left: 0, top: 0, right: 1200, bottom: 850 };
+  // tall and narrow, like the live layout
+  let k = 3;
+  const r = () => ((k = (k * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+  const tall = new Float32Array(Array.from({ length: 500 }, () => [200 + r() * 90, r() * 300, 100 + r() * 90]).flat());
+  const project = (pose: { position: Vec3; target: Vec3 }) => {
+    const cam = new THREE.PerspectiveCamera(75, view.width / view.height, 0.1, 1e5);
+    cam.position.set(...pose.position);
+    cam.lookAt(...pose.target);
+    cam.updateMatrixWorld();
+    const xs: number[] = [], ys: number[] = [];
+    for (let i = 0; i < tall.length; i += 3) {
+      const v = new THREE.Vector3(tall[i], tall[i + 1], tall[i + 2]).project(cam);
+      xs.push((v.x + 1) * view.width / 2);
+      ys.push((1 - v.y) * view.height / 2);
+    }
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+
+  it('keeps every point inside the free rectangle and fills most of its tight axis', () => {
+    const box = project(fitPosePoints(tall, { fovDeg: 75, aspect: 1.6 }, view, free)!);
+    expect(box.left).toBeGreaterThanOrEqual(free.left);
+    expect(box.right).toBeLessThanOrEqual(free.right);
+    expect(box.top).toBeGreaterThanOrEqual(free.top);
+    expect(box.bottom).toBeLessThanOrEqual(free.bottom);
+    // and leaves the room a label needs above the top node
+    expect(box.top).toBeGreaterThanOrEqual(free.top + FIT_LABEL_ROOM.top - 1);
+    expect((box.bottom - box.top) / (free.bottom - free.top)).toBeGreaterThan(0.85);
+    // perspective: the near side weighs a little more than the far one
+    expect(Math.abs((box.left + box.right) / 2 - (free.left + free.right) / 2)).toBeLessThan(40);
+  });
+
+  it('draws a tall body larger than the bounding-sphere fit does', () => {
+    const sphere = project(fitPose(robustBounds(tall, tall.length / 3, 0, 1)!, { fovDeg: 75, aspect: 1.6 }, view, free));
+    const points = project(fitPosePoints(tall, { fovDeg: 75, aspect: 1.6 }, view, free)!);
+    expect(points.bottom - points.top).toBeGreaterThan(1.2 * (sphere.bottom - sphere.top));
+  });
+
+  it('keeps the view direction it is given, and its distance from a lone point', () => {
+    const from: Vec3 = [0.6, 0, -0.8];
+    const cam = { fovDeg: 75, aspect: 1.6 };
+    const pose = fitPosePoints(tall, cam, view, free, { from })!;
+    const d = pose.position.map((v, i) => v - pose.target[i]);
+    const l = Math.hypot(...d);
+    d.forEach((v, i) => expect(v / l).toBeCloseTo(from[i], 5));
+    const box = project(pose);
+    expect(box.left).toBeGreaterThanOrEqual(free.left);
+    expect(box.right).toBeLessThanOrEqual(free.right);
+    const lone = fitPosePoints(new Float32Array([5, 5, 5]), cam, view, free, { from, minClear: 14 })!;
+    expect(Math.hypot(...lone.position.map((v, i) => v - lone.target[i]))).toBeCloseTo(14, 4);
+    // straight down: a finite pose, not NaN
+    expect(fitPosePoints(tall, cam, view, free, { from: [0, 1, 0] })!.position.every(Number.isFinite)).toBe(true);
+  });
+
+  it('nothing to frame: null; one point: a finite pose in front of it', () => {
+    expect(fitPosePoints(new Float32Array(0), { fovDeg: 75, aspect: 1.6 }, view, free)).toBeNull();
+    const pose = fitPosePoints(new Float32Array([1, 2, 3]), { fovDeg: 75, aspect: 1.6 }, view, free)!;
+    expect(pose.position.every(Number.isFinite)).toBe(true);
+    expect(pose.position[2]).toBeGreaterThan(3);
   });
 });
