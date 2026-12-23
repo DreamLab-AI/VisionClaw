@@ -7000,6 +7000,34 @@ mod freeze_tests {
         let after = gpu.send(ProbeFrame).await.unwrap().unwrap();
         assert_eq!(after, (frame, true, steps), "frozen");
         assert!(orchestrator.send(GetPhysicsStatus).await.unwrap().is_paused);
+
+        // A reset leaves a random sphere, so it is laid out in turn.
+        gpu.send(crate::actors::messages::ResetPositions)
+            .await
+            .unwrap()
+            .unwrap();
+        pause(1000).await;
+        let again = gpu.send(GetSettlementState).await.unwrap().unwrap();
+        assert!(
+            again.physics_running && !again.is_settled && again.iterations > 0,
+            "a reset is arranged: {again:?}"
+        );
+        // Switching on and then off ends it early, where it has got to.
+        for on in [true, false] {
+            orchestrator
+                .send(UpdateSimulationParams { params: params(on) })
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        pause(500).await;
+        let (frame, settled, steps) = gpu.send(ProbeFrame).await.unwrap().unwrap();
+        assert!(settled && steps < INITIAL_LAYOUT_STEPS);
+        pause(1000).await;
+        assert_eq!(
+            gpu.send(ProbeFrame).await.unwrap().unwrap(),
+            (frame, true, steps)
+        );
     }
 
     /// The stored "off" a new actor is given is not the user switching off: the seed is laid out,

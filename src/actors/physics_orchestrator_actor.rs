@@ -2791,6 +2791,44 @@ mod freeze_switch_tests {
         assert!(!settled().await);
     }
 
+    /// A settle mode only paces the steps of an initial layout: its damping override keeps the
+    /// switch off, and its end, here the iteration cap, neither ends nor pauses the layout.
+    #[actix::test]
+    async fn a_fast_settle_cycle_does_not_end_an_initial_layout() {
+        use crate::actors::gpu::force_compute_actor::ProbeSimulationParams;
+        use crate::actors::messages::InitialLayout;
+        let mut initial = params(false, 100.0);
+        initial.settle_mode = SettleMode::FastSettle {
+            damping_override: 0.95,
+            max_settle_iterations: 5,
+            energy_threshold: 1e-9,
+        };
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(initial.clone(), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "no layout yet");
+
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 5, "past the cap");
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert!(!status.is_paused);
+        assert_eq!(status.current_params.settle_mode, SettleMode::Continuous);
+        let held = gpu.send(ProbeSimulationParams).await.unwrap().unwrap();
+        assert!(!held.enabled, "the override does not switch physics on");
+
+        addr.send(InitialLayout { running: false }).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "frozen");
+        set(&addr, params(true, 100.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0);
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        let damping = status.current_params.damping;
+        assert!((damping - initial.damping).abs() < 1e-5, "{damping}");
+    }
+
     /// GPU initialisation can fail once without a word. While the layout is frozen no step runs,
     /// so the heartbeat has to notice that the attempt has timed out and start another.
     #[actix::test]
