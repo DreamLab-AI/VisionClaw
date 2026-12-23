@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ba2996527096aaa4aa8f5623881268a929069284
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -487,3 +487,9 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 `docs/PROTOCOL-registry.md` 0.1.32: one clause on the initial layout when physics is off (ADR-2241). The frozen position wire and everything said of Codescape are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+`docs/PROTOCOL-registry.md` carries the initial-layout entry as 0.1.32 and presence as 0.1.33. The Codescape rows and the frozen wire are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
