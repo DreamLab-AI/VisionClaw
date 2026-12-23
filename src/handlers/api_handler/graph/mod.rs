@@ -1,4 +1,4 @@
-use crate::handlers::admin_sync_handler::sync_and_reload;
+use crate::handlers::admin_sync_handler::{pages_stored, sync_and_reload};
 use crate::services::github_sync_service::GitHubSyncService;
 use crate::settings::OptionalAuth;
 use crate::types::vec3::Vec3Data;
@@ -624,15 +624,22 @@ pub async fn update_graph(
         false,
     )
     .await
+    .and_then(pages_stored)
     {
-        Ok(stats) if stats.processed_pages.is_empty() => ok_json!(serde_json::json!({
+        Ok((pages, _)) if pages.is_empty() => ok_json!(serde_json::json!({
             "success": true,
             "message": "No updates needed"
         })),
-        Ok(stats) => ok_json!(serde_json::json!({
-            "success": true,
-            "message": format!("Graph updated with {} new files", stats.processed_pages.len())
-        })),
+        Ok((pages, errors)) => {
+            let mut reply = serde_json::json!({
+                "success": true,
+                "message": format!("Graph updated with {} new files", pages.len())
+            });
+            if errors > 0 {
+                reply["errors"] = serde_json::json!(errors);
+            }
+            ok_json!(reply)
+        }
         Err(e) => {
             error!("Failed to fetch and process files: {}", e);
             Ok(HttpResponse::InternalServerError().json(serde_json::json!({

@@ -87,6 +87,20 @@ pub(crate) async fn sync_and_reload(
     Ok(stats)
 }
 
+/// What the older reload routes answer from: the published pages stored and how
+/// many errors the sync met. `Err` when it met errors and stored nothing, which
+/// must not read as "no updates needed". The errors themselves name pages, so
+/// they stay in the log and in the reply of `/admin/sync`.
+pub(crate) fn pages_stored(stats: SyncStatistics) -> Result<(Vec<String>, usize), String> {
+    let errors = stats.errors.len();
+    if errors > 0 && stats.processed_pages.is_empty() {
+        return Err(format!(
+            "the sync stored no page and met {errors} error(s); see the server log"
+        ));
+    }
+    Ok((stats.processed_pages, errors))
+}
+
 pub async fn trigger_sync(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,
     sync_service: web::Data<Arc<GitHubSyncService>>,
@@ -233,5 +247,99 @@ mod tests {
         // Each run asked for a reload, even the one that read nothing.
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         assert_eq!(reloads.load(Ordering::SeqCst), 3 + 1);
+    }
+
+    /// A sync of `vault` into `graph`, with its other stores under `dir`.
+    async fn sync_into(
+        graph: Arc<dyn KnowledgeGraphRepository>,
+        vault: &std::path::Path,
+        dir: &std::path::Path,
+    ) -> GitHubSyncService {
+        let settings = SqliteSettingsRepository::open(&dir.join("settings.sqlite3"))
+            .await
+            .unwrap();
+        GitHubSyncService::new(
+            Arc::new(LocalDirectorySource::new(vault, vec!["knowledge".into()])),
+            graph,
+            Arc::new(
+                OxigraphOntologyRepository::open(&dir.join("ontology"))
+                    .await
+                    .unwrap(),
+            ),
+            Arc::new(settings),
+            Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+        )
+    }
+
+    fn vault_with(pages: &[(&str, &[u8])]) -> tempfile::TempDir {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(vault.path().join("knowledge")).unwrap();
+        for (name, content) in pages {
+            std::fs::write(vault.path().join("knowledge").join(name), content).unwrap();
+        }
+        vault
+    }
+
+    const PUBLIC: &[u8] = b"---\npublic: true\n---\n\nBody.\n";
+    const NOT_UTF8: &[u8] = b"---\npublic: true\n---\n\xff\xfe\n";
+
+    /// The older routes put these names in their replies, so a held-back page
+    /// must not be among them, nor one that was not stored.
+    #[actix_rt::test]
+    async fn only_published_pages_that_were_stored_are_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = vault_with(&[
+            ("Foo.md", PUBLIC),
+            ("Salary-review.md", b"---\ntitle: x\n---\n\nBody.\n"),
+            ("Broken.md", b"---\npublic: [true\n---\n\nBody.\n"),
+            ("Unreadable.md", NOT_UTF8),
+        ]);
+        let store = oxigraph::store::Store::new().unwrap();
+        let graph = Arc::new(OxigraphGraphRepository::from_store(Arc::new(store)));
+        let sync = sync_into(graph, vault.path(), dir.path()).await;
+        let addr = Reloads(Arc::default()).start();
+        let stats = sync_and_reload(&sync, addr.recipient(), false)
+            .await
+            .unwrap();
+        assert_eq!(stats.processed_pages, ["Foo.md"]);
+        // The page that could not be read is counted, not passed over.
+        let (pages, errors) = pages_stored(stats).unwrap();
+        assert_eq!(pages, ["Foo.md"]);
+        assert!(errors >= 1);
+    }
+
+    /// A sync that met errors and stored nothing is a failure for the older
+    /// routes, whether the pages could not be read or could not be written.
+    #[actix_rt::test]
+    async fn a_reload_that_stored_nothing_because_of_errors_is_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = vault_with(&[("Foo.md", NOT_UTF8)]);
+        let store = oxigraph::store::Store::new().unwrap();
+        let graph = Arc::new(OxigraphGraphRepository::from_store(Arc::new(store)));
+        let sync = sync_into(graph, vault.path(), dir.path()).await;
+        let addr = Reloads(Arc::default()).start();
+        let stats = sync_and_reload(&sync, addr.clone().recipient(), false)
+            .await
+            .unwrap();
+        assert!(pages_stored(stats).is_err(), "no page could be read");
+
+        // A store that takes no writes.
+        let dir = tempfile::tempdir().unwrap();
+        let vault = vault_with(&[("Foo.md", PUBLIC)]);
+        let path = dir.path().join("graph");
+        drop(oxigraph::store::Store::open(&path).unwrap());
+        let store = oxigraph::store::Store::open_read_only(&path).unwrap();
+        let graph = Arc::new(OxigraphGraphRepository::from_store(Arc::new(store)));
+        let sync = sync_into(graph, vault.path(), dir.path()).await;
+        let stats = sync_and_reload(&sync, addr.recipient(), false)
+            .await
+            .unwrap();
+        assert!(
+            stats.errors.iter().any(|e| e.contains("batch_add_nodes")),
+            "{:?}",
+            stats.errors
+        );
+        assert!(stats.processed_pages.is_empty());
+        assert!(pages_stored(stats).is_err());
     }
 }

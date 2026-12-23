@@ -4,13 +4,14 @@ use log::{debug, error, info};
 use serde_json::json;
 use std::sync::Arc;
 
-use crate::handlers::admin_sync_handler::sync_and_reload;
+use crate::handlers::admin_sync_handler::{pages_stored, sync_and_reload};
 use crate::services::file_service::MARKDOWN_DIR;
 use crate::services::github_sync_service::GitHubSyncService;
 use crate::AppState;
 
 /// `POST /api/files/process`: sync the configured corpus and reload the graph.
-/// The reply names the pages the sync read.
+/// The reply names the published pages the sync stored, and counts its errors in
+/// `errors` when it met any.
 pub async fn fetch_and_process_files(
     state: web::Data<AppState>,
     sync_service: web::Data<Arc<GitHubSyncService>>,
@@ -21,11 +22,15 @@ pub async fn fetch_and_process_files(
         false,
     )
     .await
+    .and_then(pages_stored)
     {
-        Ok(stats) => ok_json!(json!({
-            "status": "success",
-            "processed_files": stats.processed_pages
-        })),
+        Ok((pages, errors)) => {
+            let mut reply = json!({ "status": "success", "processed_files": pages });
+            if errors > 0 {
+                reply["errors"] = json!(errors);
+            }
+            ok_json!(reply)
+        }
         Err(e) => {
             error!("Error processing files: {}", e);
             Ok(HttpResponse::InternalServerError().json(json!({
@@ -208,11 +213,18 @@ pub async fn update_graph(
         false,
     )
     .await
+    .and_then(pages_stored)
     {
-        Ok(_) => Ok(HttpResponse::Ok().json(json!({
-            "status": "success",
-            "message": "Graph updated successfully"
-        }))),
+        Ok((_, errors)) => {
+            let mut reply = json!({
+                "status": "success",
+                "message": "Graph updated successfully"
+            });
+            if errors > 0 {
+                reply["errors"] = json!(errors);
+            }
+            Ok(HttpResponse::Ok().json(reply))
+        }
         Err(e) => {
             error!("Failed to build graph: {}", e);
             Ok(HttpResponse::InternalServerError().json(json!({
