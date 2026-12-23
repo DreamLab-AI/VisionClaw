@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -254,3 +254,9 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 More dead GPU code goes the same way: `src/gpu/mod.rs` drops `memory_manager` and `conversion_utils`. The `ComputeAPSP` handler still refuses under NFR-7. The breadcrumb for new deletions is ADR-2238, with the commit to mine, instead of a `REMOVED` comment at each site.
 
 **The decision holds**, with ADR-2238 as the place to look. Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

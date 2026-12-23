@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -391,3 +391,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `src/app_state.rs`: the degraded reason becomes a shared type, and the graph supervisor is given it and the client coordinator. The store is still opened once and `from_store` still shares the handle.
 
 **The decision holds.** Checked by reading the change.
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

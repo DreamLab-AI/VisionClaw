@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -238,3 +238,9 @@ The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+`StressMajorizationActor` was removed (ADR-2247), so `PhysicsSupervisor` now supervises `ForceComputeActor`, `ConstraintActor` and `OntologyConstraintActor`. The coordinator and its four supervisors are unchanged.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

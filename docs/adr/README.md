@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_168 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_174 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -216,4 +216,10 @@ _168 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2237](ADR-2237-people-in-a-room-share-one-metric-frame-and-poses-go-out-on-a-timer.md) | People in a room share one metric frame, and their poses go out on a timer | XR-client | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md) | Delete retired code and index it by the commit to mine | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2239](ADR-2239-people-are-drawn-from-their-key-and-tracked-pose-and-begin-apart.md) | People are drawn from their key and their tracked pose, and begin apart | XR-client | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2240](ADR-2240-node-distance-is-counted-in-links-by-the-viewers-own-client.md) | Node distance is counted in links, by the viewer's own client | BASELINE-architecture | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2241](ADR-2241-physics-off-means-stop-moving-not-never-lay-out.md) | Physics off means stop moving, not never lay out | PROTOCOL-registry | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2242](ADR-2242-bare-hands-drive-the-controller-path-on-the-quest.md) | Bare hands drive the controller path on the Quest | XR-client | 2026-12-23 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2243](ADR-2243-the-desktop-overview-adapts-to-the-graph-it-is-given.md) | The desktop overview adapts to the size and shape of the graph it is given | BASELINE-architecture | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2244](ADR-2244-a-loaded-graph-is-grouped-once-without-asking.md) | A loaded graph is grouped into communities once, without anyone asking | GPU-wire-abi | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2245](ADR-2245-access-follows-the-stored-role.md) | Access follows the stored role, and unsigned changes to facts are refused | IDENTITY-authority-chain | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2247](ADR-2247-withdraw-features-no-screen-offers.md) | Withdraw features that no screen offers | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
