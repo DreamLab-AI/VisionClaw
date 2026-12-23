@@ -410,6 +410,14 @@ The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from se
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Amendment — 2026-12-23 (advanced subsections start folded on the desktop)
+
+The desktop panel shows 20 subsections folded until someone opens them: the advanced forces, semantic forces and simulation tuning in Layout, close-up node, glow, animation and motion tuning in Look, agent colours and the governance timeline, and services and developer logging in System. Layout opens with 23 controls showing instead of 82. The divider becomes a button that says how many settings are inside, and the choice is kept in the browser (`controlCenter.unfoldedSubsections`), not in the stored settings.
+
+- The list is `client/src/features/control-center/registry/advancedSubsections.ts`. `placement.ts` and `ia.json` are unchanged, so the headset menu is too.
+- Search still covers every section, and jumping to a setting from the command palette unfolds the subsection it is in.
+- Tests: `advancedSubsections.test.tsx`, `shell.test.tsx`. Not tried in a running browser.
+
 ## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
 
 `MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.

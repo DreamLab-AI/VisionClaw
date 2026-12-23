@@ -51,6 +51,28 @@ function persistPanelWidth(width: number): void {
   }
 }
 
+/* Advanced subsections someone has unfolded: a view preference, kept in this browser only. */
+const UNFOLDED_STORAGE_KEY = 'controlCenter.unfoldedSubsections';
+
+function readStoredUnfolded(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(UNFOLDED_STORAGE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistUnfolded(keys: string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(UNFOLDED_STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    /* storage unavailable: the choice lasts for this session */
+  }
+}
+
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   try {
@@ -79,6 +101,8 @@ export interface ControlCenterUIState {
   /** Persisted width (px) of the docked SettingsPanel. User-resizable via the
    *  GlassPanel edge handle; clamped to [PANEL_MIN_WIDTH, PANEL_MAX_WIDTH]. */
   panelWidth: number;
+  /** Advanced subsections shown unfolded, as `subsectionKey` values. */
+  unfoldedSubsections: string[];
   /** Active tab of the right-hand drawer, or null when the drawer is closed. */
   drawerTab: DrawerTab | null;
   /** The tab that was showing before the current one, so closing the node tab
@@ -97,6 +121,8 @@ export interface ControlCenterUIState {
   toggleDock: () => void;
   setDockCollapsed: (collapsed: boolean) => void;
   setEchoPulseEnabled: (enabled: boolean) => void;
+  /** Fold or unfold an advanced subsection, and remember it in this browser. */
+  setSubsectionUnfolded: (key: string, unfolded: boolean) => void;
   /** Set + persist the docked panel width (clamped). */
   setPanelWidth: (width: number) => void;
   /** Show a drawer tab. Remembers the tab it replaces. */
@@ -117,6 +143,7 @@ export const useControlCenterUI = create<ControlCenterUIState>((set, get) => ({
   dockCollapsed: false,
   echoPulseEnabled: !prefersReducedMotion(),
   panelWidth: readStoredPanelWidth(),
+  unfoldedSubsections: readStoredUnfolded(),
   drawerTab: null,
   previousDrawerTab: null,
   shortcutSheetOpen: false,
@@ -157,6 +184,12 @@ export const useControlCenterUI = create<ControlCenterUIState>((set, get) => ({
       return s.previousDrawerTab === tab ? { previousDrawerTab: null } : {};
     }),
   setShortcutSheetOpen: (open) => set({ shortcutSheetOpen: open }),
+  setSubsectionUnfolded: (key, unfolded) => {
+    const rest = get().unfoldedSubsections.filter((k) => k !== key);
+    const next = unfolded ? [...rest, key] : rest;
+    persistUnfolded(next);
+    set({ unfoldedSubsections: next });
+  },
   setPanelWidth: (width) => {
     const w = clampPanelWidth(width);
     persistPanelWidth(w);
