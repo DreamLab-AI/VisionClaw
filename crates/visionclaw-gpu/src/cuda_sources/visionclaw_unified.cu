@@ -175,8 +175,16 @@ struct ForceExtras {
     const float* repulsion_x;
     const float* repulsion_y;
     const float* repulsion_z;
+    // While the hold overlay's springs run: the pinned mask, in which HOLD_MASK_HELD marks a node
+    // somebody is holding, and the share of a neighbour's spring stiffness that follows the hand.
+    const int* hold_mask;
+    float hold_follow_share;
 };
-__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr};
+#define HOLD_MASK_HELD 2
+// Above this many links a neighbour's follow share fades as 1/links: one small node in the hand
+// must not tow a hub, and with it the whole graph.
+#define HOLD_FOLLOW_FULL_LINKS 64.0f
+__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.0f};
 
 // The iteration at which the current anneal began. Read only by the temperature decay in
 // integrate_pass_kernel: c_params.iteration counts every step since the engine started, so a
@@ -689,6 +697,17 @@ __device__ __forceinline__ void write_node_force(
         
         const float* __restrict__ rest_snapshot = g_edge_rest_snapshot;
 
+        // The hand leads (ADR-2169 item 11). With every spring equal, a held node's neighbour is
+        // pulled by one spring and held back by all its others, so it follows by about one over
+        // its link count. Here that neighbour gives a fixed share of its total stiffness to the
+        // held link and scales the rest down to match: the follow no longer depends on how many
+        // links there are, and the stiffness the integrator sees is unchanged.
+        const int* __restrict__ hold_mask = (rest_snapshot != nullptr) ? repulsion.hold_mask : nullptr;
+        float3 overlay_sum = make_vec3(0.0f, 0.0f, 0.0f);   // sum of w * s * stretch * direction
+        float3 held_stretch = make_vec3(0.0f, 0.0f, 0.0f);  // the same without w * s, held links only
+        float stiffness = 0.0f;
+        int held_links = 0;
+
         // Unroll edge iteration for better instruction-level parallelism
         #pragma unroll 4
         for (int i = start_edge; i < end_edge; ++i) {
@@ -708,7 +727,26 @@ __device__ __forceinline__ void write_node_force(
                 total_force.x = fmaf(diff.x, force_scale, total_force.x);
                 total_force.y = fmaf(diff.y, force_scale, total_force.y);
                 total_force.z = fmaf(diff.z, force_scale, total_force.z);
+
+                if (hold_mask != nullptr) {
+                    const float ws = edge_weights[i] * s;
+                    const float3 stretch = vec3_scale(diff, (dist - rest_snapshot[i]) / dist);
+                    overlay_sum = vec3_add(overlay_sum, vec3_scale(stretch, ws));
+                    stiffness += ws;
+                    if (hold_mask[neighbor_idx] == HOLD_MASK_HELD) {
+                        held_stretch = vec3_add(held_stretch, stretch);
+                        ++held_links;
+                    }
+                }
             }
+        }
+
+        if (held_links > 0) {
+            const float3 lead = vec3_scale(held_stretch, stiffness / (float)held_links);
+            const float share = repulsion.hold_follow_share *
+                fminf(1.0f, HOLD_FOLLOW_FULL_LINKS / (float)(end_edge - start_edge));
+            total_force = vec3_add(total_force,
+                vec3_scale(vec3_sub(lead, overlay_sum), c_params.spring_k * share));
         }
     }
     

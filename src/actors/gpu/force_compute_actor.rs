@@ -610,8 +610,11 @@ impl ForceComputeActor {
     /// Book-keeping after one or more holds ended: refresh the GPU mask for the nodes that
     /// rejoined, give the neighbourhood a tiny one-shot kick, and open the settle window.
     fn after_release(&mut self, outcomes: &[Release]) {
-        if outcomes.contains(&Release::Rejoined) {
+        // A node that keeps its pin also changes value in the mask: held to pinned.
+        if outcomes.iter().any(|r| *r != Release::Ignored) {
             self.pinned_mask_dirty = true;
+        }
+        if outcomes.contains(&Release::Rejoined) {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
         if outcomes.iter().any(|r| *r != Release::Ignored) {
@@ -619,16 +622,18 @@ impl ForceComputeActor {
         }
     }
 
-    /// Build the per-node GPU pinned mask (0 = free, 1 = pinned) aligned to GPU
-    /// buffer indices. `node_ids[i]` is the graph node ID at GPU index `i`; the
-    /// mask bit is set when that ID is in the pinned set. Pure/actor-free for tests.
-    fn build_pinned_mask(
-        node_ids: &[u32],
-        pinned: &std::collections::HashMap<u32, Vec3>,
-    ) -> Vec<i32> {
+    /// Build the per-node GPU pinned mask aligned to GPU buffer indices: 0 = free, 1 = an
+    /// explicit pin, [`HOLD_MASK_HELD`] = somebody is holding it, whose neighbours follow.
+    /// `node_ids[i]` is the graph node ID at GPU index `i`. Pure/actor-free for tests.
+    ///
+    /// [`HOLD_MASK_HELD`]: crate::utils::unified_gpu_compute::HOLD_MASK_HELD
+    fn build_pinned_mask(node_ids: &[u32], holds: &HoldRegistry) -> Vec<i32> {
         node_ids
             .iter()
-            .map(|id| if pinned.contains_key(id) { 1 } else { 0 })
+            .map(|id| match holds.holder_of(*id) {
+                Some(_) => crate::utils::unified_gpu_compute::HOLD_MASK_HELD,
+                None => i32::from(holds.positions().contains_key(id)),
+            })
             .collect()
     }
 
@@ -767,7 +772,7 @@ impl ForceComputeActor {
         if self.node_id_buffer.is_empty() {
             return; // No graph uploaded yet; retry on a later step (stay dirty).
         }
-        let flags = Self::build_pinned_mask(&self.node_id_buffer, self.holds.positions());
+        let flags = Self::build_pinned_mask(&self.node_id_buffer, &self.holds);
         let mut unified = match shared_context.unified_compute.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -1564,8 +1569,7 @@ impl ForceComputeActor {
                 // pinned nodes against a zeroed mask (they would move one frame).
                 // On failure, fall back to the dirty-flag path.
                 if !self.holds.positions().is_empty() {
-                    let flags =
-                        Self::build_pinned_mask(&self.gpu_index_to_node_id, self.holds.positions());
+                    let flags = Self::build_pinned_mask(&self.gpu_index_to_node_id, &self.holds);
                     match compute.upload_pinned_mask(&flags) {
                         Ok(()) => {
                             self.pinned_mask_dirty = false;
@@ -5649,36 +5653,35 @@ mod pinning_tests {
     //! GPU mask construction (the pin set itself is `HoldRegistry`), tested without a live
     //! actor or GPU context (mirrors the settlement_tests precedent).
     use super::ForceComputeActor as FCA;
-    use glam::Vec3;
-    use std::collections::HashMap;
+    use super::HoldRegistry;
+    use crate::utils::unified_gpu_compute::HOLD_MASK_HELD;
+    use std::time::Instant;
 
     #[test]
-    fn mask_sets_bit_only_for_pinned_gpu_indices() {
-        // node_ids[i] is the graph node ID at GPU index i. The mask bit is set at
-        // the GPU index whose node ID is pinned — regardless of ID ordering.
-        let mut pinned: HashMap<u32, Vec3> = HashMap::new();
-        pinned.insert(20, Vec3::ZERO);
-        pinned.insert(40, Vec3::ZERO);
-        let node_ids = [10u32, 20, 30, 40, 50];
-        let mask = FCA::build_pinned_mask(&node_ids, &pinned);
-        assert_eq!(mask, vec![0, 1, 0, 1, 0]);
+    fn the_mask_tells_a_held_node_from_a_pinned_one_at_its_gpu_index() {
+        let mut holds = HoldRegistry::new();
+        holds.pin(20, [0.0; 3]);
+        holds.hold(7, 40, [0.0; 3], Instant::now());
+        let mask = FCA::build_pinned_mask(&[10, 20, 30, 40, 50], &holds);
+        assert_eq!(mask, vec![0, 1, 0, HOLD_MASK_HELD, 0]);
     }
 
     #[test]
-    fn empty_pin_set_yields_all_zero_mask() {
-        let pinned: HashMap<u32, Vec3> = HashMap::new();
-        let mask = FCA::build_pinned_mask(&[1, 2, 3], &pinned);
-        assert_eq!(mask, vec![0, 0, 0]);
+    fn a_pinned_node_reads_as_held_only_while_it_is_held() {
+        let mut holds = HoldRegistry::new();
+        holds.pin(20, [0.0; 3]);
+        holds.hold(7, 20, [1.0; 3], Instant::now());
+        assert_eq!(FCA::build_pinned_mask(&[20], &holds), vec![HOLD_MASK_HELD]);
+        holds.release(7, 20);
+        assert_eq!(FCA::build_pinned_mask(&[20], &holds), vec![1]);
     }
 
     #[test]
-    fn pinned_id_absent_from_gpu_map_sets_no_bit() {
-        // A stale pin for a node no longer in the graph must not set any bit and
-        // must not panic — the mask length always matches the GPU node count.
-        let mut pinned: HashMap<u32, Vec3> = HashMap::new();
-        pinned.insert(999, Vec3::ZERO);
-        let mask = FCA::build_pinned_mask(&[1, 2, 3], &pinned);
-        assert_eq!(mask, vec![0, 0, 0]);
+    fn a_stale_pin_or_an_empty_set_marks_nothing() {
+        let mut holds = HoldRegistry::new();
+        assert_eq!(FCA::build_pinned_mask(&[1, 2, 3], &holds), vec![0, 0, 0]);
+        holds.pin(999, [0.0; 3]);
+        assert_eq!(FCA::build_pinned_mask(&[1, 2, 3], &holds), vec![0, 0, 0]);
     }
 }
 

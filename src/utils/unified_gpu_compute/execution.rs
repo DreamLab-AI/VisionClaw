@@ -824,6 +824,12 @@ impl UnifiedGPUCompute {
             repulsion_x,
             repulsion_y,
             repulsion_z,
+            hold_mask: if edge_rest_raw != 0 {
+                self.pinned_mask.as_device_ptr().as_raw()
+            } else {
+                0
+            },
+            hold_follow_share: self.hold_follow_share,
         })?;
         let force_pass_kernel = self._module.get_function(force_kernel_name)?;
         let stream = &self.stream;
@@ -1200,6 +1206,11 @@ impl UnifiedGPUCompute {
     /// Override the held-only spring gain (calibration and tests).
     pub fn set_hold_spring_gain(&mut self, gain: f32) {
         self.hold_spring_gain = gain;
+    }
+
+    /// Override [`super::HOLD_FOLLOW_SHARE`] (calibration and control runs; 0 = off).
+    pub fn set_hold_follow_share(&mut self, share: f32) {
+        self.hold_follow_share = share;
     }
 
     /// Edge-length snapshots taken so far (diagnostics and tests).
@@ -3907,8 +3918,8 @@ mod hold_spring_overlay_gpu_tests {
 
     fn pin_node(g: &mut UnifiedGPUCompute, n: usize, i: usize) {
         let mut mask = vec![0i32; n];
-        mask[i] = 1;
-        g.upload_pinned_mask(&mask).expect("pin node");
+        mask[i] = crate::utils::unified_gpu_compute::HOLD_MASK_HELD;
+        g.upload_pinned_mask(&mask).expect("hold node");
     }
 
     fn pin_hub(g: &mut UnifiedGPUCompute, n: usize) {
@@ -4318,6 +4329,73 @@ mod hold_spring_overlay_gpu_tests {
                 }
             }
         }
+    }
+
+    /// Median first-hop follow, as a share of the drag, for a node with eight neighbours that
+    /// each carry `leaves` other links. `mask` is what the dragged node reads in the pinned mask.
+    fn follow_with(leaves: usize, share: f32, mask: i32) -> Option<f32> {
+        let sh = Shape {
+            nb: 8,
+            leaves,
+            weight: 1.1,
+            mass: 2.7,
+            far: 0,
+        };
+        let (_ctx, mut g) = engine(sh)?;
+        let p = stored_params();
+        settle(&mut g, &p);
+        let before = pos(&mut g);
+        let mut flags = vec![0i32; sh.n()];
+        flags[0] = mask;
+        g.upload_pinned_mask(&flags).expect("mask");
+        g.set_hold_follow_share(share);
+        g.set_hold_overlay(true);
+        g.set_hold_springs(true);
+        for k in 1..=DRAG_STEPS {
+            let f = (k as f32 / 90.0).min(1.0);
+            set_hub(
+                &mut g,
+                [before[0][0] + DRAG * f, before[0][1], before[0][2]],
+            );
+            step(&mut g, &p);
+        }
+        let now = pos(&mut g);
+        assert!(now.iter().flatten().all(|c| c.is_finite()));
+        Some(median((1..=sh.nb).map(|i| now[i][0] - before[i][0]).collect()) / DRAG)
+    }
+
+    #[test]
+    fn neighbours_follow_the_hand_as_far_in_a_dense_graph_as_in_a_sparse_one() {
+        use crate::utils::unified_gpu_compute::{HOLD_FOLLOW_SHARE, HOLD_MASK_HELD};
+        let run = |leaves, share| follow_with(leaves, share, HOLD_MASK_HELD);
+        let Some(sparse) = run(6, HOLD_FOLLOW_SHARE) else {
+            return;
+        };
+        let dense = run(40, HOLD_FOLLOW_SHARE).expect("gpu");
+        let (sparse_off, dense_off) = (run(6, 0.0).expect("gpu"), run(40, 0.0).expect("gpu"));
+        eprintln!(
+            "[hold_follow] share on {sparse:.3} / {dense:.3}, off {sparse_off:.3} / {dense_off:.3}"
+        );
+        assert!(
+            dense_off < 0.7 * sparse_off,
+            "control: without the share a dense neighbour lags, {dense_off:.3} vs {sparse_off:.3}"
+        );
+        assert!(
+            sparse - dense < 0.5 * (sparse_off - dense_off),
+            "the share at least halves what density costs: {:.3} vs {:.3}",
+            sparse - dense,
+            sparse_off - dense_off
+        );
+    }
+
+    #[test]
+    fn an_explicit_pin_does_not_lead_its_neighbours() {
+        use crate::utils::unified_gpu_compute::HOLD_FOLLOW_SHARE;
+        let Some(pinned) = follow_with(40, HOLD_FOLLOW_SHARE, 1) else {
+            return;
+        };
+        let off = follow_with(40, 0.0, 1).expect("gpu");
+        assert!((pinned - off).abs() < 1e-3, "{pinned:.4} vs {off:.4}");
     }
 
     #[test]

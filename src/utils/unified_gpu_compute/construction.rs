@@ -98,6 +98,8 @@ pub struct UnifiedGPUCompute {
     pub(crate) force_extras_bound: ForceExtras,
     /// Multiplier on `spring_k` and `max_force` while the spring term runs (a hold only).
     pub(crate) hold_spring_gain: f32,
+    /// [`super::HOLD_FOLLOW_SHARE`] unless a calibration run changes it.
+    pub(crate) hold_follow_share: f32,
 
     pub(crate) force_x: DeviceBuffer<f32>,
     pub(crate) force_y: DeviceBuffer<f32>,
@@ -521,6 +523,7 @@ impl UnifiedGPUCompute {
             edge_rest_bound: std::sync::atomic::AtomicU64::new(0),
             force_extras_bound: ForceExtras::default(),
             hold_spring_gain: super::HOLD_SPRING_GAIN,
+            hold_follow_share: super::HOLD_FOLLOW_SHARE,
             force_x,
             force_y,
             force_z,

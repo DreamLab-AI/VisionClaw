@@ -368,6 +368,8 @@ While a node is held, and through the settle window, the force pass adds `spring
 - The integrator switch rides the existing `adaptive_speed` field: `execute_physics_step_with_bypass` sends 0 while the overlay is on, and the Verlet branch of `integrate_pass_kernel` clears `prev_force`.
 - ADR-2169 item 9 changes no kernel signature and no byte of `SimParams`: the held-only gain multiplies `spring_k` and `max_force` on the host before upload, and the spring term (the non-null `g_edge_rest_snapshot`) is bound only while a node is held. The settle window runs the Verlet switch without springs, and every spring off-to-on transition re-takes the snapshot.
 
+**Follow share (ADR-2169 item 11, proposed 2026-12-23).** `ForceExtras` gains two trailing fields, `hold_mask` (device pointer) and `hold_follow_share` (`float`), in the kernel, `types.rs` and the test harness. `hold_mask` is bound only while the hold springs run. In the pinned mask 0 is free, 1 an explicit pin and 2 (`HOLD_MASK_HELD`) a held node; the integrator still tests for non-zero. SimParams and the kernel parameters are unchanged.
+
 ## Layout and force closeout — 2026-09-04
 
 ADR-2028/2029 now distinguish host layout parity, total-size guards and final dispatch authority. The extracted Rust/C++ declarations agree at all 53 offsets; a temporary dt/damping swap preserves size and passes the original assertion. No CUDA/device path ran. Require actual toolchain/module identity, drift-negative CI, coordinated consumer upgrades and actor-to-device constraint/SSSP transition receipts. See [estate simulation review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/rendered-state.md#simulation-layout-and-force-authority).
