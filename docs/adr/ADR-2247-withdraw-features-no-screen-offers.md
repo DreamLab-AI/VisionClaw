@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fbe0625bc9ac951638b375eb67e61853fc138269
+verified_commit: 4cccd2b9595f35523967d0f69d06b9c052906540
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -95,5 +95,11 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 ## Re-verified 2026-12-24 (`995512eea`, the room test)
 
 Only a test cited here changed: missing and hidden pages are not announced, visible ones are.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
 
 **The decision holds.**
