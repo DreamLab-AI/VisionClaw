@@ -98,6 +98,7 @@ const Person: React.FC<{ person: Participant; own: boolean; labels: ReadonlyMap<
 const JoinForm: React.FC = () => {
   const status = useRoomStore((s) => s.status);
   const join = useRoomStore((s) => s.join);
+  const leave = useRoomStore((s) => s.leave);
   const [name, setName] = useState(() => remembered(NAME_KEY));
   const [room, setRoom] = useState(() => remembered(ROOM_KEY) || DEFAULT_ROOM);
   const [otherRoom, setOtherRoom] = useState(room !== DEFAULT_ROOM);
@@ -137,6 +138,11 @@ const JoinForm: React.FC = () => {
       >
         {status === 'joining' ? 'Joining…' : 'Join room'}
       </button>
+      {status === 'joining' && (
+        <button type="button" onClick={leave} className="self-center text-[11px] text-muted-foreground underline hover:text-foreground">
+          Cancel
+        </button>
+      )}
     </form>
   );
 };

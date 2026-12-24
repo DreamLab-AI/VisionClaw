@@ -55,6 +55,9 @@ const ENDINGS: Record<string, string> = {
   signed_out: 'You left the room because your sign-in changed.',
 };
 const TRY_AGAIN = 'The room could not be reached. Try again.';
+const NO_ANSWER = 'The server did not answer. It may not have shared rooms.';
+/** The server gives its own admission question five seconds. */
+const ANSWER_MS = 15_000;
 
 const NOBODY = { participants: [] as Participant[], heads: new Map<string, Position>() };
 
@@ -62,6 +65,19 @@ const NOBODY = { participants: [] as Participant[], heads: new Map<string, Posit
 let socket: RoomSocket | null = null;
 let wanted: { room: string; name: string } | null = null;
 let pointing: { selected: number | null; held: number[] } = { selected: null, held: [] };
+let waiting: ReturnType<typeof setTimeout> | undefined;
+
+const stopWaiting = (): void => clearTimeout(waiting);
+
+/** Send a join. A server from before shared rooms ignores it, so the wait has an end. */
+function ask(): void {
+  stopWaiting();
+  socket?.send('roomJoin', wanted);
+  waiting = setTimeout(() => {
+    useRoomStore.getState().leave();
+    useRoomStore.setState({ notice: NO_ANSWER });
+  }, ANSWER_MS);
+}
 
 const nodeId = (v: unknown): number | null =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
@@ -110,12 +126,13 @@ export const useRoomStore = create<RoomState>((set, get) => {
       if (!socket?.isOpen()) { set({ notice: 'Not connected to the server. Try again in a moment.' }); return; }
       wanted = { room, name };
       set({ status: 'joining', room, notice: null, ...NOBODY });
-      socket.send('roomJoin', wanted);
+      ask();
     },
 
     leave: () => {
       if (wanted === null) return;
       wanted = null;
+      stopWaiting();
       if (socket?.isOpen()) socket.send('roomLeave', {});
       set({ status: 'out', notice: null, ...NOBODY });
     },
@@ -133,7 +150,8 @@ export const useRoomStore = create<RoomState>((set, get) => {
 export function roomSocketChanged(open: boolean): void {
   if (wanted === null) return;
   useRoomStore.setState({ status: 'joining', ...NOBODY });
-  if (open) socket?.send('roomJoin', wanted);
+  stopWaiting();
+  if (open) ask();
 }
 
 /** Take a frame from the server. Those of a room the user has already left are dropped. */
@@ -142,6 +160,7 @@ export function roomFrame(frame: { type?: string; data?: unknown }): void {
   const reason = String((frame.data as { reason?: unknown } | null)?.reason ?? '');
   switch (frame.type) {
     case 'roomJoined':
+      stopWaiting();
       useRoomStore.setState({ status: 'in' });
       if (pointing.selected !== null || pointing.held.length > 0) socket?.send('roomState', pointing);
       break;
@@ -151,6 +170,7 @@ export function roomFrame(frame: { type?: string; data?: unknown }): void {
       if (reason === 'left') break;
       const words = frame.type === 'roomLeft' ? ENDINGS : REFUSALS;
       wanted = null;
+      stopWaiting();
       useRoomStore.setState({ status: 'out', notice: words[reason] ?? TRY_AGAIN, ...NOBODY });
       break;
     }

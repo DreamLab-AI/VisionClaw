@@ -31,9 +31,20 @@ export function useRoomLink(): void {
       useRoomStore.getState().leave();
     }));
 
+    // Another tab's sign-out changes nothing here by itself, but its user has said they are done.
+    const onStored = (event: StorageEvent): void => {
+      if (event.key !== 'nostr_user' && event.key !== null) return;
+      let stored: unknown;
+      try { stored = JSON.parse(event.newValue ?? 'null')?.pubkey; } catch { stored = undefined; }
+      if (stored !== pubkey) useRoomStore.getState().leave();
+    };
+    window.addEventListener('storage', onStored);
+    offs.push(() => window.removeEventListener('storage', onStored));
+
     const onSelected = (event: Event): void => {
-      const id = (event as CustomEvent<{ nodeId?: string } | null>).detail?.nodeId;
-      // Agents and other markers are announced too; only a node of the graph has an id here.
+      const detail = (event as CustomEvent<{ nodeId?: string; metadata?: { node_type?: unknown } } | null>).detail;
+      // An agent marker is announced the same way, and its number may also be a node's.
+      const id = detail?.metadata?.node_type === 'agent' ? undefined : detail?.nodeId;
       const node = id === undefined ? undefined : graphDataManager.nodeIdMap.get(String(id));
       useRoomStore.getState().setSelected(node ?? null);
     };

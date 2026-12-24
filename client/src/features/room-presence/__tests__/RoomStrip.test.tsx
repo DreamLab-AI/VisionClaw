@@ -120,4 +120,74 @@ describe('RoomStrip', () => {
     hear('layoutWriteRefused', {});
     expect(h.sent.at(-1)).toEqual(['roomState', { selected: null, held: [] }]);
   });
+
+  it('can be given up while the answer is still awaited, and while the connection is down', () => {
+    render(<RoomStrip />);
+    fireEvent.click(screen.getByTestId('room-chip'));
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(h.sent.at(-1)).toEqual(['roomLeave', {}]);
+    expect(useRoomStore.getState().status).toBe('out');
+
+    // Cancelled while the socket is down: nothing is asked for when it comes back.
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    hear('roomJoined', { room: DEFAULT_ROOM });
+    h.open = false;
+    act(() => h.status.forEach((l) => l(false)));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    h.sent = [];
+    h.open = true;
+    act(() => h.status.forEach((l) => l(true)));
+    expect(h.sent).toEqual([]);
+  });
+
+  it('stops waiting for a server that does not answer', () => {
+    vi.useFakeTimers();
+    try {
+      render(<RoomStrip />);
+      fireEvent.click(screen.getByTestId('room-chip'));
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+      act(() => { vi.advanceTimersByTime(20_000); });
+      expect(useRoomStore.getState().status).toBe('out');
+      expect(h.sent.at(-1)).toEqual(['roomLeave', {}]);
+      expect(screen.getByRole('alert').textContent).toMatch(/did not answer/);
+      // A join that was answered is left alone.
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+      hear('roomJoined', { room: DEFAULT_ROOM });
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(useRoomStore.getState().status).toBe('in');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves when another tab signs out or signs in as somebody else', () => {
+    const elsewhere = (key: string | null, newValue: string | null) =>
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key, newValue })); });
+    render(<RoomStrip />);
+    joinRoom();
+    elsewhere('nostr_user', JSON.stringify({ pubkey: 'b'.repeat(64) }));
+    elsewhere('something.else', null);
+    expect(useRoomStore.getState().status).toBe('in');
+    for (const value of [null, JSON.stringify({ pubkey: 'e'.repeat(64) })]) {
+      elsewhere('nostr_user', value);
+      expect(useRoomStore.getState().status).toBe('out');
+      expect(h.sent.at(-1)).toEqual(['roomLeave', {}]);
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+      hear('roomJoined', { room: DEFAULT_ROOM });
+    }
+    elsewhere(null, null);
+    expect(useRoomStore.getState().status).toBe('out');
+  });
+
+  it('does not take an agent marker for the node that has its number', () => {
+    render(<RoomStrip />);
+    joinRoom();
+    selected('7');
+    h.sent = [];
+    act(() => {
+      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: { nodeId: '7', metadata: { node_type: 'agent' } } }));
+    });
+    expect(h.sent).toEqual([['roomState', { selected: null, held: [] }]]);
+  });
 });
