@@ -479,6 +479,8 @@ Community searches start from the previous groups, one at a time, and a communit
 
 ## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
 
+## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
+
 Only tests changed. What this record describes is as it was.
 
 **The decision holds.**
