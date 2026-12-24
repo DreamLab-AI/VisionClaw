@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: e2598329daa13fa1d02a9ea97e87c4d40aca4273
+verified_commit: de2c48f75a7eaaed064fb0a2dd5e7fd5175b9483
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -338,6 +338,12 @@ A drag under way is found by the number the client used for it.
 Point 13 narrowed; the cited code holds.
 
 ## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`de2c48f75`, the second candidate)
 
 The cited code holds.
 
