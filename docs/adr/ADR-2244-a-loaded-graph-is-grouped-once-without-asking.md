@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 799f2324bb279282528f4688c227a0f67e235d47
+verified_commit: 27aab6e1c8e672214a7473ba901b3fbe4ebe467a
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -108,5 +108,11 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
+
+Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
 
 **The decision holds.**
