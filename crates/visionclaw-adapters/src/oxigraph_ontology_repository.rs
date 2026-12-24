@@ -2070,6 +2070,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
             edges,
             metadata: Default::default(),
             id_to_metadata: HashMap::new(),
+            numbering: 0,
         }))
     }
 

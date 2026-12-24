@@ -736,6 +736,7 @@ impl GraphRepository for OxigraphGraphRepository {
             edges,
             metadata: HashMap::new(),
             id_to_metadata: HashMap::new(),
+            numbering: 0,
         };
         Ok(Arc::new(graph))
     }

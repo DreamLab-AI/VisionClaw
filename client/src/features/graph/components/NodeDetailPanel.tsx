@@ -1,11 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { nodePageUrl } from '../utils/pageLinks';
+import { domainWords } from '../utils/domainColors';
 import type { NodeConnection } from '../utils/graphIndex';
 import { NodeConnections } from './NodeConnections';
 import { PinControls } from '../pins/PinControls';
 import { drawnPosition } from '../pins/pinStore';
 import { PathControls } from '../paths/PathControls';
+import { usePathStore } from '../paths/pathStore';
+import { DemoBadge } from '../../bots/components/DemoBadge';
+import { isDemoAgentDetail } from '../../bots/agentSelection';
+import { NodeAgentActivity } from '../../bots/components/NodeAgentActivity';
 
 /**
  * Assertion-version attribution (ADR-049) threaded into the node-selected event
@@ -168,13 +173,12 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
           fontSize: 15,
           fontWeight: 600,
           color: '#ffffff',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
+          // In full: this is where a name cut elsewhere is read.
+          overflowWrap: 'anywhere',
           flex: 1,
           marginRight: 8,
         }}>
-          {detail.label}
+          {detail.label}{isDemoAgentDetail(detail) && <> <DemoBadge /></>}
         </h2>
         {!embedded && (
         <button
@@ -202,14 +206,6 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
 
       {/* Content */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
-        {/* Metadata badges */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          <Badge label="Connections" value={String(detail.connectionCount)} />
-          {detail.metadata?.domain && (
-            <Badge label="Domain" value={detail.metadata.domain} />
-          )}
-        </div>
-
         {/* Attribution (ADR-049 assertion-version provenance) */}
         {showAttribution && detail.attribution && (
           <div style={{ marginBottom: 14 }}>
@@ -265,8 +261,8 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         )}
 
         {!isAgent && <PageFacts detail={detail} />}
-        {!isAgent && <PathControls nodeId={detail.nodeId} label={detail.label} onOpen={handleNeighborClick} />}
-        {!isAgent && <PinControls nodeId={detail.nodeId} />}
+        {!isAgent && <NodeAgentActivity nodeId={detail.nodeId} headingStyle={sectionHeadingStyle} />}
+        {!isAgent && <NodeTools nodeId={detail.nodeId} label={detail.label} onOpen={handleNeighborClick} />}
 
         {connections.length > 0 && (
           <section aria-label="Connections">
@@ -313,6 +309,40 @@ const sectionHeadingStyle: React.CSSProperties = {
   textTransform: 'uppercase',
   letterSpacing: 0.5,
   color: '#b4b4b4',
+};
+
+/** Kept for the session: whoever works with paths or pins wants them open on the next node too. */
+let toolsOpen = false;
+
+/**
+ * Distance, paths and pins. Folded, because the neighbours below are what most
+ * selections are for and a hub has too many to put anything after them. Opens by
+ * itself when a path or a distance is shown.
+ */
+const NodeTools: React.FC<{ nodeId: string; label: string; onOpen: (id: string) => void }> = ({ nodeId, label, onOpen }) => {
+  const showing = usePathStore((s) => s.distances !== null || s.path !== null || s.pathFrom !== null);
+  const [open, setOpen] = useState(toolsOpen || showing);
+  const toggle = (next: boolean) => { toolsOpen = next; setOpen(next); };
+  useEffect(() => { if (showing) toggle(true); }, [showing]);
+  return (
+    <section aria-label="Tools for this node" style={{ marginBottom: 14 }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => toggle(!open)}
+        style={{ ...sectionHeadingStyle, marginBottom: open ? 8 : 0, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}
+      >
+        <span aria-hidden="true" style={{ display: 'inline-block', width: 14 }}>{open ? '▾' : '▸'}</span>
+        Distance, paths and pins
+      </button>
+      {open && (
+        <>
+          <PathControls nodeId={nodeId} label={label} onOpen={onOpen} />
+          <PinControls nodeId={nodeId} />
+        </>
+      )}
+    </section>
+  );
 };
 
 /** The keyboard route to the canvas's right-click menu. */
@@ -371,6 +401,7 @@ const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
     <>
       <Facts title="About this node" rows={[
         ['Type', text(m.type)?.replace(/_/g, ' ') ?? null],
+        ...(text(m.domain) ? [['Domain', domainWords(String(m.domain))] as [string, string]] : []),
         file ? ['Source file', file] : ['Page', text(m.slug) ?? text(detail.metadataId)],
         ['Last change', changed && `${formatDay(changed)}${changes > 0 ? ` (${changes} ${changes === 1 ? 'change' : 'changes'})` : ''}`],
       ]} />

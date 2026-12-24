@@ -5,6 +5,7 @@ import { createLogger } from '../utils/loggerConfig';
 import MainLayout from './MainLayout';
 import { BotsDataProvider } from '../features/bots/contexts/BotsDataContext';
 import { useAgentActivityStore } from '../features/bots/agentActivityStore';
+import { useForgetPages } from '../features/bots/useForgetPages';
 import { useAgentTargetStore } from '../store/agentTargetStore';
 import { CommandPalette } from '../features/command-palette/components/CommandPalette';
 import { initializeCommandPalette } from '../features/command-palette/defaultCommands';
@@ -21,7 +22,7 @@ import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
 import { OnboardingWizard } from '../components/OnboardingWizard';
-import { LoadingScreen } from '../components/LoadingScreen';
+import { LoadingScreen, StartupError } from '../components/LoadingScreen';
 import { WorkerErrorModal } from '../components/WorkerErrorModal';
 import solidPodService from '../services/SolidPodService';
 import { fetchPowerUserStatus } from '../services/powerUserStatus';
@@ -37,6 +38,8 @@ function App() {
   const { authenticated, isLoading: isAuthLoading, user } = useNostrAuth();
 
   useBotsWebSocketIntegration();
+
+  useForgetPages();
 
   // What agents did belongs to the session that watched it. These stores outlive the graph's components, so
   // they are emptied when the person changes, not on every renewal of the same sign-in.
@@ -113,7 +116,7 @@ function App() {
 
   // Show loading screen while checking auth
   if (isAuthLoading) {
-    return <LoadingScreen message="Checking authentication..." />;
+    return <LoadingScreen message="Checking your sign-in" />;
   }
 
   // A production demo build may bypass only the client-side onboarding screen.
@@ -137,15 +140,9 @@ function App() {
   const renderContent = () => {
     switch (initializationState) {
       case 'loading':
-        return <LoadingScreen message="Connecting to server..." />;
+        return <LoadingScreen message="Loading the graph" />;
       case 'error':
-        return (
-          <div>
-            <h2>Error Initializing Application</h2>
-            <p>{initializationError?.message || 'An unknown error occurred.'}</p>
-            <button onClick={() => window.location.reload()}>Retry</button>
-          </div>
-        );
+        return <StartupError reason={initializationError?.message} />;
       case 'initialized':
         return (
           <BotsDataProvider>

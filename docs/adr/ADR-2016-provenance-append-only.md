@@ -358,6 +358,12 @@ When a page leaves the corpus, its class now goes together with the record that 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 `src/services/ontology_mutation_service.rs` is removed (ADR-2267), so it is off the governed paths and the emission site this record names there is gone with it. `emit_activity_nonfatal` in `provenance_emitter.rs` has no production caller left. The path that remains, `DecisionService`, writes its provenance through the proposal spine; `a_recorded_decision_has_a_queryable_provenance_chain` reads it back. `oxigraph_ontology_repository.rs` changes in a comment only.

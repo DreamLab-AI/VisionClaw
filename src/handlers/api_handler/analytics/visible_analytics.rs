@@ -741,6 +741,27 @@ mod tests {
         assert_eq!(labels, split, "finds the two triangles, numbered densely");
     }
 
+    /// Node ids with gaps, and weights that decide the answer: round a square, the two heavy
+    /// sides are the two communities.
+    #[test]
+    fn communities_of_view_follows_the_weights_and_keeps_the_ids() {
+        let mut g = GraphData {
+            nodes: [40, 10, 30, 20]
+                .map(|id| {
+                    let mut n = Node::new_with_id(format!("n{id}"), None);
+                    n.id = id;
+                    n
+                })
+                .to_vec(),
+            ..GraphData::default()
+        };
+        for (a, b, w) in [(10, 20, 0.1), (20, 30, 5.0), (30, 40, 0.1), (40, 10, 5.0)] {
+            g.edges.push(Edge::new(a, b, w));
+        }
+        let (labels, _, _) = communities_of_view(&g, 50);
+        assert_eq!(labels, BTreeMap::from([(10, 0), (20, 1), (30, 1), (40, 0)]));
+    }
+
     /// Hidden 1 is the only link between 0 and 2 apart from the weak bypass; with the bypass
     /// removed, 0 and 2 must land in different communities and modularity is that of the view.
     #[test]

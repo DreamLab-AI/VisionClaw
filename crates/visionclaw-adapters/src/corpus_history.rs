@@ -141,6 +141,7 @@ pub fn public_subgraph(graph: &GraphData) -> GraphData {
         edges,
         metadata: Default::default(),
         id_to_metadata: HashMap::new(),
+        numbering: 0,
     }
 }
 
@@ -745,6 +746,7 @@ mod tests {
             edges,
             metadata: Default::default(),
             id_to_metadata: HashMap::new(),
+            numbering: 0,
         }
     }
 

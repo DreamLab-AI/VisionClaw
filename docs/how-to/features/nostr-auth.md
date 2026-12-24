@@ -46,7 +46,7 @@ const { authenticated, isLoading, user } = useNostrAuth();
 
 // Show loading while checking auth
 if (isLoading) {
-  return <LoadingScreen message="Checking authentication..." />;
+  return <LoadingScreen message="Checking your sign-in" />;
 }
 
 // Force login if not authenticated
@@ -92,7 +92,7 @@ subprotocol); no token goes into the address. See the
 
 ## User Flow
 
-1. **User opens app** → Shows LoadingScreen ("Checking authentication...")
+1. **User opens app** → Shows LoadingScreen ("Checking your sign-in")
 2. **No auth found** → Shows NostrLoginScreen
 3. **User clicks "Login with Nostr"** → Extension prompts for signature
 4. **Auth successful** → User info synced, app initializes normally

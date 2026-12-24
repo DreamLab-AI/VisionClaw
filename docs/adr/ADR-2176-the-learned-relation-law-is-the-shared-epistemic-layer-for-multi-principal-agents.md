@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
+verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -217,11 +217,23 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
 `docs/DATA-authority-erasure.md`: a section on what becomes of withdrawn and deleted pages. No invariant changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 

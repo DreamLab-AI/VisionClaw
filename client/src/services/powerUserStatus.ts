@@ -7,10 +7,14 @@
  * `GET /api/admin/rbac/whoami` reports the flag for the request's own NIP-98
  * signer; the shared API client signs the request.
  */
+import { create } from 'zustand';
 import { unifiedApiClient } from './api/UnifiedApiClient';
 import { createLogger } from '../utils/loggerConfig';
 
 const logger = createLogger('powerUserStatus');
+
+/** The role the server named for a signed-in key; null until it has. */
+export const useOwnRole = create<{ pubkey: string; role: string } | null>(() => null);
 
 interface WhoamiResponse {
   pubkey: string;
@@ -32,6 +36,7 @@ export async function fetchPowerUserStatus(pubkey: string): Promise<boolean | nu
       logger.warn('whoami did not answer for this key; ignoring it');
       return null;
     }
+    if (typeof data.role === 'string') useOwnRole.setState({ pubkey: data.pubkey.toLowerCase(), role: data.role }, true);
     return data.is_power_user;
   } catch {
     // A 401/403 or a network error: keep the flag the caller already has.

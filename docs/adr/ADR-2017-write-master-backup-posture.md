@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
+verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -403,11 +403,23 @@ Each sync now names different pages of the corpus that share one node id. No id,
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 

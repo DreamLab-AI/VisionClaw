@@ -1,7 +1,7 @@
 /** A slider drag or a graph load must not commit MainLayout: it holds the whole page. */
 import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 
 const empty = vi.hoisted(() => () => null);
 vi.mock('../../features/graph/components/GraphCanvasWrapper', () => ({ default: empty }));
@@ -9,12 +9,13 @@ vi.mock('../../features/graph/components/NodeContextMenu', () => ({ NodeContextM
 vi.mock('../../features/control-center/agents/AgentOpsSurface', () => ({ AgentOpsSurface: empty }));
 vi.mock('../../features/control-center/governance/AcspCaseQueue', () => ({ AcspCaseQueue: empty }));
 vi.mock('../../features/control-center/governance/HeadsetSignerPairing', () => ({ HeadsetSignerPairing: empty }));
-vi.mock('../../features/control-center/kpi/KpiPanel', () => ({ KpiPanel: empty }));
+vi.mock('../../features/control-center/kpi/KpiPanel', () => ({ KpiPanel: () => <button>KPIs</button> }));
+vi.mock('../../features/room-presence/RoomStrip', () => ({ RoomStrip: () => <button>Room</button> }));
 /** Rendered once per MainLayout commit, because it takes no props and holds no state. */
 const commits = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../features/control-center', () => ({
   ControlCenter: () => { commits.count++; return null; },
-  StatusSurface: empty,
+  StatusSurface: () => <button>Status</button>,
 }));
 vi.mock('../../features/bots/contexts/BotsDataContext', () => ({ useBotsData: () => ({ botsData: null }) }));
 
@@ -42,4 +43,11 @@ describe('MainLayout render count', () => {
     });
     expect(commits.count).toBe(before);
   });
+});
+
+// The row was drawn reversed, so Tab went right to left through it.
+it('the right-hand chips are in the order they are seen', () => {
+  render(<MainLayout />);
+  const corner = within(screen.getByTestId('corner-right'));
+  expect(corner.getAllByRole('button').map((b) => b.textContent)).toEqual(['Room', 'KPIs', 'Status']);
 });

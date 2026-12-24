@@ -11,10 +11,11 @@ import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import { computeNodeScale } from '../utils/nodeScaling';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
 
-import { getDomainColor } from '../utils/domainColors';
+import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { nameplatesStand, reserveFocusLabel, reserveLabel, reserveLabelsBegin, reserveLabelsEnd, type FocusLabelBox } from '../../bots/nameplateTier';
 import { occluderRects } from '../utils/sceneOccluders';
 import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
@@ -177,10 +178,11 @@ export interface InstancedLabelsProps {
 const MAX_GLYPHS = 32768;
 const _tempVec3 = new THREE.Vector3();
 const _tempColor = new THREE.Color();
+const _focusAt = new THREE.Vector3();
 
 
 // Build label lines for a node (pure function, extracted from GraphManager NodeLabels useMemo)
-function buildLabelLines(
+export function buildLabelLines(
   node: GraphNode,
   mode: GraphVisualMode,
   labelText: string,
@@ -214,7 +216,7 @@ function buildLabelLines(
     const recencyColor = getRecencyColor(recencyField);
 
     const line2Parts: string[] = [];
-    if (sourceDomain) line2Parts.push(`\u25CF ${sourceDomain}`);
+    if (sourceDomain) line2Parts.push(`\u25CF ${domainWords(sourceDomain)}`);
     if (qualityStars) line2Parts.push(qualityStars);
     const line2 = line2Parts.join('  ');
     const line3 = `\u27E8${connectionCount} link${connectionCount !== 1 ? 's' : ''}\u27E9`;
@@ -224,20 +226,24 @@ function buildLabelLines(
     if (showMetadata) lines.push({ text: line3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && recencyText) lines.push({ text: recencyText, color: recencyColor, fontSize: metaFontSize * 0.85 });
   } else if (mode === 'ontology') {
-    const depth = node.metadata?.hierarchyDepth ?? node.metadata?.depth ?? 0;
-    const instanceCount = node.metadata?.instanceCount ?? 0;
+    const depth = node.metadata?.hierarchyDepth ?? node.metadata?.depth;
+    const instanceCount = node.metadata?.instanceCount;
     const category = getOntologyCategory(node);
     const categoryDisplay = ONTOLOGY_CATEGORY_DISPLAY[category];
-    const depthColor = getOntologyDepthHex(depth);
+    const depthColor = getOntologyDepthHex(depth ?? 0);
     const violations = node.metadata?.violations ?? 0;
-    const depthLine = `\u21B3 Depth ${depth} \u00B7 ${instanceCount} instance${instanceCount !== 1 ? 's' : ''}`;
+    // Only what the server sent: a class without these fields is not a root with no instances.
+    const depthLine = [
+      depth !== undefined && `\u21B3 Depth ${depth}`,
+      instanceCount !== undefined && `${instanceCount} instance${Number(instanceCount) !== 1 ? 's' : ''}`,
+    ].filter(Boolean).join(' \u00B7 ');
     const constraintLine = violations > 0
       ? `\u26A0 ${violations} violation${violations !== 1 ? 's' : ''}`
       : (node.metadata?.constraintValid !== undefined ? '\u2713 Valid' : '');
     const constraintColor = violations > 0 ? '#F39C12' : '#2ECC71';
 
     lines.push({ text: labelText, color: textColor, fontSize });
-    if (showMetadata) lines.push({ text: depthLine, color: depthColor, fontSize: metaFontSize });
+    if (showMetadata && depthLine) lines.push({ text: depthLine, color: depthColor, fontSize: metaFontSize });
     if (showMetadata) lines.push({ text: categoryDisplay, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && constraintLine) lines.push({ text: constraintLine, color: constraintColor, fontSize: metaFontSize * 0.85 });
   } else if (mode === 'agent') {
@@ -421,6 +427,10 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     return () => { onRenderFault(mesh, null); onPipelineError(material, null); };
   }, [material]);
 
+  /** The selected node's block, in world units: where no agent's name may stand. */
+  const focusBlockRef = useRef<{ at: THREE.Vector3; physicsIndex: number; offsetY: number; half: number; up: number; down: number } | null>(null);
+  const focusRectRef = useRef<FocusLabelBox>({ left: 0, right: 0, top: 0, bottom: 0 });
+
   // Priority 0 (default): runs after GraphManager (-2) and GemNodes (-1),
   // ensuring nodePositionsRef.current is populated for this frame.
   useFrame(() => {
@@ -507,6 +517,22 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       }
     }
 
+    // The text follows its node and the camera between layouts, so the space it takes does too.
+    const reserveFocusBlock = (): void => {
+      const b = focusBlockRef.current;
+      if (!b) { reserveFocusLabel(null); return; }
+      const i = b.physicsIndex * 3;
+      if (rawPositions && i >= 0 && i + 2 < rawPositions.length) b.at.set(rawPositions[i], rawPositions[i + 1] + b.offsetY, rawPositions[i + 2]);
+      const unit = 1 / worldPerPx(camera, b.at.distanceTo(camera.position), size.height);
+      _tempVec3.copy(b.at).project(camera);
+      if (_tempVec3.z >= 1) { reserveFocusLabel(null); return; }
+      const x = (_tempVec3.x + 1) * 0.5 * size.width, y = (1 - _tempVec3.y) * 0.5 * size.height;
+      const r = focusRectRef.current;
+      r.left = x - b.half * unit; r.right = x + b.half * unit; r.top = y - b.up * unit; r.bottom = y + b.down * unit;
+      reserveFocusLabel(r);
+    };
+    reserveFocusBlock();
+
     // ADR-2186 D5: the layout runs with the label selection (LABEL_REFRESH_MS,
     // ≈4 Hz, and on camera stop); between refreshes only positions are patched.
     if (!labelDue) return;
@@ -523,6 +549,8 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     if (allNodes.length === 0 || (!nodesOn && names.length === 0)) {
       geometry.instanceCount = 0;
       nodeGlyphMapRef.current = [];
+      focusBlockRef.current = null;
+      reserveFocusLabel(null);
       return;
     }
 
@@ -620,7 +648,14 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     };
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
       occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
+    // Agents' names stand clear of these. Read here, at the pace of the labels, not in every frame.
+    if (nameplatesStand()) {
+      reserveLabelsBegin();
+      runner.eachPlaced(reserveLabel);
+      reserveLabelsEnd();
+    }
     const mask = highlightMask.getMask();
+    focusBlockRef.current = null;
 
     for (let k = 0; k < sel.count; k++) {
       const nodeIdx = sel.nodes[k];
@@ -663,6 +698,15 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       if (glyphCount === 0) continue;
       glyphIdx += glyphCount;
       visibleNodeCount++;
+
+      if (bits & HIGHLIGHT_SELECTED) {
+        focusBlockRef.current = {
+          at: _focusAt.set(px, py + labelOffsetY, pz), physicsIndex: originalIndex, offsetY: labelOffsetY,
+          half: Math.max(...lines.map((l) => Math.min(maxEm * fontSize, measureEm(l.text, atlas) * l.fontSize))) / 2,
+          up: atlas.lineHeight * fontSize,
+          down: lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, 0),
+        };
+      }
 
       // Record this node's glyph range for fast per-frame position patching
       newNodeMap.push({
@@ -712,6 +756,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     });
 
     nodeGlyphMapRef.current = newNodeMap;
+    reserveFocusBlock();
 
     // Diagnostic log (rate-limited to 1 Hz to track declutter effectiveness)
     const _now = performance.now();

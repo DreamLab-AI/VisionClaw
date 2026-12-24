@@ -36,7 +36,16 @@ vi.mock('../../../../rendering/renderFaults', async (orig) => ({
   ...(await orig<typeof import('../../../../rendering/renderFaults')>()), onRenderFault: () => {}, onPipelineError: () => {},
 }));
 
-import { InstancedLabels, titleColor } from '../InstancedLabels';
+const reserved = vi.hoisted(() => ({ box: null as null | { left: number; right: number; top: number; bottom: number }, agents: false, labels: [] as number[][], layouts: 0 }));
+vi.mock('../../../bots/nameplateTier', () => ({
+  reserveFocusLabel: (b: typeof reserved.box) => { reserved.box = b; },
+  nameplatesStand: () => reserved.agents,
+  reserveLabelsBegin: () => { reserved.labels = []; },
+  reserveLabel: (...b: number[]) => { reserved.labels.push(b); },
+  reserveLabelsEnd: () => { reserved.layouts++; },
+}));
+
+import { InstancedLabels, buildLabelLines, titleColor } from '../InstancedLabels';
 import { groupNames } from '../../overview/groupNames';
 import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
@@ -107,6 +116,49 @@ describe('InstancedLabels', () => {
     expect(Math.min(...bottoms)).toBeGreaterThan(nodeY);
   });
 
+  it('reserves the space of the selected node\'s block, also while the camera moves', async () => {
+    await mount();
+    expect(reserved.box).toBeNull();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const still = { ...reserved.box! };
+    expect((still.left + still.right) / 2).toBeCloseTo(800);
+    expect(still.bottom).toBeLessThan(450); // the node stands at 800, 450
+    expect(still.bottom - still.top).toBeGreaterThan(20);
+    camera.position.set(30, 0, 100); camera.updateMatrixWorld();
+    tick(16); // no new layout yet
+    expect((reserved.box!.left + reserved.box!.right) / 2).toBeLessThan(700);
+    expect(reserved.box!.bottom - reserved.box!.top).toBeCloseTo((still.bottom - still.top) * 200 / Math.hypot(30, 100), -1);
+    highlightMask.clearAll();
+    tick(); tick();
+    expect(reserved.box).toBeNull();
+  });
+
+  it('tells the agents\' names where its labels stand, once a layout and only while there are any', async () => {
+    reserved.layouts = 0; reserved.labels = [];
+    await mount();
+    expect(reserved.layouts).toBe(0);
+    reserved.agents = true;
+    tick();
+    expect(reserved.layouts).toBe(1);
+    expect(reserved.labels.length).toBeGreaterThan(0);
+    for (const [x0, y0, x1, y1] of reserved.labels) { expect(x1).toBeGreaterThan(x0); expect(y1).toBeGreaterThan(y0); }
+    tick(16); // no new layout yet
+    expect(reserved.layouts).toBe(1);
+    reserved.agents = false;
+  });
+
+  it('keeps one object for the space it reserves', async () => {
+    await mount();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const first = reserved.box;
+    tick(16);
+    expect(first).not.toBeNull();
+    expect(reserved.box).toBe(first);
+    highlightMask.clearAll();
+  });
+
   it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {
     await mount();
     const g = live.geometry as THREE.InstancedBufferGeometry;
@@ -144,5 +196,17 @@ describe('InstancedLabels', () => {
     expect(titleColor(undefined)).toBe('#F2F5F8');
     expect(titleColor('#676565')).toBe('#F2F5F8');
     expect(titleColor('#ff0000')).toBe('#ff0000');
+  });
+});
+
+describe('the lines under an ontology name', () => {
+  const lines = (metadata: object) => buildLabelLines(
+    { id: '1', label: 'Robot', position: { x: 0, y: 0, z: 0 }, metadata } as unknown as GraphNode,
+    'ontology', 'Robot', '#fff', 1, 0.5, true, new Map(), new Map(), null,
+  ).map((l) => l.text);
+  it('gives depth and instances only when the server sent them', () => {
+    expect(lines({}).join(' ')).not.toMatch(/Depth|instance/);
+    expect(lines({ depth: 2 })).toContain('↳ Depth 2');
+    expect(lines({ depth: 0, instanceCount: 1 })).toContain('↳ Depth 0 · 1 instance');
   });
 });
