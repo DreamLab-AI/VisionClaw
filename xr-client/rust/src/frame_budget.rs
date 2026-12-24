@@ -305,6 +305,8 @@ pub struct FrameCaps {
     /// Triangles all layers spend at these caps (worst case for the graph's
     /// near tiers: every cap filled).
     pub tris_total: usize,
+    /// Triangles of the minimums alone, which set `over_budget` above [`TRI_LIMIT`].
+    pub tris_minimum: usize,
     /// Draw calls all layers spend (extras included).
     pub draw_calls: usize,
     /// Extras tier granted (0 when none was asked for or nothing fitted).
@@ -514,6 +516,7 @@ pub fn allocate_with_splats(
         route_ring_cap,
         burst_slots,
         tris_total,
+        tris_minimum: minimums,
         draw_calls,
         extras_tier,
         extras_tris,
@@ -740,6 +743,7 @@ fn caps_dictionary(c: &FrameCaps) -> Dictionary {
     d.set("route_ring_cap", c.route_ring_cap as i64);
     d.set("burst_slots", c.burst_slots as i64);
     d.set("tris_total", c.tris_total as i64);
+    d.set("tris_minimum", c.tris_minimum as i64);
     d.set("draw_calls", c.draw_calls as i64);
     d.set("extras_tier", c.extras_tier as i64);
     d.set("extras_tris", c.extras_tris as i64);
@@ -779,7 +783,7 @@ impl FrameBudget {
     /// Caps for one frame. `other_tris` = triangles outside the budgeted layers
     /// (HUD, avatars, controllers); `route_rows` 0 = no route shown;
     /// `cloud_rows` 0 = cloud hidden. Returns gem_nodes, cylinder_edges, max_hulls,
-    /// cloud_sprites, route_tris, route_ring_cap, tris_total, draw_calls,
+    /// cloud_sprites, route_tris, route_ring_cap, tris_total, tris_minimum, draw_calls,
     /// over_budget.
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -1102,11 +1106,11 @@ mod tests {
         }
     }
 
-    /// Production graph as xr-graph measures it: 13 164 nodes, 20 000 edges,
-    /// 32 hulls (2 938 triangles), 6 draw calls.
+    /// A graph that fills the budget: twice the 13 164 nodes of the production graph, whose
+    /// 20 000 edges, 32 hulls (2 938 triangles) and 6 draw calls are as xr-graph measured them.
     fn production() -> GraphDemand {
         GraphDemand {
-            nodes: 13_164,
+            nodes: 2 * 13_164,
             edges: 20_000,
             hulls: 32,
             hull_tris: 2_938,
@@ -1284,7 +1288,7 @@ mod tests {
     fn a_thinner_route_is_used_before_it_overruns() {
         // a 13-row route wants 10 samples per hop; with little room it drops detail
         let g = GraphDemand {
-            nodes: 21_625,
+            nodes: 43_250,
             edges: 21_625,
             hulls: 0,
             hull_tris: 0,
@@ -1328,7 +1332,7 @@ mod tests {
     #[test]
     fn impossible_graph_reports_over_budget_with_minimums() {
         let g = GraphDemand {
-            nodes: 60_000,
+            nodes: 120_000,
             edges: 0,
             hulls: 32,
             hull_tris: 2_938,
@@ -1337,7 +1341,7 @@ mod tests {
             other_tris: 0,
         };
         let c = allocate(&g, &full_memory());
-        assert!(c.over_budget);
+        assert!(c.over_budget && c.tris_minimum > TRI_LIMIT);
         assert_eq!(
             c.graph,
             GraphCaps {
@@ -1453,7 +1457,7 @@ mod tests {
         );
         // a starved frame trims slots, not the cloud
         let g = GraphDemand {
-            nodes: 20_000,
+            nodes: 40_000,
             edges: 20_000,
             ..production()
         };
@@ -1744,7 +1748,7 @@ mod tests {
         assert!(granted_somewhere, "the sweep must reach a granted tier 4");
     }
 
-    /// The benchmark's production inputs (`m_461_prod_*` JSON, 13 164 nodes): the
+    /// The benchmark's production inputs (`m_461_prod_*` JSON) at twice its nodes: the
     /// measured `other_tris` 2 182 and 24 other draw calls, three volume frames'
     /// calls (`XR_BENCH_CANDY_FRAMES=3`; the benchmark defaults to two), 6 000 cloud rows,
     /// a 13-row route with 5 sidecar marks.
@@ -1767,14 +1771,14 @@ mod tests {
 
     #[test]
     fn production_shape_grants_tier_four_for_at_most_two_gems() {
-        // 13 164 nodes, three volume frames, the benchmark JSON caps (gems 35,
-        // cylinders 7): before the allowance only the sky fitted.
+        // Three volume frames and a near field that is not full: before the allowance only the
+        // sky fitted.
         let (g, m) = benchmark_production();
         let plain = allocate(&g, &m);
         assert_eq!(
             (plain.graph.gem_nodes, plain.graph.cylinder_edges),
-            (35, 7),
-            "the JSON caps"
+            (35, 6),
+            "the caps without extras"
         );
         for tier in 0..=EXTRAS_MAX_TIER {
             let c = allocate_with_extras(&g, &m, &ExtrasDemand { tier, frames: 3 });
@@ -1835,7 +1839,7 @@ mod tests {
         // pressure: the memory layers cannot reach their caps, so the graph's
         // near pool is empty and the extras only have last claim
         let g = GraphDemand {
-            nodes: 24_000,
+            nodes: 48_000,
             edges: 40_000,
             ..production()
         };
@@ -1859,7 +1863,7 @@ mod tests {
         // a hull that does not fit in full is pressure too
         let g = GraphDemand {
             hull_tris: 40_000,
-            nodes: 44_000,
+            nodes: 88_000,
             edges: 0,
             ..production()
         };
@@ -1872,7 +1876,7 @@ mod tests {
         assert_eq!(c.extras_allowance, 0, "short hulls: no allowance");
         // a minimum overrun likewise (see also extras_drop_first_...)
         let g = GraphDemand {
-            nodes: 60_000,
+            nodes: 120_000,
             edges: 0,
             ..production()
         };
@@ -2032,7 +2036,7 @@ mod tests {
     #[test]
     fn extras_drop_first_when_the_minimums_alone_overrun() {
         let g = GraphDemand {
-            nodes: 60_000,
+            nodes: 120_000,
             edges: 0,
             hulls: 32,
             hull_tris: 2_938,

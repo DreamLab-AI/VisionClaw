@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.39
+version: 0.1.40
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."
   - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
   - "0.1.38 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: kept from run to run, with gaps. No frame changes."
   - "0.1.37 (2026-12-24): the `0x43` room frame has one encoder and decoder, `room_frame.rs`; the web decoders are held to frames the wire crate wrote; the open item on web wire parity is closed. No byte on the wire changes."
@@ -173,7 +174,13 @@ fixture `crates/visionclaw-protocol/src/wire_fixtures.rs:52`). Header
 `source_agent_id u32 @0`, `target_node_id u32 @4`, `action_type u8 @8`
 (`AgentActionType` Query/Update/Create/Delete/Link/Transform, `:1534-1541`), `timestamp u32 @9` (ms),
 `duration_ms u16 @13`, then variable `payload`. Multiple actions coalesce into one frame
-(`src/actors/agent_beam_actor.rs`). Identity-blind by design — carries agent-id-space numeric ids
+(`src/actors/agent_beam_actor.rs`). A payload that is a JSON object with a `state` of `working`, `done` or
+`retired` makes the event a state frame: it says that the agent is there and how, and is no action (no beam, no heat; ADR-2142). Its other
+keys are optional: `name`, `intent` (roster agents and the demo only), `quiet_s` (whole seconds since the
+agent's last action, from 60 on; 0 would mean just now) and `blocked` (`true`: it cannot go on without its user, and
+stays so until its next action; never together with `quiet_s`). Both are keys beside `state: "working"` and not states of their
+own, because a client that does not know a state takes the frame for an action and draws a beam for
+each keep-alive; one that does not know a key ignores it (ADR-2266, decisions 7 and 8). Identity-blind by design — carries agent-id-space numeric ids
 only.
 
 ### `0x43` — Avatar pose

@@ -600,3 +600,148 @@ func test_demo_agents_are_named_for_their_roles_like_the_server_labels_them() ->
 	assert_eq(SceneScript.demo_role_name(0xD003), "Coder", "class and agent flag bits are masked off")
 	assert_eq(SceneScript.demo_role_name(0x8000D006), "Optimizer")
 	assert_eq(SceneScript.demo_role_name(0x80000010), "", "a real agent has no synthetic name")
+
+
+# --- hulls in the live scene --------------------------------------------------------------------
+
+# The real scene with `clusters` of twelve nodes, and hulls switched on well after its start.
+func _scene_with_clusters(clusters: int = 2) -> Node3D:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	for conn: Node in scene._conns.values():
+		conn.close()
+	scene._presence_client.close()
+	var nodes: Array = []
+	var frame := StreamPeerBuffer.new()
+	frame.put_u8(3)
+	for i: int in clusters * 12:
+		nodes.append({"id": i + 1, "label": "N%d" % i, "node_type": "page", "metadata": {"type": "page"}})
+		frame.put_u32((i + 1) | 0x40000000)
+		for v: float in [float(i % 3) * 40.0, float(i / 3 % 2) * 40.0, float(i % 5) * 30.0 + 300.0 * float(i / 12), 0.0, 0.0, 0.0, 0.0]:
+			frame.put_float(v)
+		frame.put_32(-1)
+		frame.put_u32(i / 12 + 1)
+		frame.put_float(0.0)
+		frame.put_u32(i / 12 + 1)
+		frame.put_float(0.0)
+	scene._vc_conn.client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": nodes, "edges": []}))
+	scene._vc_conn.client.ingest(frame.data_array)
+	_run_scene(scene)
+	assert_eq(scene._parity.hull_count, 0, "off")
+	scene._parity.handle_control("hulls_cycle")
+	return scene
+
+
+# Three seconds and more. `others` is what the renderer counts beside the graph, in triangles.
+func _run_scene(scene: Node3D, others: int = 0, steps: int = 14) -> void:
+	for i: int in steps:
+		scene._vc_conn._connected = true
+		scene._budget._bucket_max = others
+		scene._physics_process(0.25)
+		scene._parity._process(0.25)
+
+
+# Lets the crowd grow until there is room for one hull, and returns what `others` then is.
+func _leave_room_for_one(scene: Node3D) -> int:
+	var others: int = 80_000
+	while scene._parity._offered > 1 and others < 95_000:
+		others += 100
+		_run_scene(scene, others, 1)
+	assert_eq(scene._parity._offered, 1)
+	return others
+
+
+# Long enough for the peak to be forgotten and the pause to pass, in steps of _run_scene.
+const LONG := 48
+
+
+func test_hulls_turned_on_well_after_the_start_are_drawn() -> void:
+	var scene: Node3D = await _scene_with_clusters()
+	_run_scene(scene, 0, 4)
+	assert_eq(scene._parity.hull_count, 2)
+	assert_true(scene._parity._hull_inst.visible)
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_hulls_without_room_say_so_once_and_come_back_by_themselves() -> void:
+	const FULL := 95_000
+	var scene: Node3D = await _scene_with_clusters()
+	var parity: Node = scene._parity
+	scene.hud.visible = false
+	_run_scene(scene, FULL)
+	assert_eq([parity.max_hulls, parity.hull_count], [0, 0], "a frame full of people")
+	assert_ne(scene.hud._notice_text, parity.NO_ROOM, "nobody would see it on a closed panel")
+	scene.hud.visible = true
+	_run_scene(scene, FULL, 1)
+	assert_eq(scene.hud._notice_text, parity.NO_ROOM)
+	assert_true(scene.hud._notice_active())
+	scene.hud._notice_text = ""
+	_run_scene(scene, FULL, 40)
+	assert_eq(scene.hud._notice_text, "", "once is enough")
+	_run_scene(scene, 0, LONG)
+	assert_eq(parity.hull_count, 2, "they left, and nobody touched the switch")
+	assert_true(parity._hull_inst.visible)
+	_run_scene(scene, FULL)
+	assert_eq([parity.hull_count, scene.hud._notice_text], [0, ""], "nor again when they return")
+	for i: int in 3:
+		parity.handle_control("hulls_cycle")
+	_run_scene(scene, FULL)
+	assert_eq(scene.hud._notice_text, parity.NO_ROOM, "but again for somebody who switches them on anew")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_hulls_come_back_after_most_of_them_were_cut() -> void:
+	var scene: Node3D = await _scene_with_clusters(32)
+	var parity: Node = scene._parity
+	scene.hud.visible = true
+	_run_scene(scene)
+	assert_eq(parity.hull_count, 32)
+	var crowd: int = _leave_room_for_one(scene)
+	_run_scene(scene, crowd, 20)
+	assert_eq(parity.hull_count, 1, "room for one")
+	assert_eq(scene.hud._notice_text, parity.SOME_ROOM % [1, 32])
+	_run_scene(scene, crowd, 80)
+	assert_eq(parity.hull_count, 1)
+	_run_scene(scene, 0, 12)
+	assert_eq(parity.hull_count, 1, "not the moment the crowd turns away")
+	_run_scene(scene, 0, LONG)
+	assert_eq(parity.hull_count, 32, "all of them")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_switch_cycled_while_most_are_cut_asks_anew() -> void:
+	var scene: Node3D = await _scene_with_clusters(32)
+	var parity: Node = scene._parity
+	_run_scene(scene)
+	var crowd: int = _leave_room_for_one(scene)
+	_run_scene(scene, crowd, 20)
+	assert_eq(parity.hull_count, 1)
+	var most: int = 0
+	for i: int in 3:
+		parity.handle_control("hulls_cycle")
+		for k: int in 6:
+			_run_scene(scene, crowd, 1)
+			most = maxi(most, parity.hull_count)
+	assert_eq([parity.hull_source, parity.hull_count, most], [1, 1, 1], "still no room, and no flash of all of them")
+	parity.handle_control("hulls_cycle")
+	_run_scene(scene, 0, 10)             # the crowd has gone, and its peak is forgotten
+	parity.handle_control("hulls_cycle")
+	parity.handle_control("hulls_cycle")
+	_run_scene(scene, 0, 4)
+	assert_eq(parity.hull_count, 32, "at once for somebody who switches them on")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_hulls_with_room_say_nothing() -> void:
+	var scene: Node3D = await _scene_with_clusters()
+	scene.hud.visible = true
+	_run_scene(scene)
+	assert_eq(scene.hud._notice_text, "")
+	scene.queue_free()
+	await get_tree().process_frame

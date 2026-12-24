@@ -529,14 +529,26 @@ func focus_ring_scale(node_id: int) -> float:
 
 # Metres along the ray to the nearest agent it passes within `radius` of, or INF.
 func _agent_distance(origin: Vector3, dir: Vector3, radius: float = AGENT_CORE_RADIUS) -> float:
+	var agent_id: String = _agent_on_ray(origin, dir, radius)
+	if agent_id.is_empty():
+		return INF
+	return ((_agents[agent_id] as Node3D).global_position - origin).dot(dir.normalized())
+
+
+# The nearest agent the ray passes within `radius` of, or "". A body drawn smaller is as much
+# smaller to hit.
+func _agent_on_ray(origin: Vector3, dir: Vector3, radius: float) -> String:
 	var d: Vector3 = dir.normalized()
 	var best: float = INF
+	var found: String = ""
 	for agent_id: String in _agents:
-		var to: Vector3 = (_agents[agent_id] as Node3D).global_position - origin
+		var agent: Node3D = _agents[agent_id]
+		var to: Vector3 = agent.global_position - origin
 		var along: float = to.dot(d)
-		if along > 0.0 and along < best and (to - d * along).length() <= radius:
+		if along > 0.0 and along < best and (to - d * along).length() <= radius * agent.body_scale():
 			best = along
-	return best
+			found = agent_id
+	return found
 
 
 ## Resolves and applies one trigger press along a world ray (UX features 1-3),
@@ -1057,6 +1069,8 @@ const LABEL_DETAIL_OFFSET_M: float = 0.028
 const LABEL_VISIBLE_MIN_A: float = 0.05
 var _label_pool: Array = []                   # Array[Node3D] anchors, each Title+Detail
 var _text_batch: MultiMeshInstance3D = null   # draws the labels, badges and names in one call
+var _crowd: CrowdView = null                  # draws the people's and agents' bodies, one call a part
+var _pinned_anchors: Array[Node3D] = []       # labels of the held, selected and hovered nodes
 var _label_accum: float = 0.0
 
 var _presence_ws_url: String = ""
@@ -1293,6 +1307,8 @@ const NodeLod := preload("res://scripts/node_lod.gd")
 const OverviewLod := preload("res://scripts/overview_lod.gd")
 const LabelBudget := preload("res://scripts/label_budget.gd")
 const TextBatch := preload("res://scripts/text_batch.gd")
+const CrowdView := preload("res://scripts/crowd_view.gd")
+const BadgeRoom := preload("res://scripts/badge_room.gd")
 const HighlightWriter := preload("res://scripts/highlight_writer.gd")
 var _hl_writer: RefCounted = HighlightWriter.new()
 # Dropped-edge readout last pushed to the HUD (drawn, total), so it updates on change only.
@@ -2113,6 +2129,8 @@ func _init_label_pool() -> void:
 		_label_pool.append(anchor)
 	_text_batch = TextBatch.new()
 	add_child(_text_batch)
+	_crowd = CrowdView.new()
+	add_child(_crowd)
 
 
 # The visible, online volumes whose nodes may be labelled, the focused one first: it has
@@ -2195,14 +2213,17 @@ func _update_proximity_labels() -> void:
 		ranked.append_array(by_volume.pop_front())
 	ranked.append_array(LabelBudget.interleave(by_volume))
 	var shown: PackedInt32Array = LabelBudget.select(pinned, ranked, _label_budget,
-		func(r: int) -> Variant: return _title_rect(rows, r, cam_xf))
+		func(r: int) -> Variant: return _title_rect(rows, r, cam_xf), _name_rects(cam_xf))
 	var near_ids: Dictionary = {}   # connection id -> labelled nodes near the eye
+	_pinned_anchors.clear()
 	for i: int in range(_label_pool.size()):
 		var anchor: Node3D = _label_pool[i]
 		anchor.visible = i < shown.size()
 		if anchor.visible:
 			var r: int = shown[i]
 			_place_label(anchor, rows.vols[r], rows.ids[r], pinned.has(r), cam_xf, near_ids)
+			if pinned.has(r):
+				_pinned_anchors.append(anchor)
 	for cid: StringName in _conns:
 		_set_labelled_nodes(_conns[cid], near_ids.get(cid, PackedInt32Array()))
 
@@ -2227,6 +2248,37 @@ func _title_rect(rows: LabelRows, r: int, cam_xf: Transform3D) -> Variant:
 	var id: int = rows.ids[r]
 	var at: Vector3 = LabelBudget.stand_off(_content_xf(rows.vols[r]) * src.position_of(id), src.drawn_radius_of(id), cam_xf, _label_text_scale)
 	return LabelBudget.rect_of(cam_xf, at, src.conn.client.label_of(id).length(), _label_text_scale)
+
+
+# Where the people's names and the agents' badges print, which a ranked title keeps clear of.
+func _name_rects(cam_xf: Transform3D) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for label: Label3D in _name_labels() + _badge_labels():
+		var letter: float = label.font_size * label.pixel_size
+		var lines: int = label.text.count("\n") + 1
+		var rect: Variant = LabelBudget.rect_at(cam_xf, label.global_position, letter,
+				_text_batch.width_of(label), letter * BadgeRoom.LINE * lines)
+		if rect != null:
+			out.append(rect)
+	return out
+
+
+# The shown names of the people, with their keys under them.
+func _name_labels() -> Array[Label3D]:
+	var out: Array[Label3D] = []
+	for av: Node3D in _avatars.values():
+		for label: Label3D in [av.nameplate, av.did_badge]:
+			if label.is_visible_in_tree():
+				out.append(label)
+	return out
+
+
+func _badge_labels() -> Array[Label3D]:
+	var out: Array[Label3D] = []
+	for agent: Node3D in _agents.values():
+		if agent.badge.is_visible_in_tree():
+			out.append(agent.badge)
+	return out
 
 
 # Fills one pooled anchor for node `node_id` of volume `vid` and stands it clear of the
@@ -3666,7 +3718,7 @@ func _meant_for_a_panel(controller: XRController3D) -> bool:
 
 # Whether a press along this ray could select an agent (the arbiter's wider reach).
 func _agent_in_ray(controller: XRController3D) -> bool:
-	return _agent_distance(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS) != INF
+	return not _agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS).is_empty()
 
 
 # Puts the user's feet at a floor point, in the dark. Refused during a room transition.
@@ -4356,7 +4408,9 @@ func _tick_frame_budget(delta: float) -> void:
 	if _splat != null and _splat.visible_state and _splat.has_method("overhead_draw_calls"):
 		calls += int(_splat.overhead_draw_calls())
 	var layers := sum.duplicate()
-	layers["hulls"] = _parity.hull_count if _parity != null else 0
+	var hulls: Vector2i = _parity.hull_demand() if _parity != null else Vector2i.ZERO
+	layers["hulls"] = hulls.x
+	layers["hull_tris_wanted"] = hulls.y
 	layers["hull_tris"] = _parity.hull_triangles if _parity != null else 0
 	if agent_multi != null and agent_multi.multimesh != null and agent_multi.visible and agent_multi.multimesh.instance_count > 0:
 		calls += 1
@@ -4368,8 +4422,12 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += 1
 	if _hands != null:
 		calls += _hands.draw_calls()
+	if _hud_cue != null and _hud_cue.visible:
+		calls += 2
 	if _text_batch != null:
 		calls += _text_batch.draw_calls()
+	if _crowd != null:
+		calls += _crowd.draw_calls()
 	if _hl_count > 0:
 		calls += 1
 	if _room_marks != null and not _room_marks.marks.is_empty():
@@ -4378,7 +4436,7 @@ func _tick_frame_budget(delta: float) -> void:
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
 	if _budget.tick(delta, _binary_client, layers, _memory_cloud, measured, bursts_on, volumes) and _parity != null:
-		_parity.max_hulls = int(_budget.caps["max_hulls"])
+		_parity.offer_hulls(int(_budget.caps["max_hulls"]))
 
 
 # Work-beam MultiMesh (ADR-140, Pillar 2 / P3): Rust packs one cylinder per active
@@ -4999,6 +5057,8 @@ func _update_swarm_roster() -> void:
 		})
 		# Name is in the signature so a late-arriving label refreshes its row.
 		sig.append("%d:%s:%d:%s:%s" % [id, name_s, status, target_label, task])
+	var waits := func(row: Dictionary) -> bool: return row["status"] == AgentChoreography.ST_BLOCKED
+	rows = rows.filter(waits) + rows.filter(func(row: Dictionary) -> bool: return not waits.call(row))
 	var joined := "|".join(sig)
 	if joined == _swarm_sig:
 		return
@@ -5242,12 +5302,17 @@ func _update_agents(delta: float) -> void:
 				var phase: int = p["phase"]
 				if agent.has_method("set_display_state"):
 					var engaged: bool = bool(p["working"]) or (phase == AgentChoreography.PH_TRAVEL and bool(p["has_target"]))
-					agent.set_display_state(5 if bool(p["no_word"]) else (1 if engaged else (4 if bool(p["done"]) else 0)))
+					var state: int = 1 if engaged else (4 if bool(p["done"]) else 0)
+					if bool(p["no_word"]):
+						state = 5
+					elif bool(p["blocked"]):
+						state = 2            # it waits for its user
+					agent.set_display_state(state)
 				# Caption only while a task is being announced (travel/arrive),
-				# while this agent is the one you selected, or to say it is silent.
+				# while this agent is the one you selected, or to say it is silent or blocked.
 				if agent.has_method("set_caption_visible"):
 					var announcing: bool = phase == AgentChoreography.PH_TRAVEL or phase == AgentChoreography.PH_ARRIVE
-					agent.set_caption_visible(announcing or bool(p["no_word"]) or agent_id == _selected_agent_id)
+					agent.set_caption_visible(announcing or bool(p["no_word"]) or bool(p["blocked"]) or agent_id == _selected_agent_id)
 				if _effects != null:
 					if bool(p["working"]) and bool(p["has_target"]):
 						_effects.set_ring(agent_id, p["target_world"])
@@ -5259,12 +5324,15 @@ func _update_agents(delta: float) -> void:
 		var dist: float = to_agent.length()
 		# Mutual-gaze test: is the user's head-gaze pointed at this agent?
 		var gazing: bool = dist > 0.001 and cam_fwd.dot(to_agent / dist) > MUTUAL_GAZE_DOT
+		agent.set_viewer_distance(dist)
 		if agent.has_method("tick_attention"):
 			agent.tick_attention(gazing, cam_pos - agent.global_position, false, 0, Vector3.ZERO, dt_us)
 		# LOD feature mask (badge drops first, then cone, core billboards).
 		if recompute_lod and agent.has_method("set_feature_mask"):
 			var level: int = _lod_policy.classify_distance(dist)
 			agent.set_feature_mask(_lod_policy.agent_feature_mask(level))
+
+	_give_badges_room(camera.global_transform, delta)
 
 	for ev: Dictionary in _choreo.take_events():
 		var kind: String = String(ev["type"])
@@ -5284,6 +5352,83 @@ func _update_agents(delta: float) -> void:
 	# Beam origins follow the bodies (visual-only; physics untouched).
 	if _anchor_ids.size() > 0 and _binary_client != null and _binary_client.has_method("set_agent_anchors"):
 		_binary_client.set_agent_anchors(_anchor_ids, _anchor_pos)
+
+
+## How often places are found for the badges; they move there every frame.
+const BADGE_ROOM_SEC := 1.0 / 8.0
+## An agent within the first angle of the line of sight for LOOK_SEC is the one looked at, until
+## the line leaves it by the second.
+const LOOK_AT_RAD := 0.07
+const LOOK_AWAY_RAD := 0.12
+const LOOK_SEC := 0.25
+var _badge_room: BadgeRoom = BadgeRoom.new()
+var _badge_clock: float = INF
+var _looked_at: String = ""
+var _look_next: String = ""
+var _look_held: float = 0.0
+
+
+# Lets each agent's badge show what there is room for (ADR-2268).
+func _give_badges_room(eye: Transform3D, delta: float) -> void:
+	_follow_look(eye, delta)
+	_badge_clock += delta
+	if _badge_clock >= BADGE_ROOM_SEC:
+		_find_badge_places(eye.origin, minf(_badge_clock, 1.0))
+		_badge_clock = 0.0
+	_badge_room.glide(delta)
+	for agent_id: String in _agents:
+		var place: BadgeRoom.Place = _badge_room.place_of(agent_id)
+		if place != null:
+			_agents[agent_id].place_badge(place.mode(), place.lift, place.more, place.front)
+
+
+func _find_badge_places(eye: Vector3, waited: float) -> void:
+	# One that waits for its user comes before any that is merely near.
+	var first := {_selected_agent_id: 1}
+	for agent_id: String in _agents:
+		if _agents[agent_id].activity() == 2:
+			first[agent_id] = 2
+	first[_looked_at] = 3
+	for controller: XRController3D in [left_controller, right_controller]:
+		if controller != null and controller.get_is_active():
+			first[_agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS)] = 4
+	var asks: Array[BadgeRoom.Ask] = []
+	for agent_id: String in _agents:
+		var ask: BadgeRoom.Ask = _agents[agent_id].badge_ask()
+		if ask != null:
+			ask.id = agent_id
+			ask.first = first.get(agent_id, 0)
+			asks.append(ask)
+	var taken: Array[Vector4] = []
+	var fixed: Array[Label3D] = _name_labels()
+	for anchor: Node3D in _pinned_anchors:
+		for label: Label3D in anchor.get_children():
+			if label.is_visible_in_tree():
+				fixed.append(label)
+	for label: Label3D in fixed:
+		var wide: float = _text_batch.width_of(label)
+		var letter: float = label.font_size * label.pixel_size
+		var drawn: float = TextBatch.near_scale(letter, wide, eye.distance_to(label.global_position))
+		taken.append(BadgeRoom.box_of(eye, label.global_position, wide * drawn,
+				letter * BadgeRoom.LINE * (label.text.count("\n") + 1) * drawn))
+	_badge_room.settle(asks, eye, taken, waited)
+
+
+func _follow_look(eye: Transform3D, delta: float) -> void:
+	var ahead: Vector3 = -eye.basis.z
+	if not _agents.has(_looked_at) or ahead.angle_to(_agents[_looked_at].global_position - eye.origin) > LOOK_AWAY_RAD:
+		_looked_at = ""
+	var nearest: String = ""
+	var least: float = LOOK_AT_RAD
+	for agent_id: String in _agents:
+		var off: float = ahead.angle_to(_agents[agent_id].global_position - eye.origin)
+		if off < least:
+			least = off
+			nearest = agent_id
+	_look_held = _look_held + delta if nearest == _look_next else 0.0
+	_look_next = nearest
+	if nearest != "" and _look_held >= LOOK_SEC:
+		_looked_at = nearest
 
 
 # Feed the three-resolver arbiter this frame's controller rays, smoothed gaze,
@@ -5333,7 +5478,7 @@ func _update_selection(delta: float) -> void:
 		var agent: Node3D = _agents[agent_id]
 		ids.append(agent.get_meta("handle", 0))
 		positions.append(agent.global_position)
-		radii.append(AGENT_SELECT_RADIUS)
+		radii.append(AGENT_SELECT_RADIUS * agent.body_scale())
 	_selection.set_candidates(ids, positions, radii)
 
 	# Bare hands out of the cameras' sight are still in use: a stare then selects nothing.
