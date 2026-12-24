@@ -4,10 +4,12 @@
 pub mod actor_messages;
 pub mod binary_protocol;
 pub mod desk_seat;
+pub(crate) mod ended_grabs;
 pub mod filter_auth;
 pub mod heartbeat;
 pub mod http_handler;
 pub mod message_routing;
+pub mod own_pins;
 pub mod position_updates;
 pub mod session_relay;
 pub mod transport;
@@ -18,6 +20,7 @@ pub mod ws_upgrade;
 // Re-export public API (preserves all external imports)
 // REMOVED (ADR-2054): PushDirective — zero senders tree-wide, see actor_messages.rs.
 pub use http_handler::socket_flow_handler;
+pub use own_pins::OwnPins;
 pub use types::SocketFlowServer;
 
 // StreamHandler glue -- delegates text/binary to submodules
