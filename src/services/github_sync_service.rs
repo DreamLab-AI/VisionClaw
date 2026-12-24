@@ -2785,21 +2785,11 @@ impl GitHubSyncService {
             );
         }
         if !done.held.is_empty() {
-            let named: Vec<String> = done
-                .held
-                .iter()
-                .take(10)
-                .map(|(name, reason)| format!("{name}: {reason}"))
-                .collect();
+            // The names are those of pages that are no longer public.
+            debug!("Outdated in the markdown mirror: {:?}", done.held);
             warn!(
-                "Markdown mirror: {} outdated page(s) not removed, and not served ({}{})",
-                done.held.len(),
-                named.join("; "),
-                if done.held.len() > named.len() {
-                    "; ..."
-                } else {
-                    ""
-                }
+                "Markdown mirror: {} outdated page(s) not removed, and not served",
+                done.held.len()
             );
         }
     }
