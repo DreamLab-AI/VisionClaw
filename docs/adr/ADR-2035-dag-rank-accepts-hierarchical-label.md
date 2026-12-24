@@ -590,6 +590,12 @@ Main and the fixes from the review of pins that follow their page are in: a pin 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
@@ -601,3 +607,9 @@ Each sync now names different pages of the corpus that share one node id. No id,
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.

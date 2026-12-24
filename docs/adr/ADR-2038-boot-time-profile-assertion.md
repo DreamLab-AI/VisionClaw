@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 49df7500625b89274a21c956b9c1173eff0e737f
+verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -464,3 +464,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.

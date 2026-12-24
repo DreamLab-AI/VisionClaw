@@ -222,3 +222,9 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`docs/DATA-authority-erasure.md`: a section on what becomes of withdrawn and deleted pages. No invariant changes.
+
+**The decision holds.** Checked by reading the diff.

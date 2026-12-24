@@ -16,6 +16,7 @@ pub mod graph_serialization;
 pub mod headset_signer;
 pub mod integration_config;
 pub mod management_api_client;
+pub mod markdown_mirror;
 pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
 pub mod nostr_service;
