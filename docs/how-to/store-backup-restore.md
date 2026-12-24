@@ -176,13 +176,26 @@ data, and putting the logs back did not bring it back. Only the untouched copy f
 The current build does not repair such a store by itself. Never run or go back to a build from #104 to
 #109: they break new stores, at the third start in our tests.
 
-1. Stop the server. **Copy the whole `$DATA_DIR` and the checkpoint folder (`ONTOLOGY_CHECKPOINT_DIR`) to
-   another place**, such as `/srv/recovery/safe`. Keep both copies untouched until the end. A server that
-   starts writes a checkpoint and keeps only two, so two trial starts would remove your good ones.
-2. Make a second copy of `$DATA_DIR` to work on, such as `/srv/recovery/trial`. Do nothing in the original:
-   even the count in step 4 changes the SQLite files of the folder it reads (their pending log is merged).
-   In `trial/oxigraph`, list the `.log` files with a number for a name, such as `000679.log`. (`LOG` and
-   `LOG.old.*` are RocksDB's own messages: leave them.)
+1. Stop the server. **Copy the whole data folder and the checkpoint folder to another place**, and keep both
+   copies untouched until the end. A server that starts writes a checkpoint and keeps only two, so two trial
+   starts would remove your good ones.
+
+   ```bash
+   mkdir -p /srv/recovery/safe
+   cp -a "$DATA_DIR" /srv/recovery/safe/data
+   cp -a "$ONTOLOGY_CHECKPOINT_DIR" /srv/recovery/safe/checkpoints
+   ```
+
+2. Make a second copy, from the first, to work on. Do nothing in the original: even the count in step 4
+   changes the SQLite files of the folder it reads (their pending log is merged).
+
+   ```bash
+   cp -a /srv/recovery/safe/data /srv/recovery/trial
+   ls /srv/recovery/trial/oxigraph/*.log
+   ```
+
+   Look at the `.log` files with a number for a name, such as `000679.log`. (`LOG` and `LOG.old.*` are
+   RocksDB's own messages: leave them.)
 3. In `trial/oxigraph`, move every numbered `.log` except the one with the highest number to another
    folder. Delete nothing.
 4. Count what it holds, without a server:
