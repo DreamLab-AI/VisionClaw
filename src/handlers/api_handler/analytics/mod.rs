@@ -1,7 +1,7 @@
 use actix_web::web;
 use log::debug;
 
-use crate::handlers::graph_access::{current_graph, node_gate_for_graph, whole_or_view};
+use crate::handlers::graph_access::{current_graph, node_gate_for_graph};
 use crate::middleware::{RateLimit, RequireAuth};
 use crate::ok_json;
 

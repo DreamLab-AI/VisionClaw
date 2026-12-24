@@ -469,7 +469,7 @@ fn sssp_source_out_of_range(source_idx: usize) -> String {
 }
 
 /// `whole` for a caller who sees the whole graph, `view` for one from whom something is hidden
-/// ([`whole_or_view`]). A graph that cannot be read, or has changed during the run, answers 503:
+/// ([`Caller::whole_or_view`]). A graph that cannot be read, or has changed during the run, answers 503:
 /// no visibility decision is possible then.
 async fn answer(
     caller: &Caller,
