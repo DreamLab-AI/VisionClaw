@@ -131,6 +131,7 @@ func test_labels_badges_and_names_are_batched() -> void:
 	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(scene)
 	await wait_process_frames(1)
+	scene._ensure_highlight_nodes()
 	assert_true(scene._selection_label.is_in_group(TextBatch.GROUP), "the name of the selected node")
 	for conn: Node in scene._conns.values():
 		conn.close()
