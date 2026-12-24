@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.48
+version: 0.1.49
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.49 (2026-12-24): an agent nothing names for a minute leaves the headset (ADR-2266, proposed); labels, badges and names are one draw call; `perf/shipping_scene.gd` holds the real scene to the budget. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.48 (2026-12-24): room sign-in (ADR-2264, proposed): the headset signs a NIP-98 event for the address it dialled, the room and the challenge; a server that cannot take one is sent nothing. No headset evidence."
   - "0.1.47 (2026-12-24): hold to talk (ADR-2262, proposed): a fixed set of spoken navigation commands, recognised by the operator's own service through `/ws/speech`. Invariant 10 now names two uses of the microphone. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.46 (2026-12-24): review of the guards (ADR-2263, proposed): hands and rays show in front of the panel; hover, select, node menu and drag pick one node; a decision needs a card in view and settled; quick presses never make the second press; taking the headset off lets go. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -202,7 +203,8 @@ position and alpha: `scripts/agent_choreography.gd` (materialise at a rim slot �
 travel at ~0.32 m/s → work 0.32 m off the node → explicit done → ease out to the
 scene edge in 30 s at 0.3 alpha and hold (stopping at the 1 m head-exclusion sphere if the
 head is on its way) → re-task; a lapsed work record relaxes onto
-the rest slot instead). The done run is the desktop's rule, one definition in ADR-2135:
+the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
+registry and despawns (ADR-2266). The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a
@@ -761,6 +763,16 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   frame p99 3.70 ms). That run used the old ray, and the rerun did not repeat it.
   Root cause and fix: see "CPU gate: L3 pinning and the warm-up limit" below.
 
+  **The scene that ships.** The rows above are a scene the benchmark builds.
+  `perf/shipping_scene.gd` loads the real `GraphScene`, fills it (three volumes, 13 100
+  nodes, 26 000 edges, a 6 000-row cloud, two people, four agents, eight labels, the voice
+  card, the panel redrawing every frame) and fails above 50 calls or 100 000 triangles in
+  the worst of five views. First run, 2026-12-24, software GL: **68 calls** in front of the
+  knowledge volume and 60 with the panel up, over budget; 90 392 triangles, within it. Text
+  was the cost, so it was batched (see Label budget) and the voice card lost its outlines:
+  **45 calls** and 43, 90 392 triangles. Agents and people are not in the
+  allocator's call count: each agent and each person in view costs four calls.
+
   Before the HUD fixes the same combined row read 103 236 triangles / 80 calls
   (idle-HUD reserve), then 95 004 / 81 with the dirty frame reserved.
 - **HUD canvas cost.** A HUD re-render cost 59–73 draw calls and up to 8 242
@@ -1044,12 +1056,16 @@ new MultiMesh was added and the draw-call count is unchanged.
   - **Placement.** A title stands above its node's drawn sphere and level with the
     sphere's near face (`LabelBudget.stand_off`), so its own node never covers it.
     Titles keep the depth test: a nearer node can still pass in front of one.
-  - **Budget.** `DEFAULT_BUDGET` is 8 (`label_budget.gd:23`), against the desktop's
-    40 + 40 + 100 (ADR-2186 D1). Draw calls set it: each visible Label3D is one call
-    and the scene measures 31–34 of 50, so ranked labels draw a title only and the
-    worst case is 8 + 4 × 2 = 16 calls, down from 12 × 2 = 24. The pool stays at 12
-    anchors. Legibility points the same way: 1.9 cm titles crowd beyond about eight
-    in the central field. The fade runs from full at 1 m to zero at 1.5 m.
+  - **Budget.** `DEFAULT_BUDGET` is 8 (`label_budget.gd`), against the desktop's
+    40 + 40 + 100 (ADR-2186 D1). Legibility sets it: 1.9 cm titles crowd beyond about
+    eight in the central field. The pool stays at 12 anchors. The fade runs from full at
+    1 m to zero at 1.5 m, outline and letters together.
+  - **One draw call.** A Label3D costs two calls, outline and letters, not one as this
+    section used to say. `scripts/text_batch.gd` draws every Label3D of the group
+    `batched_text` (node labels, agent badges, people's names) in one, from a
+    distance-field atlas of the same font. The nodes stay Label3Ds to the code that writes
+    them. One whose letters the font lacks draws itself, at two calls. The atlas's ASCII
+    letters are drawn once, when the scene loads.
   - **See-through.** Only pinned labels and those within 0.5 m
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
     30 % see-through pass, so a sphere at arm's length does not hide the titles behind
