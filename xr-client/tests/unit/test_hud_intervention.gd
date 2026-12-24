@@ -85,6 +85,12 @@ func _buttons(hud: Node3D) -> Array[Button]:
 	return [row.get_node("ApproveButton") as Button, row.get_node("DenyButton") as Button]
 
 
+# Shows a case that has been up long enough to be read.
+func _show(hud: Node3D, case_id: String, summary: String) -> void:
+	hud.show_case(case_id, summary)
+	hud._card_shown_ms -= hud.CARD_SETTLE_MS
+
+
 # Make the armed press old enough to be answered by a deliberate second one.
 func _settle(hud: Node3D) -> void:
 	hud._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
@@ -104,7 +110,7 @@ func _check_two_presses_decide(index: int, outcome: String) -> void:
 	var hud: Node3D = await _make_hud()
 	var b: Button = _buttons(hud)[index]
 	var plain: String = b.text
-	hud.show_case("case-20", "x")
+	_show(hud, "case-20", "x")
 	watch_signals(hud)
 	b.pressed.emit()
 	assert_signal_not_emitted(hud, "decision_submitted", "%s: one press decides nothing" % plain)
@@ -120,7 +126,7 @@ func _check_two_presses_decide(index: int, outcome: String) -> void:
 
 func test_a_bounce_of_the_trigger_is_not_a_second_press():
 	var hud: Node3D = await _make_hud()
-	hud.show_case("case-21", "x")
+	_show(hud, "case-21", "x")
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_buttons(hud)[0].pressed.emit()
@@ -131,7 +137,7 @@ func test_a_bounce_of_the_trigger_is_not_a_second_press():
 
 func test_the_other_button_starts_its_own_confirmation():
 	var hud: Node3D = await _make_hud()
-	hud.show_case("case-22", "x")
+	_show(hud, "case-22", "x")
 	watch_signals(hud)
 	var b: Array[Button] = _buttons(hud)
 	b[0].pressed.emit()
@@ -155,11 +161,11 @@ func test_another_summary_disarms_the_confirmation():
 # One HUD per test, for the reason given at _check_two_presses_decide.
 func _check_a_changed_case_disarms(case_id: String, summary: String) -> void:
 	var hud: Node3D = await _make_hud()
-	hud.show_case("case-23", "x")
+	_show(hud, "case-23", "x")
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_settle(hud)
-	hud.show_case(case_id, summary)
+	_show(hud, case_id, summary)
 	_buttons(hud)[0].pressed.emit()
 	assert_signal_not_emitted(hud, "decision_submitted", "the new content needs its own two presses")
 	hud.queue_free()
@@ -168,11 +174,11 @@ func _check_a_changed_case_disarms(case_id: String, summary: String) -> void:
 
 func test_the_same_case_shown_again_keeps_the_confirmation():
 	var hud: Node3D = await _make_hud()
-	hud.show_case("case-25", "x")
+	_show(hud, "case-25", "x")
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_settle(hud)
-	hud.show_case("case-25", "x")
+	_show(hud, "case-25", "x")
 	_buttons(hud)[0].pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-25", "approve"])
 	hud.queue_free()
@@ -181,7 +187,7 @@ func test_the_same_case_shown_again_keeps_the_confirmation():
 
 func test_an_unanswered_confirmation_lapses():
 	var hud: Node3D = await _make_hud()
-	hud.show_case("case-26", "x")
+	_show(hud, "case-26", "x")
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_settle(hud)
@@ -268,6 +274,21 @@ func test_reasoning_keyboard_cancel_keeps_the_previous_reasoning():
 	hud._on_reasoning_key("cancel")
 	assert_eq(hud._decision_reasoning, "kept")
 	assert_false(hud._reasoning_keyboard_box.visible)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_reasoning_written_for_one_case_is_not_sent_with_another():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-13", "x")
+	hud.set_decision_reasoning("about thirteen")
+	hud.show_case("case-13", "x, amended")
+	assert_eq(hud._decision_reasoning, "about thirteen", "the same case keeps it")
+	hud.open_reasoning_keyboard()
+	hud.show_case("case-14", "y")
+	assert_eq(hud._decision_reasoning, "")
+	assert_false(hud._reasoning_typing, "nor does a half-typed one go on")
+	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
 	hud.queue_free()
 	await get_tree().process_frame
 

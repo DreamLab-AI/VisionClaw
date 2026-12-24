@@ -119,7 +119,7 @@ func _press_twice(text: String, again: String) -> void:
 	_press(text)
 	_press(again)
 	assert_not_null(_button(again), "a bounce is not a second press")
-	await _settle(0.45)
+	await _settle(0.65)
 	_press(again)
 
 
@@ -281,7 +281,7 @@ func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
 	_press("Connect")
 	assert_eq(chosen, [] as Array[String])
 	assert_string_contains(_panel()._body.text, "not encrypted")
-	await _settle(0.45)
+	await _settle(0.65)
 	_press("Connect anyway")
 	assert_eq(chosen, ["ws://192.0.2.7:3001"] as Array[String])
 	_panel()._set_typed("https://me:secret@192.0.2.7")
@@ -717,7 +717,7 @@ func test_arming_one_button_does_not_arm_another() -> void:
 	_panel().show_address("", [] as Array[String])
 	_panel()._set_typed("http://192.0.2.7")
 	_press("Connect")
-	await _settle(0.45)
+	await _settle(0.65)
 	assert_false(_panel()._twice(_button("Close"), "Press again"), "a first press of its own")
 	assert_not_null(_button("Connect"), "and the other is no longer armed")
 

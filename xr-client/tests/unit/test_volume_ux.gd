@@ -110,6 +110,7 @@ func test_node_pick_selects_focuses_and_shows_info() -> void:
 
 func test_follow_link_focuses_far_end_and_brings_it_front() -> void:
 	var scene: Node3D = await _make_scene()
+	scene._reduced_motion = false  # with it on the boxes change places at once
 	# Ray met the link near `from` (knowledge): follow to `to` (ontology).
 	scene.apply_trigger("link", {}, _link_hit(0.1, 0.8), {})
 	assert_eq(scene._focused_volume, &"ontology")

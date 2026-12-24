@@ -161,13 +161,13 @@ pub const STRIDE: usize = 16;
 /// Depth test and draw order are pipeline state of the single multiview draw,
 /// so both eyes always agree.
 pub const ROUTE_RENDER_PRIORITY: i32 = 10;
-/// Render priority of what the user holds (the wand aim rays). It sits between
-/// the route and the overlay: a depth-ignoring route painted over the user's
-/// own ray is a conflicting depth cue in the headset. The route writes no depth,
-/// so a held material in the transparent pass wins on order alone and keeps its
-/// own depth test (its far end stays occluded by nearer nodes).
+/// Render priority of the selection marks. It sits between the route and the
+/// overlay: a depth-ignoring route painted over what the user has chosen is a
+/// conflicting depth cue in the headset. The route writes no depth, so a mark in
+/// the transparent pass wins on order alone and keeps its own depth test. Hands
+/// and aim rays go over the panels as well (`xr_theme.gd` `HAND_PRIORITY`).
 pub const HELD_RENDER_PRIORITY: i32 = 15;
-// Held things strictly between the route and the overlay, checked at compile time.
+// Selection marks strictly between the route and the overlay, checked at compile time.
 const _: () = assert!(
     ROUTE_RENDER_PRIORITY < HELD_RENDER_PRIORITY && HELD_RENDER_PRIORITY < OVERLAY_RENDER_PRIORITY
 );
@@ -3326,9 +3326,9 @@ mod tests {
     }
 
     #[test]
-    fn what_the_user_holds_draws_above_the_route_and_below_the_overlay() {
-        // A depth-ignoring route over the wand's own ray is a conflicting depth cue
-        // in the headset: held things sit strictly between route and overlay.
+    fn a_selection_mark_draws_above_the_route_and_below_the_overlay() {
+        // A depth-ignoring route over a selected node is a conflicting depth cue
+        // in the headset: its mark sits strictly between route and overlay.
         // the 10 < 15 < 20 ordering is a compile-time assertion beside the constants
         let read = |rel: &str| {
             std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
@@ -3338,7 +3338,7 @@ mod tests {
             read("../scripts/graph_scene.gd").contains(&format!(
                 "const HELD_RENDER_PRIORITY := {HELD_RENDER_PRIORITY}"
             )),
-            "graph_scene.gd aim-ray priority matches"
+            "graph_scene.gd selection-mark priority matches"
         );
         assert!(
             read("../scripts/radial_menu.gd").contains(&format!(
