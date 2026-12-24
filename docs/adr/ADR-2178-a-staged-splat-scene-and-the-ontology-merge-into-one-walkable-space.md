@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -198,3 +198,9 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. S
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. `graph_scene.gd` gains the hooks of hold to talk. The merged space is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.

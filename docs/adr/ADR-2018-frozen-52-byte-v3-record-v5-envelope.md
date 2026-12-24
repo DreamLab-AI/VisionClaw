@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -362,3 +362,9 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 `binary_protocol.rs`: a new method finds nodes by name for the scene. The decoder, the record size and the wire constants are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`binary_protocol.rs`: a method that asks whether an offered node is still on screen. The decoder, the record size and the wire constants are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.

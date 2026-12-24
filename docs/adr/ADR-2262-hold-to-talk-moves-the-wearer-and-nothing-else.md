@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -42,11 +42,11 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 - The older path still carries an Editor's spoken commands to agents, as before.
 
 ## Verification
-At `1de00147b`, on 2026-12-24:
+At `1cec30460`, on 2026-12-24:
 
-- `cargo test -p visionclaw-server`: 2,735 passed, 0 failed, 90 ignored. `speech_socket_auth` (66) covers two users at once, a flood over several sockets, a cancelled utterance, and a slow upload that holds nobody else up. The recogniser's own tests cover one that is slow, busy, absent, or answers rubbish.
-- `cargo test` in `xr-client/rust`: 818 passed, 3 ignored (grammar, near misses, name search, the socket).
-- GUT, headless: 900 passed, 3 pending, of 903. `test_voice_control.gd` (24) covers release during the permission question, every way recording stops, and a private node that only its owner finds.
+- `cargo test -p visionclaw-server`: 2,740 passed, 0 failed, 90 ignored. `speech_socket_auth` (70) covers two users at once, a flood over several sockets, a cancelled utterance, one never released, one too long, malformed frames, and a slow upload that holds nobody else up. The recogniser's own tests cover one that is slow, busy, absent, redirects, or answers rubbish.
+- `cargo test` in `xr-client/rust`: 820 passed, 3 ignored (grammar, near misses, name search, the socket).
+- GUT, headless, 921 tests, 3 pending. `test_voice_control.gd` (42) covers release during the permission question, every way recording stops, an approval case, refused commands, and a private node that only its owner finds. On a heavily loaded machine full runs failed one or two timing-sensitive tests, different ones each time; each passed when its file ran alone.
 - The library builds for `aarch64-linux-android`.
-- A real recogniser, once, with synthetic speech: three commands and one sentence of 8.6 s were recognised, in 0.4 to 2.0 s; noise and silence gave "nothing heard".
+- At `1de00147b`, before the review and not repeated since: a real recogniser, once, with synthetic speech: three commands and one sentence of 8.6 s were recognised, in 0.4 to 2.0 s; noise and silence gave "nothing heard".
 - **Not tried:** a headset. Its microphone, the Android permission question, the stick click and a real voice are unproven, so this stays partial.
