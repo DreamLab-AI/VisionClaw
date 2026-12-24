@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
+verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -372,7 +372,7 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `render_store.rs`: one lookup of a node by its page. The analysis and its one adjacency are untouched.
 

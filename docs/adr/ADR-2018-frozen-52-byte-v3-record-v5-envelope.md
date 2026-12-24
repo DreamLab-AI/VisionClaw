@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
+verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -397,7 +397,7 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs`: the text messages of a drag, a pin and an unpin also name the page (ADR-2169, item 13). Records and envelopes are untouched.
 

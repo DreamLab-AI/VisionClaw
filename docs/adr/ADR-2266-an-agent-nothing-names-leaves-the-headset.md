@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
+verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -85,7 +85,7 @@ The Agents list ranks an agent without a word after those that surely wait and b
 
 **The decision holds.** Checked by reading the diff; `test_swarm_tab.gd` holds the order, `test_graph_agents.gd` the lost connection.
 
-## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs` and `render_store.rs`: outbound layout messages and one lookup. When an agent leaves is untouched.
 

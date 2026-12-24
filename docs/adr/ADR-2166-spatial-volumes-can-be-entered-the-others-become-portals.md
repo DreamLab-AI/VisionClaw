@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
+verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -353,8 +353,8 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 **The decision holds.** Checked by reading the diff; `test_back.gd` holds the darkness.
 
-## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
-`graph_scene.gd`: only the handling of a refused drag or pin. `xr_prefs.gd`: under test the settings are kept in a folder of that run; the file a wearer has is read and written as before.
+`graph_scene.gd`: only the handling of a refused drag or pin. `xr_prefs.gd`: under test the settings are kept in a folder of that run, and what a killed run left is removed after a day; the file a wearer has is read and written as before.
 
 **The decision holds.** Checked by reading the diff.
