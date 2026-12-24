@@ -311,6 +311,10 @@ Only comments, a profile description and tests changed. No server behaviour chan
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
+
+The cited tests hide the card unless the run asks for it; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
@@ -332,5 +336,9 @@ A drag under way is found by the number the client used for it.
 ## Re-verified 2026-12-24 (`e2598329d`, own pins only)
 
 Point 13 narrowed; the cited code holds.
+
+## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
 
 **The decision holds.**
