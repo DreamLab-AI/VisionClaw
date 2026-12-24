@@ -11,6 +11,7 @@ transparency = 1
 blend_mode = 1
 cull_mode = 2
 shading_mode = 0
+vertex_color_use_as_albedo = true
 albedo_color = Color(0.45, 0.75, 1, 0.22)
 emission_enabled = true
 emission = Color(0.4, 0.7, 1, 1)

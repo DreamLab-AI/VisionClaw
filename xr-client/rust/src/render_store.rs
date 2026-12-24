@@ -1191,6 +1191,9 @@ impl RenderStore {
     /// seconds ago: nobody knows that it works, so it is shown as silent and not as at work.
     /// Any later action or state frame without that word ends it.
     pub fn set_agent_silent(&mut self, agent_id: u32, quiet_s: u32) {
+        if quiet_s == 0 {
+            return; // it has just acted
+        }
         let now = self.clock_ms;
         if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
             if rec.status == AGENT_WORKING {
@@ -1204,14 +1207,29 @@ impl RenderStore {
         }
     }
 
+    /// After an applied `working` state frame that says the agent is blocked. Any later action or
+    /// state frame without that word ends it.
+    pub fn set_agent_blocked(&mut self, agent_id: u32) {
+        if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
+            if rec.status == AGENT_WORKING {
+                rec.status = AGENT_BLOCKED;
+            }
+        }
+    }
+
     /// What an agent's badge and roster row say it is doing: its task, or how long nothing has
     /// been heard from it.
     pub fn agent_line(&self, agent_id: u32) -> String {
         match self.agent_rec(agent_id) {
             Some(rec) if rec.status == AGENT_NO_WORD => {
                 let minutes = ((self.clock_ms - rec.silent_since_ms) / 60_000.0).floor();
+                if minutes >= 60.0 {
+                    return "no word for over an hour".to_owned();
+                }
                 format!("no word for {} min", minutes.max(1.0))
             }
+            // This headset joined after the agent said what it needs.
+            Some(rec) if rec.status == AGENT_BLOCKED && rec.task.is_empty() => "blocked".to_owned(),
             Some(rec) => rec.task.clone(),
             None => String::new(),
         }

@@ -1,7 +1,6 @@
 shader_type spatial;
 // Far-tier node impostor (PRD-008 triangle budget; Rust lod::split_node_tiers).
-// One 2-triangle quad per node instead of the 290-triangle gem (sphere + halo quad):
-// the quad faces the camera and the fragment shader draws an analytically
+// One triangle per node instead of the 290-triangle gem (sphere + halo quad): it faces the camera and the fragment shader draws an analytically
 // shaded sphere in it, so at the distances where it is used (beyond the gem
 // tier's nearest-N / 1 m radius) it reads as the same lit gem.
 //
@@ -51,7 +50,7 @@ uniform float outline_width : hint_range(0.0, 0.5) = 0.16;
 varying vec4 inst_custom;
 
 void vertex() {
-	// World diameter of the node (the 1×1 quad is the sphere's bounding square).
+	// World diameter of the node (the mesh is drawn round a disc of diameter 1, NodeLod.disc_mesh).
 	float s_world = length(MODEL_MATRIX[0].xyz);
 	float s_y = length(MODEL_MATRIX[1].xyz);
 	float s_z = length(MODEL_MATRIX[2].xyz);
@@ -71,7 +70,7 @@ void vertex() {
 }
 
 void fragment() {
-	// QuadMesh 1×1 ↔ sphere radius 0.5: the unit disc is the silhouette.
+	// UV 0..1 ↔ sphere radius 0.5: the unit disc is the silhouette.
 	vec2 p = UV * 2.0 - 1.0;
 	p.y = -p.y;
 	float r2 = dot(p, p);

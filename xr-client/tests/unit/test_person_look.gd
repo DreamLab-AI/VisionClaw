@@ -79,21 +79,21 @@ func test_colours_are_nobody_elses() -> void:
 
 # The dark glass is the farthest forward thing on the head, and nothing dark is on the back.
 func test_the_visor_is_in_front() -> void:
-	var arrays: Array = PersonLook.head_mesh(0, 0).surface_get_arrays(0)
+	var arrays: Array = PersonLook.head_mesh().surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var paints: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var front: int = 0
 	for i: int in points.size():
 		if points[i].z < points[front].z:
 			front = i
 		if points[i].z > 0.06:
-			assert_gt(colours[i].get_luminance(), 0.2, "the back of the head is plain")
-	assert_almost_eq(colours[front].get_luminance(), PersonLook.DARK.get_luminance(), 0.02)
+			assert_ne(int(paints[i].x), PersonLook.Paint.BLACK, "the back of the head is plain")
+	assert_eq(int(paints[front].x), PersonLook.Paint.BLACK)
 
 
 func test_faces_point_outwards() -> void:
-	for mesh: ArrayMesh in [PersonLook.head_mesh(0, 0), PersonLook.body_mesh(0, 0),
-			PersonLook.hand_mesh(0, true), PersonLook.hand_mesh(0, false)]:
+	for mesh: ArrayMesh in [PersonLook.head_mesh(), PersonLook.body_mesh(),
+			PersonLook.hand_mesh(true), PersonLook.hand_mesh(false)]:
 		# The signed volume of a closed skin; Godot's front faces run clockwise.
 		var f: PackedVector3Array = mesh.get_faces()
 		var volume: float = 0.0
@@ -103,19 +103,29 @@ func test_faces_point_outwards() -> void:
 
 
 func test_left_and_right_hands_differ() -> void:
-	var left: AABB = PersonLook.hand_mesh(0, true).get_aabb()
-	var right: AABB = PersonLook.hand_mesh(0, false).get_aabb()
+	var left: AABB = PersonLook.hand_mesh(true).get_aabb()
+	var right: AABB = PersonLook.hand_mesh(false).get_aabb()
 	assert_gt(left.get_center().x, 0.01, "the left thumb is on its right")
 	assert_almost_eq(right.get_center().x, -left.get_center().x, 0.001, "and the right one mirrored")
 	assert_lt(left.position.z, -0.1, "fingers forward")
-	var cuff := func(mesh: ArrayMesh) -> float:
+	var cuff := func(mesh: ArrayMesh) -> int:
 		var a: Array = mesh.surface_get_arrays(0)
 		for i: int in a[Mesh.ARRAY_VERTEX].size():
 			if a[Mesh.ARRAY_VERTEX][i].z > 0.07:
-				return a[Mesh.ARRAY_COLOR][i].get_luminance()
-		return -1.0
-	assert_gt(cuff.call(PersonLook.hand_mesh(0, true)), 0.8, "pale")
-	assert_lt(cuff.call(PersonLook.hand_mesh(0, false)), 0.1, "dark")
+				return int(a[Mesh.ARRAY_TEX_UV][i].x)
+		return -1
+	assert_eq(cuff.call(PersonLook.hand_mesh(true)), PersonLook.Paint.LIGHT)
+	assert_eq(cuff.call(PersonLook.hand_mesh(false)), PersonLook.Paint.BLACK)
+
+
+# The numbers are written out in the shader.
+func test_the_shader_knows_the_paints() -> void:
+	assert_eq([PersonLook.Paint.LIGHT, PersonLook.Paint.BLACK, PersonLook.Paint.CROWN, PersonLook.Paint.BAND_1,
+			PersonLook.Paint.BAND_3], [1, 2, 3, 4, 6])
+	var code: String = FileAccess.get_file_as_string("res://materials/person_common.gdshaderinc")
+	for pair: Array in [["PALE", PersonLook.PALE], ["DARK", PersonLook.DARK]]:
+		var c: Color = pair[1]
+		assert_string_contains(code, "%s = vec3(%.3f, %.3f, %.3f)" % [pair[0], c.r, c.g, c.b])
 
 
 func _place(av: Node3D, turn: Quaternion) -> void:
@@ -147,8 +157,8 @@ func test_a_person_is_not_shaped_like_an_agent_or_a_node() -> void:
 	var av: Node3D = AvatarScene.instantiate()
 	add_child_autofree(av)
 	_place(av, Quaternion.IDENTITY)
-	var shape: AABB = av.get_node("Head").mesh.get_aabb()
-	shape = shape.merge(av.get_node("Body").transform.translated(-av.head_position()) * av.get_node("Body").mesh.get_aabb())
+	var shape: AABB = PersonLook.head_mesh().get_aabb()
+	shape = shape.merge(av.get_node("Body").transform.translated(-av.head_position()) * PersonLook.body_mesh().get_aabb())
 	assert_gt(shape.size.y, 2.0 * shape.size.x, "tall, where they are round")
 
 

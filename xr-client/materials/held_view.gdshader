@@ -6,12 +6,10 @@ render_mode depth_draw_always, shadows_disabled;
 
 varying flat vec4 v_colour;
 
-vec3 linear_of(vec3 srgb) {
-	return mix(srgb / 12.92, pow((srgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), srgb));
-}
+#include "res://materials/linear_colour.gdshaderinc"
 
 void vertex() {
-	v_colour = vec4(linear_of(COLOR.rgb), COLOR.a);
+	v_colour = vec4(source_colour(COLOR.rgb, OUTPUT_IS_SRGB), COLOR.a);
 	if (COLOR.a < 0.5) {
 		// A ray is as thick at its ends as in its middle.
 		VERTEX.xz = length(VERTEX.xz) > 0.01 ? normalize(VERTEX.xz) : vec2(0.0);

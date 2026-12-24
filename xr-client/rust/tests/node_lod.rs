@@ -119,7 +119,7 @@ fn budget_arithmetic_holds_for_the_fixture_and_production_density() {
         DEFAULT_NEAR_CAP * GEM_TRIS_PER_NODE <= NEAR_TRI_BUDGET,
         "near field ≤ ~60k"
     );
-    assert_eq!(IMPOSTOR_TRIS_PER_NODE, 2);
+    assert_eq!(IMPOSTOR_TRIS_PER_NODE, 1);
     // Worst case: the cap is full.
     let fixture = node_triangle_estimate(1_000, DEFAULT_NEAR_CAP);
     let production = node_triangle_estimate(13_164, DEFAULT_NEAR_CAP);
@@ -353,11 +353,11 @@ fn ribbons_refresh_every_frame_and_immediately_on_tier_change() {
 #[test]
 fn graph_layer_triangles_matches_the_measured_production_frame() {
     use visionclaw_xr_gdext::lod::graph_layer_triangles;
-    // HP benchmark (13 164 nodes, 20 000 edges, 32 hulls): 95 186 triangles at
-    // 80 gems + 80 halos, 13 084 impostors, 96 cylinders, 19 904 ribbons, 2 938 hull.
+    // HP benchmark (13 164 nodes, 20 000 edges, 32 hulls): 95 186 triangles, when each of the
+    // 13 084 impostors was a quad of two, at 80 gems + 80 halos, 13 084 impostors, 96 cylinders, 19 904 ribbons, 2 938 hull.
     assert_eq!(
         graph_layer_triangles(80, 0, 80, 13_084, 96, 19_904, 2_938),
-        95_186
+        95_186 - 13_084
     );
     assert_eq!(graph_layer_triangles(0, 0, 0, 0, 0, 0, 0), 0);
 }

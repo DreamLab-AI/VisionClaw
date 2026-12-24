@@ -5,7 +5,7 @@ extends RefCounted
 ## Rust (`lod::split_node_tiers`, via BinaryProtocolClient.build_node_buffer_lod)
 ## keeps the full gem mesh for the nearest NEAR_CAP nodes within NEAR_RADIUS_M
 ## and returns every other drawn node as a far-tier instance. This script only
-## builds the far-tier MultiMesh (a 1×1 quad with node_impostor.gdshader) and
+## builds the far-tier MultiMesh (one triangle with node_impostor.gdshader) and
 ## assigns buffers. Shared by GraphScene and perf/benchmark.gd so the benchmark
 ## measures the production path.
 
@@ -30,15 +30,13 @@ const STRIDE: int = 20
 
 
 ## A MultiMeshInstance3D for the impostor tier: same 20-float instance layout as
-## NodesMulti (transform + colour + custom), quad mesh, impostor material.
+## NodesMulti (transform + colour + custom), impostor material.
 static func make_impostor_instance(node_name: String = "NodesImpostorMulti") -> MultiMeshInstance3D:
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.0, 1.0)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.use_custom_data = true
-	mm.mesh = quad
+	mm.mesh = disc_mesh()
 	var inst := MultiMeshInstance3D.new()
 	inst.name = node_name
 	inst.multimesh = mm
@@ -47,6 +45,24 @@ static func make_impostor_instance(node_name: String = "NodesImpostorMulti") -> 
 	mat.shader = IMPOSTOR_SHADER
 	inst.material_override = mat
 	return inst
+
+
+## One triangle around a disc of diameter 1, for shaders that draw the disc and discard the rest:
+## half a quad's triangles for the same picture. UV is a 1×1 quad's, going on past its edges
+## (rust memory_cloud.rs SPRITE_TRIANGLE_UV).
+static func disc_mesh() -> ArrayMesh:
+	var uvs := PackedVector2Array([Vector2(0.5, -0.5), Vector2(-0.3660254, 1.0), Vector2(1.3660254, 1.0)])
+	var verts := PackedVector3Array()
+	for uv: Vector2 in uvs:
+		verts.append(Vector3(uv.x - 0.5, 0.5 - uv.y, 0.0))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## Assign a packed 20-float buffer to a MultiMesh instance, resizing it first.
