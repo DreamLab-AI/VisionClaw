@@ -183,7 +183,8 @@ function clearOfLabels(b: Slot): void {
   if (b.labelLift > 0 && coveredTop(b, 0, LABEL_SETTLE_PX) !== Infinity && coveredTop(b, b.labelLift, 0) === Infinity) return;
   let lift = 0;
   for (let top = coveredTop(b, 0, 0); top !== Infinity; top = coveredTop(b, lift, 0)) {
-    lift = b.y - NAMEPLATE_GAP_PX - top;
+    // Half a pixel past it: rounding could otherwise leave the two touching, and this loop where it was.
+    lift = b.y - NAMEPLATE_GAP_PX - top + 0.5;
     if (!(lift <= LABEL_LIFT_MAX_PX)) { lift = 0; break; }
   }
   b.labelLift = lift;

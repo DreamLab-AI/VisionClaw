@@ -30,7 +30,7 @@ describe('tickNameplateStack', () => {
     next();
     label([50, 150, 150, 170]);
     const lift = next();
-    expect(lift).toBe(180 - NAMEPLATE_GAP_PX - 150);
+    expect(lift).toBe(180 - NAMEPLATE_GAP_PX - 150 + 0.5);
     box.y = 230; // the camera moved; the labels are laid out again only later
     next();
     expect(next()).toBe(lift);
@@ -56,5 +56,19 @@ describe('tickNameplateStack', () => {
     expect(next()).toBe(0);
     label();
     expect(next()).toBe(0);
+  });
+
+  it('ends for any place of plate and label', () => {
+    let f = 4000;
+    for (let i = 0; i < 2000; i++) {
+      const y = 100 + i * 0.137;
+      reserveLabelsBegin();
+      reserveLabel(50, y - 30.1, 150, y - 9.7);
+      reserveLabelsEnd();
+      const box = { id: 9, x: 100, y, width: 60 };
+      tickNameplateStack(++f, 9, box);
+      tickNameplateStack(++f, 9, box);
+    }
+    label();
   });
 });
