@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6249f865393037e3cfb953151e12ce4395b1fd34
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -497,5 +497,11 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 ## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
 
 `docs/PROTOCOL-registry.md` gains the text frames of a seat in a room. The Codescape section and the shared position wire are unchanged. Codescape sends no `participants`, so a headset in one of its rooms sends no `participant_state` there.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`docs/PROTOCOL-registry.md` changes two rows of the desk seat's frames: how often a desk's state is passed on, and that a refused join gives up an earlier seat. The Codescape section and the position wire are unchanged.
 
 **The decision holds.** Checked by reading the diff.

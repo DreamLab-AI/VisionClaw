@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -59,3 +59,9 @@ Server: `presence_actor` tests, and in `tests/xr_room_admission.rs` `two_members
 Poses, their timer, the pings and the one session of a key in a headset are untouched. People at desks take places in the room but have no pose and are sent none; a key may be at a desk and in a headset at once (ADR-2260). `presence.rs` (headset): a new inbox item, signal and call for what people point at.
 
 **The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing. Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`avatar.gd` takes invisible and reordering characters out of the name on a plate. Poses and their timer are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -40,11 +40,11 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 - The sign-in of `/ws/presence` can still be relayed (ADR-2246). A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
 
 ## Verification
-Run on 2026-12-24 at the `verified_commit`.
+Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 
-- `tests/desk_presence.rs` (11): a real room, desks and headsets. A selection named per receiver, also when a node turns private; a guessed id; a refused joiner; a role taken away; before Join and after Leave; a dropped connection; an older headset; the cap. `tests/speech_socket_auth.rs` seats a desk over the real `/wss`.
-- Eight faults were planted in the seat and the roster, one at a time. Seven were caught. The eighth, a leaver who does not tell the room, changes nothing: the room drops a seat whose holder has stopped.
-- `xr-client/rust/tests/desk_participants.rs`: the headset says nothing to a server that does not ask, and its sign-in has the same fields as before. `tests/unit/test_room_marks.gd`; both clients read `tests/fixtures/person_looks.json`, so a key has one colour.
+- `tests/desk_presence.rs` (18): a real room, desks and headsets. A selection named per receiver, also when a node turns private or changes owner; a guessed id; a graph that stops answering; a refused joiner, also one seated elsewhere; a role taken away; an unreadable private list; before Join and after Leave; a dropped connection; late words from a replaced session; an older headset; the cap; a flood. `tests/speech_socket_auth.rs` seats a desk over the real `/wss`, and refuses one that has switched to an asserted identity. `tests/xr_room_admission.rs` (14) and the server's library tests (2,294 passed, 43 ignored) pass.
+- Faults were planted one at a time. Server, 25: all but one are caught by the tests above; the one left, a closing socket that does not give up its seat, changes nothing, since the room drops a seat whose holder has stopped. Client, 19, and headset, 5: all caught.
+- `xr-client/rust/tests/desk_participants.rs`: the headset says nothing to a server that does not ask, and its sign-in has the same fields as before. `tests/unit/test_room_marks.gd`; both clients read `tests/fixtures/person_looks.json`, so a key has one colour. Rust 804 passed (3 ignored), GUT headless 876 of 879 (3 pending), client vitest 2,703 passed.
 - Images of both clients with synthetic people, in software rendering, were looked at.
 
 **Partial**: no headset and no deployed server has run this, and no real desk and headset have met in one room. The marks were looked at over 4,000 nodes, not 10,000.
