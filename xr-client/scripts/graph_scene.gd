@@ -996,6 +996,7 @@ const DRAG_SLOP_DEG: float = 2.0
 const GRAB_BLINK_SEC: float = 0.15
 var _grab_sent: Array[bool] = [true, true]
 var _grab_age: Array[float] = [0.0, 0.0]
+var _grab_lost: Array[float] = [0.0, 0.0]  # seconds without tracking
 var _grab_from: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  # where the hand had it on the press
 # The hand and volume whose candidates the Rust interaction is evaluating right
 # now. node_grabbed carries no hand, so _update_interaction sets these just before
@@ -4322,9 +4323,16 @@ func _update_interaction(delta: float = 0.0) -> void:
 			continue
 		var held_ctrl: XRController3D = _ctrl_at(hand)
 		# A box easing or a room changing moves the content under a still hand.
-		if _controller_trigger(held_ctrl) < GRAB_RELEASE or _grab_locked():
+		if _grab_locked():
+			_end_grab(hand)
+		elif held_ctrl != null and held_ctrl.get_is_active() and not held_ctrl.get_has_tracking_data():
+			_grab_lost[hand] += delta
+			if _grab_lost[hand] > GRAB_BLINK_SEC or held_ctrl.get_float("trigger") < GRAB_RELEASE:
+				_end_grab(hand)
+		elif _controller_trigger(held_ctrl) < GRAB_RELEASE:
 			_end_grab(hand)
 		else:
+			_grab_lost[hand] = 0.0
 			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z,
 					held_ctrl.global_transform.basis, delta)
 
@@ -4573,6 +4581,7 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 				* (_grab_lateral[hand] + Vector3(0.0, 0.0, -_grab_dist[hand]))
 	_grab_sent[hand] = not defer
 	_grab_age[hand] = 0.0
+	_grab_lost[hand] = 0.0
 	if not defer:
 		conn.send_drag_start(node_id, pos)
 	_pulse(_ctrl_at(hand), 0.6, 0.08)

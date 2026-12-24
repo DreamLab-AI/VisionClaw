@@ -154,9 +154,49 @@ func test_a_controller_that_has_lost_tracking_lets_go_of_its_node() -> void:
 	_tick(scene, 30)
 	assert_eq(scene._grab_id[RIGHT], 5, "precondition")
 	_lose(RIGHT)
-	_tick(scene)
+	_tick(scene, 12)  # about 0.2 s
 	assert_eq(scene._grab_id[RIGHT], -1)
 	assert_eq((s[1] as DragSpy).kinds().back(), "end")
+	await _free(scene)
+
+
+func test_a_blink_of_the_tracking_does_not_drop_a_deliberate_drag() -> void:
+	var scene: Node3D = await _make_scene()
+	var s := _spied(scene)
+	var spy: DragSpy = s[1]
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 30)
+	spy.calls.clear()
+	_lose(RIGHT)
+	_tick(scene, 5)  # 80 ms, as a bare hand is allowed
+	assert_eq(spy.calls, [], "it stays where it was, and is still held")
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 3)
+	assert_eq(spy.kinds(), ["update", "update", "update"], "and goes on, with no second start")
+	_lose(RIGHT)
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq(spy.kinds().back(), "end", "letting go during the blink lets go")
+	assert_eq(spy.kinds().count("end"), 1)
+	await _free(scene)
+
+
+func test_a_drag_does_not_start_while_its_controller_is_lost() -> void:
+	var scene: Node3D = await _make_scene()
+	var s := _spied(scene)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 14)  # 0.22 s
+	_lose(RIGHT)
+	_tick(scene, 8)  # to 0.35 s
+	assert_eq((s[1] as DragSpy).calls, [])
+	_tick(scene, 10)
+	assert_eq(scene._grab_id[RIGHT], -1)
+	assert_eq((s[1] as DragSpy).calls, [], "nor does letting go say anything")
 	await _free(scene)
 
 
