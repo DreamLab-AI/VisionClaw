@@ -52,7 +52,6 @@ flowchart TB
 
     subgraph Services["Service Layer"]
         QS[OntologyQueryService]
-        MS[OntologyMutationService]
     end
 
     subgraph Data["Data Stores"]
@@ -61,17 +60,11 @@ flowchart TB
         Whelk[Whelk EL++ Engine]
     end
 
-    GitHub[GitHub PR]
-
     MCP -->|HTTP POST| Handler
     Handler --> QS
-    Handler --> MS
     QS --> Repo
     QS --> Oxigraph
     QS --> Whelk
-    MS --> Repo
-    MS --> Whelk
-    MS --> GitHub
 ```
 
 ### Typical Agent Workflow
@@ -81,7 +74,7 @@ flowchart TB
 3. **Traverse** the graph around a concept to understand context
 4. **Query** with Cypher for precise relationship patterns
 5. **Validate** new axioms without side-effects before committing
-6. **Propose** a new note or amendment, triggering Whelk consistency checks
+6. **Propose** a new note or amendment with the `vault propose` command, which runs the Whelk and conflict checks and asks a human to decide (`/propose` answers 410, ADR-2116)
 7. **Status** at any time to confirm service health
 
 ### 1. `ontology_discover` — Semantic Discovery

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -235,3 +235,9 @@ The store is no longer flushed after a sync, because it could then refuse to ope
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+The mint site this record names in `ontology_mutation_service.rs` is removed with the file (ADR-2267). `src/adapters/oxigraph_graph_repository.rs` loses unused port methods; `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. No identifier is minted or parsed differently.
+
+**The decision holds.** Checked by reading the diff.

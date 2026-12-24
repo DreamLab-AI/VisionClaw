@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -134,3 +134,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `tests/ontology_agent_integration_test.rs`: the graph supervisor's constructor takes one more argument.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+The proposal types leave `ontology_tools.rs` with the service that used them (ADR-2267), and the integration test loses the cases that built them. The open-world answers and their tests are unchanged.
+
+**The decision holds.** Checked by reading the diff.

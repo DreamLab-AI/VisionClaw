@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -425,5 +425,11 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/app_state.rs` drops three graph query handlers that nothing called (constraints, equilibrium, shortest paths). No store is opened, flushed or closed differently.
 
 **The decision holds.** Checked by reading the diff.

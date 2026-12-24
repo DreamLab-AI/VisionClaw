@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -186,3 +186,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/corpus_source/local.rs`: example names only: one folder and one page now have invented names.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+The `CorpusSource` port gains `roster()`, with a default of none; `LocalDirectorySource` reads `ontology/attribution.yaml`. The start-up path that built the graph beside the port, from the markdown mirror, is removed, so the port is now the only corpus ingest.
+
+**The decision holds.** Checked by reading the diff.

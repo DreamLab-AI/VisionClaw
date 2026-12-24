@@ -396,7 +396,7 @@ Additional read routes registered in the same live scope (`src/handlers/api_hand
 | GET | `/api/graph/data` | Optional | Full graph (see above) |
 | GET | `/api/graph/data/paginated` | Optional | Paginated graph data |
 | GET | `/api/graph/positions` | Optional | Current node positions only |
-| GET | `/api/graph/auto-balance-notifications` | Optional | Auto-balance event notifications |
+| GET | `/api/graph/auto-balance-notifications` | Optional | Always an empty list: nothing produces these notices, and the web client no longer asks |
 | POST | `/api/graph/update` | `power_user` | Sync the corpus into the store and reload the graph, as `POST /api/admin/sync` does |
 | GET | `/api/graph/download/{id}` | `authenticated` | Fetch an export (see [Export and Sharing](#export-and-sharing)) |
 | POST | `/api/graph/refresh` | `authenticated` | Read-back of current graph state (no mutation) |
@@ -1161,15 +1161,29 @@ Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 
 Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route.
 
+`statistics.approvals` (optional, ADR-2267) counts the published pages this run read, by what the offline check of their decision stamp says:
+
+```json
+"approvals": { "approval_claimed": 1, "changed_since_approval": 1, "never_approved": 17, "unconfirmed": 1 }
+```
+
+- An incremental run counts only the pages it read; `?force_full=true` counts them all.
+- Pages that are not published are left out, so the counts do not reveal them.
+- `approval_claimed` is a claim. The check reads no signature; `vault verify` does.
+- `unconfirmed` is a stamp that is malformed or names no human of `ontology/attribution.yaml`. A GitHub corpus supplies no roster, so every stamped page is `unconfirmed` there.
+- The field is absent when the roster exists but does not load.
+
+Each page's own state is the node metadata key `approval_state`. A page stored before this field existed has none until a sync reads it again, and a changed roster takes effect the same way. The check refuses and hides nothing.
+
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.
 
 Set `FORCE_FULL_SYNC=1` environment variable to bypass SHA1 incremental filtering for a single run, then reset to 0.
 
-**Sync flow**: `GitHubSyncService::sync_graphs()` → `EnhancedContentAPI::list_markdown_files("")` → `KnowledgeGraphParser::parse()` → embedded Oxigraph store.
+**Sync flow**: `GitHubSyncService::sync_graphs()` → `CorpusSource::list_pages()` (the local vault, or GitHub with `CORPUS_SOURCE=github`) → page parser and publication gate → embedded Oxigraph store. This is the only path that builds the graph from the corpus; an empty store stays empty until it has run (ADR-2267).
 
-Only files tagged `public:: true` become knowledge graph page nodes. Ontology data is extracted from all files with `### OntologyBlock`, regardless of `public:: true` status.
+Which pages enter the graph, and which of them are public, is decided by their frontmatter: see [`VAULT-corpus-format.md`](../VAULT-corpus-format.md) §V4 and §V10.
 
 ---
 

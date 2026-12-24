@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
-verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
+verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
 repo: visionclaw
@@ -368,3 +368,14 @@ The store is no longer flushed after a sync, because it could then refuse to ope
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+Governed changes (ADR-2267):
+
+- `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone.
+- That loop held the only code that removed a page from the mirror. Nothing called it, so the removal described above for 2026-12-21 and in the notes that follow it did not run in a server. **A page withdrawn after it was mirrored stays in the mirror**, where `GET /api/files/get_content` can read it. Open, for the owner.
+- `src/services/github_sync_service.rs`: reports each page's approval state; the gate is unchanged.
+- `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
+
+**The gate holds** on the one path that builds the graph. Checked by reading the diff.

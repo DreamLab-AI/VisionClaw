@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
-verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
+verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
+verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
 repo: visionclaw
@@ -357,3 +357,9 @@ The record of classes given is written to the migrations graph. Nothing here del
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/ontology_mutation_service.rs` is removed (ADR-2267), so it is off the governed paths and the emission site this record names there is gone with it. `emit_activity_nonfatal` in `provenance_emitter.rs` has no production caller left. The path that remains, `DecisionService`, writes its provenance through the proposal spine; `a_recorded_decision_has_a_queryable_provenance_chain` reads it back. `oxigraph_ontology_repository.rs` changes in a comment only.
+
+**The append-only decision holds.** Checked by reading the diff and by that test.
