@@ -419,7 +419,7 @@ var _room_toggle: CheckButton = null
 func _ready() -> void:
 	# Bind after attachment: nested PackedScene textures have no viewport yet.
 	($HudPanel.material_override as StandardMaterial3D).albedo_texture = $HudViewport.get_texture()
-	($HudPanel.material_override as StandardMaterial3D).render_priority = OVERLAY_RENDER_PRIORITY
+	XRTheme.lay_over($HudPanel.material_override as StandardMaterial3D, OVERLAY_RENDER_PRIORITY)
 	_build_ui()
 	# Batch the canvas (boxes as atlas nine-patches under the text), then render
 	# the panel only when a control redraws (perf: was every frame, 59+ calls).

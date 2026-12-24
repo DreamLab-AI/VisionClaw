@@ -56,7 +56,9 @@ const OVERLAY_RENDER_PRIORITY := 20
 
 func _ready() -> void:
 	($MenuPanel.material_override as StandardMaterial3D).albedo_texture = _viewport.get_texture()
-	($MenuPanel.material_override as StandardMaterial3D).render_priority = OVERLAY_RENDER_PRIORITY
+	XRTheme.lay_over($MenuPanel.material_override as StandardMaterial3D, OVERLAY_RENDER_PRIORITY)
+	# It takes every press aimed at it, wherever the HUD stands, so it is drawn over the HUD.
+	$MenuPanel.sorting_offset = 100.0
 	$MenuViewport/MenuControl.theme = XRTheme.create()
 	_backdrop = Control.new()
 	_backdrop.set_script(preload("res://scripts/radial_backdrop.gd"))

@@ -100,3 +100,32 @@ static func apply_tab(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("normal", box(
 		Color("24495d") if selected else INK, CYAN if selected else LINE, 10, 2 if selected else 1))
 	button.add_theme_color_override("font_color", TEXT if selected else MUTED)
+
+
+## Draw order of what the wearer reads and touches (render_priority): panels
+## (OVERLAY_RENDER_PRIORITY, 20) and what is fixed to the view (21 to 24), then the hands and the aim
+## rays over them, then the hint at an open palm.
+const HAND_PRIORITY := 25
+const HINT_PRIORITY := 27
+
+const _STAMP := "shader_type spatial;
+render_mode unshaded, shadows_disabled, fog_disabled, depth_draw_always%s;
+void fragment() { ALPHA = 0.0; }"
+
+
+## Makes `mat` a panel no node covers and no hand is hidden by. It skips the depth test, so
+## nothing nearer covers it, but such a surface writes no depth either. Two invisible passes
+## after it do, one where it is nearer than what was drawn and one where it is farther. What
+## is drawn later, at HAND_PRIORITY and depth-tested, is then hidden only behind the panel.
+static func lay_over(mat: StandardMaterial3D, priority: int) -> void:
+	mat.no_depth_test = true
+	mat.render_priority = priority
+	var last: Material = mat
+	for mode: String in ["", ", depth_test_inverted"]:
+		var shader := Shader.new()
+		shader.code = _STAMP % mode
+		var stamp := ShaderMaterial.new()
+		stamp.shader = shader
+		stamp.render_priority = priority
+		last.next_pass = stamp
+		last = stamp

@@ -19,6 +19,7 @@ const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
 const LinkPicker := preload("res://scripts/link_picker.gd")
 const HandInput := preload("res://scripts/hand_input.gd")
+const XRTheme := preload("res://scripts/xr_theme.gd")
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const ConnectionGuide := preload("res://scripts/connection_guide.gd")
@@ -4655,15 +4656,15 @@ const RAY_IDLE_COLOR := Color(0.35, 0.7, 1.0)   # cyan when tracking, idle
 const RAY_ACTIVE_COLOR := Color(0.3, 1.0, 0.4)  # green as the trigger pulls
 
 
-## Render priority of held things (aim rays): above the depth-ignoring memory
+## Render priority of the selection marks: above the depth-ignoring memory
 ## route (10), below the HUD and menus (20). Mirrors memory_route.rs
 ## HELD_RENDER_PRIORITY (pinned by a Rust test).
 const HELD_RENDER_PRIORITY := 15
 
 
 ## One wand aim ray. Transparent-pass (alpha 1.0) so `render_priority` orders it
-## after the route, which writes no depth; the depth test stays on so the far
-## end of the 5 m beam is still hidden by nodes in front of it.
+## after the route and the panels; the depth test stays on, so nodes in front of the
+## beam hide it and a panel cuts it off where it lands (XRTheme.lay_over).
 static func make_aim_ray(length: float) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	# Thin beam down -Z; the box is centred so offset it forward by half.
@@ -4671,7 +4672,7 @@ static func make_aim_ray(length: float) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.render_priority = HELD_RENDER_PRIORITY
+	mat.render_priority = XRTheme.HAND_PRIORITY
 	mat.emission_enabled = true
 	mat.emission = RAY_IDLE_COLOR
 	mat.albedo_color = RAY_IDLE_COLOR
