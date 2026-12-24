@@ -668,7 +668,7 @@ func test_link_press_while_a_node_is_held_moves_no_volume() -> void:
 	scene._release_grab()
 	# Positive control: the same press with both hands free brings the far box to the front.
 	scene.apply_trigger("link", {}, link, {})
-	assert_true(scene._arrangement.is_easing(), "free hands: the link press still follows the link")
+	assert_ne(scene._arrangement.occupant(0.0), front_before, "free hands: the link press still follows the link")
 	await _free(scene)
 
 

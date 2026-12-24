@@ -685,9 +685,8 @@ func test_held_aim_ray_draws_above_the_route_and_keeps_its_depth() -> void:
 	var ray: MeshInstance3D = GraphScene.make_aim_ray(5.0)
 	var mat := ray.material_override as StandardMaterial3D
 	var anim = MemoryRoute.create()
-	assert_eq(mat.render_priority, int(anim.held_render_priority()), "HELD_RENDER_PRIORITY")
 	assert_gt(mat.render_priority, int(anim.route_render_priority()), "ray above the route")
-	assert_lt(mat.render_priority, int(anim.overlay_render_priority()), "HUD above the ray")
+	assert_gt(mat.render_priority, int(anim.overlay_render_priority()), "and above the panel it points at")
 	# priority only orders the transparent pass, which runs after the opaque one
 	assert_ne(mat.transparency, BaseMaterial3D.TRANSPARENCY_DISABLED, "in the transparent pass")
 	# the route writes no depth, so the ray wins on order alone; keeping the

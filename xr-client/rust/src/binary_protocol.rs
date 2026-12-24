@@ -2491,6 +2491,34 @@ impl BinaryProtocolClient {
         PackedInt32Array::from(out.as_slice())
     }
 
+    /// The nodes a spoken name means (ADR-2262), among the classes in `class_mask`:
+    /// `{ids, total, sure}`.
+    #[func]
+    fn find_named(&self, name: GString, class_mask: i64) -> Dictionary {
+        let found = self.store.find_named(&name.to_string(), |id| {
+            self.node_class
+                .get(&id)
+                .is_some_and(|&c| class_mask & (1i64 << (c as u32)) != 0)
+        });
+        let ids: Vec<i32> = found.ids.iter().map(|&id| id as i32).collect();
+        dict! {
+            "ids": PackedInt32Array::from(ids.as_slice()),
+            "total": found.total as i64,
+            "sure": found.sure,
+        }
+    }
+
+    /// Whether a name offered a moment ago may still be gone to: its node is of a class
+    /// in `class_mask` and on screen.
+    #[func]
+    fn can_find(&self, id: i64, class_mask: i64) -> bool {
+        let id = id as u32;
+        self.node_class
+            .get(&id)
+            .is_some_and(|&c| class_mask & (1i64 << (c as u32)) != 0)
+            && self.store.on_screen(id)
+    }
+
     /// Label candidates ordered by priority: centrality, then degree, then id; unknown,
     /// unlabelled and greyed-out ids dropped (ADR-2186 D2/D3, ADR-2188 D5).
     #[func]

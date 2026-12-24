@@ -16,6 +16,9 @@ pub const MAX_RAY_DISTANCE_M: f32 = 30.0;
 // grab is a near-literal ray/sphere intersection rather than a fat-tube capture.
 // Best-aligned candidate within this wins (see find_target).
 pub const TARGET_RADIUS_M: f32 = 0.05;
+/// Tangent of 1.5 degrees: far away a node is reached within this angle of the ray, where a
+/// tube of the node's own size would ask for a steadier hand than people have.
+pub const TARGET_CONE_TAN: f32 = 0.026_186;
 pub const ACTIVATION_THRESHOLD: f32 = 0.7;
 /// A press or pinch ends below this (graph_scene.gd `GRAB_RELEASE`), so a value
 /// wavering around the activation threshold stays one press.
@@ -57,12 +60,23 @@ pub fn find_target_with(
     candidates: &[TargetCandidate],
     radius_of: impl Fn(usize) -> f32,
 ) -> Option<RaycastHit> {
-    find_target_index(ray, candidates.len(), |i| candidates[i].position, radius_of).map(
-        |(i, distance)| RaycastHit {
-            node_id: candidates[i].node_id,
-            distance,
-        },
+    find_target_index(
+        ray,
+        candidates.len(),
+        |i| candidates[i].position,
+        |i, _| radius_of(i),
     )
+    .map(|(i, distance)| RaycastHit {
+        node_id: candidates[i].node_id,
+        distance,
+    })
+}
+
+/// How far (metres) from the ray a node of acquisition radius `radius` is reached, `along`
+/// metres away. The one rule for hovering, selecting, the node menu and grabbing, so that
+/// the node shown under the ray is the one the press gets.
+pub fn reach(radius: f32, along: f32) -> f32 {
+    radius.max(along * TARGET_CONE_TAN)
 }
 
 /// Acquisition radius of candidate `i` when candidates come in runs (one per volume,
@@ -80,7 +94,7 @@ fn find_target_index(
     ray: &HandRay,
     count: usize,
     position_of: impl Fn(usize) -> [f32; 3],
-    radius_of: impl Fn(usize) -> f32,
+    reach_of: impl Fn(usize, f32) -> f32,
 ) -> Option<(usize, f32)> {
     if !ray.is_tracking {
         return None;
@@ -106,7 +120,7 @@ fn find_target_index(
             to[2] - along * dir[2],
         ];
         let perp_sq = sq_len(&perp);
-        let r = radius_of(i);
+        let r = reach_of(i, along);
         let r_sq = r * r;
         if perp_sq > r_sq {
             continue;
@@ -187,7 +201,7 @@ impl XrInteraction {
 
     /// Reports the node under the ray (`node_targeted`) and, at a grabbing pinch, the
     /// grab (`node_grabbed`). Candidates may come in runs, one per volume: run `k` ends
-    /// before `run_ends[k]` and is caught within `run_radii[k]` metres of the ray. With
+    /// before `run_ends[k]` and is caught within [`reach`] of `run_radii[k]`. With
     /// no runs every candidate uses [`TARGET_RADIUS_M`].
     #[allow(clippy::too_many_arguments)] // a flat signature is what GDScript can call
     #[func]
@@ -213,7 +227,10 @@ impl XrInteraction {
             &ray,
             ids.len().min(positions.len()),
             |i| [positions[i].x, positions[i].y, positions[i].z],
-            |i| run_radius(i, run_ends.as_slice(), run_radii.as_slice()),
+            |i, along| {
+                let radius = run_radius(i, run_ends.as_slice(), run_radii.as_slice());
+                reach(radius, along)
+            },
         );
         let Some((i, distance)) = hit else {
             return;
@@ -231,6 +248,35 @@ impl XrInteraction {
             );
         }
         self.hit_index = -1;
+    }
+
+    /// Index of the candidate [`Self::evaluate_ray_sized`] would report, or -1. No signal.
+    #[func]
+    fn pick_sized(
+        &self,
+        origin: Vector3,
+        direction: Vector3,
+        candidate_positions: PackedVector3Array,
+        run_ends: PackedInt32Array,
+        run_radii: PackedFloat32Array,
+    ) -> i32 {
+        let ray = HandRay {
+            origin: [origin.x, origin.y, origin.z],
+            direction: [direction.x, direction.y, direction.z],
+            pinch_strength: 0.0,
+            is_tracking: true,
+        };
+        let positions = candidate_positions.as_slice();
+        find_target_index(
+            &ray,
+            positions.len(),
+            |i| [positions[i].x, positions[i].y, positions[i].z],
+            |i, along| {
+                let radius = run_radius(i, run_ends.as_slice(), run_radii.as_slice());
+                reach(radius, along)
+            },
+        )
+        .map_or(-1, |(i, _)| i as i32)
     }
 
     /// [`Self::evaluate_ray_sized`] with one radius for every candidate.
@@ -423,6 +469,19 @@ mod tests {
     }
 
     #[test]
+    fn far_nodes_are_reached_by_angle_and_near_ones_by_size() {
+        assert_eq!(reach(0.05, 1.0), 0.05);
+        assert!((reach(0.05, 3.0) - 3.0 * 1.5_f32.to_radians().tan()).abs() < 1e-5);
+        let at = |x: f32, z: f32| {
+            let r = |_: usize, along: f32| reach(0.05, along);
+            find_target_index(&ray_forward(), 1, |_| [x, 0.0, -z], r).is_some()
+        };
+        assert!(at(0.07, 3.0));
+        assert!(!at(0.085, 3.0));
+        assert!(!at(0.07, 1.0));
+    }
+
+    #[test]
     fn each_run_is_caught_within_its_own_radius() {
         // Two volumes: large nodes (5 cm tube) then small ones (2 cm tube), both 3 cm off.
         let at = [[0.03, 0.0, -2.0], [0.03, 0.0, -1.0]];
@@ -431,7 +490,7 @@ mod tests {
                 &ray_forward(),
                 2,
                 |i| at[i],
-                |i| run_radius(i, &[1, 2], &radii),
+                |i, _| run_radius(i, &[1, 2], &radii),
             )
             .map(|(i, _)| i)
         };

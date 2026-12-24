@@ -10,6 +10,8 @@ size = Vector2(1.4, 0.875)
 resource_local_to_scene = true
 shading_mode = 0
 transparency = 1
+no_depth_test = true
+render_priority = 20
 texture_filter = 1
 
 [node name="HUD" type="Node3D"]

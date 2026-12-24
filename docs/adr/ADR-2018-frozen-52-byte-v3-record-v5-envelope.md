@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
+verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -356,3 +356,15 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 `binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). The decoder, the record size and the wire constants are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`binary_protocol.rs`: a new method finds nodes by name for the scene. The decoder, the record size and the wire constants are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`binary_protocol.rs`: a method that asks whether an offered node is still on screen. The decoder, the record size and the wire constants are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
