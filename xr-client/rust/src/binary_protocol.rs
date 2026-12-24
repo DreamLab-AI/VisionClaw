@@ -445,16 +445,54 @@ pub fn parse_agent_identities(text: &str) -> Vec<(u32, String)> {
 /// position hands it back to physics. Pure (no Godot deps) so the wire shape is unit-tested.
 /// Server contract: `{"type":"nodePin","data":{"nodeId":<id>,"position":{x,y,z}}}` and
 /// `{"type":"nodeUnpin","data":{"nodeId":<id>}}`, answered by `nodePinAck` / `nodeUnpinAck`,
-/// or `layoutWriteRefused`. A drag leaves nothing pinned (ADR-2169).
-pub fn build_node_pin_msg(node_id: u32, position: Option<[f32; 3]>) -> String {
-    match position {
-        Some([x, y, z]) => serde_json::json!({
-            "type": "nodePin",
-            "data": { "nodeId": node_id, "position": { "x": x, "y": y, "z": z } }
-        }),
-        None => serde_json::json!({ "type": "nodeUnpin", "data": { "nodeId": node_id } }),
+/// or `layoutWriteRefused`. A drag leaves nothing pinned (ADR-2169). `page` as in
+/// [`layout_data`].
+pub fn build_node_pin_msg(node_id: u32, page: &str, position: Option<[f32; 3]>) -> String {
+    let kind = if position.is_some() {
+        "nodePin"
+    } else {
+        "nodeUnpin"
+    };
+    serde_json::json!({ "type": kind, "data": layout_data(node_id, page, position) }).to_string()
+}
+
+/// The `data` of a message that moves, pins or releases a node. A number can go to another page
+/// when the server loads the graph again, so the message names the page too, and the page
+/// decides (ADR-2169 item 13). A node without a page name (`""`) goes by its number.
+fn layout_data(node_id: u32, page: &str, position: Option<[f32; 3]>) -> serde_json::Value {
+    let mut data = serde_json::json!({ "nodeId": node_id });
+    if !page.is_empty() {
+        data["metadataId"] = page.into();
     }
-    .to_string()
+    if let Some([x, y, z]) = position {
+        data["position"] = serde_json::json!({ "x": x, "y": y, "z": z });
+    }
+    data
+}
+
+/// The pages of the nodes this client holds, as they were called when each was taken. A new
+/// graph can give the number to another page before the hand has opened.
+#[derive(Debug, Default)]
+pub struct HeldPages(std::collections::HashMap<u32, String>);
+
+impl HeldPages {
+    /// The page that a drag message about `node_id` names. `now` is the page that has the number
+    /// at present, which only the start of a drag asks.
+    pub fn page_for(&mut self, msg_type: &str, node_id: u32, now: String) -> String {
+        match msg_type {
+            DRAG_START_TYPE => {
+                self.0.insert(node_id, now.clone());
+                now
+            }
+            DRAG_END_TYPE => self.0.remove(&node_id).unwrap_or(now),
+            _ => self.0.get(&node_id).cloned().unwrap_or(now),
+        }
+    }
+
+    /// Another connection holds nothing.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// Server drag/pin routing literals. The server (`src/handlers/socket_flow_handler/
@@ -468,16 +506,15 @@ pub const DRAG_END_TYPE: &str = "nodeDragEnd";
 
 /// Build a drag message envelope. Pure (no Godot deps) so the wire shape is
 /// unit-tested directly. `position` present → `data.position {x,y,z}`; `None` →
-/// `data` carries only `nodeId`. Data field names are camelCase (`nodeId`,
+/// `data` carries none. `page` as in [`layout_data`]. Data field names are camelCase (`nodeId`,
 /// `position`) exactly as `position_updates.rs::handle_node_drag_*` reads them.
-pub fn build_drag_msg(msg_type: &str, node_id: u32, position: Option<[f32; 3]>) -> String {
-    let data = match position {
-        Some(p) => serde_json::json!({
-            "nodeId": node_id,
-            "position": { "x": p[0], "y": p[1], "z": p[2] },
-        }),
-        None => serde_json::json!({ "nodeId": node_id }),
-    };
+pub fn build_drag_msg(
+    msg_type: &str,
+    node_id: u32,
+    page: &str,
+    position: Option<[f32; 3]>,
+) -> String {
+    let data = layout_data(node_id, page, position);
     serde_json::json!({ "type": msg_type, "data": data }).to_string()
 }
 
@@ -1248,6 +1285,7 @@ pub struct BinaryProtocolClient {
     /// (VisionClaw) and annotated code nodes (Codescape). Rebuilt on every initialGraphLoad.
     iri_ids: std::collections::HashMap<String, Vec<u32>>,
     code_refs: Vec<crate::link_index::CodeRef>,
+    held_pages: HeldPages,
     /// ADR-2018 consumer freshness gate for the V5 broadcast sequence. Decoding
     /// a frame and deciding whether to apply it are separate steps: a stale frame
     /// is perfectly well-formed, and only this gate stops it overwriting newer
@@ -1317,6 +1355,7 @@ impl BinaryProtocolClient {
             inbox: Arc::new(Mutex::new(VecDeque::new())),
             handle: None,
             outbound: None,
+            held_pages: HeldPages::default(),
             edges_flat: Vec::new(),
             edge_weights: Vec::new(),
             edge_types: Vec::new(),
@@ -1350,6 +1389,7 @@ impl BinaryProtocolClient {
     #[func]
     fn connect_to_url(&mut self, url: GString, nostr_secret_hex: GString) {
         self.store.clear();
+        self.held_pages.clear();
         self.node_class.clear();
         self.iri_ids.clear();
         self.code_refs.clear();
@@ -1553,8 +1593,9 @@ impl BinaryProtocolClient {
             return false;
         };
         let position = pinned.then(|| self.store.position_of(node_id));
+        let page = self.store.meta_id_of(node_id);
         tx.send(crate::transport::Outbound::Text(build_node_pin_msg(
-            node_id, position,
+            node_id, &page, position,
         )))
         .is_ok()
     }
@@ -2562,6 +2603,15 @@ impl BinaryProtocolClient {
         GString::from(self.store.meta_id_of(node_id))
     }
 
+    /// The number that the page `metadata_id` has in the present graph, or -1. For the few pages
+    /// kept across a new graph: it looks through all of them.
+    #[func]
+    fn node_of_page(&self, metadata_id: GString) -> i64 {
+        self.store
+            .node_of_page(&metadata_id.to_string())
+            .map_or(-1, i64::from)
+    }
+
     /// Mark a node as query variable `palette_idx` (visual query builder). The
     /// node recolours to the query palette and rim-flags on the next node-buffer
     /// build. Re-marking updates the palette slot.
@@ -2707,8 +2757,11 @@ impl BinaryProtocolClient {
             return;
         };
         let pos = position.map(|p| [p.x, p.y, p.z]);
+        let page = self
+            .held_pages
+            .page_for(msg_type, node_id, self.store.meta_id_of(node_id));
         let _ = tx.send(crate::transport::Outbound::Text(build_drag_msg(
-            msg_type, node_id, pos,
+            msg_type, node_id, &page, pos,
         )));
     }
 
@@ -3851,13 +3904,13 @@ mod tests {
     #[test]
     fn build_node_pin_wire_shape() {
         let v: serde_json::Value =
-            serde_json::from_str(&build_node_pin_msg(42, Some([1.0, -2.0, 0.5]))).unwrap();
+            serde_json::from_str(&build_node_pin_msg(42, "Gate", Some([1.0, -2.0, 0.5]))).unwrap();
         assert_eq!(
             v,
             serde_json::json!({"type": "nodePin",
-                "data": {"nodeId": 42, "position": {"x": 1.0, "y": -2.0, "z": 0.5}}})
+                "data": {"nodeId": 42, "metadataId": "Gate", "position": {"x": 1.0, "y": -2.0, "z": 0.5}}})
         );
-        let v: serde_json::Value = serde_json::from_str(&build_node_pin_msg(42, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&build_node_pin_msg(42, "", None)).unwrap();
         assert_eq!(
             v,
             serde_json::json!({"type": "nodeUnpin", "data": {"nodeId": 42}})
@@ -3874,14 +3927,22 @@ mod tests {
         assert_eq!(DRAG_UPDATE_TYPE, "nodeDragUpdate");
         assert_eq!(DRAG_END_TYPE, "nodeDragEnd");
 
-        let start: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_START_TYPE, 7, Some([1.0, 2.0, 3.0])))
-                .unwrap();
-        let update: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_UPDATE_TYPE, 7, Some([4.0, 5.0, 6.0])))
-                .unwrap();
+        let start: serde_json::Value = serde_json::from_str(&build_drag_msg(
+            DRAG_START_TYPE,
+            7,
+            "",
+            Some([1.0, 2.0, 3.0]),
+        ))
+        .unwrap();
+        let update: serde_json::Value = serde_json::from_str(&build_drag_msg(
+            DRAG_UPDATE_TYPE,
+            7,
+            "Gate",
+            Some([4.0, 5.0, 6.0]),
+        ))
+        .unwrap();
         let end: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_END_TYPE, 7, None)).unwrap();
+            serde_json::from_str(&build_drag_msg(DRAG_END_TYPE, 7, "", None)).unwrap();
 
         assert_eq!(start["type"], "nodeDragStart");
         assert_eq!(update["type"], "nodeDragUpdate");
@@ -3891,9 +3952,26 @@ mod tests {
         assert_eq!(start["data"]["position"]["x"], 1.0);
         assert_eq!(start["data"]["position"]["y"], 2.0);
         assert_eq!(start["data"]["position"]["z"], 3.0);
+        // The page beside the number, and no empty name for a node without one.
+        assert!(start["data"].get("metadataId").is_none());
+        assert_eq!(update["data"]["metadataId"], "Gate");
         // drag-end carries only nodeId (no position field).
         assert_eq!(end["data"]["nodeId"], 7);
         assert!(end["data"].get("position").is_none());
+    }
+
+    #[test]
+    fn a_held_node_keeps_the_page_it_was_taken_with() {
+        let mut held = HeldPages::default();
+        let gate = || "Gate".to_string();
+        let wall = || "Wall".to_string(); // has the number since the graph was loaded again
+        assert_eq!(held.page_for(DRAG_START_TYPE, 7, gate()), "Gate");
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 7, wall()), "Gate");
+        assert_eq!(held.page_for(DRAG_END_TYPE, 7, wall()), "Gate");
+        assert_eq!(held.page_for(DRAG_START_TYPE, 7, wall()), "Wall");
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 9, gate()), "Gate");
+        held.clear();
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 7, gate()), "Gate");
     }
 
     #[test]

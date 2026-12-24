@@ -165,15 +165,14 @@ func test_find_opened_before_the_graph_fills_when_it_comes() -> void:
 func test_marks_pins_and_the_open_page_stay_with_their_node_only() -> void:
 	_scene._mark_query_var(7)
 	_scene._mark_query_var(8)
-	_scene._node_menu.answered(7, true)
-	_scene._node_menu.answered(8, true)
+	_scene._node_menu.pinned = {_scene._node_menu._page(7): 7, _scene._node_menu._page(8): 8}
 	_scene._document_node = _scene._node_ref(7)
 	_hud.document_panel.visible = true
 	_fake.vars.clear()
 	_graph({7: "Somebody Else's Page", 8: "North Gate"})
 	assert_eq(_scene._query.marked_ids(), [8])
 	assert_eq(_fake.vars.keys(), [8], "still drawn as marked")
-	assert_eq(_scene._node_menu.pinned.keys(), [8])
+	assert_eq(_scene._node_menu.pinned.values(), [8])
 	assert_false(_hud.document_panel.visible)
 
 

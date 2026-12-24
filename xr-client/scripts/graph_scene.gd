@@ -178,6 +178,14 @@ func _release_grab(vid: StringName = &"") -> void:
 			_end_grab(hand, false)
 
 
+# The server ended or refused this drag and drops the rest of it, so the hand holds nothing.
+func _let_go_of_refused(node_id: int) -> void:
+	for hand: int in 2:
+		if _grab_id[hand] == node_id and _shares_ids(_grab_vol[hand]):
+			_end_grab(hand, false)
+			_pulse(_ctrl_at(hand), 0.2, 0.15)
+
+
 # The node id held by any hand (the left first), or -1 when both are free. Reads
 # that only need "is a node held" (fold, two-hand eligibility) use this.
 func _any_grab_id() -> int:
@@ -3186,7 +3194,7 @@ func _pinned_ids_csv() -> String:
 	if _node_menu.pinned.is_empty():
 		return ""
 	var parts := PackedStringArray()
-	for id: int in _node_menu.pinned.keys():
+	for id: int in _node_menu.pinned.values():
 		parts.push_back(str(id))
 	return ",".join(parts)
 
@@ -5744,10 +5752,14 @@ func _on_graph_text(json: String) -> void:
 			if typeof(p) == TYPE_DICTIONARY:
 				_handle_broker_new_case(p)
 		"layoutWriteRefused":
-			# The operator's role does not allow the drag or pin (ADR-2010): say why.
+			# The operator's role does not allow the drag or pin (ADR-2010), or the page is not in
+			# the graph (ADR-2169): say why.
 			var refused: Variant = msg.get("data", {})
 			if typeof(refused) == TYPE_DICTIONARY and refused.get("nodeId") != null:
-				_node_menu.refused(int(refused["nodeId"]), str(refused.get("message", "")))
+				if str(refused.get("action", "")).begins_with("nodeDrag"):
+					_let_go_of_refused(int(refused["nodeId"]))
+				else:
+					_node_menu.refused(int(refused["nodeId"]), refused)
 			if typeof(refused) == TYPE_DICTIONARY and hud != null and hud.has_method("flash_notice"):
 				hud.flash_notice(str(refused.get("message", "Your role does not allow this.")))
 		"memoryRoute":

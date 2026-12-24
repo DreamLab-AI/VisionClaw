@@ -440,6 +440,8 @@ func test_every_way_out_of_a_drag_sends_exactly_one_end() -> void:
 		"controller gone": func(_s: Node3D) -> void: XRServer.remove_tracker(_trackers[RIGHT]),
 		"focus": func(s: Node3D) -> void: s._set_hands_focus(false),
 		"disconnect": func(s: Node3D) -> void: s._on_conn_connected_changed(&"visionclaw", false),
+		"refused": func(s: Node3D) -> void: s._on_graph_text(JSON.stringify({"type": "layoutWriteRefused",
+				"data": {"action": "nodeDragUpdate", "nodeId": 5, "requires": "page_in_graph", "message": "Gone."}})),
 		"new ids": func(s: Node3D) -> void: s._on_conn_topology_changed(&"visionclaw", 2),
 		"room change": func(s: Node3D) -> void: s._on_portal_entered_changed(&"ontology"),
 		"twice at once": func(s: Node3D) -> void:
@@ -458,6 +460,24 @@ func test_every_way_out_of_a_drag_sends_exactly_one_end() -> void:
 		await _free(scene)
 		if way == "controller gone":
 			XRServer.add_tracker(_trackers[RIGHT])
+
+
+# The hand that held the node when the connection went is still closed, and then pulls again.
+func test_nothing_is_taken_while_the_connection_is_lost() -> void:
+	var scene: Node3D = await _make_scene()
+	var spy: DragSpy = _hold(scene)
+	scene._vc_conn._set_connected(false)
+	assert_eq(scene._any_grab_id(), -1, "let go at once")
+	assert_eq(scene._held_ids(), [])
+	spy.calls.clear()
+	_tick(scene, 30)
+	_trigger(RIGHT, 0.0)
+	_tick(scene, 3)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 30)
+	assert_eq(scene._any_grab_id(), -1)
+	assert_eq(spy.calls, [])
+	await _free(scene)
 
 
 # The voice connection to a server that goes on saying it is there, and never what became of

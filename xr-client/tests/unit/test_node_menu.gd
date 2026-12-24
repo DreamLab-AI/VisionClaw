@@ -14,12 +14,19 @@ class FakeClient:
 	var asked: Array = []
 	var up: bool = true
 	var classes: Dictionary = {}
+	var pages: Dictionary = {}
 
 	func class_of(id: int) -> int:
 		return int(classes.get(id, 0))
 
 	func label_of(id: int) -> String:
 		return "Node %d" % id
+
+	func meta_id_of(id: int) -> String:
+		return pages.get(id, "")
+
+	func node_of_page(page: String) -> int:
+		return pages.find_key(page) if page in pages.values() else -1
 
 	func send_node_pin(id: int, pin: bool) -> bool:
 		if up:
@@ -124,7 +131,7 @@ func test_a_pin_counts_when_the_server_says_so() -> void:
 
 func test_a_refused_pin_says_why_from_then_on() -> void:
 	_scene._on_radial_item_selected("pin:1")
-	_scene._on_graph_text(JSON.stringify({"type": "layoutWriteRefused", "data": {"nodeId": 1, "message": "Pinning needs the Editor role."}}))
+	_scene._on_graph_text(JSON.stringify({"type": "layoutWriteRefused", "data": {"action": "nodePin", "nodeId": 1, "requires": "editor", "message": "Pinning needs the Editor role."}}))
 	assert_eq(_item(1, "left")["why"], "not your role")
 	assert_eq(_item(2, "left")["why"], "not your role", "the server says it once only")
 	_scene._node_menu.reset()
@@ -135,10 +142,45 @@ func test_a_pin_nobody_answers_is_given_up_aloud() -> void:
 	_scene._on_radial_item_selected("pin:1")
 	_scene._node_menu.step()
 	assert_eq(_item(1, "left")["why"], "asking…")
-	_scene._node_menu._asked[1] = -1
+	_scene._node_menu._asked[1]["due"] = -1
 	_scene._node_menu.step()
 	assert_false(_item(1, "left").has("why"))
 	assert_string_contains(_scene.hud._notice_text, "did not answer")
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
+	assert_eq(_item(1, "left")["action"], "unpin:1", "a late answer still counts")
+
+
+# The server loads the graph again and numbers the pages anew (ADR-2169 item 13).
+func test_a_pin_stays_with_its_page_when_the_numbers_change() -> void:
+	_fake.pages = {1: "Gate", 2: "Wall"}
+	_scene._on_radial_item_selected("pin:1")
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
+	_scene._on_radial_item_selected("pin:2")  # and this is answered after the numbers have changed
+	_fake.pages = {1: "Wall", 3: "Gate"}
+	_scene._node_menu.keep_known()
+	assert_eq(_item(3, "left")["action"], "unpin:3")
+	assert_eq(_item(1, "left")["action"], "pin:1", "another page has the number")
+	assert_eq(_item(1, "left")["why"], "asking…")
+	assert_eq(_scene._pinned_ids_csv(), "3")
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 2}}))
+	assert_eq(_scene._node_menu.pinned, {"Gate": 3, "Wall": 1})
+	_fake.pages = {1: "Wall"}
+	_scene._node_menu.keep_known()
+	assert_eq(_scene._node_menu.pinned, {"Wall": 1}, "a page that leaves the graph loses its pin")
+
+
+func test_a_page_that_is_not_there_says_nothing_about_the_wearers_role() -> void:
+	_scene._on_radial_item_selected("pin:1")
+	_scene._on_graph_text(JSON.stringify({"type": "layoutWriteRefused", "data": {"action": "nodePin", "nodeId": 1,
+			"requires": "page_in_graph", "message": "This page is not in the graph."}}))
+	assert_false(_item(1, "left").has("why"))
+	assert_false(_item(2, "left").has("why"))
+	assert_string_contains(_scene.hud._notice_text, "not in the graph")
+
+
+func test_an_answer_to_nothing_asked_pins_nothing() -> void:
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
+	assert_true(_scene._node_menu.pinned.is_empty())
 
 
 func test_not_connected_nothing_is_pinned() -> void:
