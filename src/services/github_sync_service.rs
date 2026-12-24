@@ -71,9 +71,9 @@ const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 
 /// Names the current publication rule. Change it with any change to which
-/// pages are public, or stored nodes keep the old answer until their page is
-/// edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
-const PUBLICATION_RULE: &str = "2026-12-21";
+/// pages are public or to what a node keeps of its page (since 2026-12-24 its
+/// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
+const PUBLICATION_RULE: &str = "2026-12-24";
 
 // Predicate → relation routing, weights, the co-citation value and the
 // fan-out bound all live in `crates/visionclaw-domain/data/relations.yaml` (ADR-2204 D1), read through
@@ -4203,7 +4203,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-21", "65369c7a2e760489")
+            ("2026-12-24", "65369c7a2e760489")
         );
     }
 
