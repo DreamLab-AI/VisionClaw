@@ -575,6 +575,24 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
+
+A drag under way is found by the number the client used for it.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
@@ -584,5 +602,9 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`a97aa64ca`, one list of refused development variables)
 
 The first start-up check refuses the same variables as the profile check.
+
+## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
+
+Main merged; the cited code is unchanged in substance.
 
 **The decision holds.**
