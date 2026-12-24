@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
+verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -354,5 +354,11 @@ An ordinary sync adds the corpus classes the store was never given, each recorde
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Which pages are admitted is decided as before.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
+
+The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
 **The decision holds.**
