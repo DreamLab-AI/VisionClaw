@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2241]
 verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
-verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
 repo: visionclaw
@@ -62,6 +62,9 @@ node count.
     class deleted at run time stays deleted until a forced sync, which rebuilds the graph and the record.
 11. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
     position stream stop asking once it does (ADR-2251).
+12. **A reload from the store keeps every node where it is served.** The store has the positions of the
+    last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
+    would correct them. Only new nodes take the stored ones.
 
 ## Consequences
 
