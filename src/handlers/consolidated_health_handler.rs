@@ -1,4 +1,6 @@
-use crate::actors::messages::{GetGPUStatus, GetGraphData, GetSettings};
+#[cfg(feature = "gpu")]
+use crate::actors::messages::GetGPUStatus;
+use crate::actors::messages::{GetGraphData, GetSettings};
 use crate::ok_json;
 use crate::AppState;
 use actix_web::{web, HttpResponse, Result};
