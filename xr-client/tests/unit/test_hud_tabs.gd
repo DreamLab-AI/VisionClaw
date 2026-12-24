@@ -327,6 +327,8 @@ func test_rooms_are_joined_by_name_and_an_id_is_the_way_in_for_those_who_have_on
 	var rooms: RefCounted = hud.room_pages
 	hud.set_room(rooms.PREFIX + "0123456789ab")
 	hud._on_connection_status(true)
+	assert_eq((rooms.room_list.get_child(1) as Button).state_text(), "No answer yet")
+	hud.set_people([])
 	var names: Array = rooms.room_list.get_children().map(func(b: Button) -> Array: return [b.text, b.state_text()])
 	assert_eq(names, [["Main room", "Join →"], ["Room 6789ab", "You are here"]])
 	(rooms.room_list.get_child(0) as Button).pressed.emit()
@@ -360,11 +362,21 @@ func test_the_main_room_and_ones_own_stay_whatever_else_is_visited() -> void:
 	await get_tree().process_frame
 
 
-func test_the_demonstration_asks_twice_only_with_somebody_else_here() -> void:
+func test_the_demonstration_asks_twice_unless_surely_alone() -> void:
 	var hud: Node3D = await _make_hud()
 	var said: Array = []
 	hud.control_pressed.connect(func(a: String) -> void: said.append(a))
 	var demo: Button = hud.agents_pages.demo
+	hud.set_room(hud.room_pages.MAIN_ROOM)
+	hud._on_connection_status(true)
+	demo.pressed.emit()
+	assert_eq(said, [], "the room has not said who is in it")
+	assert_string_contains(demo.text, "others may be here")
+	assert_string_contains(hud._room_line.text, "not known")
+	assert_string_contains(hud.people_line(), "does not answer")
+	hud.set_people([])
+	hud._disarm_shared()
+	assert_string_contains(hud._room_line.text, "nobody else")
 	demo.pressed.emit()
 	assert_eq(said, ["toggle_demo"])
 	hud.set_people(["Ada, at a desk"])

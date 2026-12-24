@@ -32,6 +32,7 @@ var _own: String = ""            # the one set up here, which the first connecti
 var _current: String = ""
 var _connected: bool = false
 var _people: Array = []
+var _known: bool = false
 
 
 ## `join` takes the room's full id.
@@ -62,7 +63,7 @@ func build(w: Widgets, join: Callable) -> Dictionary:
 	keyboard.submitted.connect(_on_typed)
 	keyboard.cancelled.connect(close_keyboard)
 	p.add_child(keyboard)
-	set_people([])
+	set_people([], false)
 	set_room("")
 	return {"room": p}
 
@@ -123,14 +124,20 @@ func _refresh() -> void:
 	for urn: String in _rooms:
 		var b := _w.state(room_name(urn), func() -> void: _join.call(urn), "Join this room" if urn != _current else "Press to join it anew")
 		var in_it: bool = urn == _current
-		b.show_value(("You are here" if _connected else "Not connected") if in_it else "Join →", in_it and _connected)
+		var where: String = "Not connected"
+		if _connected:
+			where = "You are here" if _known else "No answer yet"
+		b.show_value(where if in_it else "Join →", in_it and _connected and _known)
 		room_list.add_child(b)
 	_w.update_arrows.call_deferred()
 
 
-## `names` as "Ada, in a headset"; the wearer is not among them.
-func set_people(names: Array) -> void:
+## `names` as "Ada, in a headset"; the wearer is not among them. Not `known`: the room has not said.
+func set_people(names: Array, known: bool = true) -> void:
 	_people = names
+	if known != _known:
+		_known = known
+		_refresh()
 	_refresh_people()
 
 
@@ -139,7 +146,10 @@ func _refresh_people() -> void:
 	if _people.size() > MOST_NAMES:
 		text += " and %d more" % (_people.size() - MOST_NAMES)
 	if _people.is_empty():
-		text = "Nobody else is here." if _connected else "Not connected, so nobody can be seen."
+		if not _connected:
+			text = "Not connected, so nobody can be seen."
+		else:
+			text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen."
 	if people.text != text:
 		people.text = text
 

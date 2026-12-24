@@ -5828,7 +5828,7 @@ var _state_wait: float = 0.0
 
 func _on_participants_changed(json: String) -> void:
 	var people: Variant = JSON.parse_string(json)
-	_show_participants(people if people is Array else [])
+	_show_participants(people if people is Array else [], people is Array)
 
 
 func _marks() -> Node3D:
@@ -5839,15 +5839,11 @@ func _marks() -> Node3D:
 	return _room_marks
 
 
-func _show_participants(people: Array) -> void:
+# `known`: the room has said so. It does on joining, also to somebody who is alone.
+func _show_participants(people: Array, known: bool = false) -> void:
 	_marks().show_people(people)
 	if hud != null and hud.has_method("set_people"):
-		hud.set_people(RoomMarks.names_here(people, _own_did()))
-
-
-## Whether anybody else is known to be in the room, at a desk or in a headset.
-func others_here() -> bool:
-	return hud != null and not hud._people.is_empty()
+		hud.set_people(RoomMarks.names_here(people, _own_did()), known)
 
 
 func _own_did() -> String:

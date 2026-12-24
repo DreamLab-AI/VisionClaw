@@ -71,6 +71,13 @@ func capture() -> void:
 	scene.hud.show_page("arrange")
 	scene.hud.layout_pages.reset.pressed.emit()
 	await _shot("layout-press-again")
+	scene.hud.set_people([], false)
+	scene.hud.show_page("agent_options")
+	scene.hud.agents_pages.demo.pressed.emit()
+	await _shot("agents-unknown-room")
+	scene.hud.show_page("room")
+	await _shot("room-unknown-room")
+	scene.hud.set_people(["Ada, at a desk", "Grace, in a headset"])
 	scene.hud.show_page("view")
 	scene.hud._on_connection_status(false)
 	scene.hud.flash_notice("Your role does not allow this. Ask an administrator of the server for the editor role.")
@@ -112,6 +119,11 @@ func capture() -> void:
 	scene._radial_node_id = id
 	scene.open_menu(scene._node_menu.items(id, [{"label": "", "action": ""}, {"label": "", "action": ""}]), at, "The Gate at the End of a Long Harbour Wall")
 	await _shot("node-menu")
+	scene.hud.set_people([], false)
+	for i: int in scene._radial._items.size():
+		if scene._radial._items[i].has("again"):
+			scene._radial._buttons[i].pressed.emit()
+	await _shot("node-menu-unknown-room")
 	scene.open_menu([{"label": "→  is part of  (12)", "action": "a"}, {"label": "→  relates to  (3)", "action": "b"},
 			{"label": "←  is described by  (1)", "action": "c"}], at, "Bring in what “The Gate at the End of a Long Harbour Wall” is joined to")
 	await _shot("relations")

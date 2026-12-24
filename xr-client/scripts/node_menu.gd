@@ -53,8 +53,19 @@ func items(id: int, relations: Variant) -> Array:
 			pin["why"] = "not your role"
 		out.append(pin)
 		out.append({"slot": "upper_left", "label": "Arrange\nround it, for all", "action": "radial_ego",
-				"again": "Press again:\nfor everyone" if _scene.others_here() else ""})
+				"again": _before_all})
 	return out
+
+
+# What the place says before the second press; "" where one press is enough. Asked at the press,
+# because people come and go while the wheel is open.
+func _before_all() -> String:
+	match _scene.hud.company():
+		"":
+			return ""
+		"for everyone":
+			return "Press again:\nfor everyone"
+	return "Again? Others\nmay be here"
 
 
 ## Asks the server to pin node `id` where it is, or to let it go. It counts only when the server

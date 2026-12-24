@@ -114,6 +114,7 @@ var _mute: StateButton = null
 var _connected: bool = false
 var _room_urn: String = ""
 var _people: Array = []
+var _people_known: bool = false  # the room has said who is in it
 var _server_line: String = ""
 var _selection_line: String = ""
 var _muted: bool = false
@@ -249,7 +250,7 @@ func _build_pages() -> void:
 	var built: Dictionary = {}
 	for more: Dictionary in [show_pages.build(widgets),
 			find_pages.build(widgets, query_execute_pressed.emit, query_clear_pressed.emit),
-			agents_pages.build(widgets, open_case),
+			agents_pages.build(widgets, open_case, company),
 			room_pages.build(widgets, join_requested.emit),
 			layout_pages.build(widgets, shared_scope_text()),
 			settings_pages.build(widgets, _reconnect)]:
@@ -603,17 +604,28 @@ func set_room(urn: String) -> void:
 	_refresh_room_line()
 
 
-## Everybody else in the room, as "Ada, at a desk".
-func set_people(names: Array) -> void:
+## Everybody else in the room, as "Ada, at a desk"; not `known` while the room has not said.
+func set_people(names: Array, known: bool = true) -> void:
 	_people = names
-	room_pages.set_people(names)
-	agents_pages.people = names
+	_people_known = known
+	room_pages.set_people(names, known)
 	_refresh_room_line()
+
+
+## Whom a change of the shared graph would surprise, as a button says it before the second
+## press; "" with nobody else here. A room that has not said who is in it may hold anybody.
+func company() -> String:
+	if not _people.is_empty():
+		return "for everyone"
+	return "" if _people_known or _room_urn == "" else "others may be here"
 
 
 func _refresh_room_line() -> void:
 	if not _connected:
 		_room_line.text = RoomPages.room_name(_room_urn)
+		return
+	if _people.is_empty() and not _people_known:
+		_room_line.text = "%s · others not known" % RoomPages.room_name(_room_urn)
 		return
 	var others: String = "nobody else" if _people.is_empty() else "%d other%s" % [_people.size(), "" if _people.size() == 1 else "s"]
 	_room_line.text = "%s · %s" % [RoomPages.room_name(_room_urn), others]

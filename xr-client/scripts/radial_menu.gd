@@ -261,7 +261,9 @@ func _add(item: Dictionary, r: Rect2, font: int) -> Button:
 
 func _dress(b: Button, item: Dictionary) -> void:
 	var why: String = str(item.get("why", ""))
-	var label: String = str(item["again"] if _again_action != "" and _again_action == str(item["action"]) else item["label"])
+	var label: String = str(item["label"])
+	if _again_action != "" and _again_action == str(item["action"]) and _again(item) != "":
+		label = _again(item)
 	b.text = label if why == "" else "%s\n— %s" % [label.get_slice("\n", 0), why]
 	b.disabled = why != ""
 
@@ -271,12 +273,16 @@ func _on_button_pressed(at: int) -> void:
 	var action: String = str(item["action"])
 	if _debug:
 		print("[QB] RadialMenu button pressed action='%s'" % action)
-	if str(item.get("again", "")) != "" and not _second_press(action):
+	if _again(item) != "" and not _second_press(action):
 		_dress(_buttons[at], item)
 		return
 	# Closed first: what is chosen may open another menu here.
 	close()
 	item_selected.emit(action)
+
+
+func _again(item: Dictionary) -> String:
+	return str((item["again"] as Callable).call()) if item.has("again") else ""
 
 
 func _second_press(action: String) -> bool:

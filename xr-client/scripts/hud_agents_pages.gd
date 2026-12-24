@@ -18,19 +18,19 @@ var summary: Label = null
 var list: VBoxContainer = null
 var demo: StateButton = null
 var glide: StateButton = null
-## Who else is in the room, as the Room place names them.
-var people: Array = []
 
 var _w: Widgets = null
 var _open_case: Callable
+var _company: Callable
 var _rows: Array = []
 var _cases: Dictionary = {}
 
 
-## `open_case` takes a case id and shows its card.
-func build(w: Widgets, open_case: Callable) -> Dictionary:
+## `open_case` takes a case id and shows its card; `company` is hud.gd's.
+func build(w: Widgets, open_case: Callable, company: Callable) -> Dictionary:
 	_w = w
 	_open_case = open_case
+	_company = company
 	return {"agents": _now(), "agent_options": _options()}
 
 
@@ -58,9 +58,10 @@ func _options() -> Control:
 	return p
 
 
-# It is seen by all, so with somebody else in the room it takes a second press.
+# It is seen by all, so it takes a second press unless nobody else is in the room.
 func _press_demo() -> void:
-	if people.is_empty() or bool(_w.second_press.call(demo, "Press again, for everyone")):
+	var whom: String = _company.call()
+	if whom == "" or bool(_w.second_press.call(demo, "Press again: %s" % whom)):
 		_w.emit.call("toggle_demo")
 
 

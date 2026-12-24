@@ -69,10 +69,25 @@ func test_each_action_has_a_place_of_its_own_and_words() -> void:
 		assert_eq(_item(3, slot), {}, "an agent has no page and is not laid out: %s stays empty" % slot)
 
 
-func test_arranging_for_all_asks_twice_only_with_somebody_else_here() -> void:
-	assert_eq(_item(3, "upper_left")["again"], "")
-	_scene.hud.set_people(["Ada, at a desk"])
-	assert_string_contains(_item(3, "upper_left")["again"], "everyone")
+func test_arranging_for_all_asks_twice_unless_surely_alone() -> void:
+	var before: Callable = _item(3, "upper_left")["again"]
+	assert_string_contains(before.call(), "may be here", "the room has not answered yet")
+	_scene._presence_client.emit_signal("connection_changed", true)
+	assert_string_contains(before.call(), "may be here", "connected, but nothing said of who is there")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	assert_eq(before.call(), "", "alone: one press, on a wheel that was open already")
+	_scene._presence_client.emit_signal("participants_changed", JSON.stringify([{"did": "did:nostr:aa", "name": "Ada", "surface": "desk"}]))
+	assert_string_contains(before.call(), "everyone")
+	_scene._presence_client.emit_signal("participants_changed", "{}")
+	assert_string_contains(before.call(), "may be here")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	_scene._presence_client.emit_signal("connection_changed", false)
+	assert_string_contains(before.call(), "may be here", "the room is lost")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	_scene._connect_presence()
+	assert_string_contains(before.call(), "may be here", "joining anew")
+	_scene.hud.set_room("")
+	assert_eq(before.call(), "", "there is no room")
 
 
 func test_marking_offers_the_way_back() -> void:
