@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
+verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -400,5 +400,11 @@ Only when a community search ends has changed, as ADR-2061 says.
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
 **The decision holds.**
