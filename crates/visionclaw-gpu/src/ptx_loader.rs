@@ -6,7 +6,6 @@
 // 3) Support multiple PTX modules for different kernel sets.
 
 use log::{info, warn};
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -273,9 +272,6 @@ impl PTXModule {
     }
 }
 
-// Build-time exported paths from build.rs (if present)
-pub static COMPILED_PTX_PATH: Option<&'static str> = option_env!("VISIONCLAW_UNIFIED_PTX_PATH");
-
 pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
     // Prefer the compile-time baked path (always points at this binary's OUT_DIR
     // PTX); fall back to a runtime override env var if an operator set one.
@@ -283,10 +279,6 @@ pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
         .compiled_ptx_path()
         .map(PathBuf::from)
         .or_else(|| std::env::var(module.env_var()).ok().map(PathBuf::from))
-}
-
-pub fn get_compiled_ptx_path_legacy() -> Option<PathBuf> {
-    COMPILED_PTX_PATH.map(PathBuf::from)
 }
 
 /// Returns the effective CUDA architecture for compilation.
@@ -613,50 +605,6 @@ pub fn load_ptx_sync() -> Result<String, String> {
     load_ptx_module_sync(PTXModule::VisionflowUnified)
 }
 
-pub fn load_all_ptx_modules_sync() -> Result<HashMap<PTXModule, String>, String> {
-    let mut modules = HashMap::new();
-    let mut failed: Vec<(PTXModule, String)> = Vec::new();
-
-    for module in PTXModule::all_modules() {
-        match load_ptx_module_sync(module) {
-            Ok(content) => {
-                info!(
-                    "Successfully loaded PTX for {:?}, size: {} bytes",
-                    module,
-                    content.len()
-                );
-                modules.insert(module, content);
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to load PTX module {:?}: {}. Feature will be unavailable.",
-                    module, e
-                );
-                failed.push((module, e));
-            }
-        }
-    }
-
-    if modules.is_empty() {
-        return Err(format!(
-            "No PTX modules loaded successfully. Failures: {:?}",
-            failed
-        ));
-    }
-
-    info!(
-        "Loaded {}/{} PTX modules",
-        modules.len(),
-        modules.len() + failed.len()
-    );
-
-    Ok(modules)
-}
-
-pub async fn load_ptx() -> Result<String, String> {
-    load_ptx_sync()
-}
-
 pub fn compile_ptx_fallback_sync_module(module: PTXModule) -> Result<String, String> {
     info!(
         "compile_ptx_fallback_sync_module: Starting runtime PTX compilation for {:?}",
@@ -745,10 +693,6 @@ pub fn compile_ptx_fallback_sync_module(module: PTXModule) -> Result<String, Str
         ptx_content.len()
     );
     Ok(ptx_content)
-}
-
-pub fn compile_ptx_fallback_sync() -> Result<String, String> {
-    compile_ptx_fallback_sync_module(PTXModule::VisionflowUnified)
 }
 
 #[cfg(test)]
