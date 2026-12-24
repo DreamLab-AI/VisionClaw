@@ -140,6 +140,17 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     expect(useSettingsSyncStatus.getState().unsaved[GLOW]).toBe('sync-off');
   });
 
+  it('a save that never ends is handed to the retries and lets the next one go', async () => {
+    m.setInitialized(true);
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise(() => undefined));
+    m.queueChange(GLOW, 0.5);
+    await vi.advanceTimersByTimeAsync(600);
+    m.queueChange(OPACITY, 0.2);
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(mockAddFailedUpdate).toHaveBeenCalledWith(GLOW, 0.5, expect.any(String));
+    expect(mockUpdateSettingsByPaths).toHaveBeenLastCalledWith([{ path: OPACITY, value: 0.2 }]);
+  });
+
   it('after a reset nothing chosen before is sent', async () => {
     m.setInitialized(true);
     m.queueChange(GLOW, 0.5);
