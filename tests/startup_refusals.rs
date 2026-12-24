@@ -232,13 +232,27 @@ fn an_unknown_command_starts_no_server() {
     assert!(!dir.path().join("solid").exists(), "no store was opened");
 }
 
+/// `release_build` is compiled out of a build that has the shortcuts, and a run without it passes.
+/// So a test that every build has says so.
+#[test]
+fn a_release_build_has_no_development_sign_in() {
+    let exe = std::env::current_exe().unwrap();
+    let profile = exe.parent().and_then(|deps| deps.parent());
+    if profile.is_some_and(|dir| dir.ends_with("release")) {
+        assert!(
+            !cfg!(any(debug_assertions, feature = "dev-auth")),
+            "this release build has the development sign-in shortcuts"
+        );
+    }
+}
+
 /// The sign-in shortcuts of development are chosen when compiling (`debug_assertions` or the
 /// feature `dev-auth`), so only a release build shows that it goes without them. Its start-up check
 /// and the refusing version of each shortcut have the same `cfg`.
 ///
-/// Run it before a release build is used, and when one of the files that
-/// `git grep -l 'feature = "dev-auth"' src` lists has changed. The settings spare the slow
-/// optimisation and do not touch the `cfg`:
+/// Run it before a release build is used, and when `Cargo.toml`, `Dockerfile.production` or one of
+/// the files that `git grep -l 'feature = "dev-auth"' src` lists has changed. The settings spare
+/// the slow optimisation and do not touch the `cfg`:
 ///
 /// ```text
 /// CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 \
@@ -246,7 +260,8 @@ fn an_unknown_command_starts_no_server() {
 /// ```
 ///
 /// Everything else is as in `Dockerfile.production`: the default features and the release profile.
-/// If the output lists no `release_build` tests, one of the two has let the shortcuts in.
+/// If one of the two lets the shortcuts in, `release_build` is not there and
+/// `a_release_build_has_no_development_sign_in` fails.
 #[cfg(not(any(debug_assertions, feature = "dev-auth")))]
 mod release_build {
     use super::*;
