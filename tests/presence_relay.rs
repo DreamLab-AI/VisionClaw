@@ -3,8 +3,9 @@
 //! honest server as the person who wears the headset.
 //!
 //! The honest server is the real one, the dishonest one is written out here and may say anything
-//! about where it was reached, and the headset is either the tests' own client or, when it has
-//! been built, the headset's own code in a process of its own.
+//! about where it was reached, and the headset is either the tests' own client or
+//! the headset's own code in a process of its own, with a key made here:
+//! `cargo test --test presence_relay -- --ignored`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +22,7 @@ use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 
 mod presence_client;
-use presence_client::{enter, key, own_address, DEMO_ROOM};
+use presence_client::{enter, key, own_address, pubkey, Entry, DEMO_ROOM};
 
 /// An honest server that lets any key in, so that only the sign-in stands in the way.
 async fn honest() -> std::net::SocketAddr {
@@ -141,39 +142,83 @@ async fn a_dishonest_server_cannot_enter_another_servers_room_as_its_visitor() {
     assert!(entered.is_empty(), "relayed: {entered:?}");
 }
 
-/// The same with the headset's own code. Build it first and say where it is:
-///
-/// ```text
-/// (cd xr-client/rust && cargo build --example live_handshake)
-/// HEADSET_HANDSHAKE=<target>/debug/examples/live_handshake \
-///   cargo test --test presence_relay -- --ignored
-/// ```
-#[actix_web::test]
-#[ignore = "needs the headset's live_handshake example, which is built in its own workspace"]
-async fn a_dishonest_server_cannot_enter_as_the_wearer_of_a_real_headset() {
-    let program = std::env::var("HEADSET_HANDSHAKE").expect("HEADSET_HANDSHAKE: see above");
-    let run = |base: String| {
-        let mut headset = tokio::process::Command::new(&program);
-        headset
-            .env("XR_BACKEND_WS", base)
-            .env("ROOM_URN", DEMO_ROOM);
-        async move {
-            let out = headset.output().await.expect("the headset runs");
-            String::from_utf8_lossy(&out.stdout).into_owned()
+/// The headset's `live_handshake` example, built from this checkout in its own workspace. To use
+/// one that is already built, say where it is in `HEADSET_HANDSHAKE`.
+async fn headset_program() -> &'static str {
+    static PROGRAM: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    let build = || async {
+        if let Ok(built) = std::env::var("HEADSET_HANDSHAKE") {
+            return built;
         }
+        let out = tokio::process::Command::new(env!("CARGO"))
+            .args(["build", "--example", "live_handshake"])
+            .arg("--message-format=json-render-diagnostics")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/xr-client/rust"))
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .await
+            .expect("cargo runs");
+        assert!(out.status.success(), "the headset's example builds");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|made| made["target"]["name"] == "live_handshake")
+            .find_map(|made| Some(made["executable"].as_str()?.to_owned()))
+            .expect("cargo names the program")
     };
-    let honest = honest().await;
-    let direct = run(format!("ws://{honest}")).await;
-    assert!(direct.contains("joined as"), "the honest way in: {direct}");
+    PROGRAM.get_or_init(build).await
+}
 
-    let mut entered = Vec::new();
+/// Send the headset, wearing `key`, to the server at `base`. Its exit code and what it said.
+async fn headset(base: &str, key: &secp256k1::Keypair) -> (Option<i32>, String) {
+    let out = tokio::process::Command::new(headset_program().await)
+        .env("XR_BACKEND_WS", base)
+        .env("ROOM_URN", DEMO_ROOM)
+        .env("HANDSHAKE_TEST_SECRET", key.display_secret().to_string())
+        .output()
+        .await
+        .expect("the headset runs");
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.code(), said)
+}
+
+#[actix_web::test]
+#[ignore = "builds the headset's crate, which has a workspace of its own"]
+async fn the_real_headset_enters_as_the_key_it_wears_and_as_nobody_through_a_relay() {
+    let honest = honest().await;
+    let entry = enter(&format!("ws://{honest}/ws/presence"), DEMO_ROOM, &key()).await;
+    let Entry::Joined(mut witness, _) = entry else {
+        panic!("a witness in the room: {entry:?}");
+    };
+
+    // Read all along, or the server takes the witness for gone.
+    let (heard, mut arrivals) = tokio::sync::mpsc::unbounded_channel();
+    actix_web::rt::spawn(async move {
+        while let Some(Ok(frame)) = witness.next().await {
+            let Message::Text(text) = frame else { continue };
+            let event: serde_json::Value = serde_json::from_str(&text).unwrap();
+            if event["type"] == "avatar_joined" {
+                let _ = heard.send(event["did"].as_str().unwrap().to_owned());
+            }
+        }
+    });
+
+    // Through the dishonest server first: the first arrival must still be the honest visit's.
     for claims in LIES {
         let (dial, relay) = dishonest(honest, claims).await;
-        let headset = run(dial).await;
+        let (code, told) = headset(&dial, &key()).await;
         let said = verdict(relay).await;
-        if !refused_as_not_for_here(&said) {
-            entered.push((claims, said, headset));
-        }
+        assert!(refused_as_not_for_here(&said), "{claims:?} relayed: {said}");
+        assert_eq!(code, Some(2), "{claims:?}: the wearer is told: {told}");
     }
-    assert!(entered.is_empty(), "relayed: {entered:#?}");
+
+    let wearer = key();
+    let (code, told) = headset(&format!("ws://{honest}"), &wearer).await;
+    assert_eq!(code, Some(0), "the honest way in: {told}");
+    let avatar = format!("urn:visionclaw:avatar:{}", pubkey(&wearer));
+    assert!(told.contains(&format!("joined as {avatar};")), "{told}");
+
+    let did = tokio::time::timeout(Duration::from_secs(10), arrivals.recv()).await;
+    let did = did.expect("news in time").expect("the witness is there");
+    assert_eq!(did, format!("did:nostr:{}", pubkey(&wearer)));
 }
