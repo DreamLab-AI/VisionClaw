@@ -351,7 +351,7 @@ impl Client {
         };
         for ev in drained {
             match ev {
-                GraphInbound::Connected => {}
+                GraphInbound::Connected | GraphInbound::Failed(_) => {}
                 GraphInbound::Disconnected => self.gate.reconnect(),
                 GraphInbound::Topology { edges, metas } => {
                     assert!(

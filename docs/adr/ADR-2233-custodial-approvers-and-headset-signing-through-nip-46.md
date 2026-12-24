@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 2a3f9632810fe85044ea7829c102825283aed818
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -699,6 +699,12 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. Pairing, its page and its message format are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -715,3 +721,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `hud.gd` has the bare-hand Help wording and hints (ADR-2242). The signing controls are untouched.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
+
+The headset's server panel and certificate checks (ADR-2246) meet main's access rules (ADR-2245) in `security_profile.rs`, which this branch does not change. The signing controls and the approver rules are untouched.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.

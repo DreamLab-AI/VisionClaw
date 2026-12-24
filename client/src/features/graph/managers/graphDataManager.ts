@@ -1,6 +1,7 @@
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
+import { nostrAuth } from '../../../services/nostrAuthService';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
 import { graphWorkerProxy } from './graphWorkerProxy';
@@ -16,8 +17,9 @@ import { ensureNodeHasValidPosition, validateNodeMappings, dropLinkedPageStubs }
 import { buildNodeIdMaps, upsertNodeIdEntry, setDataAndNotify, topologyHash } from './dataManager/topology';
 import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
-import { fetchGraphData, scheduleEmptyDataRetry, type GraphTypeFilter } from './dataManager/restClient';
+import { fetchGraphData, scheduleEmptyDataRetry, type FetchedGraph, type GraphTypeFilter } from './dataManager/restClient';
 import { handleBinaryFrame } from './dataManager/wsClient';
+import { LayoutFollow, LAYOUT_PLACED_EVENT } from './dataManager/layoutFollow';
 
 // Re-export types for backward compat
 export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
@@ -73,6 +75,14 @@ class GraphDataManager {
   private serverLoadingPoll: number | null = null;
 
   private updateCount: number = 0;
+
+  /** Asks for the positions again while no stream brings them (ADR-2251). */
+  private readonly layoutFollow = new LayoutFollow({
+    streamLive: () => this.webSocketService?.isReady() ?? true,
+    mayAsk: () => !(nostrAuth.isAuthenticated() && nostrAuth.mayPromptToSign()),
+    ask: () => this.requestGraph(true),
+    place: nodes => this.placeKnownNodes(nodes),
+  });
 
   // ── Unknown-node refetch state (see refetchForUnknownNodes) ────────────
   private unknownNodesWait: number = UNKNOWN_NODES_COOLDOWN_MS;
@@ -207,6 +217,7 @@ class GraphDataManager {
 
   public async fetchInitialData(): Promise<GraphData> {
     this.restLoadsInFlight++;
+    this.layoutFollow.pause();
     this.stopServerLoadingPoll();
     if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
     let failure: { error: unknown } | null = null;
@@ -220,6 +231,8 @@ class GraphDataManager {
       if (this.restLoadsInFlight === 0) {
         await this.resolveHeldServerLoad(failure === null);
         this.settleLoadStatus(failure);
+        // The graph on screen is the one from before: go on following it.
+        if (failure) this.layoutFollow.resume();
       }
     }
   }
@@ -264,19 +277,47 @@ class GraphDataManager {
     setGraphLoadStatus({ phase: 'failed', reason });
   }
 
-  private async _fetchInitialDataInner(): Promise<GraphData> {
+  /**
+   * `positionsOnly` asks to move the nodes already held: no edges or metadata, and neither the
+   * population nor the node filter, which could leave out some of them and strand those in place.
+   */
+  private requestGraph(positionsOnly = false): Promise<FetchedGraph> {
     // Drop linked_page stubs at source unless the user has opted to include
     // them — mirrors the ingestion gate in setGraphData and the server param.
     const includeLinkedPages =
       useSettingsStore.getState().settings?.nodeFilter?.includeLinkedPages ?? false;
-    const validatedData = await fetchGraphData(
+    return fetchGraphData(
       this.graphType,
-      this.graphTypeFilter,
+      positionsOnly ? null : this.graphTypeFilter,
       !includeLinkedPages,
-      restNodeFilterSnapshot(),
+      positionsOnly ? null : restNodeFilterSnapshot(),
+      positionsOnly,
     );
+  }
 
+  /**
+   * Move the nodes held here to where `nodes` puts them, and change nothing else: the user may have
+   * expanded or narrowed the graph since. The label guards against ids renumbered by a restart.
+   */
+  private async placeKnownNodes(nodes: Node[]): Promise<void> {
+    const labels = new Map(this.lastGraphData?.nodes.map(n => [n.id, n.label]));
+    const known = nodes.filter(n => labels.has(n.id) && labels.get(n.id) === n.label);
+    if (known.length === 0) return;
+    const positions = new Float32Array(known.length * 3);
+    known.forEach(({ position: p }, i) => positions.set([p.x, p.y, p.z], i * 3));
+    await graphWorkerProxy.placeNodes(known.map(n => n.id), positions);
+    window.dispatchEvent(new Event(LAYOUT_PLACED_EVENT));
+  }
+
+  private async _fetchInitialDataInner(): Promise<GraphData> {
+    const { settlement, ...validatedData } = await this.requestGraph();
+
+    const heldBefore = (this.lastGraphData?.nodes.length ?? 0) > 0;
     await this.setGraphData(validatedData);
+    // The worker keeps the positions of nodes it already holds; without the stream only this
+    // answer can move them (a retry or a population change).
+    if (heldBefore && !(this.webSocketService?.isReady() ?? true)) await this.placeKnownNodes(validatedData.nodes);
+    this.layoutFollow.start({ ...validatedData, settlement });
 
     const currentData = this.lastGraphData ?? validatedData;
     if (debugState.isEnabled()) logger.info(`Graph data loaded: ${currentData.nodes.length} nodes`);
@@ -636,6 +677,7 @@ class GraphDataManager {
   // ── Dispose ───────────────────────────────────────────────────────────
 
   public dispose(): void {
+    this.layoutFollow.stop();
     this.heldServerLoad = null;
     this.restLoadsInFlight = 0;
     this.stopServerLoadingPoll();

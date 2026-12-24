@@ -58,6 +58,7 @@ pub mod proxemics;
 pub mod pulse;
 pub mod render_store;
 pub mod runtime;
+pub mod secure;
 pub mod selection;
 pub mod semantic;
 pub mod settings_sync;

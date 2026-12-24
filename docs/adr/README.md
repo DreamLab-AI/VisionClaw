@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_174 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_175 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -223,3 +223,4 @@ _174 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2244](ADR-2244-a-loaded-graph-is-grouped-once-without-asking.md) | A loaded graph is grouped into communities once, without anyone asking | GPU-wire-abi | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2245](ADR-2245-access-follows-the-stored-role.md) | Access follows the stored role, and unsigned changes to facts are refused | IDENTITY-authority-chain | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2247](ADR-2247-withdraw-features-no-screen-offers.md) | Withdraw features that no screen offers | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2251](ADR-2251-a-client-without-the-stream-asks-for-the-layout-again.md) | A client without the position stream asks for the layout again | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |

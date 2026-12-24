@@ -276,8 +276,7 @@ class GraphWorkerProxy {
     const result = await this.workerApi.processBinaryFrame(
       transfer(frame.buffer, [frame.buffer]) as unknown as ArrayBuffer,
     );
-    // Comlink mode only; in SAB mode the renderer reads the shared view directly.
-    if (result.positions) this.lastTransferredView = new Float32Array(result.positions);
+    this.takePositions(result.positions);
     return result.unknown;
   }
 
@@ -319,14 +318,29 @@ class GraphWorkerProxy {
   /**
    * Hand topology to the worker. The worker uses it for binary-frame node-id
    * resolution and edge-length computation. Positions in the topology payload
-   * are advisory — the SAB is authoritative once binary frames flow.
+   * place the nodes this client did not hold; the stream moves them from there.
+   * Without a SAB the worker hands the resulting array back: a client whose
+   * stream is refused never gets a frame that would (ADR-2251).
    */
   public async setGraphTopology(graph: GraphData): Promise<void> {
     if (!this.workerApi) {
       throw new Error('Worker not initialized; call initialize() first');
     }
     await this.ensureSharedCapacity(graph.nodes.length);
-    await this.workerApi.setGraphData(graph);
+    this.takePositions(await this.workerApi.setGraphData(graph));
+  }
+
+  /** Move nodes to positions that did not come over the stream. Unknown ids are ignored. */
+  public async placeNodes(ids: string[], positions: Float32Array): Promise<void> {
+    if (!this.workerApi) {
+      throw new Error('Worker not initialized; call initialize() first');
+    }
+    this.takePositions(await this.workerApi.placeNodes(ids, positions));
+  }
+
+  /** Comlink mode only; in SAB mode the renderer reads the shared view directly. */
+  private takePositions(positions: ArrayBuffer | undefined): void {
+    if (positions) this.lastTransferredView = new Float32Array(positions);
   }
 
   /**

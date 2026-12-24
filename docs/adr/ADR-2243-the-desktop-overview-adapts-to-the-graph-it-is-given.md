@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: ba67ad362709f6dfd07457812468f1e248240f3c
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -45,3 +45,7 @@ Nineteen hues cannot all stay apart for every colour-vision type. In normal, pro
 Main's shown path (`HIGHLIGHT_PATH`) and this record's receding nodes had both taken bit 5 of the highlight mask; receding now uses bit 6. A node on a shown path is emphasised like a neighbour: it never recedes, keeps its name, and glows even past forty emphasised nodes. It has no ring.
 
 **The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).
+
+## Re-verified 2026-12-24 (`ba67ad362`, positions-only repeats)
+
+`useCameraAutoFit.ts`: point 5 gains one case (ADR-2251). When nodes are moved to a later snapshot and the camera is still where the last fit left it, with no press or wheel since, it is framed again and follows for another twenty seconds. A press, the wheel or any other camera move still ends it. Checked by `useCameraAutoFit.test.ts`; the `xr-client` palette parity test was not run again, as no colour changed.
