@@ -12,9 +12,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi, Mock } from 'vitest';
 
 // Mock nostrAuth before importing SolidPodService
-vi.mock('../client/src/services/nostrAuthService', () => ({
+vi.mock('../nostrAuthService', () => ({
   nostrAuth: {
-    getSessionToken: vi.fn(() => 'test-session-token'),
+    isDevMode: vi.fn(() => false),
+    signRequest: vi.fn(async (_url: string, method: string) => `signed-${method}`),
     getCurrentUser: vi.fn(() => ({
       pubkey: 'test-pubkey',
       npub: 'npub1test',
@@ -69,7 +70,7 @@ describe('SolidPodService', () => {
       });
 
       // Import dynamically to ensure mocks are in place
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
 
       const result = await solidPodService.checkPodExists();
 
@@ -92,7 +93,7 @@ describe('SolidPodService', () => {
         })
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.checkPodExists();
 
       expect(result.exists).toBe(false);
@@ -108,7 +109,7 @@ describe('SolidPodService', () => {
         })
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.createPod('newpod');
 
       expect(result.success).toBe(true);
@@ -124,7 +125,7 @@ describe('SolidPodService', () => {
         })
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.createPod('existing');
 
       expect(result.success).toBe(false);
@@ -145,7 +146,7 @@ describe('SolidPodService', () => {
         json: async () => mockJsonLd
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.fetchJsonLd('/pods/test/public/');
 
       expect(result['@type']).toBe('Container');
@@ -165,7 +166,7 @@ describe('SolidPodService', () => {
         text: async () => mockTurtle
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.fetchTurtle('/pods/test/public/');
 
       expect(result).toContain('ldp:Container');
@@ -176,7 +177,7 @@ describe('SolidPodService', () => {
         ok: true
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const testData = {
         '@context': 'https://schema.org',
         '@type': 'Thing',
@@ -203,7 +204,7 @@ describe('SolidPodService', () => {
         }
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const testData = {
         '@context': 'https://schema.org',
         '@type': 'Thing'
@@ -219,7 +220,7 @@ describe('SolidPodService', () => {
         ok: true
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.deleteResource('/pods/test/public/old.jsonld');
 
       expect(result).toBe(true);
@@ -236,7 +237,7 @@ describe('SolidPodService', () => {
         ok: true
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const exists = await solidPodService.resourceExists('/pods/test/public/resource.jsonld');
 
       expect(exists).toBe(true);
@@ -254,7 +255,7 @@ describe('SolidPodService', () => {
         status: 404
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const exists = await solidPodService.resourceExists('/pods/test/public/nonexistent.jsonld');
 
       expect(exists).toBe(false);
@@ -265,7 +266,7 @@ describe('SolidPodService', () => {
     it('should write resource with plain object', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
 
       const plainObject = {
         title: 'Test',
@@ -287,7 +288,7 @@ describe('SolidPodService', () => {
     it('should preserve existing @context', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
 
       const jsonLdObject = {
         '@context': 'https://schema.org',
@@ -307,21 +308,20 @@ describe('SolidPodService', () => {
   });
 
   describe('Authentication', () => {
-    it('should include Authorization header in requests', async () => {
+    it('signs each request with NIP-98', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({ exists: true })
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       await solidPodService.checkPodExists();
 
       const call = mockFetch.mock.calls[0];
       const options = call[1];
       const headers = options.headers;
 
-      // Should include Authorization header
-      expect(headers.get('Authorization')).toBe('Bearer test-session-token');
+      expect(headers.get('Authorization')).toBe('Nostr signed-GET');
     });
 
     it('should include credentials: include in fetch options', async () => {
@@ -330,7 +330,7 @@ describe('SolidPodService', () => {
         json: async () => ({})
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       await solidPodService.fetchJsonLd('/pods/test/');
 
       expect(mockFetch).toHaveBeenCalledWith(
@@ -346,7 +346,7 @@ describe('SolidPodService', () => {
     it('should handle network errors gracefully', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       const result = await solidPodService.checkPodExists();
 
       expect(result.exists).toBe(false);
@@ -358,7 +358,7 @@ describe('SolidPodService', () => {
         status: 404
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
 
       await expect(solidPodService.fetchJsonLd('/pods/nonexistent/'))
         .rejects.toThrow();
@@ -372,7 +372,7 @@ describe('SolidPodService', () => {
         json: async () => ({})
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       await solidPodService.fetchJsonLd('pods/test/');
 
       expect(mockFetch).toHaveBeenCalledWith(
@@ -387,7 +387,7 @@ describe('SolidPodService', () => {
         json: async () => ({})
       });
 
-      const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+      const { default: solidPodService } = await import('../SolidPodService');
       await solidPodService.fetchJsonLd('http://other.server/pod/');
 
       expect(mockFetch).toHaveBeenCalledWith(
@@ -404,7 +404,7 @@ describe('WebSocket Subscription', () => {
   });
 
   it('should create subscription and return unsubscribe function', async () => {
-    const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+    const { default: solidPodService } = await import('../SolidPodService');
 
     const callback = vi.fn();
     const unsubscribe = solidPodService.subscribe('http://localhost:3030/pods/test/resource', callback);
@@ -413,7 +413,7 @@ describe('WebSocket Subscription', () => {
   });
 
   it('should track subscriptions by URL', async () => {
-    const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+    const { default: solidPodService } = await import('../SolidPodService');
 
     const callback1 = vi.fn();
     const callback2 = vi.fn();
@@ -427,7 +427,7 @@ describe('WebSocket Subscription', () => {
   });
 
   it('should clean up on unsubscribe', async () => {
-    const { default: solidPodService } = await import('../client/src/services/SolidPodService');
+    const { default: solidPodService } = await import('../SolidPodService');
 
     const callback = vi.fn();
     const unsubscribe = solidPodService.subscribe('http://localhost:3030/pods/test/resource', callback);
@@ -445,7 +445,7 @@ describe('useSolidPod Hook Integration', () => {
   // These are placeholder tests for the hook behavior
 
   it('should export hook return type correctly', async () => {
-    const { useSolidPod } = await import('../client/src/features/solid/hooks/useSolidPod');
+    const { useSolidPod } = await import('../../features/solid/hooks/useSolidPod');
 
     // Verify the hook is exported correctly
     expect(typeof useSolidPod).toBe('function');
@@ -454,7 +454,7 @@ describe('useSolidPod Hook Integration', () => {
 
 describe('useSolidResource Hook Integration', () => {
   it('should export hook return type correctly', async () => {
-    const { useSolidResource } = await import('../client/src/features/solid/hooks/useSolidResource');
+    const { useSolidResource } = await import('../../features/solid/hooks/useSolidResource');
 
     // Verify the hook is exported correctly
     expect(typeof useSolidResource).toBe('function');
