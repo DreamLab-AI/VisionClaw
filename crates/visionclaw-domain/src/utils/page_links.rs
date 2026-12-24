@@ -2,8 +2,9 @@
 //!
 //! One pass over the text, for every way a link can be written there: `[[Page]]` and `![[Page]]`,
 //! `[text](Page.md)` and images, `[text][ref]` with `[ref]: Page.md`, `<Page.md>` and HTML
-//! attributes. Who may see which page is the caller's judgement ([`cut_links`]). Where it cannot
-//! be decided what a link leads to, the link goes.
+//! attributes, and bare `obsidian://` addresses. Who may see which page is the caller's judgement
+//! ([`cut_links`]). Where it cannot be decided what a link leads to, the link goes. What is no link
+//! stays: `m[i][j]`, `Vec<T>`, `[words][12]` without a definition.
 //!
 //! The work per byte is bounded: a target is read for at most [`MAX_TARGET`] bytes, and what lies
 //! between two brackets is read once for each of them, not once for each pair around it.
@@ -150,9 +151,49 @@ fn head(text: &str, max: usize) -> &str {
 /// takes a target as it is written: `Some(true)` for a hidden page, `Some(false)` for anything
 /// else, `None` if it cannot tell.
 pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
-    if !text.contains(['[', '<']) {
+    if !text.contains(['[', '<', ':']) {
         return text.to_string();
     }
+    cut_addresses(&cut_written_links(text, judge), judge)
+}
+
+/// The schemes of addresses that open a page or file of the vault.
+pub(super) const VAULT_SCHEMES: [&str; 3] = ["obsidian", "logseq", "file"];
+
+/// `text` without the bare addresses of hidden pages.
+fn cut_addresses(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.match_indices("://") {
+        let scheme = VAULT_SCHEMES.iter().find(|scheme| {
+            let start = at.checked_sub(scheme.len()).filter(|start| *start >= done);
+            start
+                .and_then(|start| text.get(start..at))
+                .is_some_and(|word| word.eq_ignore_ascii_case(scheme))
+        });
+        let Some(scheme) = scheme else {
+            continue;
+        };
+        let start = at - scheme.len();
+        let ends = |c: char| c.is_whitespace() || "<>[]()\"'`".contains(c);
+        let end = text[at..].find(ends).map_or(text.len(), |n| at + n);
+        out.push_str(&text[done..start]);
+        if judge(&text[start..end]) == Some(false) {
+            out.push_str(&text[start..end]);
+        }
+        done = end;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// Whether a word ends right before `at`: then a bracket there is an index or a type, no link.
+fn after_word(text: &str, at: usize) -> bool {
+    let before = text[..at].chars().next_back();
+    before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
+fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
     let definitions = definitions(text, judge);
     let mut out = String::with_capacity(text.len());
     // The `[` still open, each with its place in the text and in `out`.
@@ -174,7 +215,7 @@ pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Str
                 out.push('[');
                 at += 1;
             }
-            b'<' => match cut_tag(&text[at..], judge) {
+            b'<' => match cut_tag(&text[at..], after_word(text, at), judge) {
                 Some(length) => at += length,
                 None => {
                     out.push('<');
@@ -214,11 +255,14 @@ pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Str
                 } else if let Some(label) = label(rest) {
                     let own = label.trim().is_empty();
                     let name = if own { inner } else { label };
-                    let known = (!own || newest == start)
+                    let plain = newest == start;
+                    let known = (!own || plain)
                         .then(|| definitions.get(&label_key(name)))
                         .flatten();
-                    // The definition can be in a part of the page that is not here.
-                    if known == Some(&true) || (known.is_none() && !wiki) {
+                    // Without a definition it is no link, but it can still name the page.
+                    let names =
+                        || judge(label) == Some(true) || (plain && judge(inner) == Some(true));
+                    if known == Some(&true) || (known.is_none() && !wiki && names()) {
                         gone = true;
                         end += label.len() + 2;
                     }
@@ -233,7 +277,9 @@ pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Str
                 } else if newest == start && !inner.starts_with('^') {
                     // `[label]` alone, or plain words in brackets; `[x]` is a ticked box.
                     gone = definitions.get(&label_key(inner)) == Some(&true)
-                        || (!matches!(inner.trim(), "x" | "X") && judge(inner) == Some(true));
+                        || (!after_word(text, start)
+                            && !matches!(inner.trim(), "x" | "X")
+                            && judge(inner) == Some(true));
                 }
                 if gone {
                     out.truncate(keep);
@@ -380,8 +426,8 @@ fn definition(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> (bool, usize)
 }
 
 /// The length of what is to be cut if `rest` starts with a tag or `<target>` that leads to a
-/// hidden page: for `<a …>` all up to its end tag.
-fn cut_tag(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Option<usize> {
+/// hidden page: for `<a …>` all up to its end tag. Right after a word (`typed`) it can only be a tag.
+fn cut_tag(rest: &str, typed: bool, judge: &dyn Fn(&str) -> Option<bool>) -> Option<usize> {
     let window = head(&rest[1..], MAX_TARGET);
     if !window.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '.' | '/' | '%' | '&')) {
         return None;
@@ -415,7 +461,7 @@ fn cut_tag(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Option<usize> {
     let inside = &window[..end];
     let end = end + 2;
     if !leads_to_hidden(inside, judge) {
-        return (judge(inside) == Some(true)).then_some(end);
+        return (!typed && judge(inside) == Some(true)).then_some(end);
     }
     let name = inside.split(|c: char| !c.is_ascii_alphanumeric()).next();
     if !name.is_some_and(|name| name.eq_ignore_ascii_case("a")) {
@@ -433,7 +479,15 @@ fn cut_tag(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> Option<usize> {
     }))
 }
 
-/// Whether an attribute of the tag `inside` names a hidden page.
+/// The attributes that hold an address; also `data-…-path` and the like.
+fn holds_address(name: &str) -> bool {
+    let last = name.rsplit([':', '-']).next().unwrap_or(name);
+    let known = ["href", "src", "srcset", "cite", "poster", "action", "data"];
+    known.contains(&last)
+        || (name.starts_with("data-") && ["path", "page", "file", "link"].contains(&last))
+}
+
+/// Whether an address in the tag `inside` leads to a hidden page.
 fn leads_to_hidden(inside: &str, judge: &dyn Fn(&str) -> Option<bool>) -> bool {
     let mut rest = inside;
     while let Some(equals) = rest.find('=') {
@@ -446,15 +500,13 @@ fn leads_to_hidden(inside: &str, judge: &dyn Fn(&str) -> Option<bool>) -> bool {
             None => value.split_once(char::is_whitespace).unwrap_or((value, "")),
         };
         rest = after;
-        if matches!(name.as_str(), "class" | "id" | "style" | "rel" | "target") {
+        if !holds_address(&name) {
             continue;
         }
-        let verdict = judge(value);
         // Typographic quotes do not hold a value together.
         let broken =
             value.starts_with(['\u{201c}', '\u{201d}', '\u{201e}', '\u{2018}', '\u{2019}']);
-        let leads = name.ends_with("href") || name.ends_with("src");
-        if verdict == Some(true) || (leads && (verdict.is_none() || broken)) {
+        if broken || judge(value) != Some(false) {
             return true;
         }
         let several = name.ends_with("srcset")

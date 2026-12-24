@@ -276,14 +276,27 @@ fn path_ends(key: &str) -> impl Iterator<Item = &str> {
     .filter(|k| !k.is_empty())
 }
 
-/// The scheme of `scheme://…`, in lower case.
+/// The scheme of an address, in lower case. One letter is a drive, and a blank follows the colon
+/// of a title.
 fn scheme_of(target: &str) -> Option<String> {
-    let (scheme, _) = target.split_once("://")?;
-    let is_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+    let (scheme, rest) = target.split_once(':')?;
+    let is_scheme = scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        && !rest.starts_with(char::is_whitespace);
     is_scheme.then(|| scheme.to_ascii_lowercase())
+}
+
+/// Whether `target` starts with a host: `www.…` or `//host.tld`.
+fn has_host(target: &str) -> bool {
+    let host = target.strip_prefix("//").unwrap_or(target);
+    let host = host.split('/').next().unwrap_or(host);
+    let www = host
+        .get(..4)
+        .is_some_and(|w| w.eq_ignore_ascii_case("www."));
+    www || (target.starts_with("//") && host.contains('.'))
 }
 
 /// How many folders above a page a link may name.
@@ -413,10 +426,10 @@ impl PageNames {
     fn leads_to_hidden(&self, target: &str) -> Option<bool> {
         let target = target.trim();
         let scheme = scheme_of(target);
-        if matches!(scheme.as_deref(), Some("http" | "https"))
-            || head_is(target, "data:")
-            || head_is(target, "mailto:")
-        {
+        let into_vault = scheme
+            .as_deref()
+            .is_some_and(|scheme| page_links::VAULT_SCHEMES.contains(&scheme));
+        if (scheme.is_some() && !into_vault) || has_host(target) {
             // Somewhere else, unless it is the page's own IRI.
             let is_iri = target.len() <= page_links::MAX_TARGET
                 && self.hides(&page_key(target)) == Some(true);
@@ -426,10 +439,17 @@ impl PageNames {
             return None;
         }
         let whole = page_links::decode(target)?;
-        if scheme.is_some() {
-            // `obsidian://open?file=Page`, `file:///vault/Page.md`
-            let mut parts = whole.split(['/', '=', '&', '?', '#']);
-            return Some(parts.any(|part| self.hides_spelt(&page_key(part)) == Some(true)));
+        if into_vault {
+            // `obsidian://open?file=Page`, `file:///vault/Page.md`: what comes after the action.
+            let address = whole.split_once(':').map_or("", |(_, rest)| rest);
+            let address = address.strip_prefix("//").map_or(address, |rest| {
+                rest.find(['/', '?']).map_or("", |end| &rest[end..])
+            });
+            let mut parts = address.split(['/', '&', '?', '#']);
+            return Some(parts.any(|part| {
+                let value = part.rsplit('=').next().unwrap_or(part);
+                self.hides_spelt(&page_key(value)) == Some(true)
+            }));
         }
         let page = whole.split(['#', '^', '?']).next().unwrap_or(&whole);
         let key = page_key(page);
@@ -445,7 +465,15 @@ impl PageNames {
         let known = path_ends(&key)
             .take(MAX_FOLDERS)
             .find_map(|end| self.hides_spelt(end));
-        known.or((folders <= MAX_FOLDERS).then_some(false))
+        // An image may be named after the page it belongs to.
+        let image = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]
+            .iter()
+            .find_map(|kind| key.strip_suffix(kind))
+            .and_then(|name| path_ends(name).last())
+            .and_then(|name| self.hides_spelt(name));
+        known
+            .or(image)
+            .or((folders <= MAX_FOLDERS).then_some(false))
     }
 
     fn scrub_row(&self, row: &mut crate::models::metadata::Metadata) {
@@ -498,12 +526,6 @@ impl PageNames {
             }
         }
     }
-}
-
-/// Whether `text` starts with the ASCII word `start`, in any case.
-fn head_is(text: &str, start: &str) -> bool {
-    text.get(..start.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(start))
 }
 
 #[cfg(test)]
@@ -1179,8 +1201,12 @@ mod definition_scrub_tests {
             ("[Gone Leaf][], [Gone Leaf], [ ] [x]", ", , [ ] [x]"),
             ("[[ [[Gone Leaf]].", "[[ ."),
             ("\\[shown](Gone%20Leaf.md).", "\\[shown."),
-            // The definition is in another part of the page.
-            ("a [it][elsewhere] b [it][^1]", "a  b [it][^1]"),
+            // No link, but it names the page.
+            ("a [it][gone leaf] b [Gone Leaf][1] c", "a  b  c"),
+            ("a obsidian://open?vault=v&file=Gone%20Leaf, b", "a  b"),
+            ("a <OBSIDIAN://vault/v/Ns/Gone%20Leaf> b", "a  b"),
+            ("a ![plot](img/Gone%20Leaf.png) b", "a  b"),
+            ("a <span data-path=\"Gone Leaf.md\">b", "a b"),
             // No end.
             ("a [shown](Gone%20Leaf.md", "a "),
             ("a [shown](<Gone Leaf.md and\nmore", "a \nmore"),
@@ -1218,6 +1244,11 @@ mod definition_scrub_tests {
             "gone leaf, 100% [x] (y), a < b && c > d, [^1], [^1]: note, [sic], \\[ \\] \\",
             "<a href=\"Stays.md\">it</a> <b class=\"gone-leaf\">x</b> <!-- c --> <br/>",
             "[it][s], [s][], [s], [S]: Stays.md \"Title\" and [[it]](Stays.md), ]( [ ]] [[",
+            "m[i][j] = 0, see [the paper][12] and [1][2], [it][elsewhere], [it][^1], w[gone-leaf]",
+            "Vec<Gone> and Vec<gone-leaf>, <p data-kind=\"gone-leaf\" title='Gone Leaf'>t</p>",
+            "[x](www.example.com/gone-leaf) [x](//example.com/gone-leaf) [x](doi:10.1/gone-leaf)",
+            "[x](ftp://example.com/gone-leaf/a.txt) [x](zotero://select/gone-leaf) files/gone-leaf",
+            "obsidian://open?vault=v&file=Stays, [x](files/gone-leaf.pdf) file:///etc/hosts",
             "![](data:image/png;base64,AAAA) caf\u{e9} \u{1f600} [\u{1f600}](Nobody)",
         ] {
             assert_eq!(scrubbed(text, &[]), text);
@@ -1256,6 +1287,10 @@ mod definition_scrub_tests {
             "a/",
             "&amp;",
             "<b \"",
+            "obsidian://",
+            "file:",
+            "a://",
+            "[a][b]",
         ] {
             for shape in 0..3 {
                 let size = 100_000;
