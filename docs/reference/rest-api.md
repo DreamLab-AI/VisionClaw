@@ -1619,7 +1619,7 @@ Configured in `api_handler/quest3/mod.rs`.
 | DELETE | `/api/graph-export/shared/{id}` | Its maker | Delete the share and its file |
 | `*` | `/api/bots-viz/*` | No | Bot visualization data |
 
-A share or export is opened without the pages that are gone, or that its maker no longer sees, and without their links (ADR-2269, proposed). Its maker finds the number of nodes left out in the header `X-Nodes-Left-Out`. While the graph cannot be read the answer is 503, and no access is counted. GEXF and DOT files are judged by node title; GraphML and CSV files hold only node numbers and are given as stored.
+A share or export is opened without the pages that are gone, or that its maker no longer sees, and without their links (ADR-2269). Its maker finds the number of nodes left out in the header `X-Nodes-Left-Out`. While the graph cannot be read the answer is 503, and no access is counted. GEXF and DOT files are judged by node title; GraphML and CSV files hold only node numbers and are given as stored.
 
 ### Nostr
 

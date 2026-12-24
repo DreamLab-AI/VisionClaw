@@ -8,11 +8,14 @@ const logger = createLogger('GraphDataManager.topology');
 
 export type GraphDataChangeListener = (data: GraphData) => void;
 
-/** The page a node stands for. Its id is only its number in this graph and can go to another page. */
-export function pageOf(node: Node): string {
+/** The name the server knows the node's page by, for a message about it; not every node has one. */
+export function pageNameOf(node: Node): string | undefined {
   const n = node as { metadataId?: string; metadata_id?: string };
-  return n.metadataId ?? n.metadata_id ?? String(node.id);
+  return n.metadataId ?? n.metadata_id;
 }
+
+/** The page a node stands for. Its id is only its number in this graph and can go to another page. */
+export const pageOf = (node: Node): string => pageNameOf(node) ?? String(node.id);
 
 /**
  * Topology hash: collapses REST/WebSocket/retry duplicate deliveries (ADR-03 D5). It covers which

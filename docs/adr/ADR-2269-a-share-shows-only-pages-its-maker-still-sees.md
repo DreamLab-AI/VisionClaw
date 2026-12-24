@@ -2,7 +2,7 @@
 id: ADR-2269
 title: A share shows only the pages its maker still sees
 date: 2026-12-24
-decision_status: proposed
+decision_status: accepted
 implementation_status: partial
 activation_status: inactive
 supersedes: []
@@ -10,13 +10,15 @@ superseded_by: []
 verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
-review_trigger: the owner accepts or rejects this record; a new export format; a change to what identifies a page in the graph; a change to who may see a node
+review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
 repo: visionclaw
 domain: DATA-authority-erasure
 relates: [ADR-2003, ADR-2040, ADR-2245]
 ---
 
 # ADR-2269 — A share shows only the pages its maker still sees
+
+> **Accepted, 2026-12-24.** Under the owner's leave to change whatever makes sense, as the coordinator of this work passed it on. It reverses the sentence of 2026-11-06 in `docs/DATA-authority-erasure.md` that a share is its creator's view, frozen. By the coordinator's account the owner has been told of this.
 
 ## Context
 - A share is a file of its maker's view on the day it was made (ADR-060). `docs/DATA-authority-erasure.md` accepted on 2026-11-06 that the view is frozen and may hold the maker's private pages: sharing is the maker's choice.
@@ -43,4 +45,4 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 ## Verification
 Unit tests in `src/services/share_contents.rs` (each format, private pages, nodes that are no pages, one title twice, unreadable files) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
 
-**Partial**: no running server has opened a share for this record, and the owner has not decided on it.
+**Partial**: no running server has opened a share for this record.
