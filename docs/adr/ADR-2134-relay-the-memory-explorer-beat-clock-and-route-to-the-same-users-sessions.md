@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 26581b0166d52dddc4564b825d1bf9c7e6390f6f
+verified_commit: eec9d829148250bbcb01dc0b9743a3277edd5491
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -230,5 +230,11 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 ## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
 
 Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 26581b0166d52dddc4564b825d1bf9c7e6390f6f
+verified_commit: eec9d829148250bbcb01dc0b9743a3277edd5491
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -342,5 +342,11 @@ Main with the linear, repeatable community detection (#118) is in; it does not t
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**

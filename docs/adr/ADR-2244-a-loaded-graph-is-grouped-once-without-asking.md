@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 26581b0166d52dddc4564b825d1bf9c7e6390f6f
+verified_commit: eec9d829148250bbcb01dc0b9743a3277edd5491
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -134,5 +134,11 @@ The community search runs on a copy of the links while the layout goes on (ADR-2
 ## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
 A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**
