@@ -605,79 +605,65 @@ func test_the_hud_resting_line_carries_the_credits_and_hover_hints_win() -> void
 	var line := "T. Maté, ISS (CC-BY-4.0 https://creativecommons.org/licenses/by/4.0/), modified (decimated)"
 	hud.set_credits(line)
 	hud._process(0.016)
-	assert_eq(hud._hint_bar.text, line, "the credits are the resting line")
-	assert_true(hud._hint_bar.text.contains("modified (decimated)"))
+	assert_eq(hud._hint.text, line, "the credits are the resting line")
+	assert_true(hud._hint.text.contains("modified (decimated)"))
 	hud.flash_notice("hello", 4.0)
 	hud._process(0.016)
-	assert_true(hud._hint_bar.text.contains("hello"), "a notice outranks the credits")
+	assert_true(hud._hint.text.contains("hello"), "a notice outranks the credits")
 	hud.set_credits("")
 	hud._notice_until_ms = 0
 	hud._process(0.016)
-	assert_true(hud._hint_bar.text.begins_with("ⓘ "), "no splat, the ordinary hint")
+	assert_true(hud._hint.text.begins_with("Point at"), "no splat, the ordinary hint")
 
 
-func test_the_hud_splat_button_appears_with_a_loaded_scene_and_emits_enter_and_leave() -> void:
+func test_the_enter_button_appears_with_the_scene_and_emits_enter_and_leave() -> void:
 	var hud := await _hud()
-	assert_false(hud._splat_row.visible, "hidden without a scene: the Layout page costs nothing")
+	var enter: Button = hud.show_pages.splat_enter
+	assert_false(enter.visible, "hidden without a scene")
 	watch_signals(hud)
 	hud.set_splat_state({"enabled": true, "available": true, "entered": false})
-	assert_true(hud._splat_row.visible)
-	assert_eq(hud._splat_button.text, "Enter Splat Scene")
-	hud._splat_button.pressed.emit()
+	assert_true(enter.visible)
+	assert_eq(enter.text, "Enter")
+	enter.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["splat_enter"])
 	hud.set_splat_state({"enabled": true, "available": true, "entered": true})
-	assert_eq(hud._splat_button.text, "Leave Splat Scene")
-	hud._splat_button.pressed.emit()
+	assert_eq(enter.text, "Leave")
+	enter.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["splat_leave"])
-	hud._show_tab("layers")
-	await get_tree().process_frame
-	var page: Control = hud._pages["layers"]
-	assert_lte(page.get_combined_minimum_size().y, hud._tabs_host.size.y + 1.0, "the Layers page still fits its host with the button")
 
 
-func test_layers_has_a_splat_toggle_that_reads_the_scene_state() -> void:
-	# ADR-2189: Layers › Splat scene holds the on/off switch (it was in the Session row).
+func test_the_scanned_scene_switch_says_what_is_so_and_what_to_do() -> void:
 	var hud := await _hud()
-	assert_not_null(hud._splat_toggle)
-	assert_true((hud._pages["layers"] as Control).is_ancestor_of(hud._splat_toggle), "on the Layers page")
-	assert_eq(hud._splat_toggle.text, "Splat off", "off until GraphScene says otherwise")
+	var b: Button = hud.show_pages.splat
+	assert_true((hud._pages["boxes"] as Control).is_ancestor_of(b), "on Show › Boxes")
+	assert_eq(b.state_text(), "☐ Off", "off until GraphScene says otherwise")
 	watch_signals(hud)
-	hud._splat_toggle.pressed.emit()
+	b.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["splat_toggle"])
 	hud.set_splat_state({"enabled": true, "loading": true})
-	assert_eq(hud._splat_toggle.text, "Splat …")
-	hud.set_splat_state({"enabled": true, "available": true})
-	assert_eq(hud._splat_toggle.text, "Splat")
+	assert_eq(b.state_text(), "☑ On, loading…")
+	assert_true(hud.show_pages.splat_enter.disabled, "nothing to enter yet")
 	hud.set_splat_state({"enabled": true, "failure": "splat listing: HTTP 502"})
-	assert_eq(hud._splat_toggle.text, "Splat ×")
+	assert_eq(b.state_text(), "☑ On, but it did not load")
+	assert_string_contains(str(b.get_meta("hint")), "HTTP 502")
+	assert_string_contains(str(b.get_meta("hint")), "try again")
+	assert_true(hud.show_pages.splat_enter.disabled)
+	hud.set_splat_state({"enabled": true, "available": true})
+	assert_eq(b.state_text(), "☑ On")
+	assert_false(hud.show_pages.splat_enter.disabled)
 	hud.set_splat_state({"enabled": false, "available": true})
-	assert_eq(hud._splat_toggle.text, "Splat off", "hidden wins over loaded")
+	assert_eq(b.state_text(), "☐ Off", "hidden wins over loaded")
+	assert_false(hud.show_pages.splat_enter.visible)
 
 
-func test_the_splat_group_shows_while_on_with_enter_live_only_once_loaded() -> void:
+func test_the_rows_of_boxes_fit_the_page_with_their_longest_words() -> void:
 	var hud := await _hud()
-	hud.set_splat_state({"enabled": true, "loading": true})
-	assert_true(hud._splat_header.visible, "on: the group is there even before a variant lands")
-	assert_true(hud._splat_row.visible)
-	assert_true(hud._splat_button.disabled, "nothing to enter yet")
-	assert_eq(hud._splat_button.text, "Loading splat scene…")
-	hud.set_splat_state({"enabled": true, "failure": "splat listing: HTTP 502"})
-	assert_true(hud._splat_button.disabled)
-	assert_true(hud._splat_button.text.contains("HTTP 502"), "the failure is said, not hidden")
-	hud.set_splat_state({"enabled": true, "available": true})
-	assert_false(hud._splat_button.disabled)
-	assert_eq(hud._splat_button.text, "Enter Splat Scene")
-	hud.set_splat_state({"enabled": false})
-	assert_false(hud._splat_row.visible, "off: the Layers page costs nothing")
-
-
-func test_the_session_volume_row_still_fits_the_page_beside_the_rail() -> void:
-	var hud := await _hud()
-	hud.set_splat_state({"enabled": true, "failure": "x"})
-	hud.set_volume_state(&"knowledge", {&"knowledge": {"shown": false, "online": false, "name": "Knowledge Graph"}})
-	var row: Control = (hud._volume_buttons[&"codescape"] as Button).get_parent()
-	assert_lte(row.get_combined_minimum_size().x, hud._tabs_host.size.x - hud.RAIL_W - hud.RAIL_GAP + 1.0,
-		"seven buttons, longest faces, inside the page width beside the rail")
+	hud.set_volume_state(&"knowledge", {&"knowledge": {"shown": false, "online": false, "name": "Knowledge Graph"}, &"codescape": {"shown": false, "online": false, "entered": true}})
+	hud.show_page("boxes")
+	await get_tree().process_frame
+	for id: String in ["knowledge", "ontology", "codescape"]:
+		var row: Control = hud._pages["boxes"].get_node("Box_%s" % id)
+		assert_lte(row.get_combined_minimum_size().x, (hud._pages["boxes"] as Control).size.x + 1.0, id)
 
 
 func test_the_splat_scene_is_off_by_default() -> void:

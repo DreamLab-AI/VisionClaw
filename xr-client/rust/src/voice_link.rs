@@ -77,6 +77,8 @@ pub struct Link {
     /// The utterance whose audio may still be written.
     live: Arc<AtomicU64>,
     next: u64,
+    /// The utterance of which the server has not yet said that all has come.
+    on_the_way: u64,
     resampler: Option<Resampler>,
     /// Audio of the open utterance that does not yet make a whole chunk.
     pending: Vec<u8>,
@@ -108,14 +110,38 @@ impl Link {
             inbox,
             live,
             next: NONE,
+            on_the_way: NONE,
             resampler: None,
             pending: Vec::new(),
         }
     }
 
-    pub fn events(&self) -> Vec<LinkEvent> {
-        let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
-        inbox.drain(..).collect()
+    pub fn events(&mut self) -> Vec<LinkEvent> {
+        let events: Vec<LinkEvent> = {
+            let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+            inbox.drain(..).collect()
+        };
+        for event in &events {
+            if let LinkEvent::Utterance { id, state, .. } = event {
+                if *id != self.on_the_way {
+                    continue;
+                }
+                match state.as_str() {
+                    // What the server answers comes after all that was written before it.
+                    "recognising" | "heard" | "cancelled" => self.on_the_way = NONE,
+                    // It wants no more of this one, and answers the cancel.
+                    "failed" => self.cancel(),
+                    _ => {}
+                }
+            }
+        }
+        events
+    }
+
+    /// Whether speech is still going out although the control was let go. True until the
+    /// server answers: what is written to the socket may wait on a slow line for seconds.
+    pub fn sending(&self) -> bool {
+        self.on_the_way != NONE && self.resampler.is_none() && !self.task.is_finished()
     }
 
     /// Begin an utterance of a microphone that gives `rate` samples a second. Returns
@@ -125,6 +151,7 @@ impl Link {
         self.next += 1;
         self.resampler = Some(Resampler::new(rate));
         self.live.store(self.next, Ordering::SeqCst);
+        self.on_the_way = self.next;
         let _ = self.say.send(Say::Start(self.next));
         self.next
     }
@@ -414,12 +441,18 @@ mod glue {
             }
         }
 
+        /// Whether speech is still on its way to the server after the control was let go.
+        #[func]
+        fn sending(&self) -> bool {
+            self.link.as_ref().is_some_and(Link::sending)
+        }
+
         /// What has happened since the last call: `{kind: "ready", configured}`,
         /// `{kind: "utterance", id, state, text}`, `{kind: "refused", text}`,
         /// `{kind: "failed", problem}` with the problem as JSON, or `{kind: "closed"}`.
         #[func]
         fn poll(&mut self) -> Array<Dictionary> {
-            let events = self.link.as_ref().map(Link::events).unwrap_or_default();
+            let events = self.link.as_mut().map(Link::events).unwrap_or_default();
             events
                 .into_iter()
                 .map(|e| match e {

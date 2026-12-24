@@ -222,9 +222,12 @@ func _process(delta: float) -> void:
 		_physics_retry_in -= delta
 		if _physics_retry_in <= 0.0:
 			_physics_wanted = true
-	_maybe_fetch_physics()
-	_poll_settlement(delta)
-	_poll_demo(delta)
+	if _server_is_there():
+		_maybe_fetch_physics()
+		_poll_settlement(delta)
+		_poll_demo(delta)
+	elif _get_scene("_physics_state_text", "") != "":
+		apply_settlement_body("")
 	_say_no_room(delta)
 	if hull_source == 0 or _client == null or not _client.has_method("build_hull_mesh"):
 		return
@@ -591,6 +594,14 @@ func _on_settle_completed(result: int, code: int, _headers: PackedStringArray, b
 
 
 # --- helpers -----------------------------------------------------------------
+
+# These readings are of the graph that is connected. Without it they would knock every second or
+# so at a server that is gone, that refused this headset, or whose certificate nobody has
+# confirmed, while the connection itself waits.
+func _server_is_there() -> bool:
+	var conn: Variant = _get_scene("_vc_conn", null)
+	return conn == null or conn.is_connected_now()
+
 
 ## GraphScene switched backend: drop every poll addressed to the old server and
 ## read the new one's physics afresh (its GET exists on both backends).

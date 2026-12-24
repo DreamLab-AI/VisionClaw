@@ -6,10 +6,14 @@ extends Node3D
 ## The shell is a little wider than its node and drawn over whatever is in front of it, so that it can be
 ## found in a crowd. It is clear in the middle, so that its node and the ones behind stay in view. The
 ## server names only nodes this headset's user may see.
+##
+## The node whose menu is open here is marked alike, in the panel's own colour: one more ball of the same
+## draw call.
 
 const PersonLook := preload("res://scripts/person_look.gd")
 const AvatarScript := preload("res://scripts/avatar.gd")
 const TextBatch := preload("res://scripts/text_batch.gd")
+const XRTheme := preload("res://scripts/xr_theme.gd")
 
 const MAX_MARKS: int = 32
 ## The ball's radius, as a share of its node's, and the least it is drawn at.
@@ -21,11 +25,15 @@ const HELD_ALPHA: float = 0.95
 ## Each further person on the same node is drawn this much wider, and their name one line higher.
 const WIDER: float = 0.25
 const LINE_M: float = 0.065
+## The ring at the node whose menu is open stands a little clear of the node.
+const MENU_WIDER: float = 1.25
 ## Clear of this headset's own selection label, which is just over the node.
 const LIFT_M: float = 0.075
 
 ## One entry per person and node: `{node, held, did, name, slot}`.
 var marks: Array[Dictionary] = []
+## The node whose menu is open, or -1.
+var menu_node: int = -1
 
 var _balls: MultiMeshInstance3D = null
 var _names: Array[Label3D] = []
@@ -82,12 +90,12 @@ static func name_of(person: Dictionary) -> String:
 	return AvatarScript.shown_name(given, did)
 
 
-## The people at desks, for the Session page. Avatars show who is here in a headset.
-static func desk_names(people: Array, own_did: String) -> PackedStringArray:
-	var out := PackedStringArray()
+## Everybody else in the room, for the panel's Room place: "Ada, at a desk".
+static func names_here(people: Array, own_did: String) -> Array[String]:
+	var out: Array[String] = []
 	for p: Dictionary in people:
-		if p.get("surface", "") == "desk":
-			out.append("you" if own_did != "" and str(p["did"]) == own_did else name_of(p))
+		if own_did == "" or str(p["did"]) != own_did:
+			out.append("%s, %s" % [name_of(p), "at a desk" if p.get("surface", "") == "desk" else "in a headset"])
 	return out
 
 
@@ -104,15 +112,45 @@ func show_people(people: Array) -> void:
 			_names[i].text = marks[i]["name"]
 			_names[i].outline_modulate = _colour(marks[i])
 			_names[i].modulate = ink_on(_colour(marks[i]))
-	_balls.multimesh.visible_instance_count = marks.size()
+	_count_balls()
 	for i: int in marks.size():
 		_balls.multimesh.set_instance_color(i, Color(_colour(marks[i]), HELD_ALPHA if marks[i]["held"] else SELECTED_ALPHA))
 		_hide_ball(i)
 
 
+## Marks the node whose menu is open; -1 for none.
+func point_out(node: int) -> void:
+	if node == menu_node:
+		return
+	menu_node = node
+	_build()
+	_count_balls()
+
+
+func drawn() -> bool:
+	return menu_node >= 0 or not marks.is_empty()
+
+
+# The menu's ball comes after everybody's marks.
+func _count_balls() -> void:
+	_balls.multimesh.visible_instance_count = marks.size() + int(menu_node >= 0)
+	if menu_node >= 0:
+		_balls.multimesh.set_instance_color(marks.size(), XRTheme.CYAN)
+		_hide_ball(marks.size())
+
+
 ## Every frame: `locate.call(node)` gives `[position in the world, radius the node is drawn at]`, or an
 ## empty array for a node that is not drawn here.
 func follow(locate: Callable) -> void:
+	if menu_node >= 0:
+		var here: Array = locate.call(menu_node)
+		if here.is_empty():
+			_hide_ball(marks.size())
+		else:
+			# Outside the marks of whoever else has this node.
+			var others: int = marks.filter(func(m: Dictionary) -> bool: return m["node"] == menu_node).size()
+			_balls.multimesh.set_instance_transform(marks.size(),
+					Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * menu_radius(here[1], others)), here[0]))
 	for i: int in marks.size():
 		var place: Array = locate.call(marks[i]["node"])
 		_names[i].visible = not place.is_empty()
@@ -123,6 +161,10 @@ func follow(locate: Callable) -> void:
 		var size: float = ball_radius(place[1], slot)
 		_balls.multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), place[0]))
 		_names[i].position = place[0] + Vector3.UP * (ball_radius(place[1], 0) + LIFT_M + LINE_M * slot)
+
+
+static func menu_radius(node_radius: float, others: int) -> float:
+	return ball_radius(node_radius, others) * MENU_WIDER
 
 
 static func ball_radius(node_radius: float, slot: int) -> float:
@@ -159,7 +201,7 @@ func _build() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
-	mm.instance_count = MAX_MARKS
+	mm.instance_count = MAX_MARKS + 1
 	mm.visible_instance_count = 0
 	_balls = MultiMeshInstance3D.new()
 	_balls.name = "Balls"
