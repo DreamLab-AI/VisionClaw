@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -352,3 +352,9 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd`). `space_portals.gd`: `leave` takes something to do in the same dark moment, which Back uses (`back_history.gd`), so nothing moves in the light. `xr_prefs.gd` changes how Mute is read at the start: a sound file that never mentions it is not muted, and a write no longer adds it; the file is still replaced whole.
 
 **The decision holds.** Checked by reading the diff; `test_back.gd` holds the darkness.
+
+## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+
+`graph_scene.gd`: only the handling of a refused drag or pin. `xr_prefs.gd`: under test the settings are kept in a folder of that run; the file a wearer has is read and written as before.
+
+**The decision holds.** Checked by reading the diff.

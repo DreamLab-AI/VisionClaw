@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -394,5 +394,11 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `binary_protocol.rs`: a text message that pins a node joins the one that unpins it, and a comment. Records and envelopes are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+
+`binary_protocol.rs`: the text messages of a drag, a pin and an unpin also name the page (ADR-2169, item 13). Records and envelopes are untouched.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: 796e8de834f53f17bf037cd5e479d50aebb09691
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -82,3 +82,9 @@ The review of this record's first implementation: decisions 2 and 3 above now st
 ## Note — 2026-12-24: the panel comes to 0.46 m (ADR-2270, proposed)
 
 An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta puts what is touched at 42 to 46 cm and advises against 0.5 to 0.8 m. A fist takes it within 8 cm of its face, not 10. Not tried on a person.
+
+## Re-verified 2026-12-24 (`796e8de83`, the headset names the page)
+
+`headset_config.gd`: under test the settings are kept in a folder of that run. The wearer's own are where they were.
+
+**The decision holds.** Checked by reading the diff.
