@@ -4580,12 +4580,13 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 
 
 # Two people carrying one node fight over it, and the second takes it from the first. The
-# room says who holds what (ADR-2260); theirs is left with them.
+# room says who holds what (ADR-2260); theirs is left with them. The wearer's own desk is nobody else.
 func _refuse_held_by_another(hand: int, vid: StringName, node_id: int) -> bool:
 	if _room_marks == null or not _shares_ids(vid):
 		return false
+	var own: String = _own_did()
 	for mark: Dictionary in _room_marks.marks:
-		if mark["held"] and mark["node"] == node_id:
+		if mark["held"] and mark["node"] == node_id and mark["did"] != own:
 			_say_in_view("%s is moving this node" % mark["name"])
 			_pulse(_ctrl_at(hand), 0.2, 0.15)
 			return true
@@ -5591,8 +5592,11 @@ func _show_participants(people: Array) -> void:
 		add_child(_room_marks)
 	_room_marks.show_people(people)
 	if hud != null and hud.has_method("set_people_at_desks"):
-		var own: String = "did:nostr:%s" % str(_nostr_auth.pubkey_hex()) if _nostr_auth != null else ""
-		hud.set_people_at_desks(RoomMarks.desk_names(people, own))
+		hud.set_people_at_desks(RoomMarks.desk_names(people, _own_did()))
+
+
+func _own_did() -> String:
+	return "did:nostr:%s" % str(_nostr_auth.pubkey_hex()) if _nostr_auth != null else ""
 
 
 # Where a mark on node `id` of the knowledge graph goes, or empty while it is not drawn.

@@ -272,6 +272,55 @@ func test_a_hold_that_another_takes_before_it_starts_is_given_up() -> void:
 	await _free(scene)
 
 
+class OwnKey:
+	extends RefCounted
+	func pubkey_hex() -> String: return "ab"
+
+
+func test_ones_own_desk_does_not_keep_a_node_from_ones_own_hand() -> void:
+	# A page left with the mouse button down, say. Nobody else is there to be fought.
+	var scene: Node3D = await _make_scene()
+	var s := _spied(scene)
+	scene._nostr_auth = OwnKey.new()
+	scene._show_participants([{"did": "did:nostr:ab", "name": "Me", "surface": "desk", "held": [5]}])
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 30)
+	assert_eq(scene._grab_id[RIGHT], 5)
+	assert_eq((s[1] as DragSpy).kinds().count("start"), 1)
+	scene._nostr_auth = null
+	await _free(scene)
+
+
+func test_a_node_is_free_again_once_its_holder_or_the_room_is_gone() -> void:
+	var holder := [{"did": "did:nostr:aa", "name": "Ada", "surface": "desk", "held": [5]}]
+	for how: String in ["left", "room lost", "room refused", "other room"]:
+		var scene: Node3D = await _make_scene()
+		var s := _spied(scene)
+		scene._show_participants(holder)
+		match how:
+			"left":
+				scene._on_participants_changed("[]")
+			"room lost":
+				scene._on_presence_connection_changed(false)
+			"room refused":
+				scene._on_presence_kicked(4403, "no")
+				scene._on_presence_connection_changed(false)
+			"other room":
+				scene._presence_client = RefCounted.new()
+				scene._connect_presence()
+				scene._presence_client = null
+		_aim_node(scene, RIGHT, s[0][5])
+		_tick(scene, 2)
+		_trigger(RIGHT, 0.9)
+		_tick(scene, 30)
+		assert_eq(scene._grab_id[RIGHT], 5, how)
+		_trigger(RIGHT, 0.0)
+		_tick(scene)
+		await _free(scene)
+
+
 # --- the graph moving or going under the hand -------------------------------------------
 
 # Holds node 5 with the right hand, past the point where the server knows.
