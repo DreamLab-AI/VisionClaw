@@ -67,6 +67,14 @@ node count.
 12. **A reload from the store keeps every node where it is served.** The store has the positions of the
     last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
     would correct them. Only new nodes take the stored ones.
+13. **Pins and holds follow their node.** A page added or removed gives the nodes after it other
+    numbers; a pin used to stay on the number, so on another page. A pin or hold ends when its page
+    leaves the graph, is renamed or is made private, and does not come back with it. While a hand holds
+    a node, its client may go on using the number it knows; that ends when it lets go.
+14. **The first graph is served once the engine has placed it.** Until then every graph route answers
+    `graph_loading`, for at most 6 s: without a GPU, or with an engine slower than that, the stored
+    positions are served then. Before, a page opened right after a start showed the positions of the
+    last import and then jumped.
 
 ## Consequences
 
@@ -87,6 +95,11 @@ node count.
   fails, or a decision page is added later, they wait for a forced sync.
 - A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
+- A server without a GPU answers its first graph request 6 s later than it could.
+- A pin set by a client that has not yet read the changed graph still lands on the node that has that
+  number now. Numbers that never change would end this; the reasoner's constraints number the nodes
+  themselves and would have to follow first.
+- A page added while the server runs is served at its stored place until the engine's next frame.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
 
 ## Verification
