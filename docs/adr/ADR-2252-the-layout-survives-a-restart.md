@@ -81,6 +81,10 @@ node count.
     selections and groups on other pages. The ontology constraints are mapped before the graph is loaded
     and use the same rule and the same earlier numbers (`src/actors/node_numbers.rs`). A restart numbers
     the nodes afresh, in the order of their stored ids.
+    Not closed: a client that has not read the new graph yet and grabs or pins a page whose number went
+    to another page moves that other page. It takes a page removed in the same sync, or a graph that
+    shrank. Refusing such numbers for a few seconds was weighed and left out: it would not cover a
+    client that stays behind longer, and only a graph revision in the message would.
 
 ## Consequences
 
