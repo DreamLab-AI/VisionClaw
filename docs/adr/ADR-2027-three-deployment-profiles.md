@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
+verified_commit: 77a5d2b56888104b3b734a8090382218544d4de5
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -584,5 +584,11 @@ Drag, pin and unpin messages may name the page; it decides over the number (ADR-
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
+
+A drag under way is found by the number the client used for it.
 
 **The decision holds.**
