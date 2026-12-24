@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
+verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -426,5 +426,11 @@ Results carry the numbering they were worked out for; values move with their pag
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**

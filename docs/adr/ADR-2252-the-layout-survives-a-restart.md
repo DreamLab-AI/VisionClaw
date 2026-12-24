@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
+verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -273,5 +273,11 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`6fd931a29`, kept clusters follow the numbering)
 
 Clusters kept from earlier runs are used only for the graph numbering they were read from.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
