@@ -248,4 +248,16 @@ describe('reconnect', () => {
     expect(store().reconnectAttempts).toBe(0);
     expect(store().connectionState.reconnectAttempts).toBe(0);
   });
+
+  it('knows when the server was last heard, which what we send does not change', async () => {
+    connect();
+    await settle();
+    latest().open();
+    const before = store().statistics.lastReceived;
+    await vi.advanceTimersByTimeAsync(5000);
+    store().sendMessage('hello');
+    expect(store().statistics.lastReceived).toBe(before);
+    latest().onmessage?.(new MessageEvent('message', { data: 'pong' }));
+    expect(store().statistics.lastReceived).toBe(Date.now());
+  });
 });

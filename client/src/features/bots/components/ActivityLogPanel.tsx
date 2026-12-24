@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useAgentActivityStore } from '../agentActivityStore';
+import { AGENT_ACTIVITY_LIMIT, useAgentActivityStore } from '../agentActivityStore';
 import { agentActionVerb, type AgentActionFeedEntry } from '../agentFeedEntry';
-import { nameplateText } from '../agentNames';
-import { useAgentRows } from '../hooks/useAgentRows';
+import { useActivityRuns } from '../activityRuns';
+import { clockTime } from '@/utils/clockTime';
+import { useAgentName } from '../hooks/useAgentName';
 import { useNodeLabels } from '../hooks/useNodeLabels';
 import { isVirtualAgentId } from '../virtualAgents';
 import { AgentActionType } from '@/services/binaryProtocol/frameTypes';
@@ -32,16 +33,20 @@ interface ActivityLineProps {
   name: string;
   /** The target's label; undefined when it is not loaded. */
   label: string | undefined;
+  /** How many times in a row, and since when. */
+  count: number;
+  since: number;
 }
 
 /** Memoised: an arriving action adds one line, it does not redraw the two hundred below it. */
-const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label }) => {
+const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label, count, since }) => {
   const verb = agentActionVerb(entry.actionType);
   const target = entry.targetNodeId;
   const targetText = target ? label ?? `node #${getActualNodeId(target)} (not loaded)` : '';
   const demo = isVirtualAgentId(entry.sourceAgentId);
   const at = new Date(entry.ts);
-  const time = at.toLocaleTimeString();
+  const time = clockTime(entry.ts);
+  const repeated = count > 1 ? `${count} times since ${clockTime(since)}` : null;
   const body = (
     <>
       <span className="flex items-center gap-1.5">
@@ -51,6 +56,7 @@ const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label }) => {
       </span>
       <span className="block break-words">
         {verb} <span className={label ? 'text-primary' : 'text-muted-foreground'}>{targetText}</span>
+        {repeated && <span className="text-muted-foreground"> · {repeated}</span>}
         {entry.intent && <span className="text-muted-foreground"> · {entry.intent}</span>}
         {entry.verification && <span className="ml-1 rounded bg-emerald-500/15 px-1 text-emerald-300">verified: {entry.verification}</span>}
       </span>
@@ -59,15 +65,15 @@ const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label }) => {
   const box = `block w-full rounded border-l-2 bg-white/5 px-1.5 py-1 text-left text-[11px] ${ACTION_ACCENT[entry.actionType] ?? 'border-l-sky-400'}`;
   // The label replaces the button's content for a screen reader, so it carries everything the line shows.
   const spoken = [
-    `${name} ${verb} ${label}`, demo && 'demo agent', entry.intent, entry.verification && `verified: ${entry.verification}`, time,
+    `${name} ${verb} ${label}`, demo && 'demo agent', repeated, entry.intent, entry.verification && `verified: ${entry.verification}`, time,
   ].filter(Boolean).join(', ');
   return (
     <li data-testid="activity-row">
       {label !== undefined ? (
         <button
           type="button"
-          title={`Fly to ${label}`}
-          aria-label={`${spoken}: fly camera to node`}
+          title={`Show ${label} and its details`}
+          aria-label={`${spoken}: show the node`}
           onClick={() => focusNodeById(target)}
           className={`${box} hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
         >
@@ -83,16 +89,15 @@ ActivityLine.displayName = 'ActivityLine';
 
 export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, filter, onShowAll }) => {
   const all = useAgentActivityStore(s => s.entries);
-  const names = useAgentActivityStore(s => s.names);
   const clear = useAgentActivityStore(s => s.clear);
-  const rows = useAgentRows();
+  const agentName = useAgentName();
   const nodeLabel = useNodeLabels();
   const [autoScroll, setAutoScroll] = useState(true);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const entries = filter ? all.filter(e => e.sourceAgentId === filter.wireId) : all;
-  const listed = useMemo(() => new Map(rows.map(r => [r.wireId, r.name])), [rows]);
-  const agentName = (id: number) => listed.get(id) ?? names.get(id) ?? nameplateText(id, undefined, undefined);
+  const only = filter?.wireId;
+  const everyRun = useActivityRuns();
+  const runs = useMemo(() => (only === undefined ? everyRun : everyRun.filter(r => r.entry.sourceAgentId === only)), [everyRun, only]);
 
   // Newest is at the top.
   useEffect(() => {
@@ -103,7 +108,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
     <section className={className} aria-label="Agent activity" data-testid="agent-activity">
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Activity</h3>
-        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
             Follow newest
@@ -122,7 +127,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
 
       {filter && (
         <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-          <span className="truncate">Only {filter.name}</span>
+          <span className="min-w-0 break-words">Only {filter.name}{isVirtualAgentId(filter.wireId) && <> <DemoBadge /></>}</span>
           <button
             type="button"
             onClick={onShowAll}
@@ -133,22 +138,27 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
         </div>
       )}
 
-      {entries.length === 0 ? (
+      {runs.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           {filter ? `No activity received from ${filter.name}.` : 'No agent activity received yet.'}
         </p>
       ) : (
         // Focusable so that the list scrolls by keyboard when no line is a button.
-        <ul ref={listRef} tabIndex={0} aria-label="Agent actions, newest first" className="max-h-48 space-y-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {entries.map(e => (
+        <ul ref={listRef} tabIndex={0} aria-label="Agent actions, newest first" className="max-h-64 space-y-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {runs.map(({ key, entry: e, count, since }) => (
             <ActivityLine
-              key={e.id}
+              key={key}
               entry={e}
+              count={count}
+              since={since}
               name={agentName(e.sourceAgentId)}
               label={e.targetNodeId ? nodeLabel(e.targetNodeId) : undefined}
             />
           ))}
         </ul>
+      )}
+      {all.length >= AGENT_ACTIVITY_LIMIT && (
+        <p className="mt-1 text-[11px] text-muted-foreground">The last {AGENT_ACTIVITY_LIMIT} actions of all agents; older ones are not kept.</p>
       )}
     </section>
   );

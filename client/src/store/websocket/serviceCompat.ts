@@ -52,6 +52,8 @@ class WebSocketServiceCompat {
   isSolidWebSocketConnected = () => useWebSocketStore.getState().isSolidWebSocketConnected();
   getSolidSubscriptions = () => useWebSocketStore.getState().getSolidSubscriptions();
   getNodeTypeMap = () => useWebSocketStore.getState().getNodeTypeMap();
+  /** Wall-clock ms of the last message from the server; null before the first. */
+  lastHeardAt = (): number | null => useWebSocketStore.getState().statistics.lastReceived;
   isReady = () => useWebSocketStore.getState().isReady();
   getConnectionState = () => useWebSocketStore.getState().getConnectionState();
   getQueuedMessageCount = () => useWebSocketStore.getState().getQueuedMessageCount();

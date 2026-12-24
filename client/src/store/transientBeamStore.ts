@@ -18,7 +18,8 @@
 
 import { create } from 'zustand';
 import type { AgentActionEvent, AgentActionType } from '../services/binaryProtocol/frameTypes';
-import { isAgentStateFrame } from '../services/binaryProtocol/agentActionPayload';
+import { isAgentStateFrame, parseActionPayload } from '../services/binaryProtocol/agentActionPayload';
+import { agentWireId } from '../features/bots/virtualAgents';
 
 /** Default beam lifetime when the frame's durationMs is zero/absent (ms). */
 export const DEFAULT_BEAM_DURATION_MS = 1500;
@@ -67,6 +68,17 @@ export const useTransientBeamStore = create<TransientBeamState>((set, get) => ({
 
   pushBeams: (events: AgentActionEvent[]) => {
     if (!events || events.length === 0) return;
+    // An agent the server calls quiet or blocked is not acting: a long beam of its last action ends here.
+    if (get().beams.length > 0) {
+      const quiet = new Set<number>();
+      for (const ev of events) {
+        const p = parseActionPayload(ev.payload);
+        if (p.state === 'working' && (p.quietS !== undefined || p.blocked)) quiet.add(agentWireId(ev.sourceAgentId));
+      }
+      if (quiet.size > 0 && get().beams.some(b => quiet.has(agentWireId(b.sourceAgentId)))) {
+        set(state => ({ beams: state.beams.filter(b => !quiet.has(agentWireId(b.sourceAgentId))) }));
+      }
+    }
     // A state frame (ADR-2142 / ADR-2135) is presence plus state: no beam, hence no heat or drift credit.
     events = events.filter(ev => !isAgentStateFrame(ev));
     if (events.length === 0) return;

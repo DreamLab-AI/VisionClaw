@@ -35,7 +35,7 @@ describe('the application root shows toasts', () => {
 
     auth.state = { authenticated: true, isLoading: false, user: { pubkey: 'ab'.repeat(32), isPowerUser: true } };
     rerender(<App />);
-    expect(screen.getByText('Connecting to server...')).toBeInTheDocument();
+    expect(screen.getByText('Loading the graph')).toBeInTheDocument();
     expect(screen.getAllByText('Your change was stored.')).toHaveLength(1);
   });
 });

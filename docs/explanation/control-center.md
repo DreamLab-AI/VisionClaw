@@ -313,9 +313,11 @@ carries — rebuilt in the modern glass primitives, **not** by importing the old
 widgets — four sections:
 
 - **Connection telemetry** — WebSocket / metadata / MCP state, live inbound
-  frame rate, the graph-type populations, ontology rigour (classes / axioms /
-  inferred edges / active GPU forces), and the settings-sync telltale (all the
-  data sources the deleted `SystemHealthIndicator` surfaced).
+  frame rate, the graph-type populations (agents are not graph nodes and are
+  counted in their own section), ontology rigour (classes / axioms / inferred
+  edges / active GPU forces), and the settings-sync telltale (all the data
+  sources the deleted `SystemHealthIndicator` surfaced). A person whose settings
+  the server does not take (signed out, viewer, editor) reads that instead.
 - **Agents summary** — count / links / active / tokens from `useBotsData`, with a
   *Manage* link to the Agent Ops surface. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
@@ -394,7 +396,10 @@ shapes:
   Three.js internals.
 - **Node panel.** `NodeDetailPanel.tsx` shows a node's definition, type, source
   and last change, its page quality, and its connections grouped by relation and
-  direction, each marked asserted, inferred, derived or not recorded. It is built
+  direction, each marked asserted, inferred, derived or not recorded (said once when
+  no link has an origin). What agents did to the node since the page was opened is
+  listed too. Distance, paths and pins fold into one line above the connections, and
+  open by themselves when a path or a distance is shown. The panel is built
   from the loaded graph and contacts no other site; "Open full page" is a click.
   Choosing a neighbour re-fires the focus event, so the panel doubles as a navigator.
   `visionclaw:node-selected` (a node was chosen, or chosen again) opens the drawer's Node tab;

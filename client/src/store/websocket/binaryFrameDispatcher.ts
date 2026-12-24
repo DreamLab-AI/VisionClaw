@@ -117,6 +117,7 @@ export function createMessageHandler(
         messagesReceived: stats.messagesReceived + 1,
         bytesReceived: stats.bytesReceived + bytes,
         lastActivity: Date.now(),
+        lastReceived: Date.now(),
       },
     });
   };

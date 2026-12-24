@@ -17,6 +17,9 @@ import { AgentDetailPanel } from '../../bots/components/AgentDetailPanel';
 import { SwarmObservabilityPanel } from '../../bots/components/SwarmObservabilityPanel';
 import { ActivityLogPanel } from '../../bots/components/ActivityLogPanel';
 import { ChainPaymentsPanel } from '../../bots/chain/ChainPaymentsPanel';
+import { useNamelessAgents } from '../../bots/namedAgents';
+import { useSelectedAgent } from '../../bots/selectedAgentStore';
+import { DemoBadge } from '../../bots/components/DemoBadge';
 import { isAgentNodeDetail, resolveSelectedAgentId, type NodeSelectedDetail } from '../../bots/agentSelection';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import type { AgentRow } from '../../bots/agentRows';
@@ -36,6 +39,9 @@ export const AgentOpsSurface: React.FC = () => {
   rowsRef.current = rows;
   // A selection lasts only as long as its agent does.
   const selected = rows.find(r => r.key === selectedKey);
+  const selectedWireId = selected?.wireId;
+  useEffect(() => { useSelectedAgent.setState({ wireId: selectedWireId }); }, [selectedWireId]);
+  const nameless = useNamelessAgents(s => s.ids.size);
 
   // Open behind an agent-node selection: a roster agent, or a marker the roster has never heard of (demo).
   useEffect(() => {
@@ -75,6 +81,7 @@ export const AgentOpsSurface: React.FC = () => {
         <GlassPanel
           elevation="overlay"
           data-testid="agent-ops-panel"
+          data-scene-occluder=""
           role="region"
           aria-label="Agent operations"
           className="cc-corner-raised__panel w-80 overflow-y-auto p-3 text-foreground"
@@ -114,14 +121,14 @@ export const AgentOpsSurface: React.FC = () => {
             </p>
           )}
 
-          <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow} />
-
-          {/* What agents did, to which node, narrowed to the selected agent. */}
-          <ActivityLogPanel
-            className="mb-3 pt-2 border-t border-white/10"
-            filter={selected?.wireId !== undefined ? { wireId: selected.wireId, name: selected.name } : undefined}
-            onShowAll={() => setSelectedKey(undefined)}
-          />
+          <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow}>
+            {/* What agents did, to which node, narrowed to the selected agent. */}
+            <ActivityLogPanel
+              className="mt-3 pt-2 border-t border-white/10"
+              filter={selected?.wireId !== undefined ? { wireId: selected.wireId, name: selected.name } : undefined}
+              onShowAll={() => setSelectedKey(undefined)}
+            />
+          </SwarmObservabilityPanel>
 
           {/* S5: sidechain payments between agents, with mirror links. */}
           <ChainPaymentsPanel className="mb-3 pt-2 border-t border-white/10" />
@@ -131,7 +138,7 @@ export const AgentOpsSurface: React.FC = () => {
               <p className="text-xs text-muted-foreground">The selected agent has left. Select another to steer it.</p>
             ) : selected && !selected.rosterId ? (
               <p className="text-xs text-muted-foreground">
-                {selected.name} has no roster record, so there is nothing to steer.
+                {selected.name}{selected.demo && <> <DemoBadge /></>} has no roster record, so there is nothing to steer.
               </p>
             ) : (
               <AgentDetailPanel
@@ -154,6 +161,7 @@ export const AgentOpsSurface: React.FC = () => {
         <Bot size={13} aria-hidden="true" />
         Agents
         <span className="cc-value-readout">{rows.length}</span>
+        {nameless > 0 && <span data-testid="agents-nameless" className="text-muted-foreground">{nameless} more without a name on the graph</span>}
       </button>
     </div>
   );
