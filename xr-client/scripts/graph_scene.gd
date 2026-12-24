@@ -19,6 +19,7 @@ const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
 const LinkPicker := preload("res://scripts/link_picker.gd")
 const HandInput := preload("res://scripts/hand_input.gd")
+const XRTheme := preload("res://scripts/xr_theme.gd")
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const ConnectionGuide := preload("res://scripts/connection_guide.gd")
@@ -391,7 +392,7 @@ func _ctrl_at(hand: int) -> XRController3D:
 
 func _ctrl_float(controller: Node3D, action: StringName) -> float:
 	var xc := controller as XRController3D
-	if xc == null or not xc.get_is_active():
+	if not _hand_tracked(xc):
 		return 0.0
 	return xc.get_float(action)
 
@@ -406,9 +407,32 @@ func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
 	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M)
 
 
-# Nearest node under the ray in any visible, online volume.
+# The node under the ray in any visible, online volume: the one the hover shows and a grab
+# would take, by the same rule (interaction.rs `reach`). Where the wearer is comes before
+# other volumes, and a node in hand is passed over.
 func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
-	return VolumePicker.pick(origin, dir, _volumes, _sources)
+	if _interaction == null or not _interaction.has_method("pick_sized"):
+		return VolumePicker.pick(origin, dir, _volumes, _sources)
+	if dir.length_squared() < 1.0e-12:
+		return {}
+	var hit: Dictionary = {}
+	var here: Array[StringName] = []
+	var rest: Array[StringName] = []
+	var entered: StringName = _entered_volume()
+	for vid: StringName in _volumes:
+		(here if grab_volume_allowed(vid, entered, _merged_guest()) else rest).append(vid)
+	for vols: Array[StringName] in [here, rest]:
+		var merged: Array = _merge_grab_candidates(vols, _grab_id[0], _grab_id[1])
+		var world: PackedVector3Array = merged[1]
+		var i: int = _interaction.pick_sized(origin, dir, world, _grab_eval_ends, _grab_eval_radii)
+		if i < 0:
+			continue
+		var vid: StringName = _grab_eval_vols[_grab_eval_ends.bsearch(i, false)]
+		hit = {"volume": vid, "conn": StringName(String(_sources[vid].conn.conn_id)), "node_id": merged[0][i],
+				"world_pos": world[i], "distance": (world[i] - origin).dot(dir.normalized())}
+		break
+	_forget_candidates()
+	return hit
 
 
 # A drawn cross-volume link under the ray ({} when links are off).
@@ -418,9 +442,11 @@ func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 	return LinkPicker.pick(origin, dir, _link_layer)
 
 
-# Whether `controller` is tracking (split out so tests can script it).
+# Whether `controller` is tracking (split out so tests can script it). `get_is_active`
+# stays true for a controller that has lost tracking: its ray is then wherever it last was,
+# so nothing it presses or holds counts.
 func _hand_tracked(controller: XRController3D) -> bool:
-	return controller != null and controller.get_is_active()
+	return controller != null and controller.get_is_active() and controller.get_has_tracking_data()
 
 
 # Steps both hands' trigger and grip squeezes. First in the frame, so every reader
@@ -556,9 +582,14 @@ func apply_trigger(kind: String, node: Dictionary, link: Dictionary, frame: Dict
 			# Never while a node is in hand: the ease moves the held node's volume under
 			# it and the node slides across server space (ADR-2172 F8).
 			if _arrangement != null and _any_grab_id() == -1:
-				_arrangement.bring_to_front(StringName(far["volume"]))
+				_bring_to_front(StringName(far["volume"]))
 		"frame":
 			_focus_volume(StringName(frame["volume"]))
+
+
+# With Reduce motion on, the boxes change places at once instead of sweeping past.
+func _bring_to_front(vid: StringName) -> void:
+	_arrangement.bring_to_front(vid, 0.0 if _reduced_motion else VolumeArrangementScript.FRONT_EASE_SEC)
 
 
 ## Selects wire id `node_id` of connection `conn_id` in volume `vid`: focuses
@@ -743,7 +774,8 @@ func _update_box_grip(delta: float) -> void:
 		return
 	for hand: int in 2:
 		var controller: XRController3D = _ctrl_at(hand)
-		if controller == null or not _grip[hand].edge:
+		# A squeeze pointed at a panel was not for the box behind it.
+		if controller == null or not _grip[hand].edge or _ray_on_panel(controller):
 			continue
 		var hit: Dictionary = _pick_frame(controller.global_position, -controller.global_transform.basis.z)
 		var kind: String = resolve_grip(false, hit, false)
@@ -829,6 +861,7 @@ func _end_box_grip() -> void:
 ## "Reset layout" (and the arrangement half of it): every box back on its ring
 ## slot at its default size.
 func reset_volume_layout() -> void:
+	_release_grab()  # the boxes jump: a held node would be carried across the graph
 	_end_box_grip()
 	if _portals != null:
 		_portals.force_leave()
@@ -975,6 +1008,19 @@ var _grab_dist: Array[float] = [1.0, 1.0]
 # without this the first drive would pull it onto the axis (a snap of up to 5 cm).
 var _grab_lateral: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _grab_target: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+# A press on a node selects it at once, but the server hears of a drag only once the hand
+# has meant it: the trigger kept in for DRAG_ARM_SEC, or the node carried past the slop.
+# Until then nothing on the shared graph changes.
+const DRAG_ARM_SEC: float = 0.3
+const DRAG_SLOP_M: float = 0.05
+# Far off, a tremble of the hand is more than DRAG_SLOP_M, so there it is an angle.
+const DRAG_SLOP_DEG: float = 2.0
+# A hold outlives a loss of tracking this short, as a bare hand's does (hand_gesture.rs LOSS_GRACE_S).
+const GRAB_BLINK_SEC: float = 0.15
+var _grab_sent: Array[bool] = [true, true]
+var _grab_age: Array[float] = [0.0, 0.0]
+var _grab_lost: Array[float] = [0.0, 0.0]  # seconds without tracking
+var _grab_from: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  # where the hand had it on the press
 # The hand and volume whose candidates the Rust interaction is evaluating right
 # now. node_grabbed carries no hand, so _update_interaction sets these just before
 # each evaluate_ray (which emits synchronously) and _on_node_grabbed reads them.
@@ -1794,6 +1840,7 @@ func toggle_merged_splat_space() -> bool:
 func step_merged_splat_scale(dir: int) -> bool:
 	if _portals == null or not _portals.is_merged():
 		return false
+	_release_grab()
 	var cam: XRCamera3D = _portal_camera()
 	var head := Vector3.ZERO if cam == null else cam.global_position
 	var mult: float = SpacePortalsScript.step_scale(_portals.merged_scale(), dir)
@@ -2264,6 +2311,7 @@ func _set_edge_share(share: float) -> void:
 ## content to its box. The physics layout is not touched. ADR-2180's fit scopes
 ## (focus body, both graphs, whole scene) are not built in XR.
 func fit_focused_volume() -> void:
+	_release_grab()  # the content rescales under the hand
 	_manual_transform = false
 	_two_hand_active = false
 	_manip_session_base_scale = -1.0
@@ -2431,6 +2479,8 @@ func _wire_hud() -> void:
 		hud.join_requested.connect(_on_hud_join_requested)
 	if hud.has_method("configure_intervention"):
 		hud.configure_intervention(_http_base(), _nostr_auth)
+	if "decision_blocked" in hud:
+		hud.decision_blocked = _decision_blocked
 	if hud.has_signal("control_pressed"):
 		hud.control_pressed.connect(_on_hud_control)
 	if hud.has_signal("reconnect_pressed"):
@@ -2587,7 +2637,7 @@ func _on_volume_action(action: String) -> void:
 		if _arrangement != null and _volumes.has(front) and _any_grab_id() == -1:
 			if _box_grab_vid == front:
 				_end_box_grip()
-			_arrangement.bring_to_front(front)
+			_bring_to_front(front)
 	_sync_hud_backend()
 	_refresh_controls_status()
 
@@ -2765,6 +2815,10 @@ func _apply_type_toggle(spec: String) -> void:
 	var visible: bool = parts[1] == "1"
 	_binary_client.set_type_visible(class_code, visible)
 	_hidden_types[class_code] = not visible
+	for hand: int in 2:  # nobody drags what they cannot see
+		if not visible and _grab_id[hand] != -1 and _shares_ids(_grab_vol[hand]) \
+				and _vc_conn.class_of(_grab_id[hand]) == class_code:
+			_end_grab(hand)
 	# Agent type (2): also toggle the embodiments and their work-cue effects so
 	# they hide alongside the Rust render store's MultiMesh spheres. Visual only:
 	# the choreography, registry and selection handles keep running untouched.
@@ -2895,6 +2949,15 @@ func _on_fold_completed(result: int, response_code: int, _headers: PackedStringA
 			reps.push_back(rep)
 	if _binary_client != null and _binary_client.has_method("set_fold_plan"):
 		_binary_client.set_fold_plan(hidden, members, reps)
+		_folded = {}
+		for id: int in hidden:
+			_folded[id] = true
+		for i: int in members.size():
+			if members[i] != reps[i]:
+				_folded[members[i]] = true
+		for hand: int in 2:  # nor a node folded away
+			if _shares_ids(_grab_vol[hand]) and _folded.has(_grab_id[hand]):
+				_end_grab(hand)
 	_fold_level = _fold_staged_level
 	_selection_dirty = true  # force one node/edge buffer rebuild with the new plan
 	_refresh_controls_status()
@@ -3380,14 +3443,14 @@ func _physics_process(delta: float) -> void:
 		var hunt_ids := PackedInt32Array()
 		var hunt_pos := PackedVector3Array()
 		for hand: int in 2:
-			if _grab_id[hand] != -1:
+			if _grab_id[hand] != -1 and _grab_sent[hand]:
 				hunt_ids.append(_grab_id[hand])
 				hunt_pos.append(_grab_target[hand])
 		_binary_client.hunt_grabs(chase_ease(delta), hunt_ids, hunt_pos)
 	elif _binary_client != null and _binary_client.has_method("hunt"):
 		# An older gdext without hunt_grabs echoes the first held node only.
-		var first: int = 0 if _grab_id[0] != -1 else 1
-		_binary_client.hunt(chase_ease(delta), _grab_id[first], _grab_target[first])
+		var first: int = 0 if _grab_id[0] != -1 and _grab_sent[0] else 1
+		_binary_client.hunt(chase_ease(delta), _grab_id[first] if _grab_sent[first] else -1, _grab_target[first])
 	if _cs_conn != null and _cs_conn.client != null and _cs_conn.client.has_method("hunt"):
 		_cs_conn.client.hunt(chase_ease(delta), -1, Vector3.ZERO)
 	# Each visible volume refits from its source's full extent (E7); this
@@ -3411,7 +3474,7 @@ func _physics_process(delta: float) -> void:
 	# Trigger picks across every box (features 1-3) claim the hand before the
 	# Rust node drag looks at it.
 	_update_volume_trigger()
-	_update_interaction()
+	_update_interaction(delta)
 	_update_hand_travel(delta)
 	_update_hover_highlight()
 	_update_px_per_rad(delta)
@@ -3462,6 +3525,12 @@ func _apply_hands_focus() -> void:
 	var on: bool = _xr_focused and not _app_paused
 	if _hands != null:
 		_hands.set_focused(on)
+	if not on:
+		# The trigger can no longer be read, and a paused app runs no more frames: let go now,
+		# and tell the room now, or the node stays held for everyone until the server gives up.
+		_release_grab()
+		_state_wait = 0.0
+		_share_state(0.0)
 	if _guide != null and not on:
 		_guide.focus_lost()
 
@@ -3736,6 +3805,26 @@ func _hud_in_view() -> bool:
 			and to.dot(panel.global_transform.basis.z) < 0.0
 
 
+# An approval counts only from a wearer who can read the whole card: the panel is before them,
+# its face to them, and no node menu is drawn over it.
+const DECIDE_DEG: float = 45.0
+
+
+func _decision_blocked() -> String:
+	if _radial != null and _radial.visible:
+		return "Close the node menu before you decide."
+	if _portals != null and _portals.is_transitioning():
+		return "Wait until the view has changed before you decide."
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam == null:
+		return ""
+	var card: Transform3D = (hud.get_node("HudPanel") as Node3D).global_transform
+	var to: Vector3 = card.origin - card.basis.y * HUD_QUAD_H * 0.25 - cam.global_position  # the card is in the lower half
+	if to.dot(card.basis.z) >= 0.0 or to.normalized().dot(-cam.global_transform.basis.z) < cos(deg_to_rad(DECIDE_DEG)):
+		return "Look at the card while you decide."
+	return ""
+
+
 # Something the user should see has opened on the panel: tick both hands and, when the
 # panel is out of view, say so in the lower part of the view until they look or it ages out.
 func _cue_hud(text: String) -> void:
@@ -3791,7 +3880,7 @@ func _update_hud_grab() -> void:
 	if hud == null:
 		return
 	if _hud_grab_controller != null:
-		var grip_now: float = _hud_grab_controller.get_float("grip")
+		var grip_now: float = _ctrl_float(_hud_grab_controller, &"grip")
 		if grip_now < 0.5:
 			_hud_grab_controller = null
 		else:
@@ -3921,7 +4010,7 @@ func _ray_hit_hud_uv(controller: XRController3D, panel: Node3D) -> Vector2:
 	if absf(d.z) < 0.00001:
 		return Vector2(-1.0, -1.0)
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return Vector2(-1.0, -1.0)
 	var hit: Vector3 = o + d * t
 	var half_w: float = HUD_QUAD_W * 0.5
@@ -4053,7 +4142,7 @@ func _update_two_hand_manip(_delta: float) -> void:
 	# A node grab uses the trigger and the HUD grab uses a single grip; either one
 	# taking a hand blocks the two-hand gesture (and vice versa).
 	var eligible: bool = lc != null and rc != null and two_hand_eligible(
-		lc.get_is_active(), rc.get_is_active(), _any_grab_id(),
+		_hand_tracked(lc), _hand_tracked(rc), _any_grab_id(),
 		_hud_grab_controller != null, _box_grab_ctrl != null, _ring_locked())
 	if _two_hand_active:
 		# End when either grip relaxes below the release threshold, a wand drops
@@ -4261,7 +4350,7 @@ func _update_beam_multimesh() -> void:
 # server-authoritative drag protocol. Idle cost is two trigger reads; the
 # candidate arrays are only consulted while a trigger is live or a grab is
 # in flight.
-func _update_interaction() -> void:
+func _update_interaction(delta: float = 0.0) -> void:
 	_ensure_controller_rays()
 	if _interaction == null or _binary_client == null:
 		return
@@ -4278,14 +4367,23 @@ func _update_interaction() -> void:
 		if _grab_id[hand] == -1:
 			continue
 		var held_ctrl: XRController3D = _ctrl_at(hand)
-		if held_ctrl == null or _controller_trigger(held_ctrl) < GRAB_RELEASE:
+		# A box easing or a room changing moves the content under a still hand.
+		if _grab_locked():
+			_end_grab(hand)
+		elif held_ctrl != null and held_ctrl.get_is_active() and not held_ctrl.get_has_tracking_data():
+			_grab_lost[hand] += delta
+			if _grab_lost[hand] > GRAB_BLINK_SEC or held_ctrl.get_float("trigger") < GRAB_RELEASE:
+				_end_grab(hand)
+		elif _controller_trigger(held_ctrl) < GRAB_RELEASE:
 			_end_grab(hand)
 		else:
-			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z, held_ctrl.global_transform.basis)
+			_grab_lost[hand] = 0.0
+			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z,
+					held_ctrl.global_transform.basis, delta)
 
 	_targeted_now = false
 	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null or not controller.get_is_active():
+		if not _hand_tracked(controller):
 			continue
 		var hand: int = _hand_of(controller)
 		# One node per hand: a hand that holds one does not evaluate a second.
@@ -4319,6 +4417,10 @@ func _update_interaction() -> void:
 		# just hovers, so sweeping it over nodes catches none.
 		_evaluate_ray(controller, pinch if _press[hand].edge else 0.0, cand_vols[0], ids, world_positions)
 	_update_hover()
+	_forget_candidates()
+
+
+func _forget_candidates() -> void:
 	_grab_eval_ids = PackedInt32Array()
 	_grab_eval_vols = []
 	_grab_eval_ends = PackedInt32Array()
@@ -4377,7 +4479,8 @@ func _entered_volume() -> StringName:
 # through either, because the grab depth is measured at the old transform and each
 # drive would slide the node across server space (ADR-2172 F4).
 func _grab_locked() -> bool:
-	if _portals != null and _portals.is_transitioning():
+	# A glide to a node carries the hand, and a held node with it.
+	if _teleport_active or (_portals != null and _portals.is_transitioning()):
 		return true
 	return _arrangement != null and _arrangement.is_easing()
 
@@ -4487,13 +4590,18 @@ func _content_xf(vid: StringName) -> Transform3D:
 ## holds a node, the other hand holds this one, the volume's connection has no
 ## DRAG (codescape), the volume is a portal of the entered space, or a room
 ## transition is in flight.
-func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, hand_basis: Variant = null) -> bool:
+## With `defer` (a trigger press) the server is told only once the hand means it.
+func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, hand_basis: Variant = null,
+		defer: bool = false) -> bool:
 	if hand < 0 or hand > 1 or node_id < 0 or _grab_id[hand] != -1 or _is_held(node_id):
 		return false
 	if not volume_serves_drag(vid) or not grab_volume_allowed(vid, _entered_volume(), _merged_guest()) or _grab_locked():
 		return false
+	# A box being moved or resized would carry the node with it.
+	if vid == _box_grab_vid:
+		return false
 	var conn: Node = _conn_for_volume(vid)
-	if conn == null:
+	if conn == null or _refuse_held_by_another(hand, vid, node_id):
 		return false
 	_grab_id[hand] = node_id
 	_grab_vol[hand] = vid
@@ -4516,9 +4624,31 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
 		_grab_dist[hand] = clampf(-local.z, 0.2, 6.0)
-	conn.send_drag_start(node_id, pos)
+	_grab_from[hand] = node_world
+	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
+		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \
+				* (_grab_lateral[hand] + Vector3(0.0, 0.0, -_grab_dist[hand]))
+	_grab_sent[hand] = not defer
+	_grab_age[hand] = 0.0
+	_grab_lost[hand] = 0.0
+	if not defer:
+		conn.send_drag_start(node_id, pos)
 	_pulse(_ctrl_at(hand), 0.6, 0.08)
 	return true
+
+
+# Two people carrying one node fight over it, and the second takes it from the first. The
+# room says who holds what (ADR-2260); theirs is left with them. The wearer's own desk is nobody else.
+func _refuse_held_by_another(hand: int, vid: StringName, node_id: int) -> bool:
+	if _room_marks == null or not _shares_ids(vid):
+		return false
+	var own: String = _own_did()
+	for mark: Dictionary in _room_marks.marks:
+		if mark["held"] and mark["node"] == node_id and mark["did"] != own:
+			_say_in_view("%s is moving this node" % mark["name"])
+			_pulse(_ctrl_at(hand), 0.2, 0.15)
+			return true
+	return false
 
 
 ## One frame of `hand`'s held node: keeps it at the depth it was grabbed at (rides
@@ -4526,7 +4656,8 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 ## the inverse of the held volume's Content transform, because the store works in
 ## content-local space. The Rust hunt pins the node to `_grab_target[hand]` each
 ## frame (optimistic echo); the update goes to that volume's connection.
-func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: Variant = null) -> void:
+func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: Variant = null,
+		delta: float = 0.0) -> void:
 	var node_id: int = _grab_id[hand]
 	if node_id == -1:
 		return
@@ -4534,9 +4665,23 @@ func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: V
 	var hand_world: Vector3 = ray_origin + ray_dir * float(_grab_dist[hand])
 	if hand_basis is Basis:
 		hand_world += (hand_basis as Basis).orthonormalized() * (_grab_lateral[hand] as Vector3)
+	var conn: Node = _conn_for_volume(vid)
+	if not _grab_sent[hand]:
+		_grab_age[hand] += delta
+		var slop: float = maxf(DRAG_SLOP_M, _grab_dist[hand] * tan(deg_to_rad(DRAG_SLOP_DEG)))
+		if _grab_age[hand] < DRAG_ARM_SEC and hand_world.distance_to(_grab_from[hand]) < slop:
+			return
+		if _refuse_held_by_another(hand, vid, node_id):
+			_end_grab(hand, false)
+			return
+		if conn != null:
+			var from: Vector3 = _grab_target[hand]  # as pressed, unless the store has it newer
+			if conn.client != null and conn.client.has_method("node_position"):
+				from = conn.client.node_position(node_id)
+			conn.send_drag_start(node_id, from)
+		_grab_sent[hand] = true
 	var hand_server: Vector3 = _content_xf(vid).affine_inverse() * hand_world
 	_grab_target[hand] = hand_server
-	var conn: Node = _conn_for_volume(vid)
 	if conn != null:
 		conn.send_drag_update(node_id, hand_server)
 
@@ -4551,7 +4696,7 @@ func _end_grab(hand: int, pulse: bool = true) -> void:
 		return
 	var vid: StringName = _grab_vol[hand]
 	var conn: Node = _conn_for_volume(vid)
-	if conn != null:
+	if conn != null and _grab_sent[hand]:
 		conn.send_drag_end(node_id)
 	if pulse:
 		_pulse(_ctrl_at(hand), 0.3, 0.05)
@@ -4560,13 +4705,14 @@ func _end_grab(hand: int, pulse: bool = true) -> void:
 	_grab_dist[hand] = 1.0
 	_grab_lateral[hand] = Vector3.ZERO
 	_grab_target[hand] = Vector3.ZERO
+	_grab_sent[hand] = true
 	# After the state is cleared, so the other hand's node (if it is in the same
 	# volume) stays excluded and this one rejoins the fit.
 	_sync_grab_exclusion(vid)
 
 
 func _controller_trigger(controller: XRController3D) -> float:
-	if controller == null or not controller.get_is_active():
+	if not _hand_tracked(controller):
 		return 0.0
 	return controller.get_float("trigger")
 
@@ -4580,15 +4726,15 @@ const RAY_IDLE_COLOR := Color(0.35, 0.7, 1.0)   # cyan when tracking, idle
 const RAY_ACTIVE_COLOR := Color(0.3, 1.0, 0.4)  # green as the trigger pulls
 
 
-## Render priority of held things (aim rays): above the depth-ignoring memory
+## Render priority of the selection marks: above the depth-ignoring memory
 ## route (10), below the HUD and menus (20). Mirrors memory_route.rs
 ## HELD_RENDER_PRIORITY (pinned by a Rust test).
 const HELD_RENDER_PRIORITY := 15
 
 
 ## One wand aim ray. Transparent-pass (alpha 1.0) so `render_priority` orders it
-## after the route, which writes no depth; the depth test stays on so the far
-## end of the 5 m beam is still hidden by nodes in front of it.
+## after the route and the panels; the depth test stays on, so nodes in front of the
+## beam hide it and a panel cuts it off where it lands (XRTheme.lay_over).
 static func make_aim_ray(length: float) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	# Thin beam down -Z; the box is centred so offset it forward by half.
@@ -4596,7 +4742,7 @@ static func make_aim_ray(length: float) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.render_priority = HELD_RENDER_PRIORITY
+	mat.render_priority = XRTheme.HAND_PRIORITY
 	mat.emission_enabled = true
 	mat.emission = RAY_IDLE_COLOR
 	mat.albedo_color = RAY_IDLE_COLOR
@@ -4616,7 +4762,7 @@ func _ensure_controller_rays() -> void:
 		if ray == null:
 			ray = make_aim_ray(RAY_LENGTH)
 			controller.add_child(ray)
-		var active: bool = controller.get_is_active()
+		var active: bool = _hand_tracked(controller)
 		ray.visible = active and (_hands == null or _hands.shows_ray(_hand_of(controller)))
 		if active:
 			var cur_mat := ray.material_override as StandardMaterial3D
@@ -5339,6 +5485,9 @@ func _on_conn_connected_changed(conn_id: StringName, connected: bool) -> void:
 
 func _on_conn_topology_changed(conn_id: StringName, _generation: int) -> void:
 	# Wire ids are scoped to a topology generation, including active hand holds.
+	# The menu's items carry wire ids, which mean nothing in a new generation.
+	if _radial != null and conn_id == &"visionclaw":
+		_radial.close()
 	# A new topology resets the store's highlight mask: re-send from scratch.
 	_hl_writer.forget(conn_id)
 	if _hover_hl_conn == conn_id:
@@ -5473,7 +5622,7 @@ func _send_own_pose() -> void:
 			head.origin, head.basis.get_rotation_quaternion(),
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
-			left_controller.get_is_active(), right_controller.get_is_active())
+			_hand_tracked(left_controller), _hand_tracked(right_controller))
 
 
 # --- people at desks, and what everybody points at (ADR-2260) ---
@@ -5484,6 +5633,8 @@ const STATE_SEC: float = 0.2
 var _room_marks: Node3D = null
 # Node classes switched off on the HUD: their nodes keep a position but are not drawn.
 var _hidden_types: Dictionary = {}
+# Nodes the fold has put away, likewise.
+var _folded: Dictionary = {}
 var _state_wait: float = 0.0
 
 
@@ -5499,14 +5650,17 @@ func _show_participants(people: Array) -> void:
 		add_child(_room_marks)
 	_room_marks.show_people(people)
 	if hud != null and hud.has_method("set_people_at_desks"):
-		var own: String = "did:nostr:%s" % str(_nostr_auth.pubkey_hex()) if _nostr_auth != null else ""
-		hud.set_people_at_desks(RoomMarks.desk_names(people, own))
+		hud.set_people_at_desks(RoomMarks.desk_names(people, _own_did()))
+
+
+func _own_did() -> String:
+	return "did:nostr:%s" % str(_nostr_auth.pubkey_hex()) if _nostr_auth != null else ""
 
 
 # Where a mark on node `id` of the knowledge graph goes, or empty while it is not drawn.
 func _mark_place(id: int) -> Array:
 	var cls: int = _vc_conn.class_of(id) if _vc_conn != null else -1
-	if cls < 0 or _hidden_types.get(cls, false):
+	if cls < 0 or _hidden_types.get(cls, false) or _folded.has(id):
 		return []
 	var vid: StringName = _volume_of_node(id)
 	var v: Node3D = _volumes.get(vid, null)
@@ -5525,7 +5679,7 @@ func _share_state(delta: float) -> void:
 	_state_wait = STATE_SEC
 	var held := PackedInt32Array()
 	for hand: int in 2:
-		if _grab_id[hand] != -1 and _shares_ids(_grab_vol[hand]):
+		if _grab_id[hand] != -1 and _grab_sent[hand] and _shares_ids(_grab_vol[hand]):
 			held.append(_grab_id[hand])
 	var head: Variant = _head_in_graph()
 	_presence_client.set_participant_state(
@@ -5699,7 +5853,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 	_dc_last_time[hand] = now
 	var vid: StringName = _grab_volume_of(node_id)
 	var ctrl_basis: Variant = ctrl.global_transform.basis if ctrl != null else null
-	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis):
+	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis, true):
 		# The Rust tube may catch a node on a press the cone gave to a frame or nothing.
 		if _press[hand].down:
 			_set_claim(hand, "node", vid)
@@ -5867,7 +6021,8 @@ func _update_radial_menu(delta: float = 0.0) -> void:
 # Open the radial on the node the given controller's ray is aimed at. No-op when
 # the ray isn't on a node.
 func _open_radial_on_target(controller: XRController3D) -> void:
-	if controller == null or _binary_client == null:
+	# Pointed at the panel, Menu is not about the node behind it.
+	if not _hand_tracked(controller) or _binary_client == null or _ray_on_panel(controller):
 		return
 	var hit: Dictionary = _pick_volume_node(controller.global_position, -controller.global_transform.basis.z)
 	if hit.is_empty():
@@ -6067,6 +6222,9 @@ func _teleport_to_node(node_id: int) -> void:
 	var origin: XROrigin3D = _find_xr_origin()
 	if _binary_client == null or origin == null:
 		return
+	if _any_grab_id() != -1:
+		_say_in_view("Let go of the node before travelling")
+		return
 	if _reduced_motion and _portals != null:
 		if not _portals.change_in_dark(_teleport_cut.bind(node_id)):
 			return  # a room transition is under way
@@ -6161,7 +6319,7 @@ func _ray_hit_menu_uv(controller: XRController3D, panel: Node3D) -> Vector2:
 	if absf(d.z) < 0.00001:
 		return Vector2(-1.0, -1.0)
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return Vector2(-1.0, -1.0)
 	var hit: Vector3 = o + d * t
 	var half: float = RADIAL_QUAD * 0.5
@@ -6305,7 +6463,7 @@ func _panel_ray_distance(controller: XRController3D, panel: Node3D, quad_w: floa
 	if absf(d.z) < 0.00001:
 		return INF
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return INF
 	var hit: Vector3 = o + d * t
 	if absf(hit.x) > quad_w * 0.5 or absf(hit.y) > quad_h * 0.5:

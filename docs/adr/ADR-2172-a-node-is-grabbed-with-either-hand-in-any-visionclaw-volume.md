@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -261,3 +261,19 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. H
 `graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Grabbing is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+
+## Note — 2026-12-24: when a grab reaches the server (ADR-2263)
+
+A trigger press still selects and takes up a node at once, but the drag is sent only after 0.3 s or 5 cm of movement, and not at all for a node another person holds. Items 4 and 7 gain more releases: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does a controller losing tracking.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`graph_scene.gd`: the drag is deferred and more events end a hold, as the note above records (ADR-2263). Routing, one node per hand and release are otherwise unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`graph_scene.gd`: item 3's grab tube and the cone of the press are one rule now, the node's radius plus 2 cm or 1.5 degrees where that is more, so the drag takes the node the press selected. A hold also ends when the headset is taken off, and outlives 0.15 s of lost tracking. Which volumes serve a drag, one node per hand, and what is sent for a drag are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

@@ -16,6 +16,7 @@ extends Node3D
 
 signal source_changed(bare_hands: bool)
 
+const XRTheme := preload("res://scripts/xr_theme.gd")
 const JOINTS: int = 26  # XRHandTracker.HAND_JOINT_MAX
 const HAND_TRACKERS: Array[StringName] = [&"/user/hand_tracker/left", &"/user/hand_tracker/right"]
 const VIRTUAL_TRACKERS: Array[StringName] = [&"visionclaw/left_hand", &"visionclaw/right_hand"]
@@ -78,6 +79,10 @@ func _make_mesh(hand: int) -> MultiMeshInstance3D:
 	# Readable in any scene light, and still shaded enough to show the shape.
 	mat.emission_enabled = true
 	mat.emission = COLOUR * 0.35
+	# Drawn after the panels, which skip the depth test and would paint over a hand.
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+	mat.render_priority = XRTheme.HAND_PRIORITY
 	capsule.material = mat
 	_materials.append(mat)
 	var mm := MultiMesh.new()
@@ -236,6 +241,8 @@ func _update_palm_hint() -> void:
 		_palm_hint.name = "PalmHint"
 		_palm_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_palm_hint.no_depth_test = true
+		_palm_hint.render_priority = XRTheme.HINT_PRIORITY
+		_palm_hint.outline_render_priority = XRTheme.HINT_PRIORITY - 1
 		_palm_hint.pixel_size = 0.0004
 		_palm_hint.font_size = 48
 		_palm_hint.outline_size = 12
