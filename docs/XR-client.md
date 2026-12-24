@@ -1332,7 +1332,7 @@ Designed for the panel 1.0 m away: 1 px is 1.09 mm, 0.063 degrees. At 0.46 m for
   |---|---|---|
   | Main text | 28 px, 1.75° | Meta: 14 px at least, 18 px and more is comfortable |
   | Smallest text | 22 px, 1.4°; long hints down to 18 px, 1.1°. A longer notice is shown whole above the actions | the same |
-  | Control | 64 px high, 4.0°, 32 mm at the finger, keys and names in a list too; the keyboard of the server screen 56 px (3.5°, 28 mm), which holds more rows | Meta: 48 dp (22 mm), 2.5 to 3° for a hand's ray |
+  | Control | 64 px high, 4.0°, 32 mm at the finger, keys and names in a list too | Meta: 48 dp (22 mm), 2.5 to 3° for a hand's ray |
   | Distance | 1.0 m for a ray, 0.46 m for a finger | Meta: 1 m and more; 42 to 46 cm; not 0.5 to 0.8 m |
   | Contrast | 4.5:1 or more for all text, tested | Meta: 4.5:1, large text and signs 3:1 |
 

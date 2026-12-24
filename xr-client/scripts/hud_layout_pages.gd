@@ -78,7 +78,9 @@ func _shape() -> Control:
 	flat = _w.state("View", "flat_toggle", "The whole depth, or pressed flat")
 	p.add_child(flat)
 	var rings := _w.row("RingsRow")
-	rings.add_child(_w.line("Rings, for everyone", "Sets the nodes on rings round the middle. Round one node: that node's own menu"))
+	var called := _w.line("Rings, for everyone", "Sets the nodes on rings round the middle. Round one node: that node's own menu")
+	called.size_flags_stretch_ratio = 1.9
+	rings.add_child(called)
 	for spec: Array in [["By depth", "radial_dag", "Rings by depth in the hierarchy"],
 			["By kind", "radial_type", "A ring for each kind of node"], ["None", "radial_off", "Takes the rings away"]]:
 		rings.add_child(_w.button(spec[0], spec[1], spec[2]))
