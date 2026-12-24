@@ -439,7 +439,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 
 - **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
-- **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server or Voice switched off drop it.
+- **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
