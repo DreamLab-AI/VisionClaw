@@ -379,6 +379,10 @@ same graph has the same communities every time (`leiden_finds_the_same_communiti
 unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
 the same.
 
+**New link weights detect the communities again.** Switching the weighting mode or hub damping gave the
+links other weights and kept the old groups for up to 3,600 steps. The engine now compares links and
+weights with those it has (`links_fingerprint`); the same graph uploaded again keeps its groups.
+
 ## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
