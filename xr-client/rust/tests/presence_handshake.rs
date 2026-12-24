@@ -16,11 +16,16 @@ fn room() -> RoomId {
     RoomId::parse("urn:visionclaw:room:sha256-12-aaaaaaaaaaaa").unwrap()
 }
 
+fn address() -> String {
+    "http://192.0.2.7:4000/ws/presence".into()
+}
+
 fn challenge_json() -> String {
     serde_json::json!({
         "type": "challenge",
         "nonce": "00".repeat(32),
-        "ts": 1_700_000_000_000_000u64
+        "ts": 1_700_000_000_000_000u64,
+        "sign_in": "nip98"
     })
     .to_string()
 }
@@ -41,7 +46,7 @@ async fn handshake_and_pose_round_trip_through_fake_transport() {
     let transport = Arc::new(transport);
     let signer = Arc::new(FakeSigner::new());
     let avatar_hex = signer.pubkey_hex();
-    let mut client = PresenceClient::new(transport.clone(), signer, room());
+    let mut client = PresenceClient::new(transport.clone(), signer, room(), address());
 
     let members = serde_json::json!([{
         "did": format!("did:nostr:{}", "c".repeat(64)),
@@ -93,7 +98,7 @@ async fn server_close_during_init_yields_rejected() {
     let (transport, inbox) = FakeWsTransport::new();
     let transport = Arc::new(transport);
     let signer = Arc::new(FakeSigner::new());
-    let mut client = PresenceClient::new(transport, signer, room());
+    let mut client = PresenceClient::new(transport, signer, room(), address());
 
     inbox.send(WsMessage::Close(None)).await.unwrap();
 
@@ -104,7 +109,12 @@ async fn server_close_during_init_yields_rejected() {
 #[tokio::test]
 async fn send_pose_before_handshake_is_rejected() {
     let (transport, _inbox) = FakeWsTransport::new();
-    let client = PresenceClient::new(Arc::new(transport), Arc::new(FakeSigner::new()), room());
+    let client = PresenceClient::new(
+        Arc::new(transport),
+        Arc::new(FakeSigner::new()),
+        room(),
+        address(),
+    );
     let frame = PoseFrame {
         timestamp_us: 1,
         head: Transform::identity(),
@@ -121,7 +131,7 @@ async fn handshake_with_empty_members_succeeds() {
     let transport = Arc::new(transport);
     let signer = Arc::new(FakeSigner::new());
     let avatar_hex = signer.pubkey_hex();
-    let mut client = PresenceClient::new(transport.clone(), signer, room());
+    let mut client = PresenceClient::new(transport.clone(), signer, room(), address());
 
     inbox.send(WsMessage::Text(challenge_json())).await.unwrap();
     inbox

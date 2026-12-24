@@ -82,6 +82,25 @@ If `/ws/presence` returns 404 the server is missing
 
 ---
 
+### Tell the server which address headsets use
+
+A headset signs the address it dialled, and the server takes the signature only for an address of its own
+(ADR-2264). Set this in the server's environment file and restart it:
+
+| Where the headset is | Setting | Headset's `XR_BACKEND_WS` |
+|---|---|---|
+| Another machine on the network | `VISIONCLAW_PUBLIC_ORIGINS=http://192.168.1.20:3001` (your server's address) | `ws://192.168.1.20:3001` |
+| The server's machine, server run directly | nothing | `ws://localhost:4000` |
+| The server's machine, through its own nginx | `VISIONCLAW_PUBLIC_ORIGINS=http://localhost:3001` | `ws://localhost:3001` |
+| The server's machine, server in Docker | as for another machine: the container cannot tell that `localhost` is you | the machine's own address |
+
+List every address in use, separated by commas. The development compose profile publishes on the machine
+itself only, so for the first and last rows set `VISIONCLAW_BIND` to the machine's address on the network too.
+The repository's nginx serves plain `http`; `https` needs a proxy with a certificate in front, listed as
+`https://…`.
+
+---
+
 ## Step 2 — Desktop-VR path (fastest to try)
 
 1. Start your OpenXR runtime (SteamVR / Monado) and put the headset on.
@@ -178,6 +197,10 @@ Voice is off again each time the app starts. Calls between people are not built.
 | `adb install` → `INSTALL_FAILED_VERIFICATION_FAILURE` | Verify-apps-over-USB blocking a dev-signed APK | `adb shell settings put global verifier_verify_adb_installs 0`, retry |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Existing install signed with a different key | `adb uninstall uk.xrsystems.visionclaw.xr`, reinstall |
 | No graph appears | `/wss` unreachable or auth failing | Re-run Step 1; check the backend base URL |
+| "Sign-in to the room refused", about `localhost` | A client that dials `localhost` is not on the server's machine (or the server is in Docker), or the port is not listed | See "Tell the server which address headsets use" |
+| "Sign-in to the room refused", for another address | The server does not list the address the headset dials | Add it, with scheme and port, to `VISIONCLAW_PUBLIC_ORIGINS` and restart the server |
+| "Sign-in to the room refused", about clocks | The clocks of headset and server are over a minute apart | Set both by the network |
+| "Server too old", or a server log that says a headset is too old | Only one of the two has the room sign-in of ADR-2264 | Update both |
 | Red presence indicator | `/ws/presence` returning 401/404 | Verify `presence_handler.rs` is mounted (Step 1) |
 | Nothing happens on trigger/grip | Controllers not bound to the OpenXR profile | Restart the runtime; confirm the headset is tracking controllers |
 | Desktop-VR: black view | OpenXR runtime not running before launch | Start SteamVR/Monado, then Play in Godot |

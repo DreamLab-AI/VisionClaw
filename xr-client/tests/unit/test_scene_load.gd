@@ -327,6 +327,12 @@ func test_hud_connection_status():
 	await get_tree().process_frame
 
 
+# The scene dials a server that is not there, and the refusal, which comes when the other thread
+# gets to it, takes every avatar away. Held still, the scene never hears it.
+func _hold(scene: Node3D) -> void:
+	scene.set_physics_process(false)
+
+
 # ---------------------------------------------------------------------------
 # GraphScene avatar lifecycle tests
 # ---------------------------------------------------------------------------
@@ -335,6 +341,7 @@ func test_graph_scene_avatar_join_adds_child():
 	var packed: PackedScene = load("res://scenes/GraphScene.tscn")
 	var scene: Node3D = packed.instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 
 	var spawner: Node3D = scene.get_node("PeersRoot/AvatarSpawner")
@@ -354,6 +361,7 @@ func test_graph_scene_avatar_leave_removes_child():
 	var packed: PackedScene = load("res://scenes/GraphScene.tscn")
 	var scene: Node3D = packed.instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 
 	scene._on_avatar_joined("did:nostr:abc123", "Bob", "avatar_002")
@@ -377,6 +385,7 @@ func test_graph_scene_avatar_leave_removes_child():
 func _scene_with_peer() -> Node3D:
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 	# As in a headset; headless, the flat camera is the current one.
 	(scene.get_node("XROrigin3D/XRCamera3D") as Camera3D).current = true
@@ -485,6 +494,7 @@ func test_avatars_fade_one_at_a_time():
 func test_joining_twice_leaves_one_avatar():
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
 	scene._on_avatar_joined("did:nostr:abc123", "Alice B", "avatar_001")
@@ -499,6 +509,7 @@ func test_joining_twice_leaves_one_avatar():
 func test_a_lost_connection_or_a_new_session_leaves_no_avatars():
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 	watch_signals(scene)
 	for end: Callable in [
@@ -556,6 +567,7 @@ func test_graph_scene_avatar_leave_nonexistent_is_safe():
 	var packed: PackedScene = load("res://scenes/GraphScene.tscn")
 	var scene: Node3D = packed.instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 
 	# Leaving a nonexistent avatar should not error.

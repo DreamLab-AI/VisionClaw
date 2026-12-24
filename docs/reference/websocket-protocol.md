@@ -232,19 +232,43 @@ It does not negotiate a subprotocol.
 
 ### Challenge handshake
 
-On connect the server immediately sends a challenge; the client signs the nonce
-with its `did:nostr` key and replies:
+On connect the server immediately sends a challenge. The client answers with a
+signed NIP-98 event (ADR-2264, proposed):
 
 ```json
 // server → client
-{ "type": "challenge", "nonce": "<hex32>", "ts": 1748500000000000 }
+{ "type": "challenge", "nonce": "<hex32>", "ts": 1748500000000000, "sign_in": "nip98" }
 // client → server
-{ "type": "auth", "did": "did:nostr:<pubkey>", "signature": "<hex>",
+{ "type": "auth", "event": "<base64 of the event>",
   "room_id": "<room>", "metadata": { "display_name": "...", "model_uri": null } }
 ```
 
-The signature is verified by the `IdentityVerifier` port against the issued
-nonce; the recovered `did` must equal the claimed one. On success the server
+The event has kind 27235, no content, and these tags, `challenge` and `room` once each:
+
+| Tag | Value | Filled in from |
+|-----|-------|----------------|
+| `u` | the `http(s)` URL of this socket, `https://kg.example/ws/presence` | the address the client dialled |
+| `method` | `GET` | |
+| `room` | the room's URN, the same as `room_id` | the room the client wants |
+| `challenge` | the `nonce` | the server's challenge |
+
+The server takes it if the signature verifies, it is at most 60 seconds from the
+server's clock, has not been used, and names this room, this connection's challenge and
+an address of this server ([the server's own addresses](#authentication)). Who the
+member is, is the key that signed.
+
+A room is stricter than other routes about loopback, because every machine is
+`localhost`: such an address counts only from the machine itself (every address in
+`X-Real-IP` and `X-Forwarded-For` too), and only at the port the server listens on or
+one that is configured. A server in a container sees a client on its host as another
+machine, so dial the machine's own address there and list it in `VISIONCLAW_PUBLIC_ORIGINS`.
+
+A client must sign nothing for a challenge without `"sign_in": "nip98"`. Such a server
+is from before ADR-2264 and wants `nonce` and `ts` signed alone, which another server
+could use. A server closes on that old answer with 4401 and "this headset is too old for
+this server: update the headset app". `ts` is still sent only so that such a headset gets that far.
+
+On success the server
 replies `{"type":"joined", ...}` with the current room roster, transitions the
 session to the `Joined` phase, and begins forwarding pose frames. After the
 handshake, **binary** frames are pose updates and **JSON** frames are room
@@ -264,7 +288,7 @@ events (join/leave). The one text a joined client may send is `participant_state
 | Close code | Symbol | Cause |
 |------------|--------|-------|
 | 4400 | `CLOSE_CODE_VALIDATION` | malformed/out-of-phase frame, bad `room_id`, binary before auth |
-| 4401 | `CLOSE_CODE_AUTH_FAIL` | signature verification failed, did mismatch, handshake timeout |
+| 4401 | `CLOSE_CODE_AUTH_FAIL` | the sign-in was refused (the reason says why: another address, room or challenge, the clocks, used already, a bad signature, a headset that is too old), or handshake timeout. A headset puts the reason to its wearer and waits a minute, except for `handshake timeout` and a busy server, which it simply tries again |
 | 4403 | `CLOSE_CODE_NOT_ADMITTED` | this key has no role on the server, or the room is private and the key is not on its list, or the roles or the list could not be read (the server log says which) |
 | 4409 | `CLOSE_CODE_ROOM_FULL` | the room already holds its maximum number of members |
 | 4410 | `CLOSE_CODE_REPLACED` | the same key has joined again from another connection. Do not reconnect without asking the user, or the two will put each other out in turn |
@@ -377,7 +401,7 @@ Every socket signs its caller in with a Nostr identity. A token in the address
 | `/api/solid/.notifications` | ours, if sent | signed upgrade, or a session | Viewer |
 | `/api/multi-mcp/ws` | ours, if sent | signed upgrade | Viewer |
 | `/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
-| `/ws/presence` | ours, if sent | a signed challenge | any key |
+| `/ws/presence` | ours, if sent | a signed event that names server, room and challenge | any key |
 
 **Signed upgrade.** A single-use NIP-98 event (kind 27235, `method` `GET`, at most
 60 seconds old) whose `u` is the socket's `http(s)` URL. A browser sends it as the

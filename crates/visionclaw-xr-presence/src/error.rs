@@ -79,3 +79,41 @@ pub enum RoomError {
     #[error("cannot tell who is admitted to {room}")]
     AdmissionUnknown { room: String },
 }
+
+/// Why a sign-in to a room was refused. The text is the reason in the close frame, which holds at
+/// most 123 bytes, and a headset shows it to its wearer.
+#[derive(Debug, Clone, Copy, Error, PartialEq, Eq)]
+pub enum SignInError {
+    #[error("signed for another address; the server's owner can add this one to VISIONCLAW_PUBLIC_ORIGINS")]
+    OtherAddress,
+    #[error("signed for another room")]
+    OtherRoom,
+    #[error("signed for another challenge")]
+    OtherChallenge,
+    #[error("signed more than a minute ago or ahead; check the clocks of headset and server")]
+    NotNow,
+    #[error("this sign-in has been used already")]
+    Used,
+    #[error("the signature does not verify")]
+    BadSignature,
+    #[error("not a sign-in to a room")]
+    Malformed,
+    #[error("the server is taking no sign-ins at the moment")]
+    Busy,
+    #[error("handshake timeout")]
+    TooLate,
+    #[error("localhost names every machine: use the server's own address, listed in VISIONCLAW_PUBLIC_ORIGINS")]
+    NotThisMachine,
+    #[error("the server does not list this localhost port; its owner can add it to VISIONCLAW_PUBLIC_ORIGINS")]
+    OtherLocalPort,
+}
+
+impl SignInError {
+    /// Whether `reason`, from a close frame, tells of a moment and not of the headset or the
+    /// server, so that trying again soon is worth it.
+    pub fn passes(reason: &str) -> bool {
+        [Self::Busy, Self::TooLate]
+            .iter()
+            .any(|passing| passing.to_string() == reason)
+    }
+}

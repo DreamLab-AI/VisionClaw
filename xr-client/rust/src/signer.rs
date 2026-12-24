@@ -1,10 +1,9 @@
-//! Nostr (BIP-340 Schnorr) [`Signer`] for the XR presence challenge handshake.
+//! The headset's Nostr identity: a [`Signer`] of NIP-98 events, and of nothing else.
 //!
-//! The server's [`NostrIdentityVerifier`](../../../src/services/nostr_identity_verifier.rs)
-//! verifies a Schnorr signature over `SHA256(nonce || timestamp_us.to_le_bytes())`
-//! against the client's x-only pubkey. This impl produces exactly that, using
-//! the same `secp256k1` crate (0.29) the server depends on, so signatures
-//! interop byte-for-byte.
+//! Each names the server it is for, as this headset dialled it: HTTP requests, the graph socket,
+//! and the sign-in to a presence room, which names the room and the server's challenge as well
+//! (ADR-2264). A bare challenge is never signed, because a dishonest server could have it from
+//! another one.
 
 // gdext's #[godot_api] expands to closures returning its own CallError
 // (176 bytes); that generated code is outside this crate's control.
@@ -14,8 +13,8 @@ use secp256k1::schnorr::Signature;
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use sha2::{Digest, Sha256};
 
-use visionclaw_xr_presence::ports::SignedChallenge;
-use visionclaw_xr_presence::Did;
+use visionclaw_xr_presence::ports::{CHALLENGE_TAG, ROOM_TAG};
+use visionclaw_xr_presence::{Did, RoomId};
 
 use crate::ports::{Signer, SignerError};
 
@@ -90,33 +89,27 @@ impl NostrSigner {
         Ok(fresh)
     }
 
-    fn challenge_digest(nonce: &[u8; 32], timestamp_us: u64) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(nonce);
-        hasher.update(timestamp_us.to_le_bytes());
-        hasher.finalize().into()
-    }
-
     /// Build a NIP-98 HTTP-auth event (kind 27235) for `url`/`method`, signed
     /// with this identity, and return its standard-alphabet base64 encoding.
     /// Both the WebSocket envelope and the HTTP `Authorization` header wrap this
     /// same signed event, so the two auth paths interop byte-for-byte with the
     /// server's `verify_nip98_auth` decoder.
     fn nip98_event_b64(&self, url: &str, method: &str) -> String {
-        let created_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0) as i64;
         // NIP-98 events are single use. Reconnects within one clock second
         // must not mint the same deterministic event id for the same URL.
         use secp256k1::rand::RngCore;
         let mut nonce = [0u8; 16];
         secp256k1::rand::thread_rng().fill_bytes(&mut nonce);
-        let tags = serde_json::json!([
-            ["u", url],
-            ["method", method],
-            ["nonce", hex::encode(nonce)]
-        ]);
+        self.nip98_event_with(url, method, &[["nonce", &hex::encode(nonce)]])
+    }
+
+    /// The event with `more` tags after the two that NIP-98 asks for.
+    fn nip98_event_with(&self, url: &str, method: &str, more: &[[&str; 2]]) -> String {
+        let created_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0) as i64;
+        let tags = [&[["u", url], ["method", method]], more].concat();
         let content = "";
 
         // NIP-01 canonical id preimage: [0, pubkey, created_at, kind, tags, content]
@@ -199,20 +192,15 @@ impl Signer for NostrSigner {
         self.pubkey_hex.clone()
     }
 
-    fn sign_challenge(
+    fn sign_room_entry(
         &self,
-        nonce: &[u8; 32],
-        timestamp_us: u64,
-    ) -> Result<SignedChallenge, SignerError> {
-        let digest = Self::challenge_digest(nonce, timestamp_us);
-        let message = Message::from_digest(digest);
-        let sig: Signature = self.secp.sign_schnorr_no_aux_rand(&message, &self.keypair);
-        Ok(SignedChallenge {
-            nonce: *nonce,
-            timestamp_us,
-            claimed_pubkey_hex: self.pubkey_hex.clone(),
-            signature_hex: hex::encode(sig.as_ref()),
-        })
+        address: &str,
+        room: &RoomId,
+        challenge: &[u8; 32],
+    ) -> Result<String, SignerError> {
+        let challenge = hex::encode(challenge);
+        let names = [[ROOM_TAG, room.as_str()], [CHALLENGE_TAG, &challenge]];
+        Ok(self.nip98_event_with(address, "GET", &names))
     }
 
     fn did(&self) -> Result<Did, SignerError> {
@@ -336,29 +324,37 @@ mod tests {
         assert_eq!(did.as_str(), format!("did:nostr:{}", s.pubkey_hex()));
     }
 
+    /// Under the crate the server verifies with: the event names the address, the room and the
+    /// challenge it was given, and nothing else.
     #[test]
-    fn signature_verifies_against_server_message_construction() {
-        // Mirror NostrIdentityVerifier exactly: SHA256(nonce || ts_le) then schnorr verify.
-        let s = NostrSigner::generate();
-        let nonce = [7u8; 32];
-        let ts: u64 = 1_700_000_000_000_000;
-        let sc = s.sign_challenge(&nonce, ts).unwrap();
+    fn a_room_entry_names_server_room_and_challenge() {
+        use nostr::JsonUtil;
 
-        let digest = NostrSigner::challenge_digest(&nonce, ts);
-        let message = Message::from_digest(digest);
-        let pk_bytes = hex::decode(&sc.claimed_pubkey_hex).unwrap();
-        let xonly = XOnlyPublicKey::from_slice(&pk_bytes).unwrap();
-        let sig_bytes = hex::decode(&sc.signature_hex).unwrap();
-        assert_eq!(sig_bytes.len(), 64);
-        let sig = Signature::from_slice(&sig_bytes).unwrap();
-        assert!(SECP256K1.verify_schnorr(&sig, &message, &xonly).is_ok());
-    }
-
-    #[test]
-    fn signature_is_128_hex_chars() {
         let s = NostrSigner::generate();
-        let sc = s.sign_challenge(&[0u8; 32], 1).unwrap();
-        assert_eq!(sc.signature_hex.len(), 128);
+        let address = "https://kg.example/ws/presence";
+        let room = RoomId::parse("urn:visionclaw:room:sha256-12-deadbeefcafe").unwrap();
+        let b64 = s.sign_room_entry(address, &room, &[7; 32]).unwrap();
+        let event = nostr::Event::from_json(base64_decode(&b64)).unwrap();
+        event.verify().expect("id and Schnorr signature verify");
+        assert_eq!(event.kind, nostr::Kind::HttpAuth);
+        assert_eq!(event.pubkey.to_hex(), s.pubkey_hex());
+        assert!(
+            event
+                .created_at
+                .as_u64()
+                .abs_diff(nostr::Timestamp::now().as_u64())
+                < 5
+        );
+        let tags: Vec<Vec<String>> = event.tags.iter().map(|t| t.as_slice().to_vec()).collect();
+        assert_eq!(
+            tags,
+            [
+                ["u", address],
+                ["method", "GET"],
+                ["room", room.as_str()],
+                ["challenge", &"07".repeat(32)],
+            ]
+        );
     }
 
     #[test]

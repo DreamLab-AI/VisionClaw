@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-24: a headset's sign-in to a room is good for one server only
+
+**Update server and headsets together.** An old headset cannot enter a room on a new server, nor a new
+headset one on an old server. The graph itself still works in both cases.
+
+- A headset now signs the address it dialled, the room and the server's challenge, as a NIP-98 event (ADR-2264).
+  Before this, a dishonest server could pass on another server's challenge and enter that room as the
+  wearer. There is no setting that brings the old sign-in back.
+- **List the address headsets dial** in `VISIONCLAW_PUBLIC_ORIGINS`, with scheme and port, for example
+  `http://desk.lan:3001` (`http` or `https`, not `ws`). The graph socket already needed this. Once it lists
+  anything, a headset enters a room only at what it lists: list every address headsets use.
+- `localhost` enters a room only from the server's own machine. If the server runs in Docker, a client on the
+  same computer does not count as that: dial the computer's own address and list it.
+- The clocks of headset and server must agree to within a minute.
+- A new headset says when a server is too old or refuses its sign-in, and why. An old headset only writes the reason to
+  its log, and keeps trying.
+
 ### 2026-12-23: people in headsets see each other
 
 - **Presence rooms admit only keys with a role on this server** (ADR-2236). They admitted any key. Give each

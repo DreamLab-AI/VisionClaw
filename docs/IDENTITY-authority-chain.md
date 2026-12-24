@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.10
+version: 0.1.11
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.11 (2026-12-24): the presence handshake is a NIP-98 event naming server, room and challenge (ADR-2264, proposed)."
   - "0.1.10 (2026-12-24): a desk enters a presence room with the key its graph socket proved, through the same admission (ADR-2260, proposed)."
   - "0.1.9 (2026-12-23): a presence room that is not private admits only keys with a role in the role store (ADR-2236); it admitted any key."
   - "0.1.8 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
@@ -293,7 +294,8 @@ the socket is rejected in release; the insecure-allow branch is
 
 ## XR room admission (first step of ADR-2157)
 
-After the presence handshake proves a key, `handle_auth` (`src/handlers/presence_handler.rs`) asks
+The presence handshake proves a key with a NIP-98 event that names this server's address, the room and the
+server's challenge (ADR-2264, proposed), so what one server is given is of no use at another. Then `handle_auth` (`src/handlers/presence_handler.rs`) asks
 the `RoomAdmission` port (`crates/visionclaw-xr-presence/src/ports/mod.rs`) whether that key may
 enter, before the room is created. The implementation today is configuration
 (`src/services/room_admission.rs`):
@@ -317,7 +319,7 @@ A member who loses the role, or the place on the list, is put out. Each room als
 
 Of what follows, only the port and the member cap exist in code (section above). The signed member list, re-checks of live sessions, voice and bound rooms do not.
 
-- **`RoomAdmission` port.** A second check after the existing identity check, not a replacement. The handshake proves the DID (unchanged, bespoke nonce-and-timestamp Schnorr, `IdentityVerifier`, `crates/visionclaw-xr-presence/src/ports/mod.rs:19`); `RoomAdmission` then decides whether that DID may enter a space-bound room, from the home relay's signed NIP-29 39002 member list. It **fails closed**: unknown group, unreachable relay, an unregistered `nip29-` URN, or a 39002 stale beyond L + S (lease L = 60 s, skew S = 10 s) or future-dated beyond S all deny, and a stale snapshot also closes already-joined sessions. Live sessions are re-checked every C = 10 s, and admission is re-checked after registration to close the join-versus-removal race. The end-to-end revocation guarantee for presence and dataspace streams is D = 90 s from removal at the home (voice excepted, below). Snapshots are ordered by the home's `["rev"]` for state changes; `created_at` orders only identical-content equal-`rev` heartbeats (snapshot replacement), never different revisions. The home stops re-signing when a cohort projection lags. Membership authority has two layers: zone cohorts author membership for zone-backed groups, and a standalone group uses the home's own admitted NIP-29 event stream; the home signs the projection VisionClaw consumes. It is an authorisation input, not a new principal.
+- **`RoomAdmission` port.** A second check after the existing identity check, not a replacement. The handshake proves the DID (a NIP-98 event since ADR-2264, `IdentityVerifier`, `crates/visionclaw-xr-presence/src/ports/mod.rs`); `RoomAdmission` then decides whether that DID may enter a space-bound room, from the home relay's signed NIP-29 39002 member list. It **fails closed**: unknown group, unreachable relay, an unregistered `nip29-` URN, or a 39002 stale beyond L + S (lease L = 60 s, skew S = 10 s) or future-dated beyond S all deny, and a stale snapshot also closes already-joined sessions. Live sessions are re-checked every C = 10 s, and admission is re-checked after registration to close the join-versus-removal race. The end-to-end revocation guarantee for presence and dataspace streams is D = 90 s from removal at the home (voice excepted, below). Snapshots are ordered by the home's `["rev"]` for state changes; `created_at` orders only identical-content equal-`rev` heartbeats (snapshot replacement), never different revisions. The home stops re-signing when a cohort projection lags. Membership authority has two layers: zone cohorts author membership for zone-backed groups, and a standalone group uses the home's own admitted NIP-29 event stream; the home signs the projection VisionClaw consumes. It is an authorisation input, not a new principal.
 - **Credentials and pinning.** Membership authority is the home relay's signed 39002. The operator pins the home key out of band; NIP-11 `self` is discovery only. The bridge's NIP-42 AUTH proves only the bridge key and carries no user authority. Its read access to `private` or `hidden` groups is a scoped read grant, separate from membership: never write, never in 39002, issued and revoked by the forum.
 - **A single route to voice.** A LiveKit token is minted only after the handshake and `RoomAdmission` pass; there is no second credential path (ADR-2160). Tokens are never minted for unbound or unregistered rooms, carry room-scoped grants only and live at most L. LiveKit does not enforce `aud`, so the SFU binding is custody of the per-SFU API key (the token's `iss`) and its secret. A removal calls LiveKit `RemoveParticipant`; a reconciler lists each bound room every C and removes anyone not admitted, because LiveKit does not eject on token expiry; mint and revoke share a per-room lock; a removed member gets no refresh; the 25 s grace is for voluntary leaves only. Because an issued token cannot be revoked, the voice bound is the weaker D_voice = 2L + 2S + C = 150 s (rejoins removed within C until then); presence and dataspace streams keep D = 90 s. If the LiveKit API is unreachable beyond D, minting stops and an alarm fires; the unenforced window is an accepted residual risk needing operator sign-off.
 - **ADR-2013.** ADR-2013 defers enterprise identity federation and NIP-26 delegation; it does not address relay federation. This proposal stays inside it because the principal remains the user's own key, 39002 is an authorisation input, and the bridge proves only itself. If a room ever accepts a delegated key or the bridge signs as a user, ADR-2013's review trigger fires.
