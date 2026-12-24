@@ -127,6 +127,10 @@ func set_muted(on: bool) -> void:
 	if on and state in [State.LISTENING, State.RECOGNISING]:
 		_drop()
 		_say(MUTED_TITLE, "Nothing was used. " + MUTED_HELP, VoiceCard.AMBER)
+	elif card != null and not card.text().begins_with(MUTED_TITLE):
+		card.note(MUTED_TITLE, on)
+	elif card != null and not on:
+		card_away()  # it says how to unmute, which has just been done
 	_show_state()
 
 

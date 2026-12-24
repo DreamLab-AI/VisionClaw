@@ -364,9 +364,6 @@ func _refresh_hud() -> void:
 	if _hud == null:
 		return
 	var line: String = String(_bp.status_line()) if _bp != null else "Beat: unavailable"
-	var mic_state: String = "off"
-	if _bp != null and _mic_on:
-		mic_state = String(_bp.status().get("mic_state", "listening"))
 	if _hud.has_method("set_beat_status"):
 		_hud.set_beat_status(line, _mic_on)
 

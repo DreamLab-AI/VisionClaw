@@ -924,6 +924,35 @@ func test_mute_shows_on_every_page_and_in_the_voice_line() -> void:
 	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "Ready")
 
 
+# The answer to the last command stays up to be read, and must not look as if it were heard muted.
+func test_a_card_that_is_up_says_when_mute_goes_on_and_off() -> void:
+	_ready_to_hear()
+	_voice._say("“fit view”", "Fitted.", _voice.VoiceCard.BLUE)
+	var before: String = _card()
+	_mute(true)
+	assert_eq(_card(), before + "\n× Muted")
+	_mute(false)
+	assert_eq(_card(), before)
+	_mute(true)
+	_hold(1)
+	assert_string_contains(_card(), "Press Unmute")
+	_voice.step(DT, false)
+	_mute(false)
+	assert_eq(_card(), "", "it said how to unmute")
+
+
+func test_the_help_of_mute_says_where_sound_goes() -> void:
+	var help := func() -> String: return str(_scene.hud._mute.get_meta("hint"))
+	assert_string_contains(help.call(), "closed")
+	_scene._on_hud_control("beat_mic:1")
+	assert_string_contains(help.call(), "no sound leaves it")
+	_ready_to_hear()
+	_hold(5)
+	assert_string_contains(help.call(), "graph's server")
+	_voice.step(DT, false)
+	assert_string_contains(help.call(), "no sound leaves it", "the beat has the microphone again")
+
+
 func test_muted_with_voice_off_the_control_still_does_nothing() -> void:
 	_mute(true)
 	_hold(5)

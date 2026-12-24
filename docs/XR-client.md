@@ -465,9 +465,13 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
-  the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says "☐ Mic idle" or "● Mic on". Every card shown while muted says so too. Turned on while the wearer speaks, it
+  the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says "☐ Mic idle" or "● Mic on". Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
   It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so.
+- **What "Mic idle" means.** Neither use has the microphone open. There is no other: other people's speech is not sent from here, and there is
+  no wake word. The beat's sound never leaves the headset; the button's help says so while it listens. Held speech goes to the
+  graph's server while it is held. After release the microphone is closed, but what was said before and is still queued goes out
+  while the card says "Working it out…"; Mute drops what of it has not been written yet.
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
@@ -477,6 +481,8 @@ lets go. A card in front of them says that it is listening, then what was heard 
   its node and drawn over whatever is in front of it. A node this headset does not draw, or of a type switched off on the HUD, has no mark. Room names everybody there, at a desk or in a headset.
 - **Telling.** `_share_state` offers the selection, the held nodes and the head five times a second, and only a change is sent. Only nodes
   of the VisionClaw graph count, since another backend's ids would name other nodes. The head is placed in the nearest graph volume's content space.
+- **The node whose menu is open** has a ring of the same kind in the panel's cyan, seen by the wearer only, and the card with its name
+  points up at it. It is one more instance of the marks' MultiMesh: a draw call only when nobody else has a mark (`tests/unit/test_node_menu.gd`).
 - **Older servers.** Nothing is sent until the server has sent a `participants`, because an older one closes on any text.
 
 ### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)

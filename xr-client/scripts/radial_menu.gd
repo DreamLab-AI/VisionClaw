@@ -32,6 +32,8 @@ const SLOT_SIZE := Vector2(332, 130)
 const SLOT_FONT := 36
 ## The name's card hangs below the middle, where the node is, and is as tall as the name.
 const NAME_TOP := 586.0
+## A tip on the card, pointing up at the node.
+const TIP: PackedVector2Array = [Vector2(512, 556), Vector2(536, 588), Vector2(488, 588)]
 const NAME_W := 316.0
 const NAME_LINES := 6
 const NAME_MARGIN := 14.0
@@ -52,6 +54,7 @@ var _last_pointer_pos: Vector2 = Vector2.ZERO
 var _debug: bool = false
 var _plate: Panel = null
 var _name: Label = null
+var _tip: Polygon2D = null
 
 @onready var _viewport: SubViewport = $MenuViewport
 @onready var _items_root: Control = $MenuViewport/MenuControl/Items
@@ -78,6 +81,10 @@ func _ready() -> void:
 	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tip = Polygon2D.new()
+	_tip.polygon = TIP
+	_tip.color = XRTheme.CYAN
+	$MenuViewport/MenuControl.add_child(_tip)
 	$MenuViewport/MenuControl.add_child(_plate)
 	$MenuViewport/MenuControl.add_child(_name)
 	for under: Control in [_name, _plate]:
@@ -178,6 +185,7 @@ func _build() -> void:
 		_add(_items[0], Rect2(middle - LONE_SIZE * 0.5, LONE_SIZE), LINE_FONT)
 	else:
 		_build_list()
+	_tip.visible = is_wheel() and _title != ""
 	_plate.visible = (is_wheel() and _title != "") or _items.size() > 1
 
 

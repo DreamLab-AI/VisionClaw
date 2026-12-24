@@ -3570,8 +3570,8 @@ func _physics_process(delta: float) -> void:
 	_update_px_per_rad(delta)
 	if _hl_count > 0:
 		_update_highlight_marks()
-	if _room_marks != null:
-		_room_marks.follow(_mark_place)
+	_marks().point_out(_radial_node_id if _radial != null and _radial.visible else -1)
+	_room_marks.follow(_mark_place)
 	_update_selection(delta)
 	_update_voice_listener()
 	_tick_reconnect(delta)
@@ -4434,7 +4434,7 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += _text_batch.draw_calls()
 	if _hl_count > 0:
 		calls += 1
-	if _room_marks != null and not _room_marks.marks.is_empty():
+	if _room_marks != null and _room_marks.drawn():
 		calls += 1
 	layers["draw_calls"] = calls
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
@@ -5731,12 +5731,16 @@ func _on_participants_changed(json: String) -> void:
 	_show_participants(people if people is Array else [])
 
 
-func _show_participants(people: Array) -> void:
+func _marks() -> Node3D:
 	if _room_marks == null:
 		_room_marks = RoomMarks.new()
 		_room_marks.name = "RoomMarks"
 		add_child(_room_marks)
-	_room_marks.show_people(people)
+	return _room_marks
+
+
+func _show_participants(people: Array) -> void:
+	_marks().show_people(people)
 	if hud != null and hud.has_method("set_people"):
 		hud.set_people(RoomMarks.names_here(people, _own_did()))
 

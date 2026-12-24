@@ -45,9 +45,10 @@ const NOTICE_SEC: float = 8.0
 ## The figures on Settings › About are read this often, and only while that page is open.
 const STATS_MS := 2000
 const MIC_BADGE_COLOR: Color = Color(1.0, 0.62, 0.58)  # light enough for 4.5:1 on a lit button
-const MIC_HINT := "The microphone hears you: for the beat only this headset does, for voice your server. Nothing is kept"
+const MIC_BEAT_HINT := "Open for the beat only: this headset listens, and no sound leaves it"
+const MIC_VOICE_HINT := "While you hold to talk, your voice goes to the graph's server. Let go to stop"
 const MIC_MUTED_HINT := "Nothing in this headset can open the microphone. Press Unmute to be heard"
-const MIC_IDLE_HINT := "The microphone hears nothing now. Press Mute and nothing can open it until you unmute"
+const MIC_IDLE_HINT := "The microphone is closed and hears nothing. Hold to talk or Hear the beat opens it, Mute keeps it closed"
 
 ## A second press on a button that acts for everyone counts after CONFIRM_MIN_GAP_MS and before
 ## CONFIRM_SECONDS (hud_decisions.gd says why).
@@ -197,7 +198,7 @@ func _build_header() -> void:
 	_edges.visible = false
 	header.add_child(_edges)
 	# Unmistakable, on every page, while the microphone listens or is muted.
-	_mic_badge = widgets.label("", MIC_HINT)
+	_mic_badge = widgets.label("", MIC_IDLE_HINT)
 	_mic_badge.name = "MicBadge"
 	_mic_badge.visible = false
 	header.add_child(_mic_badge)
@@ -604,7 +605,7 @@ func set_voice_live(live: bool) -> void:
 func _refresh_mic() -> void:
 	var hears: bool = _beat_mic_on or _voice_live
 	var tint: Color = XRTheme.AMBER if _muted else MIC_BADGE_COLOR
-	var hint: String = MIC_MUTED_HINT if _muted else (MIC_HINT if hears else MIC_IDLE_HINT)
+	var hint: String = MIC_MUTED_HINT if _muted else ((MIC_VOICE_HINT if _voice_live else MIC_BEAT_HINT) if hears else MIC_IDLE_HINT)
 	_mute.text = "Unmute" if _muted else "Mute"
 	_mute.show_value(XRTheme.MIC_MUTED if _muted else (XRTheme.MIC_ON if hears else XRTheme.MIC_IDLE), _muted or hears, tint)
 	_mute.set_meta(HINT_META, hint)

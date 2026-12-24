@@ -80,6 +80,15 @@ func show_text(title: String, body: String, colour: Color, seconds: float) -> vo
 	visible = true
 
 
+## Adds `line` under the text of a card that is up, or takes it away again.
+func note(line: String, on: bool) -> void:
+	if not visible or (_title.text + _body.text).contains(line) == on:
+		return
+	var body: String = _body.text
+	body = (body + "\n" + line).lstrip("\n") if on else body.trim_suffix(line).trim_suffix("\n")
+	show_text(_title.text, body, _title.modulate, _left)
+
+
 ## On the upper edge of a panel `tall` metres high, in its plane and at its scale.
 func stand_on(panel: Node3D, tall: float) -> void:
 	global_transform = panel.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, tall * 0.5 + ABOVE_PANEL_M + _height_m, 0.0))

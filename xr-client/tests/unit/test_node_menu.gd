@@ -127,6 +127,32 @@ func test_not_connected_nothing_is_pinned() -> void:
 	assert_false(_item(1, "left").has("why"))
 
 
+# Among its neighbours the node the menu is for has a ring, and the card with its name points to it.
+func test_the_node_whose_menu_is_open_is_marked_until_it_closes() -> void:
+	var marks: Node3D = _scene._marks()
+	marks.show_people([{"did": "did:nostr:ada", "name": "Ada", "surface": "desk", "selected": 7}])
+	var balls: MultiMesh = marks._balls.multimesh
+	assert_eq(balls.visible_instance_count, 1)
+	marks.point_out(7)
+	assert_true(marks.drawn())
+	assert_eq(balls.visible_instance_count, 2, "one more in the same draw call")
+	assert_gt(marks.menu_radius(0.05, 1), marks.ball_radius(0.05, 0), "round Ada's mark, not in it")
+	marks.show_people([])
+	assert_eq(balls.visible_instance_count, 1, "Ada has gone, the menu has not")
+	marks.point_out(-1)
+	assert_eq(balls.visible_instance_count, 0)
+	assert_false(marks.drawn())
+
+
+func test_the_name_points_to_the_node_and_a_list_points_nowhere() -> void:
+	var menu: Node3D = _scene._radial
+	menu.open([{"slot": "top", "label": "Go there", "action": "x"}], Vector3.ZERO, "Violet Gate")
+	assert_true(menu._tip.visible)
+	assert_lt(menu._tip.polygon[0].y, menu._plate.position.y, "from the card up")
+	menu.open([{"label": "Violet Gate", "action": "x"}], Vector3.ZERO, "Go to")
+	assert_false(menu._tip.visible)
+
+
 # The menu stands on the way to what it is for, never far off, and always the same size to the eye.
 func test_a_menu_is_in_reach_and_as_large_near_as_far() -> void:
 	var eye: Vector3 = _scene._find_xr_camera().global_position
