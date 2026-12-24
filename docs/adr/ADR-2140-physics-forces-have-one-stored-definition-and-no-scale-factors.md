@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -497,9 +497,25 @@ Only when a community search ends has changed, as ADR-2061 says.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
 
@@ -514,3 +530,9 @@ Results carry the numbering they were worked out for; values move with their pag
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
+
+**The decision holds.** Checked by reading the diff.

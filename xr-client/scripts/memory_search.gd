@@ -47,6 +47,7 @@ var _layer: Node = null            # memory_cloud_layer.gd
 var _hud: Node = null
 var _presets: Array = []
 var _hits: Array = []
+var _hits_for: String = ""         # the snapshot whose rows the hits name
 var _pending: bool = false
 var _pending_preset: Dictionary = {}
 var _presets_for: String = "\u0000"   # snapshot id the presets were built for
@@ -227,6 +228,7 @@ func on_query_completed(result: int, code: int, _headers: PackedStringArray, bod
 		_fail("Memory search answer could not be read: %s" % str(d.get("error", "")))
 		return
 	_hits = d.get("hits", [])
+	_hits_for = _snapshot_id()
 	if _hud != null and _hud.has_method("set_memory_hits"):
 		_hud.set_memory_hits(str(d.get("caption", "")), _hits)
 	if _layer != null and _layer.has_method("apply_query_response"):
@@ -237,10 +239,24 @@ func on_query_completed(result: int, code: int, _headers: PackedStringArray, bod
 		refresh_presets()
 
 
+## Another server: what the last one answered is not to be read any more.
+func forget() -> void:
+	if _http != null:
+		_http.cancel_request()
+	_pending = false
+	_pending_preset = {}
+	_hits = []
+	if _hud != null and _hud.has_method("set_memory_hits"):
+		_hud.set_memory_hits("Press an example, or ask a question.", [])
+
+
 ## Point the guide cue at hit `i`. False (with a HUD notice) when the hit has
 ## no point in the cloud or no route is drawn.
 func focus_hit(i: int) -> bool:
 	if i < 0 or i >= _hits.size():
+		return false
+	if _hits_for != "" and _hits_for != _snapshot_id():
+		_notice("Memory has been read anew since. Search again")
 		return false
 	var h: Dictionary = _hits[i]
 	var row: int = int(h.get("row", -1))

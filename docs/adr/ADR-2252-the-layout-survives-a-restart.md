@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -36,7 +36,8 @@ node count.
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
 2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+   half a unit. A stop waits at most 5 s for open connections: with the 30 s of before, a server with one
+   page open was killed before it saved. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -69,8 +70,9 @@ node count.
 13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
     number, so on another page. A pin or hold ends when its page leaves the graph or is renamed, and does
     not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
-    by who may see them. Whoever set the pin can still take it off, by name or by the number they used, and gets
-    the same answer as for a page that is gone; so can everybody who sees the page. While a hand holds a node, its client may go on using the
+    by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
+    take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
+    page that is gone; a pin that somebody else has set on it stays. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
@@ -240,6 +242,10 @@ Each sync now names different pages of the corpus that share one node id. No id,
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -252,6 +258,16 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
 
+## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
+
+A GPU test that cannot run says so and fails instead of passing.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
@@ -261,6 +277,12 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`6fd931a29`, kept clusters follow the numbering)
 
 Clusters kept from earlier runs are used only for the graph numbering they were read from.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
 
@@ -275,3 +297,9 @@ Clusters kept from earlier runs are used only for the graph numbering they were 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
+
+**The decision holds.** Checked by reading the diff.

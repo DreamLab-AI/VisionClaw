@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -116,3 +116,21 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `spatial_environment.gd`: only the links' breathing changed. `benchmark.gd` follows the hands and rays into their one draw call. Tiers, prices and the allowance are unchanged. Hands and both rays now cost the 48 calls one, not up to four.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`shipping_scene.gd` measures every view again with a crowd, and `benchmark.gd` draws its two people through `crowd_view.gd`. The allocator is told the bodies' draw calls, which it did not count before. Its order and the extras are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`frame_budget.rs`: a far node costs one triangle instead of two, so a gem's step is 289 and not 288, and the caps carry `tris_minimum`. At the production density of 13 164 nodes all 80 gems now fit where the text says 35; the tests that need a full budget use twice the nodes. `frame_budget_pass.gd`: hulls that are asked for are passed on, not only those on show. The allowance and its order are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+`benchmark.gd` opens the panel's pages by their new ids and allows frames for all nineteen. Budgets and layers are untouched.
+
+**The decision holds.** Checked by reading the diff. The benchmark was not run.

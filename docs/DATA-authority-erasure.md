@@ -131,7 +131,7 @@ Text or facts of the page can remain elsewhere, and no sync removes them:
 
 | Where | What | Until |
 |---|---|---|
-| Graph shares (`data/shared/`) | the file keeps the sharer's view at that time. Whoever opens the share gets it without pages that are gone or that the sharer no longer sees (ADR-2269); a GraphML or CSV share still has their numbers and links, without names | the expiry the sharer set, or deletion; without either it stays |
+| Graph shares (`data/shared/`) | the file keeps the sharer's view at that time, and a GEXF or DOT file has a record of its pages' names beside it. Whoever opens the share gets it without pages that are gone or that the sharer no longer sees (ADR-2269); a GraphML or CSV share still has their numbers and links, without names | the expiry the sharer set, or deletion; without either it stays |
 | Graph exports | the same, for the maker only | 24 hours |
 | Derived graph `:summary` | what approved proposals wrote about a class | kept: it is rebuilt from the stored decisions |
 | RuVector `ontology-classes` (off by default) | a class's condensed summary | deletion there |

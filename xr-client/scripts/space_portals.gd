@@ -425,11 +425,16 @@ func enter(id: StringName, user_world: Vector3, heading_world: Vector3 = Vector3
 ## Leaves the entered space: the ring comes back exactly as it was before the
 ## first enter. Always through the dim, because the room's content shrinks and
 ## E7 forbids an eased shrink. False when nothing is entered or a transition is
-## in flight.
-func leave() -> bool:
+## in flight. `then` runs in the same dark, for what else is to change unseen.
+func leave(then: Callable = Callable()) -> bool:
 	if _entered == &"" or _phase != Phase.IDLE:
 		return false
 	_end_space_through_dim()
+	if then.is_valid():
+		var apply: Callable = _pending
+		_pending = func() -> void:
+			apply.call()
+			then.call()
 	return true
 
 

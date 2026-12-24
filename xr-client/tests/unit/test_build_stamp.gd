@@ -45,11 +45,10 @@ func test_short_utc() -> void:
 	assert_eq(BuildStamp.short_utc("2026-11-10T17:02:33"), "2026-11-10 17:02Z")
 
 
-func test_the_hud_session_page_shows_the_line() -> void:
+func test_the_about_page_shows_the_line() -> void:
 	var hud: Node3D = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
 	add_child_autofree(hud)
 	await get_tree().process_frame
 	hud.set_build_info("build 1a2b3c4d5 · ws://backend.test:4000")
 	assert_eq(hud.build_info(), "build 1a2b3c4d5 · ws://backend.test:4000")
-	assert_not_null(hud._build_label, "the Session page carries the stamp label")
-	assert_eq(hud._build_label.text, "build 1a2b3c4d5 · ws://backend.test:4000")
+	assert_eq(hud.settings_pages.build_text.text, "build 1a2b3c4d5 · ws://backend.test:4000")

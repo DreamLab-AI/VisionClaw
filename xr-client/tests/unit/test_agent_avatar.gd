@@ -71,7 +71,6 @@ func test_feature_mask_high_shows_everything():
 	assert_true(agent.get_node("Badge").visible, "badge visible at High")
 	assert_true(agent.get_node("GazeCone").visible, "cone visible at High")
 	assert_true(agent.get_node("Core").visible, "core mesh visible at High")
-	assert_false(agent.get_node("CoreBillboard").visible, "billboard off at High")
 	assert_true(agent.visible, "avatar visible at High")
 	agent.queue_free()
 	await get_tree().process_frame
@@ -87,12 +86,12 @@ func test_feature_mask_medium_drops_badge_first():
 	await get_tree().process_frame
 
 
-func test_feature_mask_low_billboards_core():
+func test_feature_mask_low_keeps_only_the_core():
 	var agent: Node3D = await _make_agent()
 	agent.set_feature_mask(FEAT_CORE_BILLBOARD)
 	assert_false(agent.get_node("GazeCone").visible, "cone drops at Low")
-	assert_false(agent.get_node("Core").visible, "core mesh off at Low")
-	assert_true(agent.get_node("CoreBillboard").visible, "core billboards at Low")
+	assert_false(agent.get_node("RoleFrame").visible, "frame drops at Low")
+	assert_true(agent.get_node("Core").visible, "the core stays until everything is culled")
 	agent.queue_free()
 	await get_tree().process_frame
 
@@ -125,11 +124,10 @@ func test_work_identity_uses_pointer_role_frame_and_gated_caption() -> void:
 	agent.set_feature_mask(FEAT_BADGE | FEAT_CONE | FEAT_CORE_MESH)
 	await get_tree().process_frame
 	assert_eq(agent.role(), "reviewer")
-	var frame: MeshInstance3D = agent.get_node("RoleFrame")
-	assert_not_null(frame.mesh, "role frame mesh assigned")
+	var frame: Node3D = agent.get_node("RoleFrame")
 	assert_true(frame.visible, "frame shows with the core mesh")
 	assert_false(agent.get_node("GazeCone").visible, "work layer hides the social gaze cone even at High LOD")
-	var pointer: MeshInstance3D = agent.get_node("Pointer")
+	var pointer: Node3D = agent.get_node("Pointer")
 	assert_false(pointer.visible, "no aim → no pointer")
 	agent.set_aim(Vector3(1, 0, 0))
 	await get_tree().process_frame
@@ -147,9 +145,6 @@ func test_work_identity_uses_pointer_role_frame_and_gated_caption() -> void:
 	agent.set_alpha(0.3)
 	assert_almost_eq(agent.alpha(), 0.3, 0.001)
 	assert_almost_eq(badge.modulate.a, 0.3, 0.001, "badge fades with the body")
-	assert_almost_eq((frame.material_override as StandardMaterial3D).albedo_color.a, 0.3, 0.001, "frame fades with the body")
-	agent.set_alpha(1.0)
-	assert_eq((frame.material_override as StandardMaterial3D).transparency, BaseMaterial3D.TRANSPARENCY_DISABLED, "opaque frame while working")
 	agent.queue_free()
 	await get_tree().process_frame
 
@@ -161,7 +156,7 @@ func test_conversation_layer_keeps_gaze_cone_and_generic_frame() -> void:
 	assert_true(agent.get_node("GazeCone").visible, "conversation layer keeps the gaze cone")
 	assert_false(agent.get_node("Pointer").visible, "no pointer outside the work layer")
 	assert_eq(agent.role(), "generic")
-	assert_not_null((agent.get_node("RoleFrame") as MeshInstance3D).mesh, "generic hoop present")
+	assert_true(agent.get_node("RoleFrame").visible, "generic hoop present")
 	agent.queue_free()
 	await get_tree().process_frame
 
@@ -179,3 +174,37 @@ func test_gaze_cone_basis_aligns_y_with_gaze():
 	assert_almost_eq(basis.y.dot(basis.z), 0.0, 0.001, "y ⟂ z")
 	agent.queue_free()
 	await get_tree().process_frame
+
+
+func test_a_body_near_the_wearer_is_drawn_smaller() -> void:
+	var agent: Node3D = await _make_agent()
+	agent.set_work_identity("Coder")
+	var rise: float = 0.0
+	for metres: float in [3.0, 2.0, 1.0, 0.5]:
+		agent.set_viewer_distance(metres)
+		var across: float = 2.0 * agent.AgentRole.FRAME_HALF_WIDTH * agent.body_scale() / metres
+		assert_lte(across, agent.WIDEST_RAD + 0.001, "%.1f m" % metres)
+		if metres >= 2.0:
+			assert_eq(agent.body_scale(), 1.0, "full size from 2 m")
+			rise = agent.get_node("Badge").position.y
+	assert_lt(agent.get_node("Badge").position.y, rise, "the badge stays close over it")
+	agent.queue_free()
+
+
+func test_a_badge_is_cut_to_the_name_and_counts_the_ones_left_out() -> void:
+	var agent: Node3D = await _make_agent()
+	var badge: Label3D = agent.get_node("Badge")
+	agent.set_avatar_identity("Rogue", "did:nostr:" + "b".repeat(64), false)
+	agent.set_feature_mask(FEAT_BADGE | FEAT_CORE_MESH)
+	agent.place_badge(agent.BadgeRoom.NAME, 0.05, 2)
+	assert_eq(badge.text, "? Rogue  +2", "an unchecked claim is marked however short the badge")
+	assert_almost_eq(badge.position.y, 0.31 + 0.05, 0.001)
+	agent.place_badge(agent.BadgeRoom.OUT, 0.0, 0)
+	assert_false(badge.visible)
+	agent.set_feature_mask(FEAT_BADGE | FEAT_CORE_MESH)
+	assert_false(badge.visible, "and the distance pass does not bring it back")
+	assert_not_null(agent.badge_ask(), "but it still asks for room")
+	agent.place_badge(agent.BadgeRoom.FULL, 0.0, 0)
+	assert_true(badge.visible)
+	assert_eq(badge.text, "? Rogue\n…bbbbbbbb")
+	agent.queue_free()

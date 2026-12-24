@@ -23,13 +23,14 @@ func test_only_an_alpha_blend_runtime_offers_it() -> void:
 
 func test_where_it_is_not_offered_the_switch_is_grey_and_does_nothing() -> void:
 	var scene: Node3D = await _make()
-	var toggle: CheckButton = scene.hud._room_toggle
+	var toggle: Button = scene.hud.settings_pages.room
 	assert_true(toggle.disabled)
+	assert_eq(toggle.state_text(), "— not on this headset")
 	var env: Environment = scene.get_node("WorldEnvironment").environment
 	scene.hud.control_pressed.emit("passthrough:1")
 	assert_false(scene._room.on)
 	assert_eq(env.background_mode, Environment.BG_SKY)
-	assert_false(toggle.button_pressed)
+	assert_false(toggle.on)
 
 
 func test_the_room_replaces_sky_and_floor_and_they_come_back() -> void:

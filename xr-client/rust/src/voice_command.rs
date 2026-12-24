@@ -20,8 +20,17 @@ pub enum Command {
     Dismiss,
     OpenDocument,
     ClearSelection,
-    ResetView,
+    /// The panel's "Fit view".
+    FitView,
+    /// The panel's "Back".
+    GoBack,
+    /// Close the microphone. It cannot be opened by voice: nothing would hear it.
+    Mute,
     ShowLabels(bool),
+    /// Show or hide one of [`POPULATIONS`], by its key.
+    Show(&'static str, bool),
+    /// Bring the panel, open at one of [`PLACES`], by its key.
+    Place(&'static str),
     NextVolume,
     /// The volume at this place in the list the grammar was given.
     Volume(usize),
@@ -31,19 +40,50 @@ pub enum Command {
 /// The most names offered to choose from.
 pub const MAX_CHOICES: usize = 5;
 
+/// What can be shown and hidden: what is said, and the key `voice_control.gd` knows it by.
+pub const POPULATIONS: [(&str, &str); 4] = [
+    ("knowledge", "knowledge"),
+    ("ontology", "ontology"),
+    ("agents", "agent"),
+    ("memory", "memory"),
+];
+
+/// The panel's places and pages that can be called by name: what is said, and the id
+/// `hud_ia.gd` knows it by.
+pub const PLACES: [(&str, &str); 12] = [
+    ("agents", "agents"),
+    ("room", "room"),
+    ("legend", "legend"),
+    ("boxes", "boxes"),
+    ("colours", "colours"),
+    ("colors", "colours"),
+    ("memory", "memory"),
+    ("query", "query"),
+    ("layout", "arrange"),
+    ("forces", "forces"),
+    ("settings", "comfort"),
+    ("server", "server"),
+];
+
 /// What the help lists: what to say, and what it does.
-pub const PHRASES: [(&str, &str); 9] = [
+pub const PHRASES: [(&str, &str); 12] = [
     (
         "Go to …  or  Find …",
         "find a node by its name and go to it",
     ),
     ("One … five", "choose from the names offered"),
-    ("Open document", "read the selected node's page"),
+    ("Go back", "undo the last move"),
+    ("Fit view", "bring the whole box back into view"),
+    (
+        "Show …  or  Hide …",
+        "knowledge, ontology, agents, memory, labels",
+    ),
+    ("Open page", "read the selected node's page"),
     ("Clear selection", "let go of the selected node"),
-    ("Reset view", "bring the whole volume back into view"),
-    ("Show labels / Hide labels", ""),
-    ("Next volume", "look at the next volume"),
-    ("Switch to …", "look at a volume by its name"),
+    ("Next box", "look at the next box"),
+    ("Switch to …", "look at a box by its name"),
+    ("Agents, room, legend …", "open that place on the panel"),
+    ("Mute", "mic on becomes muted"),
     ("Help", "show this list"),
 ];
 
@@ -134,16 +174,31 @@ pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> 
     }
     match said[..] {
         ["help"] | ["what", "can", "i", "say"] => return Some(Command::Help),
-        ["open", "document"] | ["open", "the" | "its", "document"] => {
+        ["open", "document" | "page"] | ["open", "the" | "its", "document" | "page"] => {
             return Some(Command::OpenDocument)
         }
         ["clear", "selection"] | ["clear", "the", "selection"] | ["deselect"] => {
             return Some(Command::ClearSelection)
         }
-        ["reset", "view"] | ["reset", "the", "view"] => return Some(Command::ResetView),
+        ["fit" | "reset", "view"] | ["fit" | "reset", "the", "view"] => {
+            return Some(Command::FitView)
+        }
+        ["back"] | ["go", "back"] => return Some(Command::GoBack),
+        ["mute"] | ["mute", "microphone"] | ["mute", "the", "microphone"] => {
+            return Some(Command::Mute)
+        }
         ["show", "labels"] | ["show", "the", "labels"] => return Some(Command::ShowLabels(true)),
         ["hide", "labels"] | ["hide", "the", "labels"] => return Some(Command::ShowLabels(false)),
-        ["next", "volume"] | ["switch", "volume"] => return Some(Command::NextVolume),
+        ["next", "volume" | "box"] | ["switch", "volume"] => return Some(Command::NextVolume),
+        ["show", what] | ["show", "the", what] => {
+            return keyed(&POPULATIONS, what).map(|key| Command::Show(key, true))
+        }
+        ["hide", what] | ["hide", "the", what] => {
+            return keyed(&POPULATIONS, what).map(|key| Command::Show(key, false))
+        }
+        [name] | ["open", name] | ["open", "the", name] => {
+            return keyed(&PLACES, name).map(Command::Place)
+        }
         _ => {}
     }
     if let ["switch", "to", rest @ ..] = &said[..] {
@@ -153,7 +208,7 @@ pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> 
             name => name,
         };
         let rest = match rest {
-            [name @ .., "volume"] => name,
+            [name @ .., "volume" | "box"] => name,
             name => name,
         };
         if rest == ["next"] {
@@ -169,6 +224,10 @@ pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> 
         _ => return None,
     };
     (!name.is_empty() && name.len() <= MAX_NAME_WORDS).then(|| Command::Find(name.join(" ")))
+}
+
+fn keyed(names: &[(&str, &'static str)], said: &str) -> Option<&'static str> {
+    names.iter().find(|(n, _)| *n == said).map(|(_, key)| *key)
 }
 
 fn filler(word: &str) -> bool {
@@ -337,7 +396,11 @@ mod glue {
                 Command::Dismiss => dict! {"kind": "dismiss"},
                 Command::OpenDocument => dict! {"kind": "open_document"},
                 Command::ClearSelection => dict! {"kind": "clear_selection"},
-                Command::ResetView => dict! {"kind": "reset_view"},
+                Command::FitView => dict! {"kind": "fit_view"},
+                Command::GoBack => dict! {"kind": "back"},
+                Command::Mute => dict! {"kind": "mute"},
+                Command::Show(key, on) => dict! {"kind": "show", "what": key, "on": on},
+                Command::Place(id) => dict! {"kind": "place", "page": id},
                 Command::ShowLabels(on) => dict! {"kind": "labels", "on": on},
                 Command::NextVolume => dict! {"kind": "next_volume"},
                 Command::Volume(n) => dict! {"kind": "volume", "index": index(n)},
@@ -380,7 +443,20 @@ mod tests {
             ("Open document.", OpenDocument),
             ("open its document", OpenDocument),
             ("Clear the selection.", ClearSelection),
-            ("Reset view", ResetView),
+            ("Reset view", FitView),
+            ("Fit the view.", FitView),
+            ("Back.", GoBack),
+            ("Go back", GoBack),
+            ("Mute.", Mute),
+            ("Show agents", Show("agent", true)),
+            ("Hide the ontology.", Show("ontology", false)),
+            ("Show memory", Show("memory", true)),
+            ("Agents.", Place("agents")),
+            ("Open the legend", Place("legend")),
+            ("Settings", Place("comfort")),
+            ("Open page", OpenDocument),
+            ("Next box", NextVolume),
+            ("Switch to the ontology box", Volume(1)),
             ("Show labels!", ShowLabels(true)),
             ("Hide the labels", ShowLabels(false)),
             ("Next volume.", NextVolume),
@@ -410,12 +486,17 @@ mod tests {
             "open",
             "open documents and delete them",
             "show label",
-            "show",
             "labels",
             "hide",
             "clear",
             "reset",
             "reset layout",
+            "show",
+            "show people",
+            "hide everything",
+            "open everything",
+            "unmute",
+            "back to the start",
             "reset the view and then help",
             "help me",
             "helped",
@@ -459,7 +540,8 @@ mod tests {
             "stop the swarm",
             "run the weekly report",
             "tell the agent to stop",
-            "mute",
+            "unmute",
+            "unpin all",
             "join the room",
             "dim the hologram",
             "reset the layout",

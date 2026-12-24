@@ -259,6 +259,36 @@ func restore(snap: Dictionary, duration := 0.0) -> void:
 		_start_ease(i, snap["xf"][id], duration)
 
 
+## Whether some of what one step changed, from snapshot `before` to `after`, is still as it left it.
+func still_as(before: Dictionary, after: Dictionary) -> bool:
+	return _slots == after["slots"] and not _left_as(before, after).is_empty()
+
+
+## Takes back one step: the slots, and the place of each box it moved that nobody has moved since.
+func take_back(before: Dictionary, after: Dictionary) -> void:
+	for i: int in _left_as(before, after):
+		var id: StringName = _volumes[i].volume_id
+		if before["moved"].has(id):
+			_moved[id] = true
+		else:
+			_moved.erase(id)
+		_start_ease(i, before["xf"][id], 0.0)
+	_slots = (before["slots"] as Dictionary).duplicate()
+
+
+# The boxes the step moved that are where it put them.
+func _left_as(before: Dictionary, after: Dictionary) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i: int in _volumes.size():
+		var id: StringName = _volumes[i].volume_id
+		if not before["xf"].has(id) or before["xf"][id] == after["xf"][id]:
+			continue
+		var now: Transform3D = _ease_to[i] if _ease_t[i] >= 0.0 else _volumes[i].transform
+		if now.is_equal_approx(after["xf"][id]):
+			out.append(i)
+	return out
+
+
 ## Eases volume `id` to `to` over `duration` seconds (0 or less snaps) without
 ## touching its slot or moved flag. False for an unknown id.
 func ease_volume_to(id: StringName, to: Transform3D, duration: float) -> bool:

@@ -4,7 +4,7 @@ extends "res://addons/gut/test.gd"
 # Frames are fed through the real `_on_graph_text` entry point and HUD intents
 # through `_on_hud_control`, exactly as the socket and the panel deliver them.
 
-const SESSION := "HudViewport/HudControl/Root/Tabs/SessionPage"
+const VOICE_PAGE := "HudViewport/HudControl/Root/Tabs/VoicePage"
 
 
 func _make_scene() -> Node3D:
@@ -190,19 +190,19 @@ func test_roster_teleport_and_comfort_actions_are_routed_not_unknown() -> void:
 	await get_tree().process_frame
 
 
-func test_session_beat_row_fires_on_press_and_fits() -> void:
+func test_the_beat_controls_fire_on_press_and_fit() -> void:
 	var hud: Node3D = await _make_hud()
-	hud._show_tab("session")
+	hud.show_page("voice")
 	await get_tree().process_frame
-	var row: Node = hud.get_node_or_null("%s/BeatRow" % SESSION)
-	assert_not_null(row, "Beat row on the Session page")
+	var page: Control = hud.get_node(VOICE_PAGE)
+	var row: Node = hud.get_node_or_null("%s/BeatRow" % VOICE_PAGE)
+	assert_not_null(row, "on Settings › Voice & beat")
 	for n: String in ["BeatTap", "BeatMic", "MemoryBursts"]:
-		var b: BaseButton = row.get_node(n)
+		var b: BaseButton = page.find_child(n, true, false)
 		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "%s fires on press (Invariant 4)" % n)
 		assert_true(b.has_meta("hint"), "%s has a hint" % n)
-	var page: Control = hud.get_node(SESSION)
 	var host: Control = hud.get_node("HudViewport/HudControl/Root/Tabs")
-	assert_lte(page.get_combined_minimum_size().y, host.size.y + 1.0, "Session page fits its %.0fpx host" % host.size.y)
+	assert_lte(page.get_combined_minimum_size().y, host.size.y + 1.0, "the page fits its %.0fpx host" % host.size.y)
 	watch_signals(hud)
 	(row.get_node("BeatMic") as Button).emit_signal("pressed")
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["beat_mic:1"])
@@ -216,11 +216,11 @@ func test_mic_badge_shows_only_while_listening() -> void:
 	var hud: Node3D = await _make_hud()
 	var badge: Label = hud.get_node("HudViewport/HudControl/Root/Header/MicBadge")
 	assert_false(badge.visible, "no badge while the mic is off")
-	hud.set_beat_status("Beat: off · mic listening", true, "listening")
+	hud.set_beat_status("Beat: off · mic listening", true)
 	assert_true(badge.visible, "badge visible while listening")
-	assert_string_contains(badge.text, "listening")
-	assert_string_contains((hud.get_node("%s/BeatRow/BeatMic" % SESSION) as Button).text, "☑")
-	hud.set_beat_status("Beat: off", false, "off")
+	assert_eq(badge.text, "● Mic on: beat")
+	assert_string_contains(hud.settings_pages.beat_mic.state_text(), "☑")
+	hud.set_beat_status("Beat: off", false)
 	assert_false(badge.visible)
 	hud.queue_free()
 	await get_tree().process_frame

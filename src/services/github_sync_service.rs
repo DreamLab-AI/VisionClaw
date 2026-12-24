@@ -72,9 +72,9 @@ const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 
 /// Names the current publication rule. Change it with any change to which
-/// pages are public, or stored nodes keep the old answer until their page is
-/// edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
-const PUBLICATION_RULE: &str = "2026-12-21";
+/// pages are public or to what a node keeps of its page (since 2026-12-24 its
+/// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
+const PUBLICATION_RULE: &str = "2026-12-24";
 
 // Predicate → relation routing, weights, the co-citation value and the
 // fan-out bound all live in `crates/visionclaw-domain/data/relations.yaml` (ADR-2204 D1), read through
@@ -2883,21 +2883,11 @@ impl GitHubSyncService {
             );
         }
         if !done.held.is_empty() {
-            let named: Vec<String> = done
-                .held
-                .iter()
-                .take(10)
-                .map(|(name, reason)| format!("{name}: {reason}"))
-                .collect();
+            // The names are those of pages that are no longer public.
+            debug!("Outdated in the markdown mirror: {:?}", done.held);
             warn!(
-                "Markdown mirror: {} outdated page(s) not removed, and not served ({}{})",
-                done.held.len(),
-                named.join("; "),
-                if done.held.len() > named.len() {
-                    "; ..."
-                } else {
-                    ""
-                }
+                "Markdown mirror: {} outdated page(s) not removed, and not served",
+                done.held.len()
             );
         }
     }
@@ -3246,6 +3236,13 @@ fn enrich_node_from_frontmatter(
     let definition = parsed.page.leading_paragraph();
     if !definition.is_empty() {
         node.metadata.insert("definition".to_string(), definition);
+    }
+    let aliases = [fm.strings("aliases"), fm.strings("alias")].concat();
+    if !aliases.is_empty() {
+        node.metadata.insert(
+            visionclaw_domain::utils::visibility_filter::ALIASES_KEY.to_string(),
+            serde_json::json!(aliases).to_string(),
+        );
     }
 }
 
@@ -4303,7 +4300,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-21", "65369c7a2e760489")
+            ("2026-12-24", "65369c7a2e760489")
         );
     }
 

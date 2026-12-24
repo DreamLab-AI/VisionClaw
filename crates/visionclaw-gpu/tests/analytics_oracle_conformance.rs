@@ -46,9 +46,8 @@
 //!
 //! `--test-threads=1` is not optional in spirit: each test creates its own CUDA
 //! context, and serialising them keeps device memory and the measured numbers
-//! reproducible. A host that has no CUDA device, or no compiled PTX, **skips**
-//! with a `SKIP:` line on stdout rather than failing — lacking a GPU is not a
-//! correctness result. Only a real bad number fails.
+//! reproducible. A host that has no CUDA device skips, unless one is
+//! required (`visionclaw_gpu::test_device`).
 
 #![allow(clippy::too_many_arguments)]
 
@@ -83,37 +82,12 @@ struct Gpu {
 
 /// Bring up CUDA and load `module`, or return `None` with a printed reason.
 ///
-/// Both "no device" and "no compiled PTX" are skip conditions, never failures —
-/// see the module docs. The caller does `let Some(gpu) = setup(..) else { return }`.
+/// `None` only without a device. The caller does `let Some(gpu) = setup(..) else { return }`.
 fn setup(module: PTXModule, test: &str) -> Option<Gpu> {
-    let ptx = match load_ptx_module_sync(module) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("SKIP {test}: PTX for {module:?} unavailable: {e}");
-            return None;
-        }
-    };
-    let ctx = match cust::quick_init() {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("SKIP {test}: no CUDA device: {e}");
-            return None;
-        }
-    };
-    let m = match Module::from_ptx(&ptx, &[]) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("SKIP {test}: Module::from_ptx failed for {module:?}: {e}");
-            return None;
-        }
-    };
-    let stream = match Stream::new(StreamFlags::NON_BLOCKING, None) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("SKIP {test}: stream creation failed: {e}");
-            return None;
-        }
-    };
+    let ctx = visionclaw_gpu::test_device::context(test)?;
+    let ptx = load_ptx_module_sync(module).expect("PTX");
+    let m = Module::from_ptx(&ptx, &[]).expect("module");
+    let stream = Stream::new(StreamFlags::NON_BLOCKING, None).expect("stream");
     Some(Gpu {
         module: m,
         stream,

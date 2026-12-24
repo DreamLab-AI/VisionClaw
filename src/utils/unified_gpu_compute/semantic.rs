@@ -556,22 +556,11 @@ mod tests {
     use cust::stream::StreamFlags;
 
     fn device() -> Option<(cust::context::Context, Stream, String)> {
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("[semantic gpu tests] SKIPPED, CUDA init failed: {e}");
-                return None;
-            }
-        };
-        let ptx = match visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+        let ctx = visionclaw_gpu::test_device::context("semantic gpu tests")?;
+        let ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
             visionclaw_gpu::ptx_loader::PTXModule::SemanticForces,
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[semantic gpu tests] SKIPPED, no semantic PTX: {e}");
-                return None;
-            }
-        };
+        )
+        .expect("PTX");
         let stream = Stream::new(StreamFlags::NON_BLOCKING, None).expect("stream");
         Some((ctx, stream, ptx))
     }

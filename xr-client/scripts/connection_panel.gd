@@ -17,7 +17,7 @@ const SNIPPETS: Array[String] = ["https://", ".local", "/", "[", "]"]
 const MAX_CHARS: int = 200
 # The entry's width before it is first laid out.
 const ENTRY_MIN_W: float = 1100.0
-const KEY_H: float = 56.0
+const KEY_H: float = 64.0
 # As the HUD's approval buttons: the second press must be another press, and soon.
 const CONFIRM_MIN_GAP_MS: int = 600
 const CONFIRM_SECONDS: float = 6.0
@@ -330,7 +330,7 @@ func _key(text: String, act: Callable) -> Button:
 
 func _button(text: String, act: Callable, main: bool = false) -> Button:
 	var b := _key(text, act)
-	b.custom_minimum_size.y = KEY_H * 1.25
+	b.custom_minimum_size.y = KEY_H * 1.1
 	if main:
 		b.add_theme_stylebox_override("normal", XRTheme.box(Color("24495d"), XRTheme.CYAN, 10, 2))
 	_buttons.add_child(b)

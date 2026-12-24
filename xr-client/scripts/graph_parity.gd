@@ -19,6 +19,19 @@ const HULL_SHADER := preload("res://materials/cluster_hull.gdshader")
 const HULL_REBUILD_SEC: float = 0.5
 const HULL_PADDING: float = 0.15        # desktop clusterHulls.padding
 const HULL_MAX: int = 32                # desktop maxHulls; Rust ceiling is also 32
+## How long the budget must have had no room before the wearer is told: it answers a new wish
+## within half a second, and lets go of a peak after two.
+const NO_ROOM_SEC: float = 3.0
+const SOME_ROOM := "Only %d of %d hulls fit with so much in view. The rest come back by themselves."
+## hulls.rs MAX_TRIS_PER_HULL: what a hull is taken for until some have been drawn.
+const HULL_TRIS_MOST: float = 124.0
+## Hulls that were cut come back when there has been room for them, and this much more, for as long
+## as the visual extras wait (eye_candy.gd). Cut again soon after, they wait twice as long the next time.
+const MORE_ROOM: float = 1.1
+const MORE_AFTER_SEC: float = 8.0
+const MORE_AFTER_MOST_SEC: float = 64.0
+const SOON_SEC: float = 60.0
+const NO_ROOM := "No room for hulls with so many people and things here. They come back by themselves."
 const HULL_OPACITY: float = 0.08        # desktop clusterHulls.opacity
 const PHYSICS_PATH := "/api/settings/physics"
 const HANDLED_TYPES: Array[String] = ["settingsUpdated", "filter_update_success", "graphUpdated"]
@@ -34,10 +47,23 @@ const PHYSICS_FIELDS: Dictionary = {
 }
 
 var hull_source: int = 0            # 0 off, 1 clusters, 2 communities
-## Hull cap from the FrameBudget pass (GraphScene); HULL_MAX until it runs.
+## The most hulls to draw now. It follows the FrameBudget pass (`offer_hulls`): down at once, up after
+## a pause. HULL_MAX without one.
 var max_hulls: int = HULL_MAX
 var hull_count: int = 0
 var hull_triangles: int = 0
+var _clusters: int = -1             # hulls there would be with room for all; -1 = not known yet
+var _tris_each: float = HULL_TRIS_MOST
+var _all_drawn_once: bool = false   # `_tris_each` is of all of them and not of the largest few
+var _budgeted: bool = false         # there is a budget pass
+var _offered: int = -1              # its last answer since hulls were switched on; -1 = none yet
+var _asked_blind: bool = true       # that answer was given before `_clusters` was known
+var _more_sec: float = 0.0          # how long it has offered more than is drawn
+var _more_least: int = 0            # and the least in that time
+var _more_after: float = MORE_AFTER_SEC
+var _since_more: float = INF
+var _no_room_sec: float = 0.0
+var _no_room_said: bool = false     # since hulls were switched on
 var last_event: Dictionary = {}     # last handle_settings_text result (debug/tests)
 var physics_refetches: int = 0      # GETs dispatched (debug/tests)
 
@@ -155,6 +181,8 @@ func handle_control(action: String) -> bool:
 			_hull_accum = HULL_REBUILD_SEC   # rebuild on the next frame
 			if hull_source == 0:
 				_clear_hulls()
+				_no_room_said = false
+			_ask_anew()
 			_refresh_hud()
 			return true
 	if action.begins_with("forces_step:"):
@@ -194,16 +222,23 @@ func _process(delta: float) -> void:
 		_physics_retry_in -= delta
 		if _physics_retry_in <= 0.0:
 			_physics_wanted = true
-	_maybe_fetch_physics()
-	_poll_settlement(delta)
-	_poll_demo(delta)
+	if _server_is_there():
+		_maybe_fetch_physics()
+		_poll_settlement(delta)
+		_poll_demo(delta)
+	elif _get_scene("_physics_state_text", "") != "":
+		apply_settlement_body("")
+	_say_no_room(delta)
 	if hull_source == 0 or _client == null or not _client.has_method("build_hull_mesh"):
 		return
+	_follow_budget(delta)
+	if _budgeted and _offered < 0:
+		return                          # drawing all of them first would make them flash
 	_hull_accum += delta
 	if _hull_accum < HULL_REBUILD_SEC:
 		return
 	_hull_accum = 0.0
-	var d: Dictionary = _client.build_hull_mesh(hull_source, HULL_PADDING, max_hulls, true)
+	var d: Dictionary = _client.build_hull_mesh(hull_source, HULL_PADDING, max_hulls, _clusters >= 0)
 	if bool(d.get("changed", false)):
 		_apply_hull_dict(d)
 
@@ -228,11 +263,83 @@ func _apply_hull_dict(d: Dictionary) -> void:
 	var prev: int = hull_count
 	hull_count = int(d.get("hulls", 0))
 	hull_triangles = int(d.get("triangles", 0))
+	_clusters = int(d.get("clusters", hull_count))
+	if hull_count > 0:
+		var all: bool = max_hulls >= _clusters
+		if all or not _all_drawn_once:
+			_tris_each = float(hull_triangles) / hull_count
+		_all_drawn_once = _all_drawn_once or all
 	if _hull_inst != null:
 		_hull_inst.mesh = make_hull_mesh(d)
 		_hull_inst.visible = _hull_inst.mesh != null
 	if prev != hull_count:
 		_refresh_hud()
+
+
+## Hulls and triangles to ask the budget for. While some are left out this is still what all of them
+## would take: asking for those on show would be answered with those, for good.
+func hull_demand() -> Vector2i:
+	if hull_source == 0:
+		return Vector2i.ZERO
+	if _clusters < 0:
+		return Vector2i(HULL_MAX, int(HULL_MAX * HULL_TRIS_MOST))
+	if max_hulls >= _clusters:
+		return Vector2i(HULL_MAX, hull_triangles)
+	return Vector2i(HULL_MAX, ceili(_clusters * _tris_each * MORE_ROOM))
+
+
+## The budget's answer to `hull_demand`, a few times a second.
+func offer_hulls(most: int) -> void:
+	_budgeted = true
+	if hull_source == 0:
+		return
+	_offered = most
+	if _asked_blind:
+		max_hulls = most
+		_asked_blind = _clusters < 0
+
+
+# Fewer at once, so that the frame is never over. More only after a pause.
+func _follow_budget(delta: float) -> void:
+	_since_more += delta
+	if _offered < 0 or _offered == max_hulls:
+		_more_sec = 0.0
+	elif _offered < max_hulls:
+		if _offered < _clusters:
+			_more_after = minf(_more_after * 2.0, MORE_AFTER_MOST_SEC) if _since_more < SOON_SEC else MORE_AFTER_SEC
+			_since_more = INF
+		max_hulls = _offered
+		_more_sec = 0.0
+	else:
+		_more_least = _offered if _more_sec == 0.0 else mini(_more_least, _offered)
+		_more_sec += delta
+		if _more_sec >= _more_after:
+			max_hulls = _more_least
+			_more_sec = 0.0
+			_since_more = 0.0
+
+
+# Somebody has just switched hulls on or to another kind: nothing known of the last ones holds.
+func _ask_anew() -> void:
+	max_hulls = HULL_MAX
+	_clusters = -1
+	_tris_each = HULL_TRIS_MOST
+	_all_drawn_once = false
+	_offered = -1
+	_asked_blind = true
+	_more_sec = 0.0
+	_more_after = MORE_AFTER_SEC
+	_since_more = INF
+
+
+# Tells the wearer once why hulls that are switched on do not all show: on the panel, where the switch
+# is, so it waits until the panel is open.
+func _say_no_room(delta: float) -> void:
+	_no_room_sec = _no_room_sec + delta if hull_source != 0 and max_hulls < _clusters else 0.0
+	if _no_room_sec < NO_ROOM_SEC or _no_room_said or _hud == null or not _hud.is_visible_in_tree():
+		return
+	_no_room_said = true
+	_hud.flash_notice(NO_ROOM if hull_count == 0 else SOME_ROOM % [hull_count, _clusters])
 
 
 func _clear_hulls() -> void:
@@ -487,6 +594,14 @@ func _on_settle_completed(result: int, code: int, _headers: PackedStringArray, b
 
 
 # --- helpers -----------------------------------------------------------------
+
+# These readings are of the graph that is connected. Without it they would knock every second or
+# so at a server that is gone, that refused this headset, or whose certificate nobody has
+# confirmed, while the connection itself waits.
+func _server_is_there() -> bool:
+	var conn: Variant = _get_scene("_vc_conn", null)
+	return conn == null or conn.is_connected_now()
+
 
 ## GraphScene switched backend: drop every poll addressed to the old server and
 ## read the new one's physics afresh (its GET exists on both backends).

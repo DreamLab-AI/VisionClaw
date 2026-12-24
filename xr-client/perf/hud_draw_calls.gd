@@ -29,9 +29,7 @@ func _init() -> void:
 		# bisect:<Page>: hide each direct child of the page in turn
 		var page_name := variant.trim_prefix("bisect:")
 		var page: Node = vp.get_node("HudControl/Root/Tabs/" + page_name)
-		for c in vp.get_node("HudControl/Root/Tabs").get_children():
-			if c is CanvasItem:
-				(c as CanvasItem).visible = c == page
+		hud.show_page(preload("res://scripts/hud_ia.gd").page_ids().filter(func(id: String) -> bool: return hud.page_node_name(id) == page_name)[0])
 		var res := {"all": await _measure(vp)}
 		var kids: Array = page.get_children()
 		for i in kids.size():
@@ -44,16 +42,9 @@ func _init() -> void:
 		print("HUD_BISECT=%s" % JSON.stringify(res))
 		quit(0)
 		return
-	var tabs: Node = vp.get_node_or_null("HudControl/Root/Tabs")
-	var pages: Array = []
-	for c in tabs.get_children():
-		if c is CanvasItem:
-			pages.append(c.name)
-	for page in pages:
-		if tabs != null:
-			for c in tabs.get_children():
-				if c is CanvasItem:
-					(c as CanvasItem).visible = c.name == page
+	for page: String in preload("res://scripts/hud_ia.gd").page_ids():
+		hud.show_page(page)
+		await process_frame
 		var dc := 0
 		var pr := 0
 		for i in 12:

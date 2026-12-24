@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -240,5 +240,17 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The `ontomark-compile` entry and `Cargo.lock` are unchanged by it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`Cargo.lock` names two crates that were in it already as dependencies of `visionclaw-domain`. The pinned ontomark revision is the same.
 
 **The decision holds.** Checked by reading the diff.

@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::models::graph::GraphData;
 use crate::models::node::Node;
+use crate::utils::page_links;
 
 /// Node metadata key carrying the ADR-050 public flag (`"true"`, case-insensitive, means public).
 pub const PUBLIC_METADATA_KEY: &str = "public";
@@ -234,63 +235,251 @@ pub fn subgraph_where(graph: &Arc<GraphData>, keep: impl Fn(&Node) -> bool) -> A
     })
 }
 
+/// Node metadata key with the page's other names (frontmatter `aliases`), a JSON list.
+pub const ALIASES_KEY: &str = "aliases";
+
+/// A page's name without what may stand around it: the old `___` for `/`, a leading `/`, `./` or
+/// `../`, `.md`; in one case.
+fn page_key(name: &str) -> String {
+    let key = page_links::same_letters(&name.replace("___", "/"));
+    let mut key = key.trim();
+    while let Some(rest) = ["../", "./", "/"].iter().find_map(|p| key.strip_prefix(p)) {
+        key = rest;
+    }
+    let key = key.trim_end_matches('/').trim_end_matches(".md");
+    key.trim().to_string()
+}
+
+/// The slug of a page key, as `vault_core::slug::slugify` makes it. `None` for a name with letters
+/// outside ASCII: the slug would drop them, and other names would share what is left.
+fn slug_of(key: &str) -> Option<String> {
+    let mut slug = String::with_capacity(key.len());
+    for c in key.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if c.is_alphanumeric() {
+            return None;
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    (!slug.is_empty()).then(|| slug.to_string())
+}
+
+/// `a/b/c`, `b/c`, `c`. An IRI has no such parts.
+fn path_ends(key: &str) -> impl Iterator<Item = &str> {
+    let whole = key.contains("://");
+    std::iter::successors(Some(key), move |k| {
+        k.split_once('/').map(|(_, end)| end).filter(|_| !whole)
+    })
+    .filter(|k| !k.is_empty())
+}
+
+/// The scheme of an address, in lower case. One letter is a drive, and a blank follows the colon
+/// of a title.
+fn scheme_of(target: &str) -> Option<String> {
+    let (scheme, rest) = target.split_once(':')?;
+    let is_scheme = scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        && !rest.starts_with(char::is_whitespace);
+    is_scheme.then(|| scheme.to_ascii_lowercase())
+}
+
+/// Whether `target` starts with a host: `www.…` or `//host.tld`.
+fn has_host(target: &str) -> bool {
+    let host = target.strip_prefix("//").unwrap_or(target);
+    let host = host.split('/').next().unwrap_or(host);
+    let www = host
+        .get(..4)
+        .is_some_and(|w| w.eq_ignore_ascii_case("www."));
+    www || (target.starts_with("//") && host.contains('.'))
+}
+
+/// How many folders above a page a link may name.
+const MAX_FOLDERS: usize = 32;
+
+/// The names of a set of pages, as [`page_key`]s.
+#[derive(Default)]
+struct Names {
+    /// Identities, titles and IRIs.
+    full: HashSet<String>,
+    /// What several pages can easily share: file name without its folder, slug, alias.
+    short: HashSet<String>,
+}
+
+impl Names {
+    /// Both as it is written and with blanks, `_` and `-` alike.
+    fn insert(names: &mut HashSet<String>, key: String) {
+        let blanks = page_links::same_blanks(&key);
+        names.extend([key, blanks].into_iter().filter(|k| !k.is_empty()));
+    }
+
+    fn add(&mut self, name: &str) {
+        let key = page_key(name);
+        self.short.extend(slug_of(&key));
+        Self::insert(&mut self.full, key);
+    }
+
+    fn add_short(&mut self, name: &str) {
+        let key = page_key(name);
+        self.short.extend(slug_of(&key));
+        Self::insert(&mut self.short, key);
+    }
+
+    fn add_path(&mut self, path: &str) {
+        self.add(path);
+        for end in path_ends(&page_key(path)).skip(1) {
+            self.add_short(end);
+        }
+    }
+
+    fn add_node(&mut self, node: &Node) {
+        self.add_path(&node.metadata_id);
+        self.add(&node.label);
+        if let Some(iri) = &node.owl_class_iri {
+            self.add(iri);
+        }
+        for (key, value) in &node.metadata {
+            match key.as_str() {
+                "source_file" | "file_name" => self.add_path(value),
+                "page_iri" | "class_iri" => self.add(value),
+                "slug" => self.add_short(value),
+                ALIASES_KEY => {
+                    let aliases: Vec<String> = serde_json::from_str(value).unwrap_or_default();
+                    aliases.iter().for_each(|alias| self.add_short(alias));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The page names a caller may and may not see, for scrubbing references inside visible
-/// rows and nodes (ADR-060 M1). Compared case-insensitively, `.md` trimmed.
+/// rows and nodes (ADR-060 M1), in every form a page can be named by.
 struct PageNames {
-    visible: HashSet<String>,
-    hidden: HashSet<String>,
+    visible: Names,
+    hidden: Names,
 }
 
 impl PageNames {
-    fn norm(s: &str) -> String {
-        s.trim().trim_end_matches(".md").to_lowercase()
-    }
-
     fn new(graph: &GraphData, kept: &[&Node], kept_metadata_ids: &HashSet<&str>) -> Self {
-        let mut visible = HashSet::new();
-        for n in kept {
-            visible.insert(Self::norm(&n.metadata_id));
-            visible.insert(Self::norm(&n.label));
-        }
-        for k in graph.metadata.keys() {
-            if kept_metadata_ids.contains(k.as_str()) {
-                visible.insert(Self::norm(k));
-            }
-        }
+        let mut visible = Names::default();
+        let mut hidden = Names::default();
         let kept_ids: HashSet<u32> = kept.iter().map(|n| n.id).collect();
-        let mut hidden = HashSet::new();
-        for n in graph.nodes.iter().filter(|n| !kept_ids.contains(&n.id)) {
-            hidden.insert(Self::norm(&n.metadata_id));
-            hidden.insert(Self::norm(&n.label));
-            if let Some(iri) = &n.owl_class_iri {
-                hidden.insert(Self::norm(iri));
-            }
-            for key in ["file_name", "page_iri", "class_iri"] {
-                if let Some(v) = n.metadata.get(key) {
-                    hidden.insert(Self::norm(v));
-                }
+        for n in &graph.nodes {
+            if kept_ids.contains(&n.id) {
+                visible.add_node(n);
+            } else {
+                hidden.add_node(n);
             }
         }
         for (k, row) in &graph.metadata {
-            if !kept_metadata_ids.contains(k.as_str()) {
-                hidden.insert(Self::norm(k));
-                hidden.insert(Self::norm(&row.file_name));
+            if kept_metadata_ids.contains(k.as_str()) {
+                visible.add_path(k);
+            } else {
+                hidden.add_path(k);
+                hidden.add_path(&row.file_name);
             }
         }
-        hidden.remove("");
         Self { visible, hidden }
     }
 
-    /// A removed page's name, unless a visible page shares it.
+    /// Whether `key` is a removed page's name; `None` if it is nobody's. A name that a visible
+    /// page shares is not hidden, but the short name of a visible page does not cover the full
+    /// name of a removed one.
+    fn hides(&self, key: &str) -> Option<bool> {
+        [
+            (&self.visible.full, false),
+            (&self.hidden.full, true),
+            (&self.visible.short, false),
+            (&self.hidden.short, true),
+        ]
+        .into_iter()
+        .find_map(|(names, hidden)| names.contains(key).then_some(hidden))
+    }
+
+    /// [`Self::hides`] for `key` in all its spellings, the written one first.
+    fn hides_spelt(&self, key: &str) -> Option<bool> {
+        self.hides(key)
+            .or_else(|| self.hides(&page_links::same_blanks(key)))
+            .or_else(|| slug_of(key).and_then(|slug| self.hides(&slug)))
+    }
+
+    /// Whether a value that names a page (a parent, a domain, a tag) names a removed one.
     fn is_hidden(&self, name: &str) -> bool {
-        let n = Self::norm(name);
-        self.hidden.contains(&n) && !self.visible.contains(&n)
+        let bare = name.trim();
+        match bare.strip_prefix("[[").and_then(|n| n.strip_suffix("]]")) {
+            Some(link) => {
+                self.leads_to_hidden(link.split('|').next().unwrap_or(link)) != Some(false)
+            }
+            None => self.hides_spelt(&page_key(bare)) == Some(true),
+        }
+    }
+
+    /// Whether a link to `target` leads to a removed page; `None` if that cannot be told. A path
+    /// may start above the vault (`knowledge/Ns/Page`) or below it (`Page` beside its neighbour):
+    /// its longest known end decides.
+    fn leads_to_hidden(&self, target: &str) -> Option<bool> {
+        let target = target.trim();
+        let scheme = scheme_of(target);
+        let into_vault = scheme
+            .as_deref()
+            .is_some_and(|scheme| page_links::VAULT_SCHEMES.contains(&scheme));
+        if (scheme.is_some() && !into_vault) || has_host(target) {
+            // Somewhere else, unless it is the page's own IRI.
+            let is_iri = target.len() <= page_links::MAX_TARGET
+                && self.hides(&page_key(target)) == Some(true);
+            return Some(is_iri);
+        }
+        if target.len() > page_links::MAX_TARGET {
+            return None;
+        }
+        let whole = page_links::decode(target)?;
+        if into_vault {
+            // `obsidian://open?file=Page`, `file:///vault/Page.md`: what comes after the action.
+            let address = whole.split_once(':').map_or("", |(_, rest)| rest);
+            let address = address.strip_prefix("//").map_or(address, |rest| {
+                rest.find(['/', '?']).map_or("", |end| &rest[end..])
+            });
+            let mut parts = address.split(['/', '&', '?', '#']);
+            return Some(parts.any(|part| {
+                let value = part.rsplit('=').next().unwrap_or(part);
+                self.hides_spelt(&page_key(value)) == Some(true)
+            }));
+        }
+        let page = whole.split(['#', '^', '?']).next().unwrap_or(&whole);
+        let key = page_key(page);
+        let folders = path_ends(&key).count();
+        // A page may have `#` or `?` in its name.
+        if page.len() < whole.len()
+            && path_ends(&page_key(&whole))
+                .take(folders.min(MAX_FOLDERS))
+                .any(|end| self.hides(end) == Some(true))
+        {
+            return Some(true);
+        }
+        let known = path_ends(&key)
+            .take(MAX_FOLDERS)
+            .find_map(|end| self.hides_spelt(end));
+        // An image may be named after the page it belongs to.
+        let image = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]
+            .iter()
+            .find_map(|kind| key.strip_suffix(kind))
+            .and_then(|name| path_ends(name).last())
+            .and_then(|name| self.hides_spelt(name));
+        known
+            .or(image)
+            .or((folders <= MAX_FOLDERS).then_some(false))
     }
 
     fn scrub_row(&self, row: &mut crate::models::metadata::Metadata) {
         // Topic keys are page names from the metadata store: keep only visible pages.
         row.topic_counts
-            .retain(|k, _| self.visible.contains(&Self::norm(k)));
+            .retain(|k, _| self.visible.full.contains(&page_key(k)));
         row.is_subclass_of.retain(|v| !self.is_hidden(v));
         row.belongs_to_domain.retain(|v| !self.is_hidden(v));
         if let Some(def) = row.definition.as_mut() {
@@ -298,68 +487,16 @@ impl PageNames {
         }
     }
 
-    /// Free text with every `[[Page]]` / `[[Page|alias]]` wikilink to a removed page cut out,
-    /// alias included (the alias is authored text about the hidden page). Plain words are left
-    /// alone, for the reason `domain` is (N3). A link to a page that does not exist stays, as
-    /// written, exactly as a link to a page that is hidden would if it did not exist.
+    /// Free text without the links to removed pages, the words of the link included (they are
+    /// authored text about the hidden page), in every way a link can be written ([`page_links`]).
+    /// Plain words are left alone, for the reason `domain` is (N3). A link to a page that does not
+    /// exist stays, as written, exactly as a link to a page that is hidden would if it did not
+    /// exist. A link that cannot be judged goes.
     fn scrub_links(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(start) = rest.find("[[") {
-            let Some(len) = rest[start + 2..].find("]]") else {
-                break;
-            };
-            let inner = &rest[start + 2..start + 2 + len];
-            // `[[Page#Heading|alias]]` / `[[Page^block]]` name the page before `#`, `^` or `|`.
-            let target = inner.split(['|', '#', '^']).next().unwrap_or(inner);
-            let hidden = self.is_hidden(target);
-            // (Markdown `[text](Page)` links are handled by `scrub_md_links` below, after this
-            // wikilink pass, so a definition that mixes both syntaxes is scrubbed once each.)
-            // An embed `![[Page]]` is cut with its `!`.
-            let lead = if hidden && rest[..start].ends_with('!') {
-                start - 1
-            } else {
-                start
-            };
-            out.push_str(&rest[..lead]);
-            if !hidden {
-                out.push_str(&rest[start..start + 2 + len + 2]);
-            }
-            rest = &rest[start + 2 + len + 2..];
+        if self.hidden.full.is_empty() {
+            return text.to_string();
         }
-        out.push_str(rest);
-        self.scrub_md_links(&out)
-    }
-
-    /// Cut every Markdown `[text](Page)` / `[text](Page.md)` / `[text](Page#Heading)` link
-    /// whose target names a removed page. The target is the part before `#`, with a trailing
-    /// `.md` ignored, so it matches the page name the wikilink pass checks. Links to pages
-    /// that exist and are visible, and links that are not page references (`https://...`),
-    /// pass through unchanged.
-    fn scrub_md_links(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(open) = rest.find("](") {
-            let Some(close) = rest[open + 2..].find(')') else {
-                break;
-            };
-            let Some(lbr) = rest[..open].rfind('[') else {
-                out.push_str(&rest[..open + 2]);
-                rest = &rest[open + 2..];
-                continue;
-            };
-            let target = &rest[open + 2..open + 2 + close];
-            let page = target.split('#').next().unwrap_or(target);
-            let page = page.strip_suffix(".md").unwrap_or(page);
-            let hidden = !page.contains("://") && self.is_hidden(page);
-            out.push_str(&rest[..lbr]);
-            if !hidden {
-                out.push_str(&rest[lbr..open + 2 + close + 1]);
-            }
-            rest = &rest[open + 2 + close + 1..];
-        }
-        out.push_str(rest);
-        out
+        page_links::cut_links(text, &|target| self.leads_to_hidden(target))
     }
 
     /// Scrub only node keys whose values are page references (N3): `is_subclass_of`
@@ -944,6 +1081,248 @@ mod definition_scrub_tests {
             !node.contains("[the plan]") && !node.contains("[goals]"),
             "md links to the hidden page are cut: {node}"
         );
+    }
+
+    /// The definition of a visible page after the page `Ns/Gone Leaf`, titled "The Lost Title",
+    /// was removed; `also` are other visible pages as (identity, title).
+    fn scrubbed(definition: &str, also: &[(&str, &str)]) -> String {
+        let page = |id: u32, identity: &str, title: &str, public: bool| {
+            let mut n = Node::new_with_id(identity.to_string(), None);
+            n.id = id;
+            n.label = title.into();
+            n.metadata
+                .insert("source_file".into(), format!("{identity}.md"));
+            if public {
+                n.metadata.insert("public".into(), "true".into());
+            }
+            n
+        };
+        let mut stays = page(1, "Ns/Stays", "Stays", true);
+        stays
+            .metadata
+            .insert("definition".into(), definition.to_string());
+        let mut gone = page(2, "Ns/Gone Leaf", "The Lost Title", false);
+        gone.metadata
+            .insert("slug".into(), "authored-slug".to_string());
+        gone.metadata
+            .insert(ALIASES_KEY.into(), r#"["Second, Name"]"#.to_string());
+        let mut g = GraphData {
+            nodes: vec![stays, gone],
+            ..GraphData::default()
+        };
+        for (i, (identity, title)) in also.iter().enumerate() {
+            g.nodes.push(page(10 + i as u32, identity, title, true));
+        }
+        visible_subgraph(&Arc::new(g), None, true).nodes[0].metadata["definition"].clone()
+    }
+
+    /// Every spelling of a target that leads to the page.
+    const TARGETS: &[&str] = &[
+        "Gone Leaf",
+        "gone leaf.md",
+        "GONE LEAF.MD",
+        "Gone_Leaf",
+        "gone-leaf",
+        "The Lost Title",
+        "the-lost-title",
+        "authored-slug",
+        "second, name",
+        "Ns/Gone Leaf",
+        "ns___gone leaf",
+        "Ns\\Gone Leaf",
+        "ns-gone-leaf",
+        "knowledge/Ns/Gone Leaf.md",
+        "./Gone Leaf.md",
+        "../Ns/Gone Leaf.md",
+        "/Ns/Gone Leaf",
+        "Gone%20Leaf",
+        "Gone%20Leaf.md",
+        "Gone%2520Leaf.md",
+        "Gone%252520Leaf.md",
+        "Ns%2FGone%20Leaf",
+        "%47one%20Leaf%2Emd",
+        "Gone&#32;Leaf",
+        "Gone&nbsp;Leaf",
+        "&#x47;one Leaf",
+        "Gone Leaf#Part",
+        "Gone%20Leaf.md#Part",
+        "Gone%20Leaf%23Part",
+        "Gone%20Leaf.md?raw=1#Part",
+        "Gone Leaf^block",
+        "Gone\u{a0}Leaf",
+        "Gone\u{200b} Leaf",
+        // Nobody can tell what these are.
+        "Caf%E9",
+        "Gone&mystery;Leaf",
+        "%25252525252525252525",
+    ];
+
+    #[test]
+    fn a_removed_page_is_not_named_by_any_link() {
+        for target in TARGETS {
+            let links = [
+                format!("[[{target}]]"),
+                format!("[[{target}|shown]]"),
+                format!("[[{target}\\|shown]]"),
+                format!("[[{target}|the [big] one]]"),
+                format!("![[{target}]]"),
+                format!("![[{target}|200]]"),
+                format!("[shown]({target})"),
+                format!("[shown](<{target}>)"),
+                format!("[shown]( {target} \"The (old) one)\" )"),
+                format!("[shown]({target} 'Gone Leaf')"),
+                format!("![shown]({target})"),
+                format!("[shown [again]]({target})"),
+                format!("[shown \\] again \\[]({target})"),
+                format!("[![shown](https://example.org/a.png)]({target})"),
+                format!("[[1]]({target})"),
+                format!("<a href=\"{target}\">shown <b>it</b></a>"),
+                format!("<A class=x HREF='{target}'>shown</A >"),
+                format!("<img alt=\"\" src=\"{target}\"/>"),
+            ];
+            for link in links {
+                let text = format!("Before {link} after [[Stays]].");
+                let left = scrubbed(&text, &[]);
+                assert_eq!(left, "Before  after [[Stays]].", "{link}");
+            }
+            // Its definition, alone and with a title, in one line with other text.
+            let encoded = target.replace(' ', "%20");
+            for definition in [
+                format!("[ref]: {encoded}"),
+                format!("[ref]: <{target}> \"Gone Leaf\""),
+                format!("[ref]:   {encoded} 'Gone Leaf'"),
+            ] {
+                let text = format!("See [it][ref], [it] [Ref][] and [ref]. {definition}");
+                assert_eq!(scrubbed(&text, &[]), "See , [it]  and . ", "{definition}");
+            }
+        }
+        for (text, left) in [
+            ("<Gone%20Leaf.md> <Gone Leaf> </b>", "  </b>"),
+            ("[Gone Leaf][], [Gone Leaf], [ ] [x]", ", , [ ] [x]"),
+            ("[[ [[Gone Leaf]].", "[[ ."),
+            ("\\[shown](Gone%20Leaf.md).", "\\[shown."),
+            ("a word [[Stays]][Gone Leaf] b", "a word [[Stays]] b"),
+            // No link, but it names the page.
+            ("a [it][gone leaf] b [Gone Leaf][1] c", "a  b  c"),
+            ("a obsidian://open?vault=v&file=Gone%20Leaf, b", "a  b"),
+            ("a <OBSIDIAN://vault/v/Ns/Gone%20Leaf> b", "a  b"),
+            ("a ![plot](img/Gone%20Leaf.png) b", "a  b"),
+            ("a <span data-path=\"Gone Leaf.md\">b", "a b"),
+            // No end.
+            ("a [shown](Gone%20Leaf.md", "a "),
+            ("a [shown](<Gone Leaf.md and\nmore", "a \nmore"),
+            ("a [shown](Gone Leaf.md and more", "a "),
+            ("a <a href=\"Gone Leaf.md", "a "),
+            ("a <a href=\"Gone Leaf.md\">shown", "a "),
+            // Into the vault by another way.
+            ("[a](obsidian://open?vault=v&file=Ns%2FGone%20Leaf) b", " b"),
+            ("[a](file:///vault/Ns/Gone%20Leaf.md) b", " b"),
+        ] {
+            assert_eq!(scrubbed(text, &[]), left, "{text}");
+        }
+    }
+
+    #[test]
+    fn composed_and_decomposed_letters_are_the_same() {
+        let mut g = (*graph(true)).clone();
+        g.nodes[1].metadata_id = "Cafe\u{301} Zu\u{308}rich".into();
+        g.nodes[1].label = "Caf\u{e9} Z\u{fc}rich".into();
+        g.nodes[0].metadata.insert(
+            "definition".into(),
+            "[[caf\u{e9} z\u{fc}rich]][a](Cafe%CC%81%20Zu%CC%88rich.md)[a](CAF%C3%89_Z%C3%9CRICH)[[Caf]]"
+                .into(),
+        );
+        let out = visible_subgraph(&Arc::new(g), None, true);
+        assert_eq!(out.nodes[0].metadata["definition"], "[[Caf]]");
+    }
+
+    #[test]
+    fn other_links_stay_as_they_are_written() {
+        for text in [
+            "[[Stays]], [[ns/stays|it]], [it](Stays.md), [it](../Ns/Stays.md), ![[Stays#A|b]]",
+            "[[Nobody]], [[Leaf]], [[Gone]], [[#Gone Leaf]], [n](Nobody%20(2).md \"Gone\")",
+            "[web](https://example.org/Gone%20Leaf), <https://example.org/a?b=c>, [m](mailto:a@b)",
+            "gone leaf, 100% [x] (y), a < b && c > d, [^1], [^1]: note, [sic], \\[ \\] \\",
+            "<a href=\"Stays.md\">it</a> <b class=\"gone-leaf\">x</b> <!-- c --> <br/>",
+            "[it][s], [s][], [s], [S]: Stays.md \"Title\" and [[it]](Stays.md), ]( [ ]] [[",
+            "m[i][j] = 0, see [the paper][12] and [1][2], [it][elsewhere], [it][^1], w[gone-leaf]",
+            "m[gone-leaf][gone-leaf] = m[0][gone-leaf], Vec<Gone> and Vec<gone-leaf>, <p data-kind=\"gone-leaf\" title='Gone Leaf'>t</p>",
+            "[x](www.example.com/gone-leaf) [x](//example.com/gone-leaf) [x](doi:10.1/gone-leaf)",
+            "[x](ftp://example.com/gone-leaf/a.txt) [x](zotero://select/gone-leaf) files/gone-leaf",
+            "obsidian://open?vault=v&file=Stays, [x](files/gone-leaf.pdf) file:///etc/hosts",
+            "![](data:image/png;base64,AAAA) caf\u{e9} \u{1f600} [\u{1f600}](Nobody)",
+        ] {
+            assert_eq!(scrubbed(text, &[]), text);
+        }
+    }
+
+    /// A reader waits for this, so the time must grow with the text and not with its square.
+    #[test]
+    fn hostile_text_takes_time_in_proportion_to_its_length() {
+        for part in [
+            "[",
+            "]",
+            "[[",
+            "]]",
+            "](",
+            "[](",
+            "[a](",
+            "[[a",
+            "![[",
+            "<a ",
+            "<a href=\"",
+            "<",
+            "\\",
+            "]:",
+            "[a]:",
+            "[a]:<",
+            "](<",
+            "[a]:a%20b",
+            "][",
+            "[a][",
+            "[a](b",
+            "]( \"",
+            "[[]]",
+            "[]",
+            "%25",
+            "a/",
+            "&amp;",
+            "<b \"",
+            "obsidian://",
+            "file:",
+            "a://",
+            "[a][b]",
+        ] {
+            for shape in 0..3 {
+                let size = 100_000;
+                let run = part.repeat(size / part.len());
+                let text = match shape {
+                    0 => run,
+                    1 => format!("[a]({run})"),
+                    _ => format!("{}{}", run, ")]]>".repeat(size / 4)),
+                };
+                let start = std::time::Instant::now();
+                scrubbed(&text, &[]);
+                let took = start.elapsed();
+                println!("{:>8} us  {part} {shape}", took.as_micros());
+                assert!(took.as_secs() < 5, "{part} {shape}: {took:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_shared_with_a_visible_page_stays() {
+        // The visible page has the same file name in another folder.
+        let twin = [("Other/Gone Leaf", "Twin")];
+        assert_eq!(scrubbed("[[Gone Leaf]]", &twin), "[[Gone Leaf]]");
+        assert_eq!(
+            scrubbed("[[Other/Gone Leaf]]", &twin),
+            "[[Other/Gone Leaf]]"
+        );
+        assert_eq!(scrubbed("[[Ns/Gone Leaf]]", &twin), "");
+        // A file name does not cover a removed page's title.
+        let leaf = [("Other/The Lost Title", "Twin")];
+        assert_eq!(scrubbed("[[The Lost Title]]", &leaf), "");
     }
 
     #[test]
