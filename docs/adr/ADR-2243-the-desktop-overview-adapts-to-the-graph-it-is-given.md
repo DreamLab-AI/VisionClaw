@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b00727da44fd1ba40e8b44f09258508a0b0b1f7d
+verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -63,5 +63,11 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 ## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
 
 `useGraphSelection.ts`: the selection follows its page when a new graph numbers it differently, without moving the camera; if the page has gone and another has its number, nothing is selected. What a selection looks like and how it is framed are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
+
+`useGraphSelection.ts`: a page that the server no longer gives is deselected, one that a filter may hide stays chosen without its name, and search hits are found again in a new graph. What the overview draws and how it fits is the same.
 
 **The decision holds.** Checked by reading the diff; the client suite passed.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b00727da44fd1ba40e8b44f09258508a0b0b1f7d
+verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -54,5 +54,11 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 ## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
 
 `graphDataManager.ts`: a successful REST load also settles the doubt that a reconnect or `graphUpdated` raises. A later drop of the stream still starts no follow; after the reconnect the desktop loads the graph once if it does not hold the server's, spread over 0.5 to 3 s.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
+
+`graphDataManager.ts`, `restClient.ts`: loads are numbered and an older answer is left out; a 401 or 403 ends the stay and every follow with it; polls and retries ask first whether the signer would open its window, as the follow already did.
 
 **The decision holds.** Checked by reading the diff; the client suite passed.

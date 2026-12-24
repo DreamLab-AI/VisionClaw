@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
+verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -617,3 +617,9 @@ Text only.
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
+
+`docs/PROTOCOL-registry.md`: the sentence on what the desktop does after a reconnect and the entries on messages that name the page now stand together. No tag, field or Codescape section is touched.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
