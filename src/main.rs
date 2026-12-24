@@ -379,6 +379,7 @@ async fn main() -> std::io::Result<()> {
     debug!("Successfully loaded AppFullSettings");
 
     info!("Starting WebXR application...");
+    visionclaw_server::services::proposal_spine::log_signature_setting();
     debug!("main: Beginning application startup sequence.");
 
     // SQLite settings repository for routes (ADR-11 §D5).
