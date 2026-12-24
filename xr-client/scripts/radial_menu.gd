@@ -48,8 +48,9 @@ func set_debug(on: bool) -> void:
 	_debug = on
 
 
-## Same layer as the HUD panel: above the depth-ignoring memory route (10) and
-## the held aim rays (15). Mirrors memory_route.rs OVERLAY_RENDER_PRIORITY.
+## Same layer as the HUD panel: above the node halos (1), the depth-ignoring memory
+## route (10) and the held aim rays (15). Both skip the depth test, so a node nearer
+## than an open menu cannot cover what the wearer is about to press. Mirrors memory_route.rs OVERLAY_RENDER_PRIORITY.
 const OVERLAY_RENDER_PRIORITY := 20
 
 

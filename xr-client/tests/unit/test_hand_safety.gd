@@ -435,3 +435,16 @@ func test_a_press_on_a_panel_being_carried_does_not_grab_the_node_behind_it() ->
 	assert_eq(scene._grab_id[RIGHT], -1)
 	scene._hud_grab_controller = null
 	await _free(scene)
+
+
+func test_the_panel_and_the_node_menu_are_drawn_over_every_node() -> void:
+	# A node nearer than an approval card must not hide what is being approved, and a halo
+	# behind it (priority 1) must not shine through it.
+	var halo: int = (load("res://materials/node_halo.tres") as Material).render_priority
+	for path: Array in [["res://scenes/HUD.tscn", "HudPanel"], ["res://scenes/RadialMenu.tscn", "MenuPanel"]]:
+		var surface: Node3D = (load(path[0]) as PackedScene).instantiate()
+		add_child_autofree(surface)
+		var mat := (surface.get_node(path[1]) as MeshInstance3D).material_override as StandardMaterial3D
+		assert_true(mat.no_depth_test, "%s can be covered by a nearer node" % path[1])
+		assert_gt(mat.render_priority, maxi(halo, GraphScene.HELD_RENDER_PRIORITY), path[1])
+		assert_lt(mat.render_priority, 127, "the comfort dim still covers it")

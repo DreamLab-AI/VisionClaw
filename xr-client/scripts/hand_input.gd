@@ -236,6 +236,8 @@ func _update_palm_hint() -> void:
 		_palm_hint.name = "PalmHint"
 		_palm_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_palm_hint.no_depth_test = true
+		_palm_hint.render_priority = 21  # over the panel, which skips the depth test too
+		_palm_hint.outline_render_priority = 20
 		_palm_hint.pixel_size = 0.0004
 		_palm_hint.font_size = 48
 		_palm_hint.outline_size = 12
