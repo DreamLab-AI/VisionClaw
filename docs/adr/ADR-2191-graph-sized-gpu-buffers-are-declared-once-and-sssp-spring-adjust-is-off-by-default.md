@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 3c3bc5eb7713c41467a02bba120b5c41453ae63c
+verified_commit: cd1759d41311e7a57f44c14931a14e06fc5374a5
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -195,3 +195,9 @@ Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused sc
 ## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
 
 Since the last stamp, `execution.rs` changed in one test comment only. The buffer table and SSSP handling are unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`cd1759d41`, CUDA start-up, on main)
+
+Main's GPU clean-up (#106) and saved layout (#104) are merged in. The constructor still only starts CUDA before it opens the device; no buffer is declared, sized or resized differently.
+
+**The decision holds.**
