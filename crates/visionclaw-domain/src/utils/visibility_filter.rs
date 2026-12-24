@@ -1179,6 +1179,8 @@ mod definition_scrub_tests {
             ("[Gone Leaf][], [Gone Leaf], [ ] [x]", ", , [ ] [x]"),
             ("[[ [[Gone Leaf]].", "[[ ."),
             ("\\[shown](Gone%20Leaf.md).", "\\[shown."),
+            // The definition is in another part of the page.
+            ("a [it][elsewhere] b [it][^1]", "a  b [it][^1]"),
             // No end.
             ("a [shown](Gone%20Leaf.md", "a "),
             ("a [shown](<Gone Leaf.md and\nmore", "a \nmore"),
