@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
+verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -214,3 +214,9 @@ Main and the fixes from the review of pins that follow their page are in: a pin 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
+
+**The decision holds.** Checked by reading the diff.
