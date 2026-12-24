@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d349432f348571a011c2a4b3b99167affc1d059a
+verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -250,5 +250,11 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
 
 `docs/DATA-authority-erasure.md` says that ADR-2269 is accepted and reverses the frozen view of a share. Who may see a node has not changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+
+`crates/visionclaw-domain/src/utils/visibility_filter.rs` recognises a hidden page in every form of link and name; who sees which node is as before. `docs/DATA-authority-erasure.md` mentions the record beside a share.
 
 **The decision holds.** Checked by reading the diff.

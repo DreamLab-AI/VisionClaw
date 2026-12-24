@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
+verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -651,3 +651,9 @@ Main merged; GPU tests ask for their device through test_device.
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+
+`src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
+
+**The decision holds.** Checked by reading the diff.

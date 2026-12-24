@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a02510a2ae7d545d0114a5e83f534175fb7c0a96
+verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -630,5 +630,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
 
 The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+
+`src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
 **The decision holds.** Checked by reading the diff.

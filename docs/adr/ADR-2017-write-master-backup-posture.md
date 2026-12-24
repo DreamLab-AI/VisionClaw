@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
+verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -432,3 +432,9 @@ Analytics are kept with the numbering they belong to and move with their pages.
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+
+`src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
+
+**The decision holds.** Checked by reading the diff.
