@@ -4,7 +4,7 @@ extends "res://addons/gut/test.gd"
 
 const BadgeRoom := preload("res://scripts/badge_room.gd")
 const EYE := Vector3(0.0, 1.6, 0.0)
-const STEP := 1.0 / 15.0
+const STEP := 1.0 / 8.0
 
 var room: BadgeRoom
 

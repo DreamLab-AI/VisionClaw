@@ -72,7 +72,15 @@ const STRIDE := 20
 
 ## One label's text as laid out.
 class Laid:
-	var key: Array = []                 # what it was laid out from
+	# What it was laid out from.
+	var text: String = ""
+	var font_size: int = 0
+	var outline_size: int = 0
+	var pixel_size: float = 0.0
+	var line_spacing: float = 0.0
+	var offset := Vector2.ZERO
+	var across: int = 0
+	var down: int = 0
 	var own: bool = false               # the label draws itself
 	var no_room: bool = false           # there is none for its letters
 	var alone: bool = false             # so the label draws itself, until they are all there
@@ -85,6 +93,23 @@ class Laid:
 	var letters := PackedFloat32Array()
 	var slot: int = -1                  # the label number written in `letters`
 	var seen: int = 0                   # the last frame it was on show
+	var tall: float = 0.0               # the height of its letters, in metres
+
+	func keep(label: Label3D) -> void:
+		text = label.text
+		font_size = label.font_size
+		outline_size = label.outline_size
+		pixel_size = label.pixel_size
+		line_spacing = label.line_spacing
+		offset = label.offset
+		across = label.horizontal_alignment
+		down = label.vertical_alignment
+		tall = font_size * pixel_size
+
+	func is_of(label: Label3D) -> bool:
+		return text == label.text and font_size == label.font_size and outline_size == label.outline_size \
+			and pixel_size == label.pixel_size and line_spacing == label.line_spacing and offset == label.offset \
+			and across == label.horizontal_alignment and down == label.vertical_alignment
 
 
 var _mat: ShaderMaterial = null
@@ -106,6 +131,7 @@ var _drawing: Array[Dictionary] = []    # what the worker makes
 var _own_calls: int = 0
 var _laid := {}                         # label -> Laid
 var _drawn: Array[Label3D] = []
+var _spare: Array[Label3D] = []         # the other of two lists that take turns
 var _order := PackedInt32Array()        # slots, the farthest first
 var _far := PackedFloat32Array()
 var _places := PackedVector4Array()     # w is 1 for a label over everything
@@ -210,18 +236,17 @@ func _process(_delta: float) -> void:
 	_may_clear = _may_clear or _frame % TRY_AGAIN == 0
 	_wanted.clear()
 	_own_calls = 0
-	var shown: Array[Label3D] = []
+	var shown: Array[Label3D] = _spare
+	shown.clear()
 	var stale: bool = false
 	for label: Label3D in get_tree().get_nodes_in_group(GROUP):
 		if not label.is_visible_in_tree() or label.text == "":
 			continue
-		var key: Array = [label.text, label.font_size, label.outline_size, label.pixel_size, label.line_spacing,
-			label.offset, label.horizontal_alignment, label.vertical_alignment]
 		var laid: Laid = _laid.get(label)
-		if laid == null or laid.key != key:
+		if laid == null or not laid.is_of(label):
 			var had: Laid = laid
 			laid = _shape(label)
-			laid.key = key
+			laid.keep(label)
 			# A label that was hidden or has jumped now names something else.
 			if had != null and not laid.own and had.seen == _frame - 1 \
 					and had.at.distance_to(label.global_position) < SAME_PLACE_M:
@@ -236,40 +261,47 @@ func _process(_delta: float) -> void:
 			laid.before = null
 			stale = true
 		var mine: bool = not laid.own and not laid.alone and shown.size() < MAX_LABELS
-		label.layers = 0 if mine else LAYERS_OWN
+		var layers: int = 0 if mine else LAYERS_OWN
+		if label.layers != layers:
+			label.layers = layers
 		if not mine:
-			label.scale = Vector3.ONE * _near_scale_of(label, laid, from.distance_to(label.global_position))
+			label.scale = Vector3.ONE * near_scale(laid.tall, laid.wide, from.distance_to(label.global_position))
 			_own_calls += 2 if label.outline_size > 0 and label.outline_modulate.a > 0.0 else 1
 		elif laid.ready or laid.before != null:
 			shown.append(label)
 	_send_for_letters()
+	var moved: bool = false
 	for i: int in shown.size():
 		var label: Label3D = shown[i]
 		var at: Vector3 = label.global_position
 		var dist: float = from.distance_to(at)
 		var over: bool = label.no_depth_test
 		_far[i] = dist - (OVER_ALL_M if over else 0.0)
-		_places[i] = Vector4(at.x, at.y, at.z, 1.0 if over else 0.0)
-		_tints[i] = label.modulate
-		_edges[i] = label.outline_modulate
+		var place := Vector4(at.x, at.y, at.z, 1.0 if over else 0.0)
+		var tint: Color = label.modulate
+		var edge: Color = label.outline_modulate
 		var second: float = 1.0
 		if label.get_meta(SECOND_FADES, false):
 			second = smoothstep(SECOND_GONE_M, SECOND_FULL_M, dist)
-		_sizes[i] = Vector2(_near_scale_of(label, _on_show(label), dist), second)
+		var laid: Laid = _on_show(label)
+		var size := Vector2(near_scale(laid.tall, laid.wide, dist), second)
+		if _places[i] != place or _tints[i] != tint or _edges[i] != edge or _sizes[i] != size:
+			_places[i] = place
+			_tints[i] = tint
+			_edges[i] = edge
+			_sizes[i] = size
+			moved = true
 	if stale or shown != _drawn:
+		_spare = _drawn
 		_drawn = shown
 		_rebuild()
 	elif not _in_order():
 		_rebuild()
-	if not _drawn.is_empty():
+	if moved:
 		_mat.set_shader_parameter("places", _places)
 		_mat.set_shader_parameter("tints", _tints)
 		_mat.set_shader_parameter("edges", _edges)
 		_mat.set_shader_parameter("sizes", _sizes)
-
-
-func _near_scale_of(label: Label3D, laid: Laid, dist: float) -> float:
-	return near_scale(label.font_size * label.pixel_size, laid.wide, dist)
 
 
 # The letters `label` shows now: its text's, or those of the text it had.

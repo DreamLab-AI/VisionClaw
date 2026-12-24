@@ -16,16 +16,18 @@ extends Node3D
 
 const AgentRole := preload("res://scripts/agent_role.gd")
 const PersonLook := preload("res://scripts/person_look.gd")
+const Avatar := preload("res://scripts/avatar.gd")
+const AgentAvatar := preload("res://scripts/agent_avatar.gd")
 const PEOPLE := &"people_bodies"
 const AGENTS := &"agent_bodies"
 ## Agents whose frames one call can draw (AGENTS in agent_frame_common.gdshaderinc). The farthest beyond
 ## that keep the core and lose the frame.
 const MAX_FRAMES := 128
-const FRAME_PARTS: Array[String] = ["Frames", "FramesFaded", "Hoops", "HoopsFaded"]
 ## Above this a part is solid.
 const SOLID := 0.99
 ## The widest a headset sees from straight ahead, to the corner of the view: 65 degrees.
-const SIGHT_RAD := 1.134
+const SIGHT_COS := 0.4226
+const SIGHT_SIN := 0.9063
 ## How far a person reaches from their head, hands too, an agent from its
 ## middle, and one with a gaze cone.
 const PERSON_M := 0.9
@@ -33,18 +35,47 @@ const AGENT_M := 0.25
 const CONE_M := 0.65
 
 var _parts := {}                        # part -> Part
-var _eye: Camera3D = null
-var _framed: Array = []                 # what the struts were last laid out for
+# The same by what they are, the solid and then the faded, for the work of every frame.
+var _heads: Array[Part] = []
+var _bodies: Array[Part] = []
+var _left_hands: Array[Part] = []
+var _right_hands: Array[Part] = []
+var _cores: Array[Part] = []
+var _pointers: Array[Part] = []
+var _struts: Array[Part] = []
+var _hoops: Array[Part] = []
+var _floor_rings: Part = null
+var _voice_dots: Part = null
+var _glows: Part = null
+var _gaze_cones: Part = null
+var _each_frame: Array[Part] = []       # all but the struts and hoops
+var _from := Vector3.ZERO               # the wearer's eye
+var _ahead := Vector3.ZERO              # and where it looks; zero with no camera
+var _seen: Array[AgentAvatar] = []      # agents to draw this frame
+var _faint: Array[AgentAvatar] = []     # those of them that are faded
+var _roles := PackedStringArray()       # what the struts were last laid out for, an entry a frame
+var _faded := PackedByteArray()
 var _places := PackedVector4Array()
 var _tints := PackedColorArray()
+var _frames: Array[ShaderMaterial] = [] # of the solid frames and hoops, and of the faded
 
 
-## One MultiMesh and what goes into it this frame.
+## One MultiMesh, with what each of its instances was last set to. Only those that changed are set
+## again: that is most of the time this takes, and a MultiMesh nobody touched is not sent.
 class Part:
+	const STEP := 8                     # room is made for this many more at a time
+
 	var view: MultiMeshInstance3D = null
-	var floats := PackedFloat32Array()
+	var ats: Array[Transform3D] = []
+	var inks := PackedColorArray()
+	var marks := PackedColorArray()     # custom data, where the part has any
+	var count: int = 0                  # how many are drawn
+	var _next: int = 0
+	var _set: int = 0                   # the first so many have been set since room was made
+	var _marked: bool = false
 
 	func _init(parent: Node3D, part: String, mesh: Mesh, material: Material, custom: bool) -> void:
+		_marked = custom
 		view = MultiMeshInstance3D.new()
 		view.name = part
 		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -57,23 +88,46 @@ class Part:
 		view.visible = false
 		parent.add_child(view)
 
-	func add(at: Transform3D, colour: Color, custom: Variant = null) -> void:
-		var b: Basis = at.basis
-		var o: Vector3 = at.origin
-		floats.append_array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z,
-			colour.r, colour.g, colour.b, colour.a])
-		if custom != null:
-			var c: Color = custom
-			floats.append_array([c.r, c.g, c.b, c.a])
+	func add(at: Transform3D, ink: Color, mark := Color(0.0, 0.0, 0.0, 0.0)) -> void:
+		var i: int = _next
+		_next += 1
+		if i >= _set:
+			if i >= ats.size():
+				_make_room()
+			_set = _next
+		elif ats[i] == at:
+			if inks[i] != ink or marks[i] != mark:
+				_dye(i, ink, mark)
+			return
+		ats[i] = at
+		view.multimesh.set_instance_transform(i, at)
+		if inks[i] != ink or marks[i] != mark or _set == _next:
+			_dye(i, ink, mark)
+
+	func _dye(i: int, ink: Color, mark: Color) -> void:
+		inks[i] = ink
+		marks[i] = mark
+		view.multimesh.set_instance_color(i, ink)
+		if _marked:
+			view.multimesh.set_instance_custom_data(i, mark)
+
+	# More room empties the MultiMesh, so what it held is set again.
+	func _make_room() -> void:
+		var had: int = ats.size()
+		ats.resize(had + STEP)
+		inks.resize(had + STEP)
+		marks.resize(had + STEP)
+		view.multimesh.instance_count = had + STEP
+		for i: int in had:
+			view.multimesh.set_instance_transform(i, ats[i])
+			_dye(i, inks[i], marks[i])
 
 	func send() -> void:
-		var count: int = floats.size() / (20 if view.multimesh.use_custom_data else 16)
-		if view.multimesh.instance_count != count:
-			view.multimesh.instance_count = count
-		if count > 0:
-			view.multimesh.buffer = floats
-		view.visible = count > 0
-		floats.clear()
+		if _next != count:
+			count = _next
+			view.multimesh.visible_instance_count = count
+			view.visible = count > 0
+		_next = 0
 
 
 func _init() -> void:
@@ -89,22 +143,22 @@ func _ready() -> void:
 	var person: Array[Material] = [_shaded("person"), _shaded("person_faded")]
 	for faded: int in 2:
 		var suffix: String = "Faded" if faded == 1 else ""
-		_add("Heads" + suffix, PersonLook.head_mesh(), person[faded], true)
-		_add("Bodies" + suffix, PersonLook.body_mesh(), person[faded], true)
-		_add("LeftHands" + suffix, PersonLook.hand_mesh(true), person[faded], true)
-		_add("RightHands" + suffix, PersonLook.hand_mesh(false), person[faded], true)
+		_heads.append(_add("Heads" + suffix, PersonLook.head_mesh(), person[faded], true))
+		_bodies.append(_add("Bodies" + suffix, PersonLook.body_mesh(), person[faded], true))
+		_left_hands.append(_add("LeftHands" + suffix, PersonLook.hand_mesh(true), person[faded], true))
+		_right_hands.append(_add("RightHands" + suffix, PersonLook.hand_mesh(false), person[faded], true))
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.24
 	ring.outer_radius = 0.27
 	ring.rings = 32
 	ring.ring_segments = 6
-	_add("FloorRings", ring, _flat(false), false)
+	_floor_rings = _add("FloorRings", ring, _flat(false), false)
 	var dot := SphereMesh.new()
 	dot.radius = 0.03
 	dot.height = 0.06
 	dot.radial_segments = 8
 	dot.rings = 4
-	_add("VoiceDots", _without_slivers(dot), _flat(false), false)
+	_voice_dots = _add("VoiceDots", _without_slivers(dot), _flat(false), false)
 
 	var core := SphereMesh.new()
 	core.radius = 0.14
@@ -121,12 +175,13 @@ func _ready() -> void:
 	var ball: ArrayMesh = _without_slivers(core)
 	for faded: int in 2:
 		var suffix: String = "Faded" if faded == 1 else ""
-		_add("Cores" + suffix, ball, _shaded("agent_core_faded" if faded == 1 else "agent_core"), true)
+		_cores.append(_add("Cores" + suffix, ball, _shaded("agent_core_faded" if faded == 1 else "agent_core"), true))
 		var frame: ShaderMaterial = _shaded("agent_frame_faded" if faded == 1 else "agent_frame")
-		_add("Frames" + suffix, BoxMesh.new(), frame, true)
-		_add("Hoops" + suffix, hoop, frame, true)
-		_add("Pointers" + suffix, _without_slivers(pointer), _flat(faded == 1), false)
-	_add("Glows", ball, preload("res://materials/node_halo.tres"), true)
+		_frames.append(frame)
+		_struts.append(_add("Frames" + suffix, BoxMesh.new(), frame, true))
+		_hoops.append(_add("Hoops" + suffix, hoop, frame, true))
+		_pointers.append(_add("Pointers" + suffix, _without_slivers(pointer), _flat(faded == 1), false))
+	_glows = _add("Glows", ball, preload("res://materials/node_halo.tres"), true)
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.28
 	cone.bottom_radius = 0.04
@@ -135,11 +190,15 @@ func _ready() -> void:
 	cone.rings = 0
 	cone.cap_top = false
 	cone.cap_bottom = false
-	_add("GazeCones", cone, preload("res://materials/gaze_cone.tres"), false)
+	_gaze_cones = _add("GazeCones", cone, preload("res://materials/gaze_cone.tres"), false)
+	_each_frame = [_floor_rings, _voice_dots, _glows, _gaze_cones]
+	for pair: Array[Part] in [_heads, _bodies, _left_hands, _right_hands, _cores, _pointers]:
+		_each_frame.append_array(pair)
 
 
-func _add(part: String, mesh: Mesh, material: Material, custom: bool) -> void:
+func _add(part: String, mesh: Mesh, material: Material, custom: bool) -> Part:
 	_parts[part] = Part.new(self, part, mesh, material, custom)
+	return _parts[part]
 
 
 # `mesh` less its triangles without area, which a sphere has at its poles and a cone at its tip.
@@ -179,7 +238,7 @@ static func _flat(faded: bool) -> StandardMaterial3D:
 func draw_calls() -> int:
 	var n: int = 0
 	for part: Part in _parts.values():
-		n += int(part.view.visible)
+		n += int(part.count > 0)
 	return n
 
 
@@ -188,123 +247,156 @@ func count(part: String) -> int:
 	var n: int = 0
 	for name: String in [part, part + "Faded"]:
 		if _parts.has(name):
-			n += (_parts[name] as Part).view.multimesh.instance_count
+			n += (_parts[name] as Part).count
 	return n
 
 
 func _process(_delta: float) -> void:
-	_eye = get_viewport().get_camera_3d()
-	for av: Node3D in get_tree().get_nodes_in_group(PEOPLE):
+	var eye: Camera3D = get_viewport().get_camera_3d()
+	_from = eye.global_position if eye != null else Vector3.ZERO
+	_ahead = -eye.global_basis.z.normalized() if eye != null else Vector3.ZERO
+	for av: Avatar in get_tree().get_nodes_in_group(PEOPLE):
 		if av.is_visible_in_tree() and _in_sight(av.head_position(), PERSON_M):
 			_add_person(av)
 	_add_agents()
-	for part: Part in _parts.values():
-		if not String(part.view.name) in FRAME_PARTS:
-			part.send()
+	for part: Part in _each_frame:
+		part.send()
 
 
 # Whether a body of `radius` about `at` may be in view. A MultiMesh is drawn whole or not at
 # all, so those beside and behind the wearer would cost their triangles.
 func _in_sight(at: Vector3, radius: float) -> bool:
-	if _eye == null:
-		return true
-	var to: Vector3 = at - _eye.global_position
-	var far: float = to.length()
-	return far <= radius or (-_eye.global_basis.z).angle_to(to) - asin(radius / far) < SIGHT_RAD
+	var to: Vector3 = at - _from
+	var along: float = to.dot(_ahead)
+	var across: float = sqrt(maxf(to.length_squared() - along * along, 0.0))
+	# How far it is outside the cone that the view fits in.
+	return across * SIGHT_COS - along * SIGHT_SIN < radius or _ahead == Vector3.ZERO
 
 
-func _add_person(av: Node3D) -> void:
+func _add_person(av: Avatar) -> void:
 	var solidity: float = av.solidity()
 	var look: Vector2i = av.look()
 	var ink: Color = PersonLook.COLOURS[look.x]
 	if av.near_ring.visible:
-		_parts["FloorRings"].add(av.near_ring.global_transform, ink)
+		_floor_rings.add(av.near_ring.global_transform, ink)
 	if av.voice_indicator.visible:
-		_parts["VoiceDots"].add(av.voice_indicator.global_transform, Color.WHITE)
+		_voice_dots.add(av.voice_indicator.global_transform, Color.WHITE)
 	if solidity <= 0.0:
 		return
-	var suffix: String = "" if solidity >= 1.0 else "Faded"
+	var faded: int = int(solidity < 1.0)
+	var mark := Color(look.y, 0.0, 0.0)
 	ink.a = solidity
-	_parts["Heads" + suffix].add(av.head.global_transform, ink, Color(look.y, 0.0, 0.0))
-	_parts["Bodies" + suffix].add(av.body.global_transform, ink, Color(look.y, 0.0, 0.0))
+	_heads[faded].add(av.head.global_transform, ink, mark)
+	_bodies[faded].add(av.body.global_transform, ink, mark)
 	if av.left_hand.visible:
-		_parts["LeftHands" + suffix].add(av.left_hand.global_transform, ink, Color(look.y, 0.0, 0.0))
+		_left_hands[faded].add(av.left_hand.global_transform, ink, mark)
 	if av.right_hand.visible:
-		_parts["RightHands" + suffix].add(av.right_hand.global_transform, ink, Color(look.y, 0.0, 0.0))
+		_right_hands[faded].add(av.right_hand.global_transform, ink, mark)
 
 
 func _add_agents() -> void:
-	var agents: Array[Node3D] = []
-	for agent: Node3D in get_tree().get_nodes_in_group(AGENTS):
-		if agent.is_visible_in_tree() and agent.alpha() > 0.0 and _in_sight(agent.global_position, CONE_M if agent.gaze_cone.visible else AGENT_M):
-			agents.append(agent)
-	var from: Vector3 = _eye.global_position if _eye != null else Vector3.ZERO
-	var farther := func(a: Node3D, b: Node3D) -> bool:
-		return from.distance_squared_to(a.global_position) > from.distance_squared_to(b.global_position)
-	if agents.size() > MAX_FRAMES:
-		agents.sort_custom(farther)
-	_add_frames(agents.slice(-MAX_FRAMES))
+	_seen.clear()
+	_faint.clear()
+	for agent: AgentAvatar in get_tree().get_nodes_in_group(AGENTS):
+		if agent.is_visible_in_tree() and agent.alpha() > 0.0 \
+				and _in_sight(agent.global_position, CONE_M if agent.gaze_cone.visible else AGENT_M):
+			_seen.append(agent)
+	# Both keep the order of the tree, in which everybody keeps their instance.
+	_add_frames(_seen if _seen.size() <= MAX_FRAMES else _nearest())
+	for agent: AgentAvatar in _seen:
+		if agent.alpha() < SOLID:
+			_faint.append(agent)
+		else:
+			_add_agent(agent, 0)
 	# Faded bodies are drawn in the order they come, so the farthest comes first.
-	agents.sort_custom(farther)
-	for agent: Node3D in agents:
-		var alpha: float = agent.alpha()
-		var suffix: String = "Faded" if alpha < SOLID else ""
-		var at := _place_of(agent)
-		if agent.core.visible:
-			var core: Transform3D = at * agent.core.transform
-			var ink: Color = agent.core_colour()
-			ink.a = alpha
-			_parts["Cores" + suffix].add(core, ink, Color(agent.core_glow(), 0.0, 0.0))
-			# The glow of its rim is white, and all of it is there however faded the core.
-			_parts["Glows"].add(core, Color.WHITE, Color(0.0, 0.0, 0.0, 0.0))
-		if agent.pointer.visible:
-			var accent: Color = AgentRole.color_of(agent.role())
-			accent.a = alpha
-			_parts["Pointers" + suffix].add(at * agent.pointer.transform, accent)
-		if agent.gaze_cone.visible:
-			_parts["GazeCones"].add(at * agent.gaze_cone.transform, Color(1.0, 1.0, 1.0, alpha))
+	if _faint.size() > 1:
+		_faint.sort_custom(_farther)
+	for agent: AgentAvatar in _faint:
+		_add_agent(agent, 1)
 
 
-static func _place_of(agent: Node3D) -> Transform3D:
-	return Transform3D(Basis.from_scale(Vector3.ONE * agent.body_scale()), agent.global_position)
+func _nearest() -> Array[AgentAvatar]:
+	var agents: Array[AgentAvatar] = _seen.duplicate()
+	agents.sort_custom(_farther)
+	return agents.slice(-MAX_FRAMES)
 
 
-# In the order of the tree, which stays while they move about.
-func _add_frames(agents: Array[Node3D]) -> void:
-	var framed: Array = []
-	var box := AABB()
-	for agent: Node3D in agents:
-		if not agent.role_frame.visible:
-			continue
-		var slot: int = framed.size() / 2
-		var at: Vector3 = agent.global_position
-		_places[slot] = Vector4(at.x, at.y, at.z, agent.body_scale())
-		_tints[slot] = Color(AgentRole.color_of(agent.role()), agent.alpha())
-		framed.append(agent.role())
-		framed.append("Faded" if agent.alpha() < SOLID else "")
-		var one := AABB(at - Vector3.ONE * 0.25, Vector3.ONE * 0.5)
-		box = one if slot == 0 else box.merge(one)
-	_send_frames(framed, box)
+func _farther(a: AgentAvatar, b: AgentAvatar) -> bool:
+	return _from.distance_squared_to(a.global_position) > _from.distance_squared_to(b.global_position)
+
+
+func _add_agent(agent: AgentAvatar, faded: int) -> void:
+	var alpha: float = agent.alpha()
+	var at := Transform3D(Basis.from_scale(Vector3.ONE * agent.body_scale()), agent.global_position)
+	if agent.core.visible:
+		var core: Transform3D = at * agent.core.transform
+		var ink: Color = agent.core_colour()
+		ink.a = alpha
+		_cores[faded].add(core, ink, Color(agent.core_glow(), 0.0, 0.0))
+		# The glow of its rim is white, and all of it is there however faded the core.
+		_glows.add(core, Color.WHITE)
+	if agent.pointer.visible:
+		var accent: Color = agent.accent()
+		accent.a = alpha
+		_pointers[faded].add(at * agent.pointer.transform, accent)
+	if agent.gaze_cone.visible:
+		_gaze_cones.add(at * agent.gaze_cone.transform, Color(1.0, 1.0, 1.0, alpha))
 
 
 # The struts are laid out again only when somebody comes, goes, fades or takes another role. What
 # moves is one shader entry an agent.
-func _send_frames(framed: Array, box: AABB) -> void:
-	if framed != _framed:
-		_framed = framed
-		for slot: int in framed.size() / 2:
-			var suffix: String = framed[slot * 2 + 1]
-			var role: String = framed[slot * 2]
-			for strut: Transform3D in AgentRole.struts(role):
-				_parts["Frames" + suffix].add(strut, Color.WHITE, Color(slot, 0.0, 0.0))
-			for ring: Transform3D in AgentRole.hoops(role):
-				_parts["Hoops" + suffix].add(ring, Color.WHITE, Color(slot, 0.0, 0.0))
-		for part: String in FRAME_PARTS:
-			_parts[part].send()
-	for part: String in FRAME_PARTS:
-		var view: MultiMeshInstance3D = _parts[part].view
-		if view.visible:
+func _add_frames(agents: Array[AgentAvatar]) -> void:
+	var slot: int = 0
+	var laid: bool = true
+	var moved: bool = false
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for agent: AgentAvatar in agents:
+		if not agent.role_frame.visible:
+			continue
+		var at: Vector3 = agent.global_position
+		var alpha: float = agent.alpha()
+		var place := Vector4(at.x, at.y, at.z, agent.body_scale())
+		var tint := Color(agent.accent(), alpha)
+		if _places[slot] != place or _tints[slot] != tint:
+			_places[slot] = place
+			_tints[slot] = tint
+			moved = true
+		low = low.min(at)
+		high = high.max(at)
+		var faded: int = int(alpha < SOLID)
+		if slot >= _roles.size():
+			_roles.append(agent.role())
+			_faded.append(faded)
+			laid = false
+		elif _roles[slot] != agent.role() or _faded[slot] != faded:
+			_roles[slot] = agent.role()
+			_faded[slot] = faded
+			laid = false
+		slot += 1
+	if slot < _roles.size():
+		_roles.resize(slot)
+		_faded.resize(slot)
+		laid = false
+	if not laid:
+		_lay_struts()
+	if slot > 0 and (moved or not laid):
+		var box := AABB(low, high - low).grow(AGENT_M)
+		for part: Part in _struts + _hoops:
 			# The shader places the struts, so their own box says nothing.
-			view.custom_aabb = box
-			view.material_override.set_shader_parameter("places", _places)
-			view.material_override.set_shader_parameter("tints", _tints)
+			part.view.custom_aabb = box
+		for frame: ShaderMaterial in _frames:
+			frame.set_shader_parameter("places", _places)
+			frame.set_shader_parameter("tints", _tints)
+
+
+func _lay_struts() -> void:
+	for slot: int in _roles.size():
+		var faded: int = _faded[slot]
+		var whose := Color(slot, 0.0, 0.0)
+		for strut: Transform3D in AgentRole.struts(_roles[slot]):
+			_struts[faded].add(strut, Color.WHITE, whose)
+		for ring: Transform3D in AgentRole.hoops(_roles[slot]):
+			_hoops[faded].add(ring, Color.WHITE, whose)
+	for part: Part in _struts + _hoops:
+		part.send()

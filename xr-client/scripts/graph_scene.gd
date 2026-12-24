@@ -5355,7 +5355,7 @@ func _update_agents(delta: float) -> void:
 
 
 ## How often places are found for the badges; they move there every frame.
-const BADGE_ROOM_SEC := 1.0 / 15.0
+const BADGE_ROOM_SEC := 1.0 / 8.0
 ## An agent within the first angle of the line of sight for LOOK_SEC is the one looked at, until
 ## the line leaves it by the second.
 const LOOK_AT_RAD := 0.07

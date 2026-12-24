@@ -88,9 +88,11 @@ var _work_layer: bool = false
 var _caption: String = ""
 var _caption_visible: bool = true
 var _aim: Vector3 = Vector3.ZERO
+var _pointed: Vector3 = Vector3.ZERO    # the aim the pointer was last turned to
 # Role silhouette + accent (agent_role.gd). Conversation-layer avatars keep the
 # gaze cone as their attention cue; work-layer avatars use the pointer instead.
 var _role: String = "generic"
+var _accent: Color = AgentRole.color_of("generic")
 var _cone_enabled: bool = true
 var _flash_t: float = 0.0
 var _alpha: float = 1.0
@@ -103,6 +105,7 @@ var _full_wide: float = 0.0
 var _badge_mode: int = BadgeRoom.FULL
 var _badge_more: int = 0
 var _badge_lift: float = 0.0
+var _badge_foot: float = 0.31           # where it stands before it is lifted, as in the scene
 
 
 func _ready() -> void:
@@ -193,8 +196,8 @@ func badge_ask() -> BadgeRoom.Ask:
 ## `more` how many other badges had to be left out here. Nodes do not hide one in `front`.
 func place_badge(mode: int, lift: float, more: int, front: bool = false) -> void:
 	badge.no_depth_test = front
-	badge.position.y += lift - _badge_lift
 	_badge_lift = lift
+	_raise_badge()
 	if mode == _badge_mode and more == _badge_more:
 		return
 	_badge_mode = mode
@@ -205,7 +208,14 @@ func place_badge(mode: int, lift: float, more: int, front: bool = false) -> void
 func _stand_badge(metres: float) -> void:
 	if badge != null:
 		var small: float = TextBatch.near_scale(badge.font_size * badge.pixel_size, 0.0, metres)
-		badge.position.y = AgentRole.FRAME_HALF_WIDTH * _body_scale + BADGE_RISE * small + _badge_lift
+		_badge_foot = AgentRole.FRAME_HALF_WIDTH * _body_scale + BADGE_RISE * small
+		_raise_badge()
+
+
+func _raise_badge() -> void:
+	var up: float = _badge_foot + _badge_lift
+	if badge.position.y != up:
+		badge.position.y = up
 
 
 # The width of a line of the badge, with room for a count of the badges left out.
@@ -231,11 +241,17 @@ func set_role(key: String) -> void:
 	if k == _role:
 		return
 	_role = k
+	_accent = AgentRole.color_of(k)
 	_refresh_badge()
 
 
 func role() -> String:
 	return _role
+
+
+## The colour of its role.
+func accent() -> Color:
+	return _accent
 
 
 ## Brief emission swell on arrival ("intent flash", 600 ms). Skipped under
@@ -328,8 +344,9 @@ func _orient_pointer() -> void:
 		return
 	var show: bool = _work_layer and (_feature_mask & FEAT_CORE_MESH) != 0 and _aim.length_squared() > 0.000001
 	pointer.visible = show
-	if not show:
+	if not show or _aim == _pointed:
 		return
+	_pointed = _aim
 	var d: Vector3 = _aim.normalized()
 	var basis := _basis_from_y(d)
 	pointer.transform = Transform3D(basis, d * (CORE_RADIUS + POINTER_GAP + POINTER_LENGTH * 0.5))

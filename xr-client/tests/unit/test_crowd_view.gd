@@ -31,8 +31,10 @@ func _agent(i: int, at: Vector3) -> Node3D:
 	return agent
 
 
-func _floats(part: String) -> PackedFloat32Array:
-	return (view.get_node(part) as MultiMeshInstance3D).multimesh.buffer
+# What the engine was last told of `part`. Without a renderer it keeps none of it; that it does with
+# one is a check of perf/shipping_scene.gd.
+func _part(part: String) -> CrowdView.Part:
+	return view._parts[part]
 
 
 func test_an_empty_room_costs_nothing() -> void:
@@ -58,13 +60,12 @@ func test_a_crowd_costs_no_more_calls_than_a_few() -> void:
 func test_each_person_keeps_their_place_colour_and_mark() -> void:
 	var people: Array[Node3D] = [_person(3, Vector3(1, 1.6, -2)), _person(4, Vector3(-1, 1.7, -3))]
 	view._process(0.0)
-	var heads: PackedFloat32Array = _floats("Heads")
+	var heads: CrowdView.Part = _part("Heads")
 	for i: int in 2:
-		var at: int = i * 20
-		assert_almost_eq(Vector3(heads[at + 3], heads[at + 7], heads[at + 11]), people[i].head_position(), Vector3.ONE * 0.001)
+		assert_almost_eq(heads.ats[i].origin, people[i].head_position(), Vector3.ONE * 0.001)
 		var look: Vector2i = PersonLook.of_key("did:nostr:%064x" % (3 + i))
-		assert_almost_eq(heads[at + 12], PersonLook.COLOURS[look.x].r, 0.01)
-		assert_almost_eq(heads[at + 16], float(look.y), 0.01)
+		assert_eq(heads.inks[i], PersonLook.COLOURS[look.x])
+		assert_eq(heads.marks[i].r, float(look.y))
 
 
 func test_somebody_too_close_is_drawn_faded_and_then_not_at_all() -> void:
@@ -72,9 +73,9 @@ func test_somebody_too_close_is_drawn_faded_and_then_not_at_all() -> void:
 	_person(2, Vector3(0, 1.6, -3))
 	near.set_viewer_distance(0.7)
 	view._process(0.0)
-	assert_eq(view.get_node("Heads").multimesh.instance_count, 1)
-	assert_eq(view.get_node("HeadsFaded").multimesh.instance_count, 1)
-	assert_between(_floats("HeadsFaded")[15], 0.1, 0.9)
+	assert_eq(_part("Heads").count, 1)
+	assert_eq(_part("HeadsFaded").count, 1)
+	assert_between(_part("HeadsFaded").inks[0].a, 0.1, 0.9)
 	assert_eq(view.count("FloorRings"), 1)
 	near.set_viewer_distance(0.2)
 	view._process(0.0)
@@ -89,9 +90,9 @@ func test_each_agent_keeps_its_place_colour_frame_and_size() -> void:
 	b.set_viewer_distance(1.0)
 	view._process(0.0)
 	var struts: int = AgentRole.struts("architect").size()
-	var frames: PackedFloat32Array = _floats("Frames")
-	assert_eq(frames.size() / 20, struts + AgentRole.struts("coder").size())
-	assert_eq([frames[16], frames[struts * 20 + 16]], [0.0, 1.0], "whose strut it is")
+	var frames: CrowdView.Part = _part("Frames")
+	assert_eq(frames.count, struts + AgentRole.struts("coder").size())
+	assert_eq([frames.marks[0].r, frames.marks[struts].r], [0.0, 1.0], "whose strut it is")
 	var mat: ShaderMaterial = view.get_node("Frames").material_override
 	var place: Vector4 = mat.get_shader_parameter("places")[1]
 	assert_almost_eq(place, Vector4(-1, 1, -1, b.body_scale()), Vector4.ONE * 0.001)
@@ -106,8 +107,8 @@ func test_a_resting_agent_is_faded_whole_and_one_not_there_yet_is_not_drawn() ->
 	agent.set_alpha(0.3)
 	view._process(0.0)
 	for part: String in ["Cores", "Frames", "Pointers"]:
-		assert_eq(view.get_node(part).multimesh.instance_count, 0, part)
-		assert_gt(view.get_node(part + "Faded").multimesh.instance_count, 0, part)
+		assert_eq(_part(part).count, 0, part)
+		assert_gt(_part(part + "Faded").count, 0, part)
 	agent.set_alpha(0.0)
 	view._process(0.0)
 	assert_eq(view.draw_calls(), 0)
@@ -129,13 +130,13 @@ func test_frames_are_laid_out_only_when_the_agents_change() -> void:
 	var a: Node3D = _agent(0, Vector3.ZERO)
 	_agent(1, Vector3(1, 0, 0))
 	view._process(0.0)
-	var was: PackedFloat32Array = _floats("Frames")
+	var was: Array[Transform3D] = _part("Frames").ats.duplicate()
 	a.position = Vector3(5, 0, 5)
 	view._process(0.0)
-	assert_eq(_floats("Frames"), was)
+	assert_eq(_part("Frames").ats, was)
 	a.set_role("tester")
 	view._process(0.0)
-	assert_ne(_floats("Frames"), was)
+	assert_ne(_part("Frames").ats, was)
 
 
 func test_hidden_people_and_agents_are_not_drawn() -> void:
@@ -156,3 +157,35 @@ func test_a_figure_has_no_triangles_without_area() -> void:
 		assert_gt(f.size(), 0)
 		for i: int in range(0, f.size(), 3):
 			assert_gt((f[i + 1] - f[i]).cross(f[i + 2] - f[i]).length(), 0.0)
+
+
+func test_those_who_leave_and_come_back_are_where_they_are_now() -> void:
+	var people: Array[Node3D] = []
+	for i: int in 12:                    # more than room is first made for
+		people.append(_person(i, Vector3(i, 1.6, 0)))
+	view._process(0.0)
+	people[0].visible = false
+	people[11].position.x = 3.0
+	view._process(0.0)
+	assert_eq(_part("Heads").count, 11)
+	assert_almost_eq(_part("Heads").ats[0].origin, people[1].head_position(), Vector3.ONE * 0.001, "the rest move up")
+	people[0].visible = true
+	view._process(0.0)
+	assert_eq(_part("Heads").count, 12)
+	for i: int in 12:
+		assert_almost_eq(_part("Heads").ats[i].origin, people[i].head_position(), Vector3.ONE * 0.001)
+		assert_eq(_part("Heads").inks[i], PersonLook.COLOURS[people[i].look().x])
+
+
+func test_faded_agents_come_farthest_first_whoever_moves() -> void:
+	var cam: Camera3D = add_child_autofree(Camera3D.new())
+	cam.make_current()
+	var a: Node3D = _agent(0, Vector3(0, 0, -2))
+	var b: Node3D = _agent(1, Vector3(0, 0, -3))
+	for agent: Node3D in [a, b]:
+		agent.set_alpha(0.3)
+	view._process(0.0)
+	assert_eq(_part("CoresFaded").ats[0].origin.z, -3.0)
+	b.position.z = -1.0
+	view._process(0.0)
+	assert_eq(_part("CoresFaded").ats[0].origin.z, -2.0)

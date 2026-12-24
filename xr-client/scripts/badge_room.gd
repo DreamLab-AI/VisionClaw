@@ -52,6 +52,7 @@ class Ask:
 	var toward := Vector2.ZERO          # yaw and pitch
 	var full_size: float = 0.0          # height of a letter as drawn
 	var name_size: float = 0.0
+	var per_yaw: float = 1.0            # radians of yaw that a metre across takes, there
 
 
 ## Where a badge goes.
@@ -76,12 +77,12 @@ static func box_of(eye: Vector3, at: Vector3, wide: float, tall: float) -> Vecto
 	var to: Vector3 = at - eye
 	var near: float = maxf(to.length(), 0.05)
 	var pitch: float = asin(clampf(to.y / near, -1.0, 1.0))
-	return _box(Vector2(atan2(to.x, -to.z), pitch), near, wide, tall)
+	return Vector4(atan2(to.x, -to.z), pitch, wide * 0.5 * _per_yaw(pitch, near), tall * 0.5 / near)
 
 
-static func _box(toward: Vector2, near: float, wide: float, tall: float) -> Vector4:
-	# A degree of yaw is less of the view when looking up or down.
-	return Vector4(toward.x, toward.y, wide * 0.5 / (near * maxf(cos(toward.y), 0.2)), tall * 0.5 / near)
+# A degree of yaw is less of the view when looking up or down.
+static func _per_yaw(pitch: float, near: float) -> float:
+	return 1.0 / (near * maxf(cos(pitch), 0.2))
 
 
 ## How much of each other two boxes cover, 0 when they do not touch.
@@ -115,6 +116,7 @@ func settle(asks: Array[Ask], eye: Vector3, taken: Array[Vector4], delta: float)
 		var to: Vector3 = ask.at - eye
 		ask.near = maxf(to.length(), 0.05)
 		ask.toward = Vector2(atan2(to.x, -to.z), asin(clampf(to.y / ask.near, -1.0, 1.0)))
+		ask.per_yaw = _per_yaw(ask.toward.y, ask.near)
 		ask.full_size = ask.letter * TextBatch.near_scale(ask.letter, ask.full_wide, ask.near)
 		ask.name_size = ask.letter * TextBatch.near_scale(ask.letter, ask.name_wide, ask.near)
 		ask.rank = ask.near * (HOLD if place != null and place.choice != NONE else 1.0) - 1.0e4 * ask.first
@@ -174,9 +176,10 @@ func _count_with(ask: Ask, boxes: Array[Vector4], owners: Array[Place]) -> void:
 	for choice: int in range(FIRST_NAME, NONE):
 		var mine: Vector4 = _box_at(ask, choice, MARGIN)
 		for i: int in boxes.size():
-			if owners[i] == null:
+			var box: Vector4 = boxes[i]
+			if owners[i] == null or absf(mine.y - box.y) >= mine.w + box.w:
 				continue
-			var over: float = overlap(mine, boxes[i])
+			var over: float = overlap(mine, box)
 			if over > most:
 				most = over
 				by = owners[i]
@@ -187,7 +190,8 @@ func _count_with(ask: Ask, boxes: Array[Vector4], owners: Array[Place]) -> void:
 static func _is_free(ask: Ask, boxes: Array[Vector4], choice: int, margin: float) -> bool:
 	var mine: Vector4 = _box_at(ask, choice, margin)
 	for box: Vector4 in boxes:
-		if overlap(mine, box) > 0.0:
+		# Most are above or below, which is all there is to say of them.
+		if absf(mine.y - box.y) < mine.w + box.w and overlap(mine, box) > 0.0:
 			return false
 	return true
 
@@ -198,8 +202,15 @@ static func _lift(ask: Ask, choice: int) -> float:
 
 
 static func _box_at(ask: Ask, choice: int, margin: float) -> Vector4:
-	var full: bool = CHOICES[choice].x == FULL
-	var size: float = ask.full_size if full else ask.name_size
-	var wide: float = (ask.full_wide if full else ask.name_wide) * size / ask.letter + margin * size
-	var tall: float = ((ask.lines if full else 1) * LINE + margin * 0.5) * size
-	return _box(ask.toward + Vector2(0.0, _lift(ask, choice) / ask.near), ask.near, wide, tall)
+	var c: Vector2i = CHOICES[choice]
+	var size: float = ask.name_size
+	var wide: float = ask.name_wide
+	var lines: int = 1
+	if c.x == FULL:
+		size = ask.full_size
+		wide = ask.full_wide
+		lines = ask.lines
+	# The same rise as `_lift`. One badge asks this for every place it tries.
+	return Vector4(ask.toward.x, ask.toward.y + c.y * RISE * size / ask.near,
+		(wide / ask.letter + margin) * size * 0.5 * ask.per_yaw,
+		(lines * LINE + margin * 0.5) * size * 0.5 / ask.near)
