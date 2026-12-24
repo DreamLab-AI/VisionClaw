@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 12a084d6a1e12eceabcd8404411f40ee50163c14
-verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd]
+verified_commit: 5c73dea65708dce2f6ea7085f4dcf729d06f67f7
+verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
 repo: visionclaw
@@ -34,12 +34,14 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 3. The headset does not take up a node the room says another person holds. It says who holds it.
 4. A hold ends before anything but the hand moves or hides its node; node travel is refused while holding.
 5. A control that changes the graph for everyone and cannot be undone takes two presses.
+6. Nothing in the graph covers what is to be read or pressed: the panel (and so the approval card), the node menu and the hand hint skip the depth test and draw over every node.
 
 ## Consequences
+- A panel drawn over a node that is physically nearer may be uncomfortable to fuse in stereo; only a headset can say. The panel also covers a controller or another person's avatar that passes in front of it.
 - A click is now free of effect on the shared graph. A drag begins a fraction later, and a node on a moving graph may step back to the hand when it does.
 - Item 3 is a courtesy of this client, not a lock: the server still takes the last write (ADR-2169), and the room's news lags by up to about a quarter of a second.
 - A brief tracking dropout drops the node; it stays where it was.
 - Other shared controls (spread, hierarchy, flat, layout mode, forces, fold) still act on one press: they can be undone by pressing back.
 
 ## Verification
-`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards were each caught. No headset and no live server.
+`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.

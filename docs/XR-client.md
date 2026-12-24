@@ -5,7 +5,7 @@ version: 0.1.45
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses. Invariants untouched. Headless GUT only, no headset."
+  - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses; no node covers the panel, the node menu or the hand hint. Invariants untouched. Headless GUT only, no headset."
   - "0.1.44 (2026-12-24): people at desks (ADR-2260, proposed): what the others hold or have selected is marked in the graph, the Session page names who is at a desk, and the headset tells the room what its user points at. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.43 (2026-12-23, amended after review): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
@@ -323,6 +323,7 @@ Two overflow lessons are baked in as INVARIANTS:
   - *Another's hold.* A node the room says somebody else holds (ADR-2260) can be selected, not carried; a line in view names them. The room is told four or five times a second, so two near-simultaneous grabs still end as last write wins (ADR-2169).
   - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
   - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). The node menu closes on a new topology.
+  - *Nothing covers a panel.* The panel, the node menu and the hand hint skip the depth test and draw at render priority 20 or above, so a nearer node does not cover them and a node halo behind them does not show through. Anything added for the wearer to read at arm's length needs the same. The Compatibility renderer is the only one the project uses; checked in software GL, not in stereo.
   - *Shared and irreversible buttons.* Reset Layout and Unpin All arm on the first press and act on a second, 0.4 s to 6 s later.
   - *Reduce motion.* Bring-to-front (link follow, HUD Front) changes the boxes at once.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
