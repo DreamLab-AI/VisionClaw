@@ -168,17 +168,52 @@ reclaiming old runtime images.
 **For this one error only**, on a store that was run by a build of `main` from 2026-12-24 between #104
 and #109. Those builds could leave a finished log that RocksDB takes for damage (ADR-2253). With any other
 error, or a store no such build has run, a log may hold data that is nowhere else: restore a checkpoint
-instead.
+instead (below).
 
-1. Stop the server. **Copy the whole `${DATA_DIR}/oxigraph` folder first**, and keep that copy untouched
-   until the end. Do nothing in the original.
-2. Make a second copy to work on. In it, list the `.log` files with a number for a name, such as
-   `000679.log`. (`LOG` and `LOG.old.*` are RocksDB's own messages: leave them.)
-3. Move every numbered `.log` except the one with the highest number to another folder. Delete nothing.
-4. Start a server on the working copy, with `DATA_DIR` pointing to a folder that holds it. Compare the
-   number of pages and links with what you expect.
-5. If it is right, put the working copy in place of the original. If it does not open or something is
-   missing, stop: go back to the first copy, and restore a checkpoint or run a forced full sync. A forced
-   sync does not bring back what exists only in the store.
+**Opening the store after step 3 cannot be undone.** On a healthy store these steps lost a whole batch of
+data, and putting the logs back did not bring it back. Only the untouched copy from step 1 does.
 
-This opened all 52 broken test stores with every quad, and one copy of a real store.
+The current build does not repair such a store by itself. Never run or go back to a build from #104 to
+#109: they break new stores, at the third start in our tests.
+
+1. Stop the server. **Copy the whole `${DATA_DIR}/oxigraph` folder, and the checkpoint folder
+   (`ONTOLOGY_CHECKPOINT_DIR`), to another place.** Keep both copies untouched until the end. A server that
+   starts writes a checkpoint and keeps only two, so two trial starts would remove your good ones.
+2. Make a second copy of the store to work on. In it, list the `.log` files with a number for a name, such
+   as `000679.log`. (`LOG` and `LOG.old.*` are RocksDB's own messages: leave them.)
+3. In the working copy, move every numbered `.log` except the one with the highest number to another
+   folder. Delete nothing.
+4. Count what it holds, without a server:
+
+   ```bash
+   visionclaw-backup backup --data-dir "$DATA_DIR" --oxigraph-dir <working copy> --dest <empty folder>
+   grep '"quads"' <empty folder>/*/manifest.json               # the working copy
+   cat <copy of the checkpoints>/checkpoint-*/checkpoint.json  # "triples": the same count, at that time
+   ```
+
+   The count should be close to that of the newest checkpoint, and differ only by what changed since. **Do
+   not judge by the pages a running server shows:** a sync fills even an empty store with all pages, but
+   not with what exists only in the store, such as the provenance records.
+5. If the count is right, put the working copy in place of the original and start the server. If the copy
+   does not open or the count is too low, stop, and restore the checkpoint.
+
+If you must start a server on a trial copy, set `ONTOLOGY_CHECKPOINT_INTERVAL_SECS=0`, so that it writes
+and removes no checkpoints.
+
+**To restore a checkpoint**, with the server stopped: move `${DATA_DIR}/oxigraph` away and copy
+`checkpoint-<newest>/store` to `${DATA_DIR}/oxigraph`. What was written after the checkpoint is missing;
+the next sync brings back the pages.
+
+**With Docker volumes**, reach the folders through a container, while the server's container is stopped:
+
+```bash
+docker run --rm -v visionclaw-data:/data:ro -v visionclaw-checkpoints:/checkpoints:ro -v /srv/recovery:/to \
+  alpine sh -c 'cp -a /data/oxigraph /to/first-copy && cp -a /checkpoints /to/checkpoints'
+```
+
+`cp -a` as root keeps each file's owner. Other ways of copying can leave files that the server's user
+cannot write; compare `ls -ln` with the original before you start it.
+
+Tested on copies: the log steps opened all 52 broken test stores and, in the review, 17 of 17 broken by a
+real server, each complete. The count, the checkpoint switch and the checkpoint restore were run on a copy
+of a real store with 2.4 million quads. The Docker commands were not run.

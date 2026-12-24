@@ -24,6 +24,9 @@ It shows the one setting and its comment.
 
 ## Raising the version
 
-Copy the new release, make the change again if upstream still reuses logs, and raise the version in the
-root `Cargo.toml`. `a_flushed_store_opens_again` in `crates/visionclaw-adapters/tests/store_reopens.rs`
-fails when the patch is lost, also when Cargo ignores it because the versions differ.
+Copy the new release, make the change again if upstream still reuses logs (0.5.14 does), and raise the
+version in the root `Cargo.toml`. Two tests in `crates/visionclaw-adapters/tests/store_reopens.rs` guard it:
+
+- `the_lock_file_builds_the_bundled_oxigraph` fails when the build takes Oxigraph from a registry, also when
+  Cargo ignores the patch because the versions differ, which is only a warning.
+- `a_flushed_store_opens_again` shows the fault itself, but only in 0.4.11: unpatched 0.5.14 passes it.
