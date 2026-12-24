@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -149,8 +149,20 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo.toml` drops unused dependencies. `[profile.dev-runtime]` and `[profile.release]` are unchanged. **The decision holds.**
 
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `Cargo.toml` gains `rmp-serde`. `[profile.dev-runtime]` and `[profile.release]` are unchanged.
 
 **The decision holds.** Checked by reading the diff; no build was timed.
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**
