@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 34ec1e7d4d18c9864d21982af9bbe9091e20a490
+verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -262,3 +262,9 @@ The merge joins two sides that were each verified above. The only file outside t
 Main taken in after #125, which changes the headset client only.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+
+`beat_pulse.gd`: tells the panel in two arguments what it told in three, and comments name the new place. What is relayed, and to whom, is untouched.
+
+**The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -390,5 +390,11 @@ No tag byte, dispatch arm or registry entry changes.
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame. The tag byte, the frame's layout and its dispatch are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+
+`binary_protocol.rs`: one more outbound text message (`nodePin`), which the server already took. No tag byte is added, dropped or read otherwise.
 
 **The decision holds.** Checked by reading the diff.

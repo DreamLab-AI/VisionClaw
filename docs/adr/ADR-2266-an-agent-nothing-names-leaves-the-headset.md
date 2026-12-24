@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -62,3 +62,9 @@ The changes are the ones decision 7 describes.
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+
+The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. `binary_protocol.rs` and `render_store.rs` change nothing about when an agent goes.
+
+**The decision holds.** Checked by reading the diff; `test_swarm_tab.gd` holds the order.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -313,3 +313,9 @@ Two uniforms no script set and no line of the shader read left `spatial_floor.gd
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". Nothing glows or moves by it.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+
+The panel has six places instead of tabs named after sections, the menu at a node has fixed places without its backdrop disc, and text is 22 px or more but for three long messages. Palette, opaque surfaces and focus outlines are as decided, and states are told by sign and word as well as colour (ADR-2270). A test holds all text at 4.5:1 against what it stands on. `radial_backdrop.gd`, named above, is deleted.
+
+**The decision holds.** Checked by reading the diff and by pictures of every place through the headset's camera (software GL). No headset.
