@@ -379,6 +379,9 @@ fn main() {
         }
 
         let lib_output = PathBuf::from(&out_dir).join("libthrust_wrapper.a");
+        // `ar r` keeps members it is not given, so an incremental build would
+        // carry objects this script no longer compiles.
+        let _ = std::fs::remove_file(&lib_output);
         let mut ar_args = vec!["rcs".to_string(), lib_output.to_str().unwrap().to_string()];
         for obj in &obj_files {
             ar_args.push(obj.to_str().unwrap().to_string());
