@@ -306,6 +306,37 @@ fn scheme_of(target: &str) -> Option<String> {
     is_scheme.then(|| scheme.to_ascii_lowercase())
 }
 
+/// What may name a page in an address of the vault: `Page` in `obsidian://open?file=Page` and
+/// `file:///vault/Page.md`, each part of the path and each value.
+fn address_parts(address: &str) -> Vec<String> {
+    let address = address.split_once(':').map_or("", |(_, rest)| rest);
+    let address = address.strip_prefix("//").map_or(address, |rest| {
+        rest.find(['/', '?']).map_or("", |end| &rest[end..])
+    });
+    let mut parts = Vec::new();
+    for part in address.split(['/', '?', '#']) {
+        parts.push(part.to_string());
+        let mut value: Option<String> = None;
+        for pair in part.split('&') {
+            match (pair.split_once('='), &mut value) {
+                (Some((_, new)), _) => parts.extend(value.replace(new.to_string())),
+                // `file=R&D`: no key of its own, so it may belong to the value before.
+                (None, Some(value)) => {
+                    parts.extend([pair.to_string(), value.clone()]);
+                    value.push('&');
+                    value.push_str(pair);
+                }
+                (None, None) => parts.push(pair.to_string()),
+            }
+        }
+        parts.extend(value);
+    }
+    parts
+}
+
+/// Schemes without `//` that lead out of the vault whatever its pages are called.
+const OUTSIDE_SCHEMES: [&str; 6] = ["mailto", "tel", "data", "doi", "urn", "javascript"];
+
 /// Whether `target` starts with a host: `www.…` or `//host.tld`.
 fn has_host(target: &str) -> bool {
     let host = target.strip_prefix("//").unwrap_or(target);
@@ -464,25 +495,44 @@ impl PageNames {
             .as_deref()
             .is_some_and(|scheme| page_links::VAULT_SCHEMES.contains(&scheme));
         if (scheme.is_some() && !into_vault) || has_host(target) {
-            // Somewhere else, unless it is the page's own IRI.
-            let is_iri = target.len() <= page_links::MAX_TARGET
-                && self.hides(&page_key(target)) == Some(true);
-            return Some(is_iri);
+            // Somewhere else, unless it is a page's own IRI or a page is called `Re:Plan`.
+            if target.len() > page_links::MAX_TARGET {
+                return Some(false);
+            }
+            let whole = page_links::decode(target).unwrap_or_else(|| target.to_string());
+            let page = whole.split(['#', '^', '?']).next().unwrap_or(&whole);
+            let names = [target, &whole, page].map(page_key);
+            if names.iter().any(|key| self.hides(key) == Some(true)) {
+                return Some(true);
+            }
+            let outside = whole.contains("//")
+                || has_host(&whole)
+                || scheme.is_some_and(|scheme| OUTSIDE_SCHEMES.contains(&scheme.as_str()));
+            if outside {
+                return Some(false);
+            }
+            let known = names.iter().find_map(|key| self.hides_spelt(key));
+            return known.or(self.withheld.is_complete().then_some(false));
         }
         if target.len() > page_links::MAX_TARGET {
             return None;
         }
         let whole = page_links::decode(target)?;
         if into_vault {
-            // `obsidian://open?file=Page`, `file:///vault/Page.md`: what comes after the action.
-            let address = whole.split_once(':').map_or("", |(_, rest)| rest);
-            let address = address.strip_prefix("//").map_or(address, |rest| {
-                rest.find(['/', '?']).map_or("", |end| &rest[end..])
-            });
-            let verdicts: Vec<Option<bool>> = address
-                .split(['/', '&', '?', '#'])
-                .map(|part| part.rsplit('=').next().unwrap_or(part))
-                .map(|value| self.hides_spelt(&page_key(value)))
+            // Judged as it is written, part by part, and decoded: a page may have `&` or `=` in
+            // its name.
+            let parts = page_links::decode(target)
+                .into_iter()
+                .chain([target.to_string()])
+                .flat_map(|address| address_parts(&address));
+            let verdicts: Vec<Option<bool>> = parts
+                .filter_map(|part| page_links::decode(&part))
+                .map(|part| {
+                    // The full stop after an address in a sentence.
+                    let ended = part.trim_end_matches(['.', ',', ';', ':', '!']);
+                    self.hides_spelt(&page_key(&part))
+                        .or_else(|| self.hides_spelt(&page_key(ended)))
+                })
                 .collect();
             let hidden = verdicts.contains(&Some(true));
             let known = hidden || verdicts.contains(&Some(false)) || self.withheld.is_complete();
@@ -1558,6 +1608,9 @@ mod withheld_tests {
             for (what, names) in [("view, 100,000 notes", &many), ("view, no notes", &none)] {
                 time(what, &|| {
                     subgraph_without(&g, |n| node_is_visible(n, None), Arc::clone(names));
+                });
+                time(&format!("{what}, one page of the graph hidden"), &|| {
+                    subgraph_without(&g, |n| n.id != 1, Arc::clone(names));
                 });
             }
         }

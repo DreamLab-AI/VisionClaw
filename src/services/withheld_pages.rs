@@ -10,8 +10,11 @@
 //! of a deleted page are kept for the shares made while it existed.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
+use visionclaw_domain::utils::withheld_names::{
+    forget_withheld_names, set_withheld_names, WithheldNames, WithheldPage,
+};
 use visionclaw_domain::vault::Rules;
 
 use crate::adapters::sqlite_settings_repository::SqliteSettingsRepository;
@@ -162,7 +165,7 @@ pub async fn install(db: &SqliteSettingsRepository) -> Result<(), String> {
     let (reach, record) = match read.await {
         Ok(read) => read,
         Err(e) => {
-            set_withheld_names(WithheldNames::unknown(), WithheldNames::unknown());
+            forget_withheld_names();
             return Err(format!("reading the record of unpublished pages: {e}"));
         }
     };
@@ -187,12 +190,16 @@ pub async fn install(db: &SqliteSettingsRepository) -> Result<(), String> {
                 WithheldNames::incomplete(pages)
             }
         };
-        let now = names(&mut here.iter());
-        let ever = names(&mut here.iter().chain(&gone));
+        let now = Arc::new(names(&mut here.iter()));
+        let ever = if gone.is_empty() {
+            Arc::clone(&now)
+        } else {
+            Arc::new(names(&mut here.iter().chain(&gone)))
+        };
         set_withheld_names(now, ever);
     });
     built.await.map_err(|e| {
-        set_withheld_names(WithheldNames::unknown(), WithheldNames::unknown());
+        forget_withheld_names();
         format!("building the names of unpublished pages: {e}")
     })
 }

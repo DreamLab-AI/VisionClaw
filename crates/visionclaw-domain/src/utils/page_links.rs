@@ -495,7 +495,8 @@ fn holds_address(name: &str) -> bool {
     let last = name.rsplit([':', '-']).next().unwrap_or(name);
     let known = ["href", "src", "srcset", "cite", "poster", "action", "data"];
     known.contains(&last)
-        || (name.starts_with("data-") && ["path", "page", "file", "link"].contains(&last))
+        || (name.starts_with("data-")
+            && ["path", "page", "file", "link", "wikilink"].contains(&last))
 }
 
 /// Whether an address in the tag `inside` leads to a hidden page.

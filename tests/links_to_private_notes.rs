@@ -10,7 +10,7 @@ use std::sync::Arc;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::graph_export::{ExportFormat, ShareRequest};
 use visionclaw_domain::utils::visibility_filter::visible_subgraph;
-use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames};
+use visionclaw_domain::utils::withheld_names::forget_withheld_names;
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
@@ -163,7 +163,7 @@ async fn a_public_page_does_not_name_a_private_note() {
     // The next sync reads neither page, and a new start knows the names from the store.
     c.sync().await;
     assert_eq!(c.read().await, vec![hidden.clone(); 3][..]);
-    set_withheld_names(WithheldNames::unknown(), WithheldNames::unknown());
+    forget_withheld_names();
     c.sync.load_withheld_names().await.unwrap();
     assert_eq!(c.read().await, vec![hidden.clone(); 3][..]);
 

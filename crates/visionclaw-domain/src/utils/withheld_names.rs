@@ -97,7 +97,12 @@ pub fn withheld_names_ever() -> Arc<WithheldNames> {
 }
 
 /// Replace the names every view of this process goes by.
-pub fn set_withheld_names(now: WithheldNames, ever: WithheldNames) {
+pub fn set_withheld_names(now: Arc<WithheldNames>, ever: Arc<WithheldNames>) {
     let mut current = current().write().unwrap_or_else(|e| e.into_inner());
-    *current = (Arc::new(now), Arc::new(ever));
+    *current = (now, ever);
+}
+
+/// Nothing is known any more: only links to visible pages stay.
+pub fn forget_withheld_names() {
+    set_withheld_names(Arc::default(), Arc::default());
 }
