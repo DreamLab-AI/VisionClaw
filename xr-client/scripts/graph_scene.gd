@@ -3495,6 +3495,12 @@ func _apply_hands_focus() -> void:
 	var on: bool = _xr_focused and not _app_paused
 	if _hands != null:
 		_hands.set_focused(on)
+	if not on:
+		# The trigger can no longer be read, and a paused app runs no more frames: let go now,
+		# and tell the room now, or the node stays held for everyone until the server gives up.
+		_release_grab()
+		_state_wait = 0.0
+		_share_state(0.0)
 	if _guide != null and not on:
 		_guide.focus_lost()
 

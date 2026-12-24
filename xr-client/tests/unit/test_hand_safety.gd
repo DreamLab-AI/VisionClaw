@@ -82,6 +82,40 @@ func test_keeping_the_trigger_in_or_moving_the_node_starts_the_drag() -> void:
 	await _free(scene)
 
 
+# --- the headset taken off, or its own menu up ------------------------------------------
+
+class RoomSpy:
+	extends RefCounted
+	var held: Array = []
+
+	func set_participant_state(_selected: int, h: PackedInt32Array, _head: Vector3, _has_head: bool) -> void:
+		held.append(Array(h))
+
+
+func test_losing_the_headsets_focus_or_pausing_lets_go_for_everyone_at_once() -> void:
+	for how: String in ["focus", "pause"]:
+		var scene: Node3D = await _make_scene()
+		var spy := _hold(scene)
+		var room := RoomSpy.new()
+		scene._presence_client = room
+		# A paused app runs no more frames, so whatever is said must be said now.
+		if how == "focus":
+			scene._set_hands_focus(false)
+		else:
+			scene._notification(NOTIFICATION_APPLICATION_PAUSED)
+		assert_eq(spy.kinds().back(), "end", how)
+		assert_eq(spy.kinds().count("end"), 1, how)
+		assert_eq(room.held, [[]], "%s: nor does the room go on saying it is held" % how)
+		if how == "focus":
+			scene._set_hands_focus(true)
+		else:
+			scene._app_paused = false
+		_tick(scene, 30)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: a trigger still in is no new press" % how)
+		scene._presence_client = null
+		await _free(scene)
+
+
 # --- a controller that has lost tracking ----------------------------------------------
 
 func test_a_controller_that_has_lost_tracking_lets_go_of_its_node() -> void:
