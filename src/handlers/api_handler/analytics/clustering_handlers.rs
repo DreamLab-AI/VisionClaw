@@ -391,7 +391,7 @@ mod focus_tests {
 
     #[test]
     fn focus_takes_a_cluster_from_the_newest_run_only() {
-        let run = |started_at, numbering, ids: &[&str]| {
+        let run = |started_at: u64, numbering, ids: &[&str]| {
             let clusters = ids.iter().map(|id| Cluster {
                 id: id.to_string(),
                 label: format!("{id} of {started_at}"),
