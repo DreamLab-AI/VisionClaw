@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
+verified_commit: c21bd6c743a08479456a9518c3f6c73f1165bdb6
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -602,5 +602,11 @@ A drag under way is found by the number the client used for it.
 ## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
 
 Main merged; the cited code is unchanged in substance.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
 
 **The decision holds.**
