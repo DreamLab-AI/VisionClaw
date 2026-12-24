@@ -147,6 +147,8 @@ fn agent_only_sign_off_in_production_needs_the_acknowledgement() {
     );
 }
 
+/// A release build has it off: see `release_build`.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
 #[test]
 fn development_states_that_agent_only_sign_off_is_enabled() {
     let dir = tempfile::tempdir().unwrap();
@@ -322,5 +324,7 @@ mod release_build {
         assert_eq!(code, Some(1), "{out}");
         assert!(out.contains(PAST_THE_CHECK), "{out}");
         assert!(!out.contains("FATAL"), "{out}");
+        let said = "agent-only sign-off OFF (profile default)";
+        assert!(out.contains(said), "{out}");
     }
 }
