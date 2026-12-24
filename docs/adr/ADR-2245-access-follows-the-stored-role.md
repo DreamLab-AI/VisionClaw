@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
+verified_commit: cde8366c5e79e5cfefd74c18bd283401e3ba9f13
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -71,5 +71,11 @@ The REST routes that pinned a node went with the unused `/api/physics` group (AD
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
+
+The cited code holds.
 
 **The decision holds.**
