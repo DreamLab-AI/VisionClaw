@@ -10,6 +10,9 @@ const FOCUS_WORLD_DIAMETER: float = 0.18
 const HOVER_COLOR := Color(0.4, 0.9, 0.94, 0.88)
 const GRAB_COLOR := Color(1.0, 0.72, 0.32, 0.95)
 
+## The most of its brightness and its alpha a link loses as it breathes.
+const BREATHE_DEPTH := 0.25
+
 var _scene: Node3D
 var _focus: MeshInstance3D
 var _focus_material: ShaderMaterial
@@ -198,14 +201,14 @@ func set_over_room(on: bool) -> void:
     (get_node("SpatialFloor") as MeshInstance3D).visible = not _low_cost and not on
     _apply_link_strength()
 
-# Links are faint by design against the dark sky, and fade nearly away as they breathe. Over
-# a room they would be gone.
+# Links are faint by design against the dark sky; over a room they would be gone. They swell
+# and fade a little together, never so far that one looks like it is not there.
 func _apply_link_strength() -> void:
     if _edge_material == null:
         return
     var alpha: float = 0.09 if _low_cost else 0.16
     _edge_material.set_shader_parameter("base_alpha", 0.75 if _over_room else alpha)
-    _edge_material.set_shader_parameter("breathe_depth", 0.25 if _over_room else 0.8)
+    _edge_material.set_shader_parameter("breathe_depth", 0.0 if _reduced_motion else BREATHE_DEPTH)
 
 func _on_visual_control(action: String) -> void:
     if action.begins_with("visual_motion:"):

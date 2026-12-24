@@ -230,12 +230,9 @@ observed bringing up the VIVE Pro:
 cargo test -p visionclaw-xr-gdext
 ```
 
-The headless suite — 9 integration files under `rust/tests/`
-(`binary_protocol_edge`, `interaction_raycast`, `lod_thresholds`,
-`pose_wire_round_trip`, `presence_handshake`, `property_binary_protocol`,
-`property_interaction`, `property_lod`, `visual_fixture`) plus 100+ per-module
-unit tests — runs in <1 s on a workstation. No Quest, no Godot runtime, no network
-required. (PRD-019 tracks the canonical cross-crate total: 141 headless tests green.)
+The headless suite is the files under `rust/tests/` and each module's own unit tests.
+No Quest, no Godot runtime and no outside network: a few tests start a server on this
+machine.
 
 ## gdext-registered classes
 
@@ -245,8 +242,8 @@ Read by `scripts/graph_scene.gd`; the registration lives in
 
 | Class | Module | Signals |
 |---|---|---|
-| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `connection_changed`, `stream_live`, `topology_updated(edge_count)`, `text_message(json)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`, `nodes_near_masked`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
-| `PresenceClientNode` | `presence.rs` | `roster_complete()`, `avatar_joined(did, display_name, avatar_id)`, `avatar_left(avatar_id)`, `avatar_pose_updated(avatar_id, head_pos, head_rot, has_left, has_right)`, `presence_kicked(reason)` |
+| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `connection_changed(connected)`, `connection_failed(problem)`, `stream_live`, `topology_updated(edge_count)`, `text_message(json)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`, `nodes_near_masked`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
+| `PresenceClientNode` | `presence.rs` | `roster_reset()`, `roster_complete()`, `avatar_joined(did, display_name, avatar_id)`, `avatar_left(avatar_id)`, `avatar_pose_updated(avatar_id, head_pos, head_rot, has_left, has_right, left_pos, left_rot, right_pos, right_rot)`, `participants_changed(participants)`, `presence_kicked(code, reason)`, `connection_changed(connected)`, `connection_failed(problem)` |
 | `XrInteraction` | `interaction.rs` | `node_targeted(node_id, distance)`, `node_grabbed(node_id, position)` |
 | `LodPolicy` | `lod.rs` | (no signals; `should_recompute()` + `classify_distance()` getters) |
 | `SpatialVoiceRouter` | `webrtc_audio.rs` | (no signals; `attach_track`, `detach_track`, `update_listener`) |
@@ -396,8 +393,8 @@ vocabulary. Provenance and licence governance for the mined features:
   - **Hierarchy** toggles the DAG radial rank-bias layout (`dagBiasK` / `dagLevelDistance`).
   - **Shells ±** steps the layout's shell separation.
   - **3D-Flat** toggles the dual-disc flatten (`enableDualDiscLayout`); `1.0 = fully 3D`.
-- **Search** — `search_labels` (cached-lowercase, bounded top-k) locates nodes by
-  label from the HUD.
+- **Search**: by voice, `find_named` looks a spoken name up among the labels the server sent
+  (ADR-2262). There is no typed name search.
 - **Variable marking `?vN`** (flagship query builder, `scripts/query_builder.gd`):
   the radial *Mark as variable* action recolours a node and badges it `?v1`,
   `?v2`, … (cyan/magenta query palette, shader rim glow). The marked pattern is a

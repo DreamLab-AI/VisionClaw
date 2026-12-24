@@ -408,9 +408,11 @@ impl std::error::Error for EnvelopeError {}
 /// (`1`/`true`/`TRUE`/`yes` truthy). Default-off preserves the authenticated-route
 /// behaviour of the fail-closed stub this replaces.
 fn envelope_required() -> bool {
-    std::env::var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE")
-        .map(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes"))
-        .unwrap_or(false)
+    std::env::var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE").is_ok_and(|v| is_truthy(&v))
+}
+
+fn is_truthy(value: &str) -> bool {
+    matches!(value, "1" | "true" | "TRUE" | "yes")
 }
 
 /// **Signed-bytes definition (the exact bytes a client must sign).**
@@ -445,11 +447,22 @@ pub fn verify_envelope(
     canonical_payload: &str,
     envelope: Option<&EnvelopeSig>,
 ) -> Result<(), EnvelopeError> {
+    check_envelope(envelope_required(), pubkey_hex, canonical_payload, envelope)
+}
+
+/// The policy of [`verify_envelope`] with the requirement given, so that tests need not change the
+/// environment of the whole process.
+fn check_envelope(
+    required: bool,
+    pubkey_hex: &str,
+    canonical_payload: &str,
+    envelope: Option<&EnvelopeSig>,
+) -> Result<(), EnvelopeError> {
     match envelope {
         // Present → verify unconditionally (never accept an invalid-but-present sig).
         Some(sig) => verify_schnorr_envelope(pubkey_hex, canonical_payload, sig),
         // Absent + required → fail closed.
-        None if envelope_required() => Err(EnvelopeError::Required),
+        None if required => Err(EnvelopeError::Required),
         // Absent + not required → preserves the default-off authenticated-route path.
         None => Ok(()),
     }
@@ -950,10 +963,6 @@ mod tests {
 
     use secp256k1::{Keypair, Secp256k1, SecretKey};
 
-    /// Serialised env guard: the envelope tests toggle a process-global env var,
-    /// so they must not run concurrently with one another.
-    static ENVELOPE_ENV_LOCK: Mutex<()> = Mutex::new(());
-
     /// Sign `canonical` with `sk` and return `(x-only pubkey hex, EnvelopeSig)`
     /// exactly as a client would: BIP-340 Schnorr over `sha256(canonical)`. Uses
     /// the same `secp256k1` crate the production verifier uses.
@@ -970,54 +979,44 @@ mod tests {
 
     #[test]
     fn envelope_absent_and_not_required_is_ok() {
-        // Default-off (no env var) + no envelope → Ok. Preserves the current
+        // Default-off + no envelope → Ok. Preserves the current
         // unsigned authenticated-route behaviour.
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
-        assert!(verify_envelope("", "{\"a\":1}", None).is_ok());
+        assert!(check_envelope(false, "", "{\"a\":1}", None).is_ok());
     }
 
     #[test]
     fn envelope_absent_and_required_fails_closed() {
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::set_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE", "1");
-        let out = verify_envelope("", "{\"a\":1}", None);
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
+        let out = check_envelope(true, "", "{\"a\":1}", None);
         assert_eq!(out, Err(EnvelopeError::Required));
+        assert!(["1", "true", "TRUE", "yes"].into_iter().all(is_truthy));
+        assert!(!["", "0", "false", "no"].into_iter().any(is_truthy));
     }
 
     #[test]
     fn envelope_valid_signature_passes() {
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
         let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
         let canonical = canonicalize(&json!({ "action": "create", "term": "Foo" }));
         let (pk_hex, sig) = sign_envelope(&sk, &canonical);
         // Valid whether or not it is required.
-        std::env::set_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE", "1");
-        assert!(verify_envelope(&pk_hex, &canonical, Some(&sig)).is_ok());
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
-        assert!(verify_envelope(&pk_hex, &canonical, Some(&sig)).is_ok());
+        assert!(check_envelope(true, &pk_hex, &canonical, Some(&sig)).is_ok());
+        assert!(check_envelope(false, &pk_hex, &canonical, Some(&sig)).is_ok());
     }
 
     #[test]
     fn envelope_tampered_payload_fails() {
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
         let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
         let canonical = canonicalize(&json!({ "term": "Foo" }));
         let (pk_hex, sig) = sign_envelope(&sk, &canonical);
         // Same signature, but the canonical payload changed by one field.
         let tampered = canonicalize(&json!({ "term": "Bar" }));
         assert_eq!(
-            verify_envelope(&pk_hex, &tampered, Some(&sig)),
+            check_envelope(false, &pk_hex, &tampered, Some(&sig)),
             Err(EnvelopeError::VerifyFailed)
         );
     }
 
     #[test]
     fn envelope_wrong_pubkey_fails() {
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
         let sk_a = SecretKey::from_slice(&[0x11; 32]).unwrap();
         let sk_b = SecretKey::from_slice(&[0x22; 32]).unwrap();
         let canonical = canonicalize(&json!({ "term": "Foo" }));
@@ -1025,33 +1024,36 @@ mod tests {
         let (pk_b, _sig_b) = sign_envelope(&sk_b, &canonical);
         // Sig by A verified against B's key → fail closed.
         assert_eq!(
-            verify_envelope(&pk_b, &canonical, Some(&sig)),
+            check_envelope(false, &pk_b, &canonical, Some(&sig)),
             Err(EnvelopeError::VerifyFailed)
         );
     }
 
     #[test]
     fn envelope_malformed_hex_fails_closed() {
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
         let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
         let canonical = canonicalize(&json!({ "term": "Foo" }));
         let (pk_hex, _sig) = sign_envelope(&sk, &canonical);
 
         // Non-hex signature.
         assert_eq!(
-            verify_envelope(&pk_hex, &canonical, Some(&EnvelopeSig::new("zznothex"))),
+            check_envelope(
+                false,
+                &pk_hex,
+                &canonical,
+                Some(&EnvelopeSig::new("zznothex"))
+            ),
             Err(EnvelopeError::BadSignature)
         );
         // Right hex alphabet, wrong length.
         assert_eq!(
-            verify_envelope(&pk_hex, &canonical, Some(&EnvelopeSig::new("dead"))),
+            check_envelope(false, &pk_hex, &canonical, Some(&EnvelopeSig::new("dead"))),
             Err(EnvelopeError::BadSignature)
         );
         // Malformed pubkey with an otherwise well-formed 64-byte sig.
         let good_len_sig = EnvelopeSig::new("ab".repeat(64));
         assert_eq!(
-            verify_envelope("nothex", &canonical, Some(&good_len_sig)),
+            check_envelope(false, "nothex", &canonical, Some(&good_len_sig)),
             Err(EnvelopeError::BadPubkey)
         );
     }
@@ -1060,8 +1062,6 @@ mod tests {
     fn envelope_present_but_invalid_not_required_still_rejects() {
         // The critical non-bypass: NOT required, but a present signature that does
         // not verify MUST reject — never silently pass.
-        let _guard = ENVELOPE_ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
         let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
         let canonical = canonicalize(&json!({ "term": "Foo" }));
         let (pk_hex, sig) = sign_envelope(&sk, &canonical);
@@ -1070,7 +1070,7 @@ mod tests {
         bytes[10] ^= 0xff;
         let tampered_sig = EnvelopeSig::new(hex::encode(bytes));
         assert_eq!(
-            verify_envelope(&pk_hex, &canonical, Some(&tampered_sig)),
+            check_envelope(false, &pk_hex, &canonical, Some(&tampered_sig)),
             Err(EnvelopeError::VerifyFailed)
         );
     }

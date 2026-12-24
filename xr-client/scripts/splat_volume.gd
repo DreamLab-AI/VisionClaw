@@ -126,7 +126,6 @@ var _governor: RefCounted = null
 var _signal_mode := "pending"
 var _listing_json := ""
 var _plan: Dictionary = {}
-var _loading_tier := 0
 var _pending: Dictionary = {}          # decoded data waiting for the dim to land
 var _pending_tier := 0
 var _pending_plan: Dictionary = {}
@@ -305,7 +304,6 @@ func _start_load(tier: int) -> void:
 		_fail(str(plan.get("error", "no splat variant")), bool(plan.get("refused", false)))
 		return
 	_plan = plan
-	_loading_tier = int(plan["tier"])
 	phase = Phase.LOADING
 	_loader.begin()
 

@@ -3,7 +3,7 @@
 //! Both run on the host, one node after the other. On the GPU all nodes moved at once, each by the
 //! state before the pass. On an even graph they then follow each other round and never settle: a ring
 //! of 1,000 nodes ended in 978 communities. One after the other, every move raises the modularity, so
-//! the search ends, and the result depends on the graph alone.
+//! the search ends, and the result depends on the graph alone (and on its nodes' order).
 //!
 //! Per level:
 //! 1. **Local move.** Every node goes to the neighbouring community with the highest gain, or into
@@ -18,13 +18,17 @@
 //! A round goes through the levels until nothing is left to contract. The next round starts from the
 //! communities found, node by node again, which mends what the first levels got wrong.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::thread::JoinHandle;
 
 /// A weighted graph in CSR form, with every link in both directions.
+/// A link should weigh the same both ways: only then does every move raise the modularity. With other
+/// weights a search still ends and never returns less than it started from, but finds less.
 #[derive(Clone, Copy)]
 pub struct Links<'a> {
     pub offsets: &'a [i32],
     pub indices: &'a [i32],
+    /// One that is not finite counts as 0.
     pub weights: &'a [f32],
 }
 
@@ -33,7 +37,55 @@ impl<'a> Links<'a> {
         let row = self.offsets[node] as usize..self.offsets[node + 1] as usize;
         let to = self.indices[row.clone()].iter();
         to.zip(&self.weights[row])
-            .map(|(&to, &w)| (to as usize, f64::from(w)))
+            .map(|(&to, &w)| (to as usize, if w.is_finite() { f64::from(w) } else { 0.0 }))
+    }
+}
+
+/// The arrays behind [`Links`], for a search that must not keep the engine waiting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedLinks {
+    pub offsets: Vec<i32>,
+    pub indices: Vec<i32>,
+    pub weights: Vec<f32>,
+}
+
+impl OwnedLinks {
+    pub fn view(&self) -> Links<'_> {
+        Links {
+            offsets: &self.offsets,
+            indices: &self.indices,
+            weights: &self.weights,
+        }
+    }
+}
+
+/// A detection on a thread of its own. Dropping it lets the thread finish unheard; it never holds
+/// up the end of the process.
+#[derive(Debug)]
+pub struct Search(JoinHandle<Communities>);
+
+impl Search {
+    /// Start [`detect_near`] on `links`.
+    pub fn start(
+        links: OwnedLinks,
+        resolution: f32,
+        leiden: bool,
+        max_rounds: u32,
+        previous: Vec<i32>,
+    ) -> std::io::Result<Self> {
+        std::thread::Builder::new()
+            .name("communities".into())
+            .spawn(move || detect_near(links.view(), resolution, leiden, max_rounds, &previous))
+            .map(Self)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// What was found, waiting for it if need be. `None` if the search panicked.
+    pub fn finish(self) -> Option<Communities> {
+        self.0.join().ok()
     }
 }
 
@@ -80,6 +132,10 @@ impl Tied {
     }
 }
 
+/// How often [`local_move`] looks at a node, on average, before it stops. Links that weigh the same in
+/// both directions need a few looks; with others one node can follow another round for ever.
+const LOOKS_PER_NODE: usize = 100;
+
 /// Move nodes one at a time until none gains. `scale` is the resolution over twice the total weight.
 fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usize]) {
     let n = community.len();
@@ -93,7 +149,10 @@ fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usi
     let mut open: VecDeque<usize> = (0..n).collect();
     let mut queued = vec![true; n];
     let mut tied = Tied::new(n);
-    while let Some(node) = open.pop_front() {
+    for _ in 0..n * LOOKS_PER_NODE {
+        let Some(node) = open.pop_front() else {
+            break;
+        };
         queued[node] = false;
         tied.clear();
         for (to, weight) in graph.of(node).filter(|&(to, _)| to != node) {
@@ -331,27 +390,77 @@ fn numbered(groups: &[usize]) -> (Vec<i32>, Vec<i32>) {
     (labels, sizes)
 }
 
-/// A round that adds less modularity than this is the last.
-const WORTH_ANOTHER_ROUND: f64 = 1e-3;
-
 /// Find the communities of `graph`, in at most `max_rounds` rounds. A higher `resolution` gives more
 /// and smaller ones. The same graph gives the same communities every time.
 pub fn detect(graph: Links<'_>, resolution: f32, leiden: bool, max_rounds: u32) -> Communities {
-    let n = graph.offsets.len().saturating_sub(1);
-    let degree: Vec<f64> = (0..n)
+    let alone = (0..graph.offsets.len().saturating_sub(1)).collect();
+    search(graph, resolution, leiden, max_rounds, alone)
+}
+
+/// How much more modularity a new grouping must have to take the place of the known one.
+const WORTH_REGROUPING: f64 = 0.01;
+
+/// [`detect`] for a graph that has changed since `previous` was found, so that a small change stays
+/// small on the screen. Many groupings are about equally good, and a search from nothing lands on
+/// another one after the least change. So this searches from the previous communities too, and takes
+/// the grouping from nothing only if it is clearly better; it cannot drift further from the best.
+///
+/// `previous` has a label per node, negative for none, and may be too short or too long. If they
+/// belong to other nodes, the outcome is still at most `WORTH_REGROUPING` worse than from nothing.
+pub fn detect_near(
+    graph: Links<'_>,
+    resolution: f32,
+    leiden: bool,
+    max_rounds: u32,
+    previous: &[i32],
+) -> Communities {
+    let fresh = detect(graph, resolution, leiden, max_rounds);
+    let mut first = HashMap::new();
+    let from: Vec<usize> = (0..fresh.labels.len())
+        .map(|node| match previous.get(node) {
+            Some(&label) if label >= 0 => *first.entry(label).or_insert(node),
+            _ => node,
+        })
+        .collect();
+    if from.iter().enumerate().all(|(node, &group)| node == group) {
+        return fresh;
+    }
+    let near = search(graph, resolution, leiden, max_rounds, from);
+    let quality = |found: &Communities| modularity(graph, &found.labels, resolution);
+    if quality(&fresh) > quality(&near) + WORTH_REGROUPING {
+        fresh
+    } else {
+        near
+    }
+}
+
+/// Rounds from the groups in `place` until one gains nothing; that one is not used. Every round starts
+/// from connected groups numbered by their first node, so it depends on the grouping alone: a search
+/// that starts from this answer runs the same last round again and stays with it.
+fn search(
+    graph: Links<'_>,
+    resolution: f32,
+    leiden: bool,
+    max_rounds: u32,
+    mut place: Vec<usize>,
+) -> Communities {
+    let degree: Vec<f64> = (0..place.len())
         .map(|node| graph.of(node).map(|(_, w)| w).sum())
         .collect();
     let twice_total: f64 = degree.iter().sum();
-    let mut place: Vec<usize> = (0..n).collect();
     let (mut rounds, mut converged) = (0, twice_total <= 0.0);
-    let mut reached = f64::NEG_INFINITY;
+    place = split_unconnected(graph, &place).0;
+    let mut reached = modularity(graph, &numbered(&place).0, resolution);
     while !converged && rounds < max_rounds.max(1) {
         rounds += 1;
         let scale = f64::from(resolution) / twice_total;
-        place = round(graph, &degree, scale, leiden, place);
-        let now = modularity(graph, &numbered(&place).0, resolution);
-        converged = now < reached + WORTH_ANOTHER_ROUND;
-        reached = now;
+        let next = round(graph, &degree, scale, leiden, place.clone());
+        let next = split_unconnected(graph, &next).0;
+        let now = modularity(graph, &numbered(&next).0, resolution);
+        converged = now <= reached;
+        if !converged {
+            (place, reached) = (next, now);
+        }
     }
     let (labels, sizes) = numbered(&place);
     Communities {
@@ -363,9 +472,147 @@ pub fn detect(graph: Links<'_>, resolution: f32, leiden: bool, max_rounds: u32) 
     }
 }
 
+/// The one search beside a layout. A thread cannot be stopped, so a search whose result is no
+/// longer wanted keeps its place until it is done: never two at once.
+#[derive(Default)]
+pub struct Aside(Option<(Search, bool)>);
+
+impl Aside {
+    pub fn is_searching(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// No search is running: none was started, or the one under way is done.
+    pub fn is_idle(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|(search, _)| search.is_finished())
+    }
+
+    /// Hold `search`. Only when not [`Self::is_searching`].
+    pub fn begin(&mut self, search: Search) {
+        debug_assert!(self.0.is_none(), "one search at a time");
+        self.0 = Some((search, true));
+    }
+
+    /// What the search under way will find is for other nodes.
+    pub fn give_up(&mut self) {
+        if let Some((_, wanted)) = &mut self.0 {
+            *wanted = false;
+        }
+    }
+
+    /// Clear a finished search. `Some` if its result is still wanted: what it found, or `None`
+    /// if it panicked.
+    pub fn done(&mut self) -> Option<Option<Communities>> {
+        if self.0.is_none() || !self.is_idle() {
+            return None;
+        }
+        let (search, wanted) = self.0.take()?;
+        let found = search.finish();
+        wanted.then_some(found)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    fn pair() -> OwnedLinks {
+        OwnedLinks {
+            offsets: vec![0, 1, 2, 2],
+            indices: vec![1, 0],
+            weights: vec![1.0, 1.0],
+        }
+    }
+
+    fn begun(links: OwnedLinks, resolution: f32, leiden: bool, rounds: u32) -> Aside {
+        let mut aside = Aside::default();
+        aside.begin(Search::start(links, resolution, leiden, rounds, Vec::new()).expect("thread"));
+        aside
+    }
+
+    fn wait(aside: &Aside) {
+        while !aside.is_idle() {
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_wanted_search_is_handed_over_once() {
+        let mut aside = Aside::default();
+        assert!(!aside.is_searching() && aside.is_idle());
+        aside.give_up();
+        assert!(aside.done().is_none());
+        // Given up while idle: the next search is still wanted.
+        aside.begin(Search::start(pair(), 1.0, true, 10, Vec::new()).expect("thread"));
+        wait(&aside);
+        assert!(aside.is_searching(), "not yet collected");
+        let found = aside.done().expect("wanted").expect("no panic");
+        assert_eq!(found.labels, [0, 0, 1]);
+        assert!(!aside.is_searching());
+        assert!(aside.done().is_none());
+    }
+
+    #[test]
+    fn a_given_up_search_keeps_its_place_and_hands_nothing_over() {
+        // Large enough to be still under way at the next line.
+        let n = 200_000i32;
+        let offsets = (0..=n).map(|i| 2 * i).collect();
+        let indices = (0..n)
+            .flat_map(|i| [(i + 1) % n, (i + n - 1) % n])
+            .collect();
+        let weights = vec![1.0; 2 * n as usize];
+        let ring = OwnedLinks {
+            offsets,
+            indices,
+            weights,
+        };
+        let mut aside = begun(ring, 1.0, true, 100);
+        aside.give_up();
+        assert!(aside.done().is_none());
+        assert!(aside.is_searching(), "no second search beside it");
+        wait(&aside);
+        assert!(aside.done().is_none());
+        assert!(!aside.is_searching());
+    }
+
+    #[test]
+    fn a_wanted_search_that_panics_says_so() {
+        let mut broken = pair();
+        broken.indices = vec![i32::MAX, i32::MAX];
+        let mut aside = begun(broken, 1.0, true, 10);
+        wait(&aside);
+        assert!(matches!(aside.done(), Some(None)));
+        assert!(!aside.is_searching());
+    }
+
+    #[test]
+    fn a_search_aside_takes_its_settings() {
+        // Two triangles and one link between them.
+        let ends: [&[i32]; 6] = [&[1, 2], &[0, 2], &[0, 1, 3], &[2, 4, 5], &[3, 5], &[3, 4]];
+        let links = || {
+            let mut offsets = vec![0];
+            let mut indices = Vec::new();
+            for row in ends {
+                indices.extend_from_slice(row);
+                offsets.push(indices.len() as i32);
+            }
+            let weights = vec![1.0; indices.len()];
+            OwnedLinks {
+                offsets,
+                indices,
+                weights,
+            }
+        };
+        for (resolution, groups) in [(1.0, 2), (0.01, 1), (20.0, 6)] {
+            let mut aside = begun(links(), resolution, true, 10);
+            wait(&aside);
+            let found = aside.done().expect("wanted").expect("no panic");
+            assert_eq!(found.sizes.len(), groups, "resolution {resolution}");
+        }
+    }
+
     use super::*;
+    use std::collections::HashSet;
 
     /// A graph from undirected links.
     struct Graph {
@@ -685,5 +932,342 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_search_aside_finds_the_same_and_survives_a_panic() {
+        let graph = random(2000, 4, 50, 0.7, 11);
+        let owned = OwnedLinks {
+            offsets: graph.offsets.clone(),
+            indices: graph.indices.clone(),
+            weights: graph.weights.clone(),
+        };
+        let search = Search::start(owned.clone(), 1.0, true, 100, Vec::new()).expect("thread");
+        assert_eq!(search.finish(), Some(detect(graph.links(), 1.0, true, 100)));
+        let broken = OwnedLinks {
+            indices: vec![i32::MAX; owned.indices.len()],
+            ..owned
+        };
+        let search = Search::start(broken, 1.0, true, 100, Vec::new()).expect("thread");
+        assert_eq!(search.finish(), None);
+    }
+
+    /// The share of the nodes that are not in the community that took over most of their old one.
+    fn moved(before: &[i32], after: &[i32]) -> f64 {
+        let mut shared = HashMap::new();
+        for pair in before.iter().zip(after) {
+            *shared.entry(pair).or_insert(0usize) += 1;
+        }
+        let mut pairs: Vec<_> = shared.into_iter().map(|((b, a), n)| (n, *b, *a)).collect();
+        pairs.sort_unstable_by_key(|&(n, b, a)| (std::cmp::Reverse(n), b, a));
+        let (mut old, mut new, mut kept) = (HashSet::new(), HashSet::new(), 0);
+        for (n, b, a) in pairs {
+            if !old.contains(&b) && !new.contains(&a) {
+                old.insert(b);
+                new.insert(a);
+                kept += n;
+            }
+        }
+        1.0 - kept as f64 / before.len().min(after.len()) as f64
+    }
+
+    /// Links of a sparse graph with clear groups of 50, `per_node` from each node.
+    fn sparse(n: usize, per_node: usize, random: &mut Random) -> Vec<(usize, usize, f32)> {
+        let mut links = Vec::new();
+        for a in 0..n {
+            for _ in 0..per_node {
+                let near = random.below(10) < 8;
+                let b = if near {
+                    a / 50 * 50 + random.below(50)
+                } else {
+                    random.below(n)
+                };
+                if a != b {
+                    links.push((a, b, 1.0));
+                }
+            }
+        }
+        links
+    }
+
+    /// Nine classes under a root, eight children each, the children in a ring; a link weighs by its
+    /// place in the arrays, so not the same in both directions. The graph of the engine's GPU tests.
+    fn weighted_by_direction() -> OwnedLinks {
+        let mut rows = vec![Vec::new(); 90];
+        let mut link = |a: usize, b: usize| {
+            rows[a].push(b as i32);
+            rows[b].push(a as i32);
+        };
+        for class in 1..=9 {
+            link(class, 0);
+            (0..8).for_each(|child| link(10 + (class - 1) * 8 + child, class));
+        }
+        (10..90).for_each(|i| link(i, 10 + (i - 9) % 80));
+        let mut offsets = vec![0];
+        for row in &rows {
+            offsets.push(offsets[offsets.len() - 1] + row.len() as i32);
+        }
+        let indices = rows.concat();
+        let weights = (0..indices.len()).map(|i| 0.5 + (i % 4) as f32 / 2.0);
+        OwnedLinks {
+            offsets,
+            weights: weights.collect(),
+            indices,
+        }
+    }
+
+    /// Asking again about the same graph moves nothing, not even a node with two equal places.
+    #[test]
+    fn a_round_that_gains_nothing_is_not_used() {
+        let graph = weighted_by_direction();
+        for leiden in [false, true] {
+            let first = detect(graph.view(), 1.0, leiden, 50);
+            assert!(first.converged, "{leiden}");
+            let again = detect_near(graph.view(), 1.0, leiden, 50, &first.labels);
+            assert_eq!(
+                first,
+                Communities {
+                    rounds: first.rounds,
+                    ..again
+                },
+                "{leiden}"
+            );
+        }
+    }
+
+    /// Links that weigh more one way than the other: some node always gains by moving.
+    #[test]
+    fn a_search_ends_even_if_nodes_follow_each_other_round() {
+        let graph = OwnedLinks {
+            offsets: vec![0, 3, 5, 8, 10, 14],
+            indices: vec![2, 3, 4, 2, 4, 0, 1, 4, 0, 4, 0, 1, 2, 3],
+            weights: vec![
+                1.0, 10.0, 1.0, 0.1, 0.01, 0.1, 0.1, 10.0, 10.0, 1.0, 10.0, 10.0, 10.0, 0.1,
+            ],
+        };
+        let found = detect(graph.view(), 1.0, false, 50);
+        assert!(found.converged);
+        assert_eq!(found.labels.len(), 5);
+    }
+
+    /// The same on larger graphs, however many groupings are about as good.
+    #[test]
+    fn a_repeated_search_changes_nothing() {
+        for (per_node, seed) in [(2, 1), (2, 9), (3, 2), (5, 3)] {
+            let graph = Graph::new(10_000, &sparse(10_000, per_node, &mut Random(seed)));
+            for leiden in [false, true] {
+                let first = detect(graph.links(), 1.0, leiden, 100);
+                let again = detect_near(graph.links(), 1.0, leiden, 100, &first.labels);
+                assert_eq!(
+                    moved(&first.labels, &again.labels),
+                    0.0,
+                    "{per_node} {leiden}"
+                );
+            }
+        }
+    }
+
+    /// One node after the other is added to a sparse graph with clear groups. A search from nothing
+    /// regroups up to a fifth of it each time.
+    #[test]
+    fn a_small_change_moves_few_nodes_and_does_not_add_up() {
+        let n = 3000;
+        let mut random = Random(5);
+        let links = sparse(n, 3, &mut random);
+        for leiden in [false, true] {
+            let mut links = links.clone();
+            let mut groups = detect(Graph::new(n, &links).links(), 1.0, leiden, 100).labels;
+            for step in 0..40 {
+                let nodes = n + step + 1;
+                links.push((nodes - 1, random.below(n), 1.0));
+                links.push((nodes - 1, random.below(n), 1.0));
+                let graph = Graph::new(nodes, &links);
+                let found = detect_near(graph.links(), 1.0, leiden, 100, &groups);
+                let fresh = detect(graph.links(), 1.0, leiden, 100);
+                assert!(found.modularity > fresh.modularity - 0.0101, "step {step}");
+                let moved = moved(&groups, &found.labels);
+                assert!(moved < 0.05, "step {step}, leiden {leiden}: {moved}");
+                if leiden {
+                    assert_eq!(parts(&graph, &found.labels), found.sizes.len());
+                }
+                groups = found.labels;
+            }
+        }
+    }
+
+    #[test]
+    fn a_useless_start_loses_to_a_search_from_nothing() {
+        let graph = random(3000, 12, 100, 1.0, 7);
+        let fresh = detect(graph.links(), 1.0, true, 100);
+        for previous in [vec![], vec![-1; 3000], vec![0; 5000], (0..7).collect()] {
+            let found = detect_near(graph.links(), 1.0, true, 100, &previous);
+            assert!(found.modularity > fresh.modularity - 0.0101);
+        }
+        let again = detect_near(graph.links(), 1.0, true, 1, &fresh.labels);
+        assert_eq!(again.labels, fresh.labels);
+        assert!(again.converged, "one round shows that nothing changes");
+    }
+
+    #[test]
+    fn a_weight_that_is_not_finite_counts_as_none() {
+        let links = |w| Graph::new(5, &[(0, 1, 1.0), (1, 2, w), (2, 3, 1.0), (3, 4, 1.0)]);
+        let none = detect(links(0.0).links(), 1.0, true, 100);
+        for w in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(detect(links(w).links(), 1.0, true, 100), none);
+        }
+    }
+
+    /// Small graphs with uneven weights, and a starting partition with few communities.
+    fn muddle(seed: u64) -> (Graph, Vec<usize>) {
+        let mut random = Random(seed);
+        let n = 3 + random.below(20);
+        let mut links = Vec::new();
+        for _ in 0..random.below(3 * n) {
+            let (a, b) = (random.below(n), random.below(n));
+            links.push((a, b, [0.1, 0.3, 1.0, 2.5][random.below(4)]));
+        }
+        let few = 1 + random.below(3);
+        // Every other one starts from single nodes, where no community is free to begin with.
+        let start = (0..n)
+            .map(|node| {
+                if seed % 2 == 0 {
+                    random.below(few)
+                } else {
+                    node
+                }
+            })
+            .collect();
+        (Graph::new(n, &links), start)
+    }
+
+    fn degrees(graph: &Graph) -> Vec<f64> {
+        let n = graph.offsets.len() - 1;
+        (0..n)
+            .map(|node| graph.links().of(node).map(|(_, w)| w).sum())
+            .collect()
+    }
+
+    /// Once local moves change nothing more (a pass looks again only at the neighbours of what moved),
+    /// no node gains by moving to a neighbour's community or to one of
+    /// its own.
+    #[test]
+    fn a_local_move_leaves_no_node_that_would_gain() {
+        for seed in 0..3000 {
+            let (graph, start) = muddle(seed);
+            let degree = degrees(&graph);
+            let twice: f64 = degree.iter().sum();
+            if twice <= 0.0 {
+                continue;
+            }
+            let mut community = start;
+            loop {
+                let before = community.clone();
+                local_move(graph.links(), &degree, 1.0 / twice, &mut community);
+                if community == before {
+                    break;
+                }
+            }
+            let q = |c: &[usize]| {
+                let labels: Vec<i32> = c.iter().map(|&c| c as i32).collect();
+                modularity(graph.links(), &labels, 1.0)
+            };
+            let reached = q(&community);
+            for node in 0..community.len() {
+                let mut to: Vec<usize> = graph
+                    .links()
+                    .of(node)
+                    .map(|(to, _)| community[to])
+                    .collect();
+                to.extend((0..community.len()).find(|c| !community.contains(c)));
+                for c in to {
+                    let mut moved = community.clone();
+                    moved[node] = c;
+                    assert!(
+                        q(&moved) <= reached + 1e-7,
+                        "seed {seed}: node {node} to {c}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Node 0 is tied equally to two triangles, and lists the higher one first.
+    #[test]
+    fn equal_gains_go_to_the_lowest_community() {
+        let graph = Graph::new(
+            7,
+            &[
+                (0, 4, 1.0),
+                (0, 1, 1.0),
+                (1, 2, 1.0),
+                (2, 3, 1.0),
+                (1, 3, 1.0),
+                (4, 5, 1.0),
+                (5, 6, 1.0),
+                (4, 6, 1.0),
+            ],
+        );
+        let mut community = vec![0, 1, 1, 1, 4, 4, 4];
+        local_move(graph.links(), &degrees(&graph), 1.0 / 16.0, &mut community);
+        assert_eq!(community, [1, 1, 1, 1, 4, 4, 4]);
+    }
+
+    /// The refinement starts from single nodes and only joins: it never loses modularity, and
+    /// every part is connected and inside one community.
+    #[test]
+    fn a_refinement_only_gains_and_its_parts_are_connected() {
+        for seed in 0..6000 {
+            let (graph, community) = muddle(seed);
+            let degree = degrees(&graph);
+            let twice: f64 = degree.iter().sum();
+            if twice <= 0.0 {
+                continue;
+            }
+            let (part, community_of) = refine(graph.links(), &degree, 1.0 / twice, &community);
+            let labels: Vec<i32> = part.iter().map(|&p| p as i32).collect();
+            let alone: Vec<i32> = (0..part.len() as i32).collect();
+            assert!(
+                modularity(graph.links(), &labels, 1.0)
+                    >= modularity(graph.links(), &alone, 1.0) - 1e-9,
+                "seed {seed}"
+            );
+            assert_eq!(parts(&graph, &labels), community_of.len(), "seed {seed}");
+            for (node, &p) in part.iter().enumerate() {
+                assert_eq!(community_of[p], community[node], "seed {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn modularity_is_reported_at_resolution_one_and_numbering_is_by_first_node() {
+        let graph = random(600, 3, 30, 1.0, 11);
+        for resolution in [0.5, 3.0] {
+            let found = detect(graph.links(), resolution, true, 100);
+            let at_one = modularity(graph.links(), &found.labels, 1.0) as f32;
+            assert_eq!(found.modularity, at_one);
+            let mut next = 0;
+            for &label in &found.labels {
+                assert!(label <= next, "{label} before {next}");
+                next += i32::from(label == next);
+            }
+        }
+        assert_eq!(numbered(&[2, 0, 2, 1]), (vec![0, 1, 0, 2], vec![2, 1, 1]));
+    }
+
+    /// A later round starts from what the earlier one found, not from single nodes again.
+    #[test]
+    fn a_later_round_improves_on_the_first() {
+        let graph = random(3000, 4, 3000, 1.0, 1);
+        let first = detect(graph.links(), 1.0, true, 1).modularity;
+        let all = detect(graph.links(), 1.0, true, 100).modularity;
+        assert!(all > first + 0.005, "{first} then {all}");
+    }
+
+    /// The refinement does something: on a sparse random graph Leiden ends elsewhere than Louvain.
+    #[test]
+    fn leiden_refines_where_louvain_does_not() {
+        let graph = random(3000, 2, 3000, 1.0, 5);
+        let found = |leiden| detect(graph.links(), 1.0, leiden, 100).labels;
+        assert_ne!(found(true), found(false));
     }
 }

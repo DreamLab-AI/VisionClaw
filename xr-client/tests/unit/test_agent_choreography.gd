@@ -185,3 +185,32 @@ func test_quintic_ease_endpoints_and_monotonic() -> void:
 		var v: float = Choreo.ease_quintic(float(i) / 10.0)
 		assert_gte(v, last, "monotonic")
 		last = v
+
+
+func test_a_silent_agent_stays_at_its_node_and_holds_still() -> void:
+	var c: RefCounted = _make()
+	c.add_agent("a", RIM, 0.0, RIM)
+	c.update_registry("a", Choreo.ST_WORKING, true, 42, TARGET)
+	_run(c, 12.0)
+	c.update_registry("a", Choreo.ST_NO_WORD, true, 42, TARGET)
+	_run(c, 0.1)
+	var at: Vector3 = c.pose("a")["pos"]
+	for i: int in 20:
+		_run(c, 0.3)
+		assert_eq(c.pose("a")["pos"], at, "not even the hover")
+	var p: Dictionary = c.pose("a")
+	assert_lt(at.distance_to(TARGET), 0.5, "beside its node")
+	assert_false(bool(p["working"]))
+	assert_false(bool(p["done"]))
+	assert_almost_eq(float(p["alpha"]), 1.0, 0.01, "as easy to find as before")
+	c.update_registry("a", Choreo.ST_WORKING, true, 42, TARGET)
+	_run(c, 0.1)
+	assert_true(bool(c.pose("a")["working"]), "one action and it is at work")
+
+
+func test_a_headset_that_joins_late_finds_the_silent_agent_at_its_node() -> void:
+	var c: RefCounted = _make()
+	c.add_agent("a", RIM, 0.0, RIM)
+	c.update_registry("a", Choreo.ST_NO_WORD, true, 42, TARGET)
+	_run(c, 12.0)
+	assert_lt((c.pose("a")["pos"] as Vector3).distance_to(TARGET), 0.5)
