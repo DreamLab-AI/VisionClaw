@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -403,3 +403,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 Start-up no longer reads the whole graph twice to log a node count, and the store is flushed after each sync. The one store, opened once, and the per-writer SQLite files are as decided.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`Cargo.toml` gains `rmp-serde`, for the speech recogniser's wire. No store or its dependencies change.
+
+**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.

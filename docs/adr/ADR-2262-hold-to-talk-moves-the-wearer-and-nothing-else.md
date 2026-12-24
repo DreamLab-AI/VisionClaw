@@ -1,0 +1,52 @@
+---
+id: ADR-2262
+title: Hold to talk moves the wearer and nothing else
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
+repo: visionclaw
+relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
+---
+
+# ADR-2262 — Hold to talk moves the wearer and nothing else
+
+## Context
+- A name is hard to enter in a headset: there is no keyboard at hand, and pointing finds only what is in sight.
+- `/ws/speech` signs its callers in (ADR-2075), but its recogniser was a file upload to a service nobody runs, one upload held up everybody's speech, and the server's own notices arrived as if the user had said them.
+- What `/ws/speech` hears can command an agent. A headset must not do that by accident.
+- Codescape already has push to talk, with a streaming recogniser on the operator's own machine.
+- Browser voice was withdrawn (ADR-2247) and calls between people are deferred (ADR-2160). Neither returns here.
+
+## Decision
+1. **Voice navigates and views.** The commands are a fixed list (`voice_command.rs`), matched as whole sentences. None writes shared data, approves, signs, changes a role or reaches an agent. No language model is asked. Other speech is shown back and does nothing.
+2. **Held, and off by default.** The wearer turns Voice on in each session. The microphone runs only while the control is held (right stick or trackpad click, or a HUD button that a bare hand pinches), for ten seconds at most. Release has it recognised. The time limit, focus lost, headset off, connection lost, another server or Voice off discard it. There is no wake word and no free-air gesture.
+3. **Audio takes one path:** headset, the VisionClaw server the graph comes from, the recogniser at `VISIONCLAW_ASR_URL`. That has no default. An unencrypted connection to another machine is refused. Neither audio nor words are logged or stored.
+4. **The server recognises and returns.** It holds an utterance until release, so a cancelled one never reaches the recogniser. The words go only to the socket that sent them, never to the listeners that act on `transcription`. Limits for each user, over all their sockets: 12 s, one at a time, 20 a minute.
+5. **Names are looked up in the headset,** among the labels the server sent this wearer. A hidden node is therefore not found. An exact or unique match is followed; several, or a near match, are offered (five at most).
+6. **The recogniser protocol is Codescape's** (24 kHz float frames in MessagePack over a WebSocket), so one service can serve both.
+7. **Every failure is a sentence** on the wearer's card, with a code on the wire. The rest of the client does not depend on voice.
+8. **The older upload path** runs off the speech loop, in order for each user. Its failures and the server's notices are sent as `speech_notice`.
+
+## Consequences
+- Only Editors can speak: `/ws/speech` counts as a write. A Viewer is told so. Lowering that is the owner's decision.
+- The operator must run a recogniser and set the variable; compose does not pass it yet. The recogniser takes one stream at a time, so two people speaking at once wait for each other, and one may be told it is busy.
+- A program that read notices from `transcription` must read `speech_notice`. No client in this repository did.
+- Only node names are searched, in the VisionClaw volumes on show. Codescape is not. Commands are in English.
+- The older path still carries an Editor's spoken commands to agents, as before.
+
+## Verification
+At `1de00147b`, on 2026-12-24:
+
+- `cargo test -p visionclaw-server`: 2,735 passed, 0 failed, 90 ignored. `speech_socket_auth` (66) covers two users at once, a flood over several sockets, a cancelled utterance, and a slow upload that holds nobody else up. The recogniser's own tests cover one that is slow, busy, absent, or answers rubbish.
+- `cargo test` in `xr-client/rust`: 818 passed, 3 ignored (grammar, near misses, name search, the socket).
+- GUT, headless: 900 passed, 3 pending, of 903. `test_voice_control.gd` (24) covers release during the permission question, every way recording stops, and a private node that only its owner finds.
+- The library builds for `aarch64-linux-android`.
+- A real recogniser, once, with synthetic speech: three commands and one sentence of 8.6 s were recognised, in 0.4 to 2.0 s; noise and silence gave "nothing heard".
+- **Not tried:** a headset. Its microphone, the Android permission question, the stick click and a real voice are unproven, so this stays partial.

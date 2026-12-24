@@ -236,6 +236,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `RAGFLOW_API_KEY` | string | `""` | RAGFlow API key. |
 | `RAGFLOW_API_BASE_URL` | string | `""` | RAGFlow base URL. |
 | `RAGFLOW_AGENT_ID` | string | `""` | RAGFlow agent identifier. |
+| `VISIONCLAW_ASR_URL` | string | unset | WebSocket address (`ws://` or `wss://`) of the recogniser for speech held on a headset (ADR-2262), for example `ws://nemotron-asr:8000/api/asr-streaming`, the protocol Codescape's `CODESCAPE_ASR_URL` also takes. Unset: the headset says that no speech recogniser is set up. There is no default and no cloud fallback. Compose does not pass it to the server yet. |
 | `MCP_HOST` | string | unset | MCP server host. Unset (and `CLAUDE_FLOW_HOST` unset) turns every MCP integration off: agent monitor, agent-list poll, multi-MCP discovery, analytics agent data, voice commands, class index. Read only by `services::integration_config::mcp_target`. |
 | `MCP_TRANSPORT` | string | `tcp` | MCP transport: `tcp` or `stdio`. |
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |

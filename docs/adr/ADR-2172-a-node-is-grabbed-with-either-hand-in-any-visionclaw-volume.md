@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -261,3 +261,9 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. H
 `graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Grabbing is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`graph_scene.gd`, `render_store.rs` and `binary_protocol.rs` gain hold to talk and a search by name. The grab path is untouched: the voice control is the right stick's centre click, which grabs nothing.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.

@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.7
+version: 0.2.8
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.8 (2026-12-24): held speech from a headset (ADR-2262, proposed) added to what becomes of audio and transcripts. No invariant changed."
   - "0.2.7 (2026-12-24): the saved layout added to the store table (ADR-2252, proposed)."
   - "0.2.6 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.2.5 (2026-12-23): What becomes of audio and transcripts is stated, Codescape's timeline file included. Regenerating the derived graphs keeps `:observed` (ADR-2015)."
@@ -97,6 +98,10 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   producer (`src/services/voice_intent_client.rs`), and Jev is asked about the
   transcript, up to 400 characters of it (`src/services/jev_voice.rs`). An
   erasure request has to be passed on to each of them.
+- **Held speech from a headset** (ADR-2262, proposed) is held in memory until the
+  wearer lets go, then sent to the recogniser at `VISIONCLAW_ASR_URL` and dropped.
+  Its words go back to that headset and nowhere else: not to the voice loop, Jev or
+  an agent. The log has the length in seconds, the time taken and an error code.
 - **Codescape** does keep words: a spoken utterance is a `Say` entry with its text
   in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
   files are kept, so an entry goes only when about 40 MB newer has been written;

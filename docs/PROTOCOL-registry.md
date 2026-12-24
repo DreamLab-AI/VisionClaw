@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.34
+version: 0.1.35
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
   - "0.1.33 (2026-12-23): `/ws/presence`: a room admits only keys with a role (ADR-2236); close code 4410 added; the `0x43` fan-out runs on a timer, leaves out the receiver's own pose, and is followed by a WebSocket ping that carries its sequence (ADR-2237). No frame layout changes."
   - "0.1.32 (2026-12-23): with physics off, a graph not yet laid out gets one initial layout (ADR-2241, proposed); no frame changes."
@@ -258,6 +259,23 @@ Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participa
 
 A node id is left out for a receiver who may not see that node, and for everybody if its holder may not. The
 receiver is not told that anything was left out.
+
+### `/ws/speech` JSON text frames — held speech (ADR-2262, proposed)
+
+Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/speech_recogniser.rs`.
+
+| `type` | Direction | Fields | Notes |
+|--------|-----------|--------|-------|
+| `utterance_status` | client → server | none | answered with the same type: `configured`, `maxSeconds` (12) |
+| `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
+| `utterance_end` | client → server | `id` | only now does audio go to the recogniser |
+| `utterance_cancel` | client → server | `id` | the audio is dropped |
+| `utterance` | server → client | `id`, `state`: `listening`, `recognising`, `heard`, `failed`, `cancelled`; `text` with `heard`; `code` and `message` with `failed` | only to the socket that sent the speech |
+| `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
+
+`code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
+`too_many`, `too_long`, `bad_format`. The words are only returned: no command, agent or graph is reached by them.
+After its first `utterance_start` a socket's binary frames outside an utterance are dropped.
 
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)
 

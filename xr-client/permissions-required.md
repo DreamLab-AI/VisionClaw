@@ -10,7 +10,7 @@ the code that needs it (ADR-2242).
 |---|---|---|
 | `android.permission.INTERNET` | at install | The graph and presence sockets and the server's HTTP API |
 | `com.oculus.permission.HAND_TRACKING` | at install | The joints of bare hands (`scripts/hand_input.gd`). Without it only controllers work |
-| `android.permission.RECORD_AUDIO` | by the wearer, when they turn Mic on | Beat sync, opt-in (`scripts/beat_pulse.gd`, ADR-2134). Never requested at start |
+| `android.permission.RECORD_AUDIO` | by the wearer, when they turn Mic or Voice on | Beat sync (`scripts/beat_pulse.gd`, ADR-2134) and hold to talk (`scripts/voice_mic.gd`, ADR-2262), both opt-in. Never requested at start |
 | `org.khronos.openxr.permission.OPENXR`, `OPENXR_SYSTEM` | at install | Added by Godot's OpenXR export so that the app can find the headset's OpenXR runtime |
 
 The manifest also declares the feature `oculus.software.handtracking` as **not required**
@@ -37,3 +37,10 @@ Not asked for either: camera (passthrough, ADR-2246, is drawn by the system and 
 - Captured audio goes to a muted capture bus, so it is never played back. It is held only as a rolling 8 s analysis window in memory, reduced to an onset envelope and a tempo estimate, and discarded. It is never recorded, written to storage or transmitted. Only the derived tempo (bpm, phase, confidence) drives the local pulse, and the mic clock is not relayed to other sessions.
 - A tempo may drive the pulse only after two consecutive estimates agree at high confidence (≥ 0.6), so the wearer's speech does not lock a false beat.
 - Turning the toggle off drops the buffered samples at once.
+
+## Microphone for hold to talk (ADR-2262)
+
+- Voice is off at every start. Turning it on (System › Headset) asks for the permission. A denial leaves it off and says so.
+- The microphone runs only while the wearer holds the control, for ten seconds at most, with the `● MIC` badge and a card showing. It stops at release, when the app loses focus, when the headset is taken off and when the connection is lost.
+- The audio goes to the VisionClaw server the graph comes from, over an encrypted connection (or to the same device), and from there to the recogniser its operator set up. Neither the app nor the server stores or logs the audio or the words.
+- Beat sync pauses while the control is held.
