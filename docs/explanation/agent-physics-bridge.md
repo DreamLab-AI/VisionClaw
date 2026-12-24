@@ -39,6 +39,9 @@ one agent passes one strictly-increasing timestamp guard.
   A keep-alive with `quiet_s` (ADR-2266: no action for a minute or more) shows the agent as "no word
   for 12 min" in place of its task: slate marker, no beam, not counted as at work, still at its node.
   The next action brings it back.
+  A keep-alive with `blocked: true` (the agent cannot go on without its user) shows it as "blocked":
+  amber-red marker, no beam, first in the list and, after the selected one, for a name. It also ends
+  with the next action.
   The activity record (`agentActivityStore`) holds the last 200 actions of all agents. It is shown in
   Agent Ops, where an action repeated within five minutes of the last is one line with a count, and per
   node in the node panel, from the same runs (`activityRuns.ts`).
