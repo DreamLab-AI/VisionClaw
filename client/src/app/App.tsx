@@ -22,7 +22,7 @@ import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotification
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
 import { OnboardingWizard } from '../components/OnboardingWizard';
-import { LoadingScreen } from '../components/LoadingScreen';
+import { LoadingScreen, StartupError } from '../components/LoadingScreen';
 import { WorkerErrorModal } from '../components/WorkerErrorModal';
 import solidPodService from '../services/SolidPodService';
 import { fetchPowerUserStatus } from '../services/powerUserStatus';
@@ -116,7 +116,7 @@ function App() {
 
   // Show loading screen while checking auth
   if (isAuthLoading) {
-    return <LoadingScreen message="Checking authentication..." />;
+    return <LoadingScreen message="Checking your sign-in" />;
   }
 
   // A production demo build may bypass only the client-side onboarding screen.
@@ -140,15 +140,9 @@ function App() {
   const renderContent = () => {
     switch (initializationState) {
       case 'loading':
-        return <LoadingScreen message="Connecting to server..." />;
+        return <LoadingScreen message="Loading the graph" />;
       case 'error':
-        return (
-          <div>
-            <h2>Error Initializing Application</h2>
-            <p>{initializationError?.message || 'An unknown error occurred.'}</p>
-            <button onClick={() => window.location.reload()}>Retry</button>
-          </div>
-        );
+        return <StartupError reason={initializationError?.message} />;
       case 'initialized':
         return (
           <BotsDataProvider>

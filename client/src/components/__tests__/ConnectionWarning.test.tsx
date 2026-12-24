@@ -34,24 +34,58 @@ describe('ConnectionWarning', () => {
   it('goes once connected, whatever local storage holds', () => {
     localStorage.setItem('settings', '{}');
     const { container } = render(<ConnectionWarning />);
-    expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
+    expect(screen.getByText('The server cannot be reached')).toBeTruthy();
     act(() => socket.notify(true));
     expect(container.innerHTML).toBe('');
     act(() => socket.notify(false));
-    expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
+    expect(screen.getByText(/^Connection to the server lost at /)).toBeTruthy();
   });
 
   it('tells a signed-out visitor to sign in, not that the server is down', () => {
     auth.signedIn = false;
     render(<ConnectionWarning />);
     expect(screen.getByText('You are signed out')).toBeTruthy();
-    expect(screen.queryByText('Connection to Backend Failed')).toBeNull();
+    expect(screen.queryByText('The server cannot be reached')).toBeNull();
     expect(screen.queryByText('Retry')).toBeNull();
     // the banner knows only that nobody is signed in: not whether this server shows them a graph
     expect(screen.queryByText(/graph still loads/)).toBeNull();
     expect(screen.getByText(/reload the page to see later changes/)).toBeTruthy();
     act(() => auth.notify({ authenticated: true }));
-    expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
+    expect(screen.getByText('The server cannot be reached')).toBeTruthy();
+  });
+
+  it('announces a loss that comes long after the start, and says since when once folded', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 5, 9, 0));
+      socket.ready = true;
+      render(<ConnectionWarning />);
+      act(() => { vi.advanceTimersByTime(30 * 60_000); });
+      act(() => socket.notify(false));
+      const banner = screen.getByRole('alert');
+      expect(banner.textContent).toMatch(/lost at 0?9:30/);
+      expect(banner.textContent).toMatch(/shown as they were then/);
+      act(() => { vi.advanceTimersByTime(8000); });
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button').textContent).toMatch(/Not live since 0?9:30/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the time of the loss while attempts to reconnect fail', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 5, 9, 0));
+      socket.ready = true;
+      render(<ConnectionWarning />);
+      act(() => socket.notify(false));
+      act(() => { vi.advanceTimersByTime(10 * 60_000); });
+      act(() => socket.notify(false));
+      expect(screen.getByRole('button').textContent).toMatch(/Not live since 0?9:00/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // `#root > div { height: 100% }` (styles/base.css) stretched the banner over the whole graph.
