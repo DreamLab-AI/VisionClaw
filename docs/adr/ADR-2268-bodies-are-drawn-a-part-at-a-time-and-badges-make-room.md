@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: @@
+verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -18,7 +18,7 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 # ADR-2268 — Bodies are drawn a part at a time, and badges make room
 
 ## Context
-- The headset's budget is 50 draw calls and 100 000 triangles a frame (PRD-008). A person cost four calls and an agent four or more, so five people and ten agents took 57 to 70 by themselves and with the scene.
+- The headset's budget is 50 draw calls and 100 000 triangles a frame (PRD-008). A person cost four calls and an agent four or more, so with five people and ten agents the scene in use took up to 72.
 - Agents gather where the work is. Their badges then lay on top of one another and none could be read.
 - A body is 0.42 m across. At a node beside the wearer it filled a third of the view and hid the graph it was working on.
 

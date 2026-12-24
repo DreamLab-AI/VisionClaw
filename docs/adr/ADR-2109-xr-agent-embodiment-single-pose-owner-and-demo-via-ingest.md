@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -427,5 +427,11 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). The choreography stays the one pose owner: it holds such a body still at its node. `binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). The choreography is still the one owner of a work agent's position and alpha; `crowd_view.gd` only reads them. `agent_role.gd` gives the struts and hoops of a frame instead of a mesh. The beam still starts at the body's position.
 
 **The decision holds.** Checked by reading the diff.

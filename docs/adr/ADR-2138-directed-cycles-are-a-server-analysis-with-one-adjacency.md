@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -341,5 +341,11 @@ Community detection runs once per graph and settings, and the route refuses dete
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". `render_store.rs`: the agents' registry has one more state. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`hud.gd`: one more row in the Key. The cycle overlay is untouched.
 
 **The decision holds.** Checked by reading the diff.
