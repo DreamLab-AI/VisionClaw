@@ -6,11 +6,16 @@
  * layout, not to this browser, and the server does not list its pins, so `pinned`
  * holds only what this page has had acknowledged. Unpin is therefore offered for
  * any node: it may have been pinned before a reload, or by someone else.
+ *
+ * Everything here goes by page, not by number. The server keeps a pin on its page when the graph
+ * changes and the page gets another number; a pin kept by number here would release someone else's.
  */
 import { create } from 'zustand';
 import { webSocketService } from '../../../store/websocketStore';
 import type { LayoutWriteRefusedMessage } from '../../../types/websocketTypes';
 import { graphDataManager } from '../managers/graphDataManager';
+import { pageOf } from '../managers/dataManager/topology';
+import type { GraphData } from '../managers/graphWorkerProxy';
 import { sharedNodeIdToIndexMap, sharedNodePositions } from '../contexts/NodePositionContext';
 
 export type PinAction = 'nodePin' | 'nodeUnpin';
@@ -20,62 +25,88 @@ export interface Vec3 { x: number; y: number; z: number }
 export const ACK_TIMEOUT_MS = 8_000;
 
 interface PinState {
-  /** Wire ids this page has had acknowledged as pinned. */
-  pinned: ReadonlySet<number>;
+  /** Pages this browser has had acknowledged as pinned. */
+  pinned: ReadonlySet<string>;
   /**
-   * The pinned ids whose acknowledgement predates a lost connection. The server keeps
-   * pins in memory, so a restart drops them without a word. They stay in `pinned` so
-   * that Unpin all still releases them if they did survive.
+   * The pinned pages whose acknowledgement predates a lost connection, or that were missing from
+   * the graph since. The server keeps pins in memory, so a restart drops them without a word, and
+   * it ends the pin of a page that leaves the graph; from here such a page looks the same as one
+   * a filter hides. They stay in `pinned` so that Unpin all still releases them if they survived.
    */
-  unconfirmed: ReadonlySet<number>;
-  /** Requests waiting for an answer, by wire id. */
-  pending: ReadonlyMap<number, PinAction>;
-  /** Why the last request failed, by wire id. */
-  problems: ReadonlyMap<number, string>;
+  unconfirmed: ReadonlySet<string>;
+  /** Requests waiting for an answer, by page. */
+  pending: ReadonlyMap<string, PinAction>;
+  /** Why the last request failed, by page. */
+  problems: ReadonlyMap<string, string>;
 }
 
 export const usePinStore = create<PinState>(() => ({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() }));
 
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
+/** Which page has which number, in the graph as last read. */
+let pageOfId = new Map<number, string>();
+let idOfPage = new Map<string, number>();
+/** Which page a waiting request is about: the answer names the number it was sent with. */
+const asked = new Map<number, string>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let listening = false;
 
-const without = <V,>(m: ReadonlyMap<number, V>, id: number): Map<number, V> => {
+const without = <K, V>(m: ReadonlyMap<K, V>, key: K): Map<K, V> => {
   const out = new Map(m);
-  out.delete(id);
+  out.delete(key);
   return out;
 };
 
-function settle(id: number, change: (s: PinState) => Partial<PinState>): void {
-  clearTimeout(timers.get(id));
-  timers.delete(id);
-  usePinStore.setState((s) => ({ pending: without(s.pending, id), problems: without(s.problems, id), ...change(s) }));
+graphDataManager.onGraphDataChange((graph: GraphData) => {
+  pageOfId = new Map();
+  idOfPage = new Map();
+  for (const node of graph.nodes) {
+    const id = graphDataManager.nodeIdMap.get(String(node.id));
+    if (id === undefined) continue;
+    pageOfId.set(id, pageOf(node));
+    idOfPage.set(pageOf(node), id);
+  }
+  usePinStore.setState((s) => ({
+    unconfirmed: new Set([...s.unconfirmed, ...[...s.pinned].filter((page) => !idOfPage.has(page))]),
+  }));
+});
+
+const pageWith = (id: number): string => pageOfId.get(id) ?? String(id);
+
+function settle(page: string, change: (s: PinState) => Partial<PinState>): void {
+  clearTimeout(timers.get(page));
+  timers.delete(page);
+  for (const [id, about] of asked) if (about === page) asked.delete(id);
+  usePinStore.setState((s) => ({ pending: without(s.pending, page), problems: without(s.problems, page), ...change(s) }));
 }
 
-const fail = (id: number, why: string) => settle(id, (s) => ({ problems: new Map(s.problems).set(id, why) }));
+const fail = (page: string, why: string) => settle(page, (s) => ({ problems: new Map(s.problems).set(page, why) }));
 
 function onMessage(message: { type: string; data?: unknown }): void {
   if (message.type === 'nodePinAck' || message.type === 'nodeUnpinAck') {
     const id = (message.data as { nodeId?: unknown } | undefined)?.nodeId;
     if (typeof id !== 'number') return;
-    settle(id, (s) => {
+    const page = asked.get(id) ?? pageWith(id);
+    settle(page, (s) => {
       const pinned = new Set(s.pinned);
-      if (message.type === 'nodePinAck') pinned.add(id); else pinned.delete(id);
+      if (message.type === 'nodePinAck') pinned.add(page); else pinned.delete(page);
       const unconfirmed = new Set(s.unconfirmed);
-      unconfirmed.delete(id);
+      unconfirmed.delete(page);
       return { pinned, unconfirmed };
     });
   } else if (message.type === 'layoutWriteRefused') {
     const { action, nodeId, message: why } = message.data as LayoutWriteRefusedMessage['data'];
     if (action !== 'nodePin' && action !== 'nodeUnpin') return;
     // A refusal is about the caller's role; without an id it answers everything waiting.
-    for (const id of nodeId === null ? [...usePinStore.getState().pending.keys()] : [nodeId]) fail(id, why);
+    const pages = nodeId === null ? [...usePinStore.getState().pending.keys()] : [asked.get(nodeId) ?? pageWith(nodeId)];
+    for (const page of pages) fail(page, why);
   }
 }
 
 function request(action: PinAction, id: number, data: object): void {
+  const page = pageWith(id);
   if (!webSocketService.isReady()) {
     // Never queued: a pin sent on reconnect would hold the node at an old position.
-    fail(id, 'Not connected to the server. Try again once it is back.');
+    fail(page, 'Not connected to the server. Try again once it is back.');
     return;
   }
   if (!listening) {
@@ -85,8 +116,9 @@ function request(action: PinAction, id: number, data: object): void {
       if (!connected) usePinStore.setState((s) => ({ unconfirmed: s.pinned }));
     });
   }
-  settle(id, (s) => ({ pending: new Map(s.pending).set(id, action) }));
-  timers.set(id, setTimeout(() => fail(id, 'The server did not answer. The node may not have changed.'), ACK_TIMEOUT_MS));
+  settle(page, (s) => ({ pending: new Map(s.pending).set(page, action) }));
+  asked.set(id, page);
+  timers.set(page, setTimeout(() => fail(page, 'The server did not answer. The node may not have changed.'), ACK_TIMEOUT_MS));
   webSocketService.sendMessage(action, data);
 }
 
@@ -106,7 +138,7 @@ export function pinNode(nodeId: string): void {
   if (id === null) return;
   const position = drawnPosition(nodeId);
   if (!position) {
-    fail(id, 'The node has no position yet. Try again once the graph is drawn.');
+    fail(pageWith(id), 'The node has no position yet. Try again once the graph is drawn.');
     return;
   }
   request('nodePin', id, { nodeId: id, position });
@@ -117,10 +149,13 @@ export function unpinNode(nodeId: string): void {
   if (id !== null) request('nodeUnpin', id, { nodeId: id });
 }
 
-/** Release every pin made from this page, including those whose node has since left the graph. */
+/** Release every pin made from this browser, on the pages that are in the graph. */
 export function unpinAll(): void {
   const { pinned, pending } = usePinStore.getState();
-  for (const id of pinned) if (!pending.has(id)) request('nodeUnpin', id, { nodeId: id });
+  for (const page of pinned) {
+    const id = idOfPage.get(page);
+    if (id !== undefined && !pending.has(page)) request('nodeUnpin', id, { nodeId: id });
+  }
 }
 
 export interface NodePin { known: boolean; status: string; pending: PinAction | null; problem: string | null; pinnedCount: number }
@@ -129,16 +164,17 @@ export interface NodePin { known: boolean; status: string; pending: PinAction | 
 export function useNodePin(nodeId: string | null): NodePin {
   const { pinned, unconfirmed, pending, problems } = usePinStore();
   const id = nodeId === null ? null : wireIdOf(nodeId);
-  const waiting = (id !== null && pending.get(id)) || null;
+  const page = id === null ? null : pageWith(id);
+  const waiting = (page !== null && pending.get(page)) || null;
   const status = waiting === 'nodePin' ? 'Pinning…'
     : waiting === 'nodeUnpin' ? 'Unpinning…'
-      : id === null || !pinned.has(id) ? ''
-        : unconfirmed.has(id) ? 'Pinned before the connection dropped; it may no longer be held' : 'Pinned here';
+      : page === null || !pinned.has(page) ? ''
+        : unconfirmed.has(page) ? 'Pinned earlier; it may no longer be held' : 'Pinned here';
   return {
     known: id !== null,
     status,
     pending: waiting,
-    problem: (id !== null && problems.get(id)) || null,
-    pinnedCount: pinned.size,
+    problem: (page !== null && problems.get(page)) || null,
+    pinnedCount: [...pinned].filter((p) => idOfPage.has(p)).length,
   };
 }

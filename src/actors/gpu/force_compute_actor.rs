@@ -809,6 +809,27 @@ impl ForceComputeActor {
         }
     }
 
+    /// Backstop: a hold nobody has written for [`HOLD_EXPIRY`] is released, so a release that was
+    /// lost or overtaken by its hold cannot leave the graph bypassing the stability skip, without
+    /// reheat and at the raised speed for ever. On a timer, not in the step: with physics off there
+    /// are no steps.
+    fn expire_holds(&mut self, now: Instant) {
+        let expired: Vec<Release> = self
+            .holds
+            .expire(now, HOLD_EXPIRY)
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect();
+        if !expired.is_empty() {
+            warn!(
+                "ForceComputeActor: {} hold(s) expired after {:?} without an update; released",
+                expired.len(),
+                HOLD_EXPIRY
+            );
+            self.after_release(&expired);
+        }
+    }
+
     /// Build the per-node GPU pinned mask aligned to GPU buffer indices: 0 = free, 1 = an
     /// explicit pin, [`HOLD_MASK_HELD`] = somebody is holding it, whose neighbours follow.
     /// `node_ids[i]` is the graph node ID at GPU index `i`. Pure/actor-free for tests.
@@ -1289,7 +1310,8 @@ impl ForceComputeActor {
             info!("ForceComputeActor: the graph is empty; layout forgotten");
             self.forget_layout();
             self.semantic_graph = None;
-            self.holds = HoldRegistry::new();
+            // Nothing stays pinned, but a hand that goes on dragging must not take what comes next.
+            self.holds.renumber(&Default::default(), Instant::now());
         }
         let first = self.semantic_graph.is_none();
         if first && self.shared_context.is_some() && self.pending_graph_data.is_some() {
@@ -1800,33 +1822,19 @@ impl ForceComputeActor {
                 self.gpu_state.num_edges = edge_count;
                 self.pending_graph_data = None;
 
-                // initialize_graph may have resized the GPU buffers, which zeroes
-                // the pinned_mask. Re-upload it SYNCHRONOUSLY here — while the
-                // `compute` lock is still held and BEFORE any subsequent physics
-                // launch — using the authoritative gpu_index_to_node_id map just
-                // rebuilt at the top of this upload. Deferring to the post-step
-                // sync_pinned_mask would let the first post-resize step integrate
-                // pinned nodes against a zeroed mask (they would move one frame).
+                // The mask goes by index and stays on the device when the graph does not grow, so it
+                // is written for every new graph, also when the last pin has just ended: otherwise
+                // whatever has its index now would stay fixed. Written HERE, while the `compute`
+                // lock is held: a resize zeroes it, and the first step would move pinned nodes.
                 // On failure, fall back to the dirty-flag path.
-                if !self.holds.positions().is_empty() {
-                    let flags = Self::build_pinned_mask(&self.gpu_index_to_node_id, &self.holds);
-                    match compute.upload_pinned_mask(&flags) {
-                        Ok(()) => {
-                            self.pinned_mask_dirty = false;
-                            debug!(
-                                "ForceComputeActor: re-uploaded pinned mask after graph upload ({} pinned)",
-                                self.holds.positions().len()
-                            );
-                        }
-                        Err(e) => {
-                            warn!(
-                                "ForceComputeActor: post-upload pinned mask sync failed ({}), deferring to step-loop sync",
-                                e
-                            );
-                            self.pinned_mask_dirty = true;
-                        }
+                let flags = Self::build_pinned_mask(&self.gpu_index_to_node_id, &self.holds);
+                self.pinned_mask_dirty = match compute.upload_pinned_mask(&flags) {
+                    Ok(()) => false,
+                    Err(e) => {
+                        warn!("ForceComputeActor: pinned mask after a graph upload failed ({e}); the next step tries again");
+                        true
                     }
-                }
+                };
 
                 // If this is the first successful upload (deferred from InitializeGPU
                 // because shared_context wasn't available yet), send the GPUInitialized
@@ -2441,6 +2449,9 @@ impl Actor for ForceComputeActor {
 
         ctx.run_interval(ENGINE_WAIT / 10, |actor, _| actor.stop_waiting_for_engine());
         ctx.run_interval(LAYOUT_SAVE_INTERVAL, |actor, _| actor.save_layout());
+        ctx.run_interval(HOLD_EXPIRY / 5, |actor, _| {
+            actor.expire_holds(Instant::now())
+        });
     }
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
@@ -2599,23 +2610,6 @@ impl Handler<ComputeForces> for ForceComputeActor {
         }
 
         // Capture values needed for async block
-        // Backstop: a hold nobody has written for HOLD_EXPIRY is released, so a release that was
-        // lost or overtaken its hold cannot leave the graph bypassing the stability skip, without
-        // reheat and at the raised speed for ever.
-        let expired: Vec<Release> = self
-            .holds
-            .expire(Instant::now(), HOLD_EXPIRY)
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
-        if !expired.is_empty() {
-            warn!(
-                "ForceComputeActor: {} hold(s) expired after {:?} without an update; released",
-                expired.len(),
-                HOLD_EXPIRY
-            );
-            self.after_release(&expired);
-        }
         let overrides = step_overrides(
             self.stability_warmup_remaining,
             self.holds.any_held(),
@@ -7336,6 +7330,131 @@ mod freeze_tests {
                 at.distance(home) < 100.0,
                 "node {id} is at {at}, not near {home}"
             );
+        }
+    }
+
+    /// Nodes are matched by identity, in graph order when they share one, and a node
+    /// that is gone has no new number. Needs no device.
+    #[test]
+    fn new_numbers_go_by_identity_in_graph_order() {
+        let numbers = super::new_numbers(
+            &named(&["a", "twin", "gone", "twin", "b"]),
+            &named(&["b", "twin", "new", "twin", "a"]),
+        );
+        assert_eq!(
+            numbers,
+            std::collections::HashMap::from([(0, 4), (1, 1), (3, 3), (4, 0)])
+        );
+    }
+
+    /// A hand that goes on dragging after its page is gone does not take a page that comes next,
+    /// and a hold nobody refreshes ends with physics off too.
+    #[test]
+    fn a_hold_ends_with_its_graph_and_without_physics() {
+        let mut actor = ForceComputeActor::new();
+        actor.simulation_params.enabled = false;
+        actor.semantic_graph = Some(named(&["a"]));
+        actor.holds.hold(7, 0, [1.0; 3], Instant::now());
+        actor.pending_graph_data = Some(named(&[]));
+        actor.try_upload_pending_graph_data();
+        actor.semantic_graph = Some(named(&["b"]));
+        actor.holds.hold(7, 0, [2.0; 3], Instant::now());
+        assert!(!actor.holds.any_held(), "b is not in the hand");
+
+        actor.holds.hold(8, 0, [2.0; 3], Instant::now());
+        actor.expire_holds(Instant::now());
+        assert!(actor.holds.any_held(), "not yet due");
+        actor.expire_holds(Instant::now() + HOLD_EXPIRY * 2);
+        assert!(!actor.holds.any_held());
+    }
+
+    /// Once every page is gone, no pin or hold waits for whatever takes its number.
+    /// Needs no device.
+    #[test]
+    fn an_emptied_graph_ends_every_pin_and_hold() {
+        let mut actor = ForceComputeActor::new();
+        actor.semantic_graph = Some(named(&["a", "b"]));
+        actor.holds.pin(0, [1.0; 3]);
+        actor.holds.hold(7, 1, [2.0; 3], Instant::now());
+        actor.pending_graph_data = Some(named(&[]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.holds.positions().is_empty() && !actor.holds.any_held());
+        assert!(!actor.holds.is_explicit(0));
+    }
+
+    /// One change that removes a pinned page and adds another: the new one takes the
+    /// freed number and inherits nothing. Needs no device.
+    #[test]
+    fn a_new_page_in_a_removed_pages_number_inherits_nothing() {
+        let numbers = super::new_numbers(&named(&["a", "old"]), &named(&["a", "new"]));
+        assert_eq!(numbers, std::collections::HashMap::from([(0, 0)]));
+        let mut holds = HoldRegistry::new();
+        holds.pin(1, [1.0; 3]);
+        holds.hold(7, 1, [2.0; 3], Instant::now());
+        holds.renumber(&numbers, Instant::now());
+        holds.hold(7, 1, [3.0; 3], Instant::now());
+        assert!(holds.positions().is_empty() && !holds.is_explicit(1));
+    }
+
+    /// The engine holds by index and keeps its mask when the graph does not grow. When a graph
+    /// change ends the last pin, whatever has the freed index now must move.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_pin_that_ends_leaves_nothing_fixed_on_the_device() {
+        use cust::memory::CopyDestination;
+        /// How far each node goes in 20 steps of the engine as it stands.
+        fn travel(actor: &ForceComputeActor) -> Vec<f32> {
+            let ctx = actor.shared_context.clone().expect("context");
+            let mut engine = ctx.unified_compute.lock().expect("engine");
+            let sim = params(true);
+            let before = engine.get_node_positions().expect("positions");
+            for _ in 0..20 {
+                engine
+                    .execute_physics_step_with_bypass(&sim, true)
+                    .expect("step");
+            }
+            let after = engine.get_node_positions().expect("positions");
+            (0..actor.gpu_state.num_nodes as usize)
+                .map(|i| {
+                    let d = |a: &[f32], b: &[f32]| b[i] - a[i];
+                    Vec3::new(
+                        d(&before.0, &after.0),
+                        d(&before.1, &after.1),
+                        d(&before.2, &after.2),
+                    )
+                    .length()
+                })
+                .collect()
+        }
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        for after in [["a", "c", "new"].as_slice(), &["a", "c"]] {
+            let mut actor = ForceComputeActor::new();
+            actor.initialize_own_gpu_context();
+            actor.pending_graph_data = Some(named(&["a", "old", "c"]));
+            actor.try_upload_pending_graph_data();
+            actor.holds.pin(1, [2.0; 3]);
+            actor.pinned_mask_dirty = true;
+            actor.node_id_buffer = actor.gpu_index_to_node_id.clone();
+            actor.sync_pinned_mask();
+            let moved = travel(&actor);
+            assert!(moved[1] == 0.0 && moved[0] > 0.0, "pinned: {moved:?}");
+
+            actor.pending_graph_data = Some(named(after));
+            actor.try_upload_pending_graph_data();
+            assert!(actor.pending_graph_data.is_none(), "uploaded");
+            let mask = {
+                let ctx = actor.shared_context.clone().expect("context");
+                let engine = ctx.unified_compute.lock().expect("engine");
+                let mut mask = vec![0i32; engine.pinned_mask.len()];
+                engine
+                    .pinned_mask
+                    .copy_to(&mut mask)
+                    .expect("read the mask");
+                mask
+            };
+            assert!(mask[..after.len()].iter().all(|&m| m == 0), "{mask:?}");
+            let moved = travel(&actor);
+            assert!(moved.iter().all(|&d| d > 0.0), "{after:?}: {moved:?}");
         }
     }
 

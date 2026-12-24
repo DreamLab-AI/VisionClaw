@@ -172,10 +172,20 @@ impl HoldRegistry {
     /// node; the holds and pins of nodes that are gone end. A holder may go on using the numbers it
     /// knows for what it has in hand, until it lets go.
     pub fn renumber(&mut self, new_number: &HashMap<u32, u32>, now: Instant) {
+        // What a holder has already under an older number: its client uses that one, and never the
+        // numbers in between, which are other nodes to it.
+        let known: HashSet<(u64, u32)> = self
+            .former
+            .iter()
+            .filter_map(|((holder, _), former)| Some((*holder, former.now?)))
+            .collect();
         for former in self.former.values_mut() {
             former.now = former.now.and_then(|node| new_number.get(&node).copied());
         }
         for (node, holder) in &self.held {
+            if known.contains(&(*holder, *node)) {
+                continue;
+            }
             self.former.entry((*holder, *node)).or_insert(Former {
                 now: new_number.get(node).copied(),
                 used: self.touched.get(node).copied().unwrap_or(now),
@@ -458,5 +468,110 @@ mod tests {
         );
         r.hold(A, 5, [3.0; 3], later);
         assert_eq!(r.holder_of(5), Some(A));
+    }
+
+    /// Two graph changes under one hold: the number in between never was this holder's. After
+    /// letting go, its next grab of the node that has that number moves that node.
+    #[test]
+    fn letting_go_ends_every_old_number_of_that_node() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 5, [1.0; 3], t());
+        r.renumber(&numbers(&[(5, 6), (8, 8)]), t()); // X: 5 -> 6
+        r.renumber(&numbers(&[(6, 7), (8, 6)]), t()); // X: 6 -> 7, Y: -> 6
+        assert_eq!(r.release(A, 5), Release::Rejoined);
+        r.hold(A, 6, [2.0; 3], t()); // a new grab of Y by its current number
+        assert_eq!(r.holder_of(6), Some(A), "Y is in the hand");
+        assert_eq!(r.holder_of(7), None, "X stays dropped");
+    }
+
+    /// The same with the other hand, while the first still holds.
+    #[test]
+    fn the_other_hand_gets_the_node_it_reaches_for() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 5, [1.0; 3], t());
+        r.renumber(&numbers(&[(5, 6), (8, 8)]), t());
+        r.renumber(&numbers(&[(6, 7), (8, 6)]), t());
+        r.hold(A, 6, [9.0; 3], t()); // second hand, Y
+        assert_eq!(r.positions()[&7], Vec3::splat(1.0), "X has not moved");
+        assert_eq!(r.holder_of(6), Some(A));
+    }
+
+    /// A disconnect forgets that connection's old numbers, and only that one's.
+    #[test]
+    fn a_disconnect_forgets_that_holders_old_numbers_only() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 1, [1.0; 3], t());
+        r.hold(B, 2, [2.0; 3], t());
+        r.renumber(&numbers(&[(1, 11), (2, 12)]), t());
+        r.release_holder(A);
+        assert_eq!(r.former.len(), 1);
+        r.hold(A, 1, [3.0; 3], t());
+        assert_eq!(r.holder_of(1), Some(A), "A's number means itself again");
+        r.hold(B, 2, [4.0; 3], t());
+        assert_eq!(r.positions()[&12], Vec3::splat(4.0));
+    }
+
+    /// The timeout clock of a hold goes with the node to its new number.
+    #[test]
+    fn a_hold_keeps_its_age_through_a_renumbering() {
+        let mut r = HoldRegistry::new();
+        let t0 = Instant::now();
+        r.hold(A, 5, [1.0; 3], t0);
+        r.renumber(&numbers(&[(5, 6)]), t0 + Duration::from_secs(4));
+        assert!(
+            r.expire(t0 + Duration::from_millis(4500), Duration::from_secs(5))
+                .is_empty(),
+            "not yet due"
+        );
+        assert_eq!(
+            r.expire(t0 + Duration::from_secs(6), Duration::from_secs(5)),
+            vec![(6, Release::Rejoined)]
+        );
+        assert!(
+            r.former.is_empty(),
+            "and the old number is forgotten with it"
+        );
+    }
+
+    /// A pin that is also held stays a pin under its new number.
+    #[test]
+    fn a_pinned_and_held_node_stays_pinned_after_the_old_number_drops_it() {
+        let mut r = HoldRegistry::new();
+        r.pin(5, [1.0; 3]);
+        r.hold(A, 5, [2.0; 3], t());
+        r.renumber(&numbers(&[(5, 6)]), t());
+        assert_eq!(r.release(A, 5), Release::KeptPinned);
+        assert!(r.is_explicit(6) && !r.is_explicit(5));
+        assert_eq!(r.positions(), &HashMap::from([(6, Vec3::splat(2.0))]));
+    }
+
+    /// A hand that goes on using its old number keeps that number alive.
+    #[test]
+    fn an_old_number_in_use_outlives_its_first_window() {
+        let mut r = HoldRegistry::new();
+        let t0 = Instant::now();
+        r.hold(A, 5, [1.0; 3], t0);
+        r.renumber(&numbers(&[(5, 6)]), t0);
+        r.hold(A, 5, [2.0; 3], t0 + Duration::from_secs(4));
+        assert!(r
+            .expire(t0 + Duration::from_secs(7), Duration::from_secs(5))
+            .is_empty());
+        r.hold(A, 5, [3.0; 3], t0 + Duration::from_secs(7));
+        assert_eq!(r.holder_of(6), Some(A));
+        assert_eq!(r.holder_of(5), None);
+    }
+
+    /// Two hands on neighbouring numbers, two changes. The second hand's number stays
+    /// its own when the first node passes through it.
+    #[test]
+    fn a_number_one_hand_uses_is_not_taken_over_by_the_other_hands_node() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 1, [1.0; 3], t());
+        r.hold(A, 2, [2.0; 3], t());
+        r.renumber(&numbers(&[(1, 2), (2, 3)]), t());
+        r.renumber(&numbers(&[(2, 3), (3, 4)]), t());
+        r.hold(A, 2, [9.0; 3], t());
+        assert_eq!(r.positions()[&4], Vec3::splat(9.0));
+        assert_eq!(r.positions()[&3], Vec3::splat(1.0));
     }
 }
