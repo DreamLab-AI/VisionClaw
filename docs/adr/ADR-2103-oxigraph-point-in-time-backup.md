@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c5db07bf06940a2f8e5e3c4730f576f4e1bd741c
+verified_commit: 506727c102782ff4986ce6b686a3655d701066d9
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -288,5 +288,11 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 ## Re-verified 2026-12-24 (`c5db07bf0`, guide and guards)
 
 Only the operators' guide, the guard tests and the counts have changed since the last verification.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`506727c10`, guide)
+
+Only the operators' guide has changed since the last verification.
 
 **The decision holds.**
