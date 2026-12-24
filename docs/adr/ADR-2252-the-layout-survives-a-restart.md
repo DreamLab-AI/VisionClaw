@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -249,3 +249,9 @@ Results carry the numbering they were worked out for; values move with their pag
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**

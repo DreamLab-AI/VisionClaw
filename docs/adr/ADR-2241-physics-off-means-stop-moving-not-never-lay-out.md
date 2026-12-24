@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -153,5 +153,11 @@ The community search runs on a copy of the links while the layout goes on (ADR-2
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
 
 **The decision holds.**
