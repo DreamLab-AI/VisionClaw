@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b4b11d80805ed489cfc1771ba9521152649342a2
+verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -427,3 +427,9 @@ The cited code holds.
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
