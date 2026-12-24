@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.16
+version: 0.1.17
 status: draft-for-ratification
 changelog:
+  - "0.1.17 (2026-12-24): presence rooms take a NIP-98 sign-in for this server's own address, room and challenge (ADR-2264, proposed); a localhost address only from the machine itself."
   - "0.1.16 (2026-12-24): held speech from a headset (ADR-2262, proposed): who may use it, its limits, and that a spoken name is looked up only in what the wearer was sent. `VISIONCLAW_ASR_URL` has no default."
   - "0.1.15 (2026-12-24): what people in a room are told of each other's selections passes the visibility rule for each receiver (ADR-2260, proposed)."
   - "0.1.14 (2026-12-23): `PRESENCE_ADMIT_ANY_KEY` added to the flag matrix (ADR-2236)."
@@ -422,7 +423,11 @@ declined browser signers abort connection. The browser signs the public HTTP(S)
 URL corresponding to its WS(S) URL, including its query. The server compares it,
 exactly, with its configured addresses (`VISIONCLAW_PUBLIC_ORIGINS`,
 `CORS_ALLOWED_ORIGINS`, `VISIONCLAW_INTERNAL_URL`, loopback); a forwarded host only
-chooses among them, for sockets and REST alike. Do not log the authentication subprotocol header.
+chooses among them, for sockets and REST alike. Presence rooms are held to the same
+addresses (ADR-2264, proposed), only to `VISIONCLAW_PUBLIC_ORIGINS` once that lists any,
+and take a loopback one only from the machine itself.
+Elsewhere any loopback address is taken from anybody, so what somebody signs for a
+`localhost` address could be used at another server within its minute. Do not log the authentication subprotocol header.
 
 Synthetic signing/replay tests do not prove a deployed proxy's forwarding policy
 or reconnect flow. Remaining session-based MCP clients require migration or the

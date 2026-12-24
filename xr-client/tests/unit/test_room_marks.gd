@@ -121,9 +121,16 @@ func test_a_node_type_that_is_switched_off_carries_no_mark() -> void:
 	assert_eq(scene._mark_place(7).size(), 2)
 
 
+# The scene dials a server that is not there, and the refusal, which comes when the other thread
+# gets to it, takes every avatar away. Held still, the scene never hears it.
+func _hold(scene: Node3D) -> void:
+	scene.set_physics_process(false)
+
+
 func test_the_scene_shows_who_is_at_a_desk_and_forgets_them_with_the_connection() -> void:
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child_autofree(scene)
+	_hold(scene)
 	var hud: Node = scene.hud
 	scene._presence_client.emit_signal("participants_changed", JSON.stringify([
 		{"did": ADA, "name": "Ada", "surface": "desk", "selected": 7},

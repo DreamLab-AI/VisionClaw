@@ -12,9 +12,11 @@
 //! | `VISIONCLAW_INTERNAL_URL` | the address other containers use (default `http://visionclaw_container:4000`) |
 //!
 //! A loopback address is also ours: it names this machine, so it cannot be
-//! another site's.
+//! another site's. A headset's sign-in to a room is held to more
+//! ([`OwnOrigins::signed_url_here`]).
 
 use actix_web::HttpRequest;
+use visionclaw_xr_presence::SignInError;
 
 const DEFAULT_PAGE: &str = "http://localhost:3000";
 const DEFAULT_INTERNAL_URL: &str = "http://visionclaw_container:4000";
@@ -46,6 +48,8 @@ fn is_loopback(origin: &str) -> bool {
 pub struct OwnOrigins {
     /// Addresses clients dial, public first.
     addresses: Vec<String>,
+    /// Those of them named in `VISIONCLAW_PUBLIC_ORIGINS`.
+    listed: Vec<String>,
     /// Pages that may open a socket.
     pages: Vec<String>,
 }
@@ -71,7 +75,8 @@ impl OwnOrigins {
                 })
                 .collect()
         };
-        let mut pages = list(get("VISIONCLAW_PUBLIC_ORIGINS"));
+        let listed = list(get("VISIONCLAW_PUBLIC_ORIGINS"));
+        let mut pages = listed.clone();
         pages.extend(list(Some(
             get("CORS_ALLOWED_ORIGINS").unwrap_or_else(|| DEFAULT_PAGE.to_string()),
         )));
@@ -79,7 +84,11 @@ impl OwnOrigins {
         addresses.extend(list(Some(
             get("VISIONCLAW_INTERNAL_URL").unwrap_or_else(|| DEFAULT_INTERNAL_URL.to_string()),
         )));
-        Self { addresses, pages }
+        Self {
+            addresses,
+            listed,
+            pages,
+        }
     }
 
     /// Which of our addresses `req` was sent to. The request's own headers only
@@ -118,6 +127,55 @@ impl OwnOrigins {
         format!("{origin}{}", signed_path(req))
     }
 
+    /// [`Self::signed_url`] for a sign-in that must be good for this server
+    /// and no other, or why the address it was reached at cannot say so.
+    ///
+    /// Once `VISIONCLAW_PUBLIC_ORIGINS` names this server's addresses, only
+    /// they count. A page that may call the server can be served from anywhere,
+    /// and whoever serves it could pass a headset's sign-in on to here; so can
+    /// whoever answers to the name containers use. With none listed, those
+    /// stand, as they do for every other signed request.
+    ///
+    /// Every server answers to `localhost`, so a signature for that name is
+    /// good only from the machine itself, and only at a port that is this
+    /// server's: the one it listens on, or one it is configured with. Otherwise
+    /// a server reached through a tunnel or a cable could pass on what was
+    /// signed for it.
+    pub fn signed_url_here(&self, req: &HttpRequest) -> Result<String, SignInError> {
+        let mut server = self.clone();
+        if !server.listed.is_empty() {
+            server.addresses.clone_from(&server.listed);
+        }
+        let url = server.signed_url(req);
+        if !is_loopback(&url) {
+            return Ok(url);
+        }
+        let here = sent_from_here(req);
+        // The dialled host is no name of ours, and a loopback address stands in
+        // for it: what is missing is the listing, not the right machine.
+        if !here && server.dialled(req).is_none() {
+            // For the operator. The sender chose the host, so it is cut short and escaped.
+            let host: String = req.connection_info().host().chars().take(200).collect();
+            log::warn!(
+                "a headset reached this server as {host:?}, which is none of its addresses; \
+                 add the address headsets dial to VISIONCLAW_PUBLIC_ORIGINS"
+            );
+            return Err(SignInError::OtherAddress);
+        }
+        if !here {
+            return Err(SignInError::NotThisMachine);
+        }
+        let origin = canonical(&url).ok_or(SignInError::OtherAddress)?;
+        let port = url::Url::parse(&url)
+            .ok()
+            .and_then(|u| u.port_or_known_default());
+        if self.addresses.contains(&origin) || port == Some(req.app_config().local_addr().port()) {
+            Ok(url)
+        } else {
+            Err(SignInError::OtherLocalPort)
+        }
+    }
+
     /// May the page `origin` open a socket here? Compared exactly: scheme, host
     /// and port. The server's own address is allowed as well.
     pub fn allows_page(&self, origin: &str, req: &HttpRequest) -> bool {
@@ -129,6 +187,20 @@ impl OwnOrigins {
         self.pages.contains(&page)
             || (is_loopback(&page) && self.dialled(req).as_deref() == Some(&page))
     }
+}
+
+/// Whether `req` began on this machine: its sender, and every address a proxy
+/// says it was called from, is loopback. One that cannot be read is not.
+fn sent_from_here(req: &HttpRequest) -> bool {
+    let here = |ip: std::net::IpAddr| ip.to_canonical().is_loopback();
+    req.peer_addr().is_some_and(|peer| here(peer.ip()))
+        && ["X-Real-IP", "X-Forwarded-For"]
+            .iter()
+            .flat_map(|name| req.headers().get_all(*name))
+            .all(|hops| {
+                hops.to_str()
+                    .is_ok_and(|hops| hops.split(',').all(|h| h.trim().parse().is_ok_and(here)))
+            })
 }
 
 /// The path and query a signature on `req` must name.
@@ -158,6 +230,7 @@ fn signed_path(req: &HttpRequest) -> String {
 mod tests {
     use super::*;
     use actix_web::test::TestRequest;
+    use visionclaw_xr_presence::SignInError;
 
     fn ours() -> OwnOrigins {
         OwnOrigins::new(|name| match name {
@@ -246,6 +319,82 @@ mod tests {
         ] {
             assert!(!allows(origin, host), "{origin} at {host}");
         }
+    }
+
+    /// What a headset's sign-in is checked against, or why nothing would do.
+    fn here(
+        set: &[(&str, &str)],
+        peer: &str,
+        headers: &[(&'static str, &str)],
+    ) -> Result<String, SignInError> {
+        let origins = OwnOrigins::new(|name| {
+            set.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.to_string())
+        });
+        let mut req = TestRequest::with_uri("/ws/presence").peer_addr(peer.parse().unwrap());
+        for (k, v) in headers {
+            req = req.insert_header((*k, *v));
+        }
+        origins.signed_url_here(&req.to_http_request())
+    }
+
+    const LAN_PEER: &str = "192.0.2.44:5000";
+    const SELF_PEER: &str = "127.0.0.1:5000";
+
+    #[test]
+    fn a_lan_address_that_is_not_listed_is_called_that_and_not_localhost() {
+        // A default install: CORS names development pages, the public origins nothing.
+        let dev = [(
+            "CORS_ALLOWED_ORIGINS",
+            "http://localhost:3000,http://localhost:3001",
+        )];
+        for set in [&dev[..], &[]] {
+            let lan = [
+                ("Host", "192.0.2.10"),
+                ("X-Forwarded-Host", "192.0.2.10:3001"),
+            ];
+            assert_eq!(here(set, LAN_PEER, &lan), Err(SignInError::OtherAddress));
+        }
+    }
+
+    #[test]
+    fn each_refusal_of_localhost_says_which_it_is() {
+        let at = |host: &'static str| [("Host", host)];
+        assert_eq!(
+            here(&[], LAN_PEER, &at("localhost:3001")),
+            Err(SignInError::NotThisMachine)
+        );
+        assert_eq!(
+            here(&[], SELF_PEER, &at("localhost:3001")),
+            Err(SignInError::OtherLocalPort)
+        );
+        let listed = [("VISIONCLAW_PUBLIC_ORIGINS", "http://localhost:3001")];
+        assert_eq!(
+            here(&listed, SELF_PEER, &at("localhost:3001")).unwrap(),
+            "http://localhost:3001/ws/presence"
+        );
+    }
+
+    #[test]
+    fn listed_addresses_are_the_only_ones_a_headset_may_name() {
+        let set = [
+            ("VISIONCLAW_PUBLIC_ORIGINS", "https://kg.example"),
+            ("CORS_ALLOWED_ORIGINS", "https://pages.example"),
+        ];
+        for host in ["pages.example", "visionclaw_container:4000", "kg.example"] {
+            assert_eq!(
+                here(&set, LAN_PEER, &[("Host", host)]).unwrap(),
+                "https://kg.example/ws/presence",
+                "{host}"
+            );
+        }
+        // With none listed the pages stand, as `env.production.template` has a LAN server set up.
+        let lan = [("CORS_ALLOWED_ORIGINS", "http://desk.lan:3001")];
+        assert_eq!(
+            here(&lan, LAN_PEER, &[("Host", "desk.lan:3001")]).unwrap(),
+            "http://desk.lan:3001/ws/presence"
+        );
     }
 
     #[test]

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.47
+version: 0.1.48
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.48 (2026-12-24): room sign-in (ADR-2264, proposed): the headset signs a NIP-98 event for the address it dialled, the room and the challenge; a server that cannot take one is sent nothing. No headset evidence."
   - "0.1.47 (2026-12-24): hold to talk (ADR-2262, proposed): a fixed set of spoken navigation commands, recognised by the operator's own service through `/ws/speech`. Invariant 10 now names two uses of the microphone. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.46 (2026-12-24): review of the guards (ADR-2263, proposed): hands and rays show in front of the panel; hover, select, node menu and drag pick one node; a decision needs a card in view and settled; quick presses never make the second press; taking the headset off lets go. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses; no node covers the panel, the node menu or the hand hint. Invariants untouched. Headless GUT only, no headset."
@@ -362,7 +363,13 @@ the check. `connection_guide.gd` runs the panel (System › Connection › Serve
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Hold to talk opens
 `/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
-The presence challenge does not name the server, so it can be relayed (ADR-2246).
+
+**Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
+event that names the address it dialled, the room it wants and the server's challenge
+(`NostrSigner::sign_room_entry`). Address and room never come from the server. A server
+that asks for the older signature is sent nothing, and the wearer reads that it is too
+old. A refused sign-in (4401) is shown with the server's reason. Both are retried once a minute,
+except a server that is busy or saw the answer too late, which is tried again like a lost connection.
 
 ### Deploy ceremony (desktop OpenXR)
 The verified way onto a headset today is not the APK — it is the Compatibility

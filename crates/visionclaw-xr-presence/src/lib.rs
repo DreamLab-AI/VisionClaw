@@ -25,11 +25,11 @@ pub use agent_presence::{
     OPCODE_AGENT_PRESENCE,
 };
 pub use delta::{PoseDelta, TransformMask};
-pub use error::{RoomError, ValidationError, WireError};
+pub use error::{RoomError, SignInError, ValidationError, WireError};
 pub use participants::{
     clean_name, HeadPosition, HeadsetSays, Participant, ParticipantState, RoomParticipants, Surface,
 };
-pub use ports::{Broadcaster, IdentityVerifier, RoomAdmission, SignedChallenge};
+pub use ports::{Broadcaster, IdentityVerifier, RoomAdmission, RoomSignIn};
 pub use room::{AvatarState, PresenceRoom};
 pub use types::{Aabb, AvatarId, AvatarMetadata, Did, HandPose, PoseFrame, RoomId, Transform};
 pub use validate::{

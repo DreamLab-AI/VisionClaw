@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c5db07bf06940a2f8e5e3c4730f576f4e1bd741c
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -96,3 +96,9 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 Only the operators' guide, the guard tests and the counts have changed since the last verification.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The Oxigraph version and its patch are unchanged.
+
+**The decision holds.** Checked by reading the diff.
