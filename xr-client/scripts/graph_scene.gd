@@ -977,6 +977,14 @@ var _grab_dist: Array[float] = [1.0, 1.0]
 # without this the first drive would pull it onto the axis (a snap of up to 5 cm).
 var _grab_lateral: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _grab_target: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+# A press on a node selects it at once, but the server hears of a drag only once the hand
+# has meant it: the trigger kept in for DRAG_ARM_SEC, or the node carried DRAG_SLOP_M.
+# Until then nothing on the shared graph changes.
+const DRAG_ARM_SEC: float = 0.3
+const DRAG_SLOP_M: float = 0.05
+var _grab_sent: Array[bool] = [true, true]
+var _grab_age: Array[float] = [0.0, 0.0]
+var _grab_from: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  # where the hand had it on the press
 # The hand and volume whose candidates the Rust interaction is evaluating right
 # now. node_grabbed carries no hand, so _update_interaction sets these just before
 # each evaluate_ray (which emits synchronously) and _on_node_grabbed reads them.
@@ -3382,14 +3390,14 @@ func _physics_process(delta: float) -> void:
 		var hunt_ids := PackedInt32Array()
 		var hunt_pos := PackedVector3Array()
 		for hand: int in 2:
-			if _grab_id[hand] != -1:
+			if _grab_id[hand] != -1 and _grab_sent[hand]:
 				hunt_ids.append(_grab_id[hand])
 				hunt_pos.append(_grab_target[hand])
 		_binary_client.hunt_grabs(chase_ease(delta), hunt_ids, hunt_pos)
 	elif _binary_client != null and _binary_client.has_method("hunt"):
 		# An older gdext without hunt_grabs echoes the first held node only.
-		var first: int = 0 if _grab_id[0] != -1 else 1
-		_binary_client.hunt(chase_ease(delta), _grab_id[first], _grab_target[first])
+		var first: int = 0 if _grab_id[0] != -1 and _grab_sent[0] else 1
+		_binary_client.hunt(chase_ease(delta), _grab_id[first] if _grab_sent[first] else -1, _grab_target[first])
 	if _cs_conn != null and _cs_conn.client != null and _cs_conn.client.has_method("hunt"):
 		_cs_conn.client.hunt(chase_ease(delta), -1, Vector3.ZERO)
 	# Each visible volume refits from its source's full extent (E7); this
@@ -3413,7 +3421,7 @@ func _physics_process(delta: float) -> void:
 	# Trigger picks across every box (features 1-3) claim the hand before the
 	# Rust node drag looks at it.
 	_update_volume_trigger()
-	_update_interaction()
+	_update_interaction(delta)
 	_update_hand_travel(delta)
 	_update_hover_highlight()
 	_update_px_per_rad(delta)
@@ -4263,7 +4271,7 @@ func _update_beam_multimesh() -> void:
 # server-authoritative drag protocol. Idle cost is two trigger reads; the
 # candidate arrays are only consulted while a trigger is live or a grab is
 # in flight.
-func _update_interaction() -> void:
+func _update_interaction(delta: float = 0.0) -> void:
 	_ensure_controller_rays()
 	if _interaction == null or _binary_client == null:
 		return
@@ -4489,13 +4497,18 @@ func _content_xf(vid: StringName) -> Transform3D:
 ## holds a node, the other hand holds this one, the volume's connection has no
 ## DRAG (codescape), the volume is a portal of the entered space, or a room
 ## transition is in flight.
-func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, hand_basis: Variant = null) -> bool:
+## With `defer` (a trigger press) the server is told only once the hand means it.
+func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, hand_basis: Variant = null,
+		defer: bool = false) -> bool:
 	if hand < 0 or hand > 1 or node_id < 0 or _grab_id[hand] != -1 or _is_held(node_id):
 		return false
 	if not volume_serves_drag(vid) or not grab_volume_allowed(vid, _entered_volume(), _merged_guest()) or _grab_locked():
 		return false
+	# A box being moved or resized would carry the node with it.
+	if vid == _box_grab_vid:
+		return false
 	var conn: Node = _conn_for_volume(vid)
-	if conn == null:
+	if conn == null or _refuse_held_by_another(hand, vid, node_id):
 		return false
 	_grab_id[hand] = node_id
 	_grab_vol[hand] = vid
@@ -4518,9 +4531,29 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
 		_grab_dist[hand] = clampf(-local.z, 0.2, 6.0)
-	conn.send_drag_start(node_id, pos)
+	_grab_from[hand] = node_world
+	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
+		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \
+				* (_grab_lateral[hand] + Vector3(0.0, 0.0, -_grab_dist[hand]))
+	_grab_sent[hand] = not defer
+	_grab_age[hand] = 0.0
+	if not defer:
+		conn.send_drag_start(node_id, pos)
 	_pulse(_ctrl_at(hand), 0.6, 0.08)
 	return true
+
+
+# Two people carrying one node fight over it, and the second takes it from the first. The
+# room says who holds what (ADR-2260); theirs is left with them.
+func _refuse_held_by_another(hand: int, vid: StringName, node_id: int) -> bool:
+	if _room_marks == null or not _shares_ids(vid):
+		return false
+	for mark: Dictionary in _room_marks.marks:
+		if mark["held"] and mark["node"] == node_id:
+			_say_in_view("%s is moving this node" % mark["name"])
+			_pulse(_ctrl_at(hand), 0.2, 0.15)
+			return true
+	return false
 
 
 ## One frame of `hand`'s held node: keeps it at the depth it was grabbed at (rides
@@ -4528,7 +4561,8 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 ## the inverse of the held volume's Content transform, because the store works in
 ## content-local space. The Rust hunt pins the node to `_grab_target[hand]` each
 ## frame (optimistic echo); the update goes to that volume's connection.
-func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: Variant = null) -> void:
+func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: Variant = null,
+		delta: float = 0.0) -> void:
 	var node_id: int = _grab_id[hand]
 	if node_id == -1:
 		return
@@ -4536,9 +4570,22 @@ func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: V
 	var hand_world: Vector3 = ray_origin + ray_dir * float(_grab_dist[hand])
 	if hand_basis is Basis:
 		hand_world += (hand_basis as Basis).orthonormalized() * (_grab_lateral[hand] as Vector3)
+	var conn: Node = _conn_for_volume(vid)
+	if not _grab_sent[hand]:
+		_grab_age[hand] += delta
+		if _grab_age[hand] < DRAG_ARM_SEC and hand_world.distance_to(_grab_from[hand]) < DRAG_SLOP_M:
+			return
+		if _refuse_held_by_another(hand, vid, node_id):
+			_end_grab(hand, false)
+			return
+		if conn != null:
+			var from: Vector3 = _grab_target[hand]  # as pressed, unless the store has it newer
+			if conn.client != null and conn.client.has_method("node_position"):
+				from = conn.client.node_position(node_id)
+			conn.send_drag_start(node_id, from)
+		_grab_sent[hand] = true
 	var hand_server: Vector3 = _content_xf(vid).affine_inverse() * hand_world
 	_grab_target[hand] = hand_server
-	var conn: Node = _conn_for_volume(vid)
 	if conn != null:
 		conn.send_drag_update(node_id, hand_server)
 
@@ -4553,7 +4600,7 @@ func _end_grab(hand: int, pulse: bool = true) -> void:
 		return
 	var vid: StringName = _grab_vol[hand]
 	var conn: Node = _conn_for_volume(vid)
-	if conn != null:
+	if conn != null and _grab_sent[hand]:
 		conn.send_drag_end(node_id)
 	if pulse:
 		_pulse(_ctrl_at(hand), 0.3, 0.05)
@@ -4562,6 +4609,7 @@ func _end_grab(hand: int, pulse: bool = true) -> void:
 	_grab_dist[hand] = 1.0
 	_grab_lateral[hand] = Vector3.ZERO
 	_grab_target[hand] = Vector3.ZERO
+	_grab_sent[hand] = true
 	# After the state is cleared, so the other hand's node (if it is in the same
 	# volume) stays excluded and this one rejoins the fit.
 	_sync_grab_exclusion(vid)
@@ -5527,7 +5575,7 @@ func _share_state(delta: float) -> void:
 	_state_wait = STATE_SEC
 	var held := PackedInt32Array()
 	for hand: int in 2:
-		if _grab_id[hand] != -1 and _shares_ids(_grab_vol[hand]):
+		if _grab_id[hand] != -1 and _grab_sent[hand] and _shares_ids(_grab_vol[hand]):
 			held.append(_grab_id[hand])
 	var head: Variant = _head_in_graph()
 	_presence_client.set_participant_state(
@@ -5701,7 +5749,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 	_dc_last_time[hand] = now
 	var vid: StringName = _grab_volume_of(node_id)
 	var ctrl_basis: Variant = ctrl.global_transform.basis if ctrl != null else null
-	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis):
+	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis, true):
 		# The Rust tube may catch a node on a press the cone gave to a frame or nothing.
 		if _press[hand].down:
 			_set_claim(hand, "node", vid)
