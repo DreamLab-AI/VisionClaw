@@ -1579,27 +1579,9 @@ mod grid_gpu_tests {
     }
 
     fn gpu() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("[grid_gpu_tests] SKIPPED, CUDA init failed: {e}");
-                return None;
-            }
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[grid_gpu_tests] SKIPPED, no PTX: {e}");
-                return None;
-            }
-        };
-        let mut g = match UnifiedGPUCompute::new(N, N * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("[grid_gpu_tests] SKIPPED, no CUDA device: {e}");
-                return None;
-            }
-        };
+        let ctx = visionclaw_gpu::test_device::context("grid_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N * 2, &ptx).expect("engine");
         let mut seed = 42u64;
         let (mut x, mut y, mut z) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
         for i in 0..N {
@@ -2972,27 +2954,9 @@ mod adr_2029_constraint_gpu_tests {
     const FRAMES: usize = 30;
 
     fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("[adr_2029_constraint_gpu_tests] SKIPPED, CUDA init failed: {e}");
-                return None;
-            }
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[adr_2029_constraint_gpu_tests] SKIPPED, no PTX: {e}");
-                return None;
-            }
-        };
-        let mut g = match UnifiedGPUCompute::new(N, N * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("[adr_2029_constraint_gpu_tests] SKIPPED, no CUDA device: {e}");
-                return None;
-            }
-        };
+        let ctx = visionclaw_gpu::test_device::context("adr_2029_constraint_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N * 2, &ptx).expect("engine");
         // Deterministic layout on a grid; nodes 0 and 1 are the constrained pair.
         let (mut x, mut y, z) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
         for i in 0..N {
@@ -3539,7 +3503,7 @@ mod codescape_abi_tests {
 /// The chain is the one `POST /api/layout/mode` runs: a patch is merged onto the stored document
 /// (`merge_physics_patch`, the first step of `apply_physics_patch`), validated for the GPU
 /// (`validate_for_gpu`), converted once by `From<&PhysicsSettings>`, and uploaded by the physics
-/// step. Nothing in between substitutes a value. Without CUDA these tests print `SKIPPED`.
+/// step. Nothing in between substitutes a value. They skip in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod adr_2140_layout_mode_gpu_tests {
     use super::*;
@@ -3551,27 +3515,9 @@ mod adr_2140_layout_mode_gpu_tests {
     const N: usize = 64;
 
     fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("[adr_2140_layout_mode_gpu_tests] SKIPPED, CUDA init failed: {e}");
-                return None;
-            }
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[adr_2140_layout_mode_gpu_tests] SKIPPED, no PTX: {e}");
-                return None;
-            }
-        };
-        let mut g = match UnifiedGPUCompute::new(N, N * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("[adr_2140_layout_mode_gpu_tests] SKIPPED, no CUDA device: {e}");
-                return None;
-            }
-        };
+        let ctx = visionclaw_gpu::test_device::context("adr_2140_layout_mode_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N * 2, &ptx).expect("engine");
         let (mut x, mut y, z) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
         for i in 0..N {
             x[i] = (i % 8) as f32 * 300.0 - 1000.0;
@@ -3742,9 +3688,8 @@ mod adr_2140_layout_mode_gpu_tests {
 /// stored LinLog and adaptive-speed behaviour, then the hub is pinned and dragged along +X
 /// exactly as the actor drags a held node (position rewritten every step, integration skipped).
 ///
-/// These tests need a CUDA device. Like the other GPU modules here they print `SKIPPED` without
-/// one; set `VISIONCLAW_GPU_TESTS_REQUIRED=1` to make a missing device or PTX a failure instead
-/// (the GPU CI lane, and the evidence runs for ADR-2169).
+/// These tests need a CUDA device. Like the other GPU modules here they use it only in a run that
+/// asks for it, with `VISIONCLAW_GPU_TESTS_REQUIRED=1` for example (`test_device`).
 #[cfg(test)]
 mod hold_spring_overlay_gpu_tests {
     use super::*;
@@ -3831,27 +3776,9 @@ mod hold_spring_overlay_gpu_tests {
     }
 
     fn engine(sh: Shape) -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let required = std::env::var("VISIONCLAW_GPU_TESTS_REQUIRED").is_ok_and(|v| v == "1");
-        let fail = |what: String| -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-            if required {
-                panic!("[hold_spring_overlay_gpu_tests] needs a CUDA device: {what}");
-            } else {
-                eprintln!("[hold_spring_overlay_gpu_tests] SKIPPED, {what}");
-                None
-            }
-        };
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => return fail(format!("CUDA init failed: {e}")),
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => return fail(format!("no PTX: {e}")),
-        };
-        let mut g = match UnifiedGPUCompute::new(sh.n(), sh.n() * 8, &ptx) {
-            Ok(g) => g,
-            Err(e) => return fail(format!("no CUDA device: {e}")),
-        };
+        let ctx = visionclaw_gpu::test_device::context("hold_spring_overlay_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(sh.n(), sh.n() * 8, &ptx).expect("engine");
 
         // Directed edge list, both directions (CSR rows list every neighbour).
         let (nbn, leaves, n) = (sh.nb, sh.leaves, sh.n());
@@ -4504,7 +4431,7 @@ mod hold_spring_overlay_gpu_tests {
 /// (kNN graph-neighbour recall equal to random, every edge type about 1x a random pair's distance).
 /// This runs a planted-partition graph through the real kernel with parameters taken from
 /// `PhysicsSettings::default()` and nothing hand-set, so it pins the shipped defaults.
-/// Without CUDA it prints `SKIPPED`.
+/// It skips in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod layout_balance_gpu_tests {
     use super::*;
@@ -4542,29 +4469,12 @@ mod layout_balance_gpu_tests {
 
     #[test]
     fn default_physics_pulls_planted_communities_together() {
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("[layout_balance_gpu_tests] SKIPPED, CUDA init failed: {e}");
-                return;
-            }
+        let Some(_ctx) = visionclaw_gpu::test_device::context("layout_balance_gpu_tests") else {
+            return;
         };
-        let _ctx = ctx;
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[layout_balance_gpu_tests] SKIPPED, no PTX: {e}");
-                return;
-            }
-        };
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
         let edges = planted_partition();
-        let mut g = match UnifiedGPUCompute::new(N, edges.len() * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("[layout_balance_gpu_tests] SKIPPED, no CUDA device: {e}");
-                return;
-            }
-        };
+        let mut g = UnifiedGPUCompute::new(N, edges.len() * 2, &ptx).expect("engine");
 
         // Symmetric CSR, unit weights.
         let mut adj = vec![Vec::new(); N];
@@ -4669,7 +4579,7 @@ mod layout_balance_gpu_tests {
 /// ADR-2204 D5/D7: re-uploading edge weights for a new weighting profile writes the weights and
 /// nothing else. On a real device, after the layout has run (so velocities are non-zero), the
 /// CSR topology, positions, velocities and degree buffers are bit-identical across the upload
-/// and only the weights differ. Without CUDA these tests print `SKIPPED`.
+/// and only the weights differ. They skip in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod adr_2204_reweight_gpu_tests {
     use super::*;
@@ -4713,19 +4623,12 @@ mod adr_2204_reweight_gpu_tests {
 
     #[test]
     fn a_weight_reupload_leaves_topology_positions_velocities_and_degree_buffers_alone() {
-        let Ok(_ctx) = cust::quick_init() else {
-            eprintln!("[adr_2204_reweight_gpu_tests] SKIPPED, CUDA init failed");
+        let Some(_ctx) = visionclaw_gpu::test_device::context("adr_2204_reweight_gpu_tests") else {
             return;
         };
-        let Ok(ptx) = crate::utils::ptx::load_ptx_sync() else {
-            eprintln!("[adr_2204_reweight_gpu_tests] SKIPPED, no PTX");
-            return;
-        };
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
         let (nodes, edges) = graph();
-        let Ok(mut g) = UnifiedGPUCompute::new(N, edges.len() * 2, &ptx) else {
-            eprintln!("[adr_2204_reweight_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = UnifiedGPUCompute::new(N, edges.len() * 2, &ptx).expect("engine");
         let index: HashMap<u32, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
         let csr_for = |a: f32| {
             let w = physics_edge_weights(
@@ -4841,8 +4744,8 @@ mod adr_2204_reweight_gpu_tests {
 
 /// ADR-2204 D4 / S4a: repulsion has one owner. The degree buffer the force kernel reads for
 /// FA2 repulsion is written by the weighting/upload path alone, so running an analytics pass
-/// (community detection) never changes the physics. On a real device; without CUDA these
-/// tests print `SKIPPED`.
+/// (community detection) never changes the physics. On a real device, in a run that
+/// asks for it (`test_device`).
 #[cfg(test)]
 mod adr_2204_repulsion_gpu_tests {
     use super::*;
@@ -4892,21 +4795,18 @@ mod adr_2204_repulsion_gpu_tests {
 
     /// An engine configured as the live one is: CSR and degree weights uploaded, then the
     /// repulsion buffer set up by its single producer.
-    fn live_engine(ptx: &str) -> Option<UnifiedGPUCompute> {
+    fn live_engine(ptx: &str) -> UnifiedGPUCompute {
         engine_on(ptx, csr())
     }
 
-    fn engine_on(
-        ptx: &str,
-        (ro, ci, w): (Vec<i32>, Vec<i32>, Vec<f32>),
-    ) -> Option<UnifiedGPUCompute> {
+    fn engine_on(ptx: &str, (ro, ci, w): (Vec<i32>, Vec<i32>, Vec<f32>)) -> UnifiedGPUCompute {
         // Louvain and Leiden launch kernels from the clustering module, as the live engine has it.
         let clustering = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
             visionclaw_gpu::ptx_loader::PTXModule::GpuClusteringKernels,
         )
-        .ok()?;
-        let mut g =
-            UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering)).ok()?;
+        .expect("PTX");
+        let mut g = UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering))
+            .expect("engine");
         // The golden below is the grid path's summation order.
         g.repulsion_path_override = Some(RepulsionPath::Grid);
         g.upload_edges_csr(&ro, &ci, &w).expect("csr");
@@ -4927,7 +4827,7 @@ mod adr_2204_repulsion_gpu_tests {
             }
         }
         g.upload_positions(&x, &y, &z).expect("positions");
-        Some(g)
+        g
     }
 
     fn params() -> crate::models::simulation_params::SimulationParams {
@@ -4950,24 +4850,21 @@ mod adr_2204_repulsion_gpu_tests {
         [bits(&x), bits(&y), bits(&z)]
     }
 
-    fn run(ptx: &str, label_propagation: bool) -> Option<[Vec<u32>; 3]> {
-        let mut g = live_engine(ptx)?;
+    fn run(ptx: &str, label_propagation: bool) -> [Vec<u32>; 3] {
+        let mut g = live_engine(ptx);
         if label_propagation {
             g.run_community_detection(10, 7).expect("label propagation");
         }
-        Some(step_and_read(&mut g, 40))
+        step_and_read(&mut g, 40)
     }
 
     macro_rules! gpu_or_skip {
         () => {{
-            let Ok(ctx) = cust::quick_init() else {
-                eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, CUDA init failed");
+            let Some(ctx) = visionclaw_gpu::test_device::context("adr_2204_repulsion_gpu_tests")
+            else {
                 return;
             };
-            let Ok(ptx) = crate::utils::ptx::load_ptx_sync() else {
-                eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no PTX");
-                return;
-            };
+            let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
             (ctx, ptx)
         }};
     }
@@ -4985,7 +4882,7 @@ mod adr_2204_repulsion_gpu_tests {
                 .collect(),
             vec![1.0; N * (N - 1)],
         );
-        let mut g = engine_on(&ptx, everyone_linked).expect("engine");
+        let mut g = engine_on(&ptx, everyone_linked);
         let mut p = params();
         p.cluster_strength = 0.02;
         let detected_at = |g: &mut UnifiedGPUCompute| {
@@ -5031,7 +4928,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn groups_arrive_while_the_weights_keep_changing() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let (ro, ci, mut w) = csr();
         for step in 0..4 {
             w[0] += 0.25;
@@ -5072,7 +4969,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn the_step_that_takes_the_groups_over_runs() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let mut p = params();
         p.cluster_strength = 0.02;
         g.execute_physics_step_with_bypass(&p, false).expect("step");
@@ -5089,7 +4986,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn switching_cohesion_off_and_losing_the_links() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         cohesion_step(&mut g);
         let mut off = params();
         off.cluster_strength = 0.0;
@@ -5110,7 +5007,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn the_stability_check_does_not_keep_groups_out() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let mut p = params();
         let before = g.get_node_positions().expect("positions");
         g.execute_physics_step_with_bypass(&p, false).expect("step");
@@ -5133,7 +5030,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn each_detector_setting_detects_again() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let mut last = cohesion_step(&mut g);
         for (algorithm, resolution, iterations) in [
             ("louvain", 1.0, 50),
@@ -5167,7 +5064,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn a_changed_graph_is_detected_again() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let (ro, ci, w) = csr();
         let (x, y, z) = g.get_node_positions().expect("positions");
         let at = [&x[..N], &y[..N], &z[..N]];
@@ -5215,7 +5112,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn changed_weights_are_detected_again() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         let (ro, ci, mut w) = csr();
         g.upload_edges_csr(&ro, &ci, &w).expect("same weights");
         let first = cohesion_step(&mut g);
@@ -5232,7 +5129,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn only_a_failed_search_is_repeated() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         g.cohesion_refresh_interval = 3;
         let first = cohesion_step(&mut g);
         assert!(g.community_search_failed, "until labels arrive");
@@ -5259,7 +5156,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn a_single_community_replaces_the_old_groups() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         cohesion_step(&mut g);
         cohesion_step(&mut g);
         assert!(g.community_count_active > 1);
@@ -5280,7 +5177,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn k_means_does_not_take_the_communities_place() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let mut g = live_engine(&ptx).expect("engine");
+        let mut g = live_engine(&ptx);
         cohesion_step(&mut g);
         cohesion_step(&mut g);
         let read = |g: &UnifiedGPUCompute| {
@@ -5304,9 +5201,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[ignore = "needs CUDA device"]
     fn cohesion_centres_are_the_community_means() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            panic!("engine");
-        };
+        let mut g = live_engine(&ptx);
         cohesion_step(&mut g);
         let (x, y, z) = g.get_node_positions().expect("positions");
         let mut p = params();
@@ -5342,10 +5237,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn the_control_run_is_deterministic() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let (Some(a), Some(b)) = (run(&ptx, false), run(&ptx, false)) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let (a, b) = (run(&ptx, false), run(&ptx, false));
         assert_eq!(a, b, "two identical runs must be bit-identical");
         assert!(
             a[0].iter().any(|&w| w != 0),
@@ -5357,13 +5249,10 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn community_detection_does_not_change_uniform_repulsion() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(control) = run(&ptx, false) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let control = run(&ptx, false);
         assert_eq!(
             control,
-            run(&ptx, true).expect("device"),
+            run(&ptx, true),
             "label propagation changed the layout under uniform repulsion"
         );
     }
@@ -5372,10 +5261,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn uniform_repulsion_matches_the_pre_change_golden() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(p) = run(&ptx, false) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let p = run(&ptx, false);
         let all: Vec<u32> = p.iter().flatten().copied().collect();
         println!("GOLDEN_FINGERPRINT {:#018x}", fnv(&all));
         assert_eq!(fnv(&all), GOLDEN_UNIFORM_40_STEPS);
@@ -5393,10 +5279,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn strength_buffer_holds_node_strength_minus_one() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         assert!(
             read_repulsion(&g).iter().all(|&b| b == 0.0),
             "uniform is all zeros"
@@ -5422,10 +5305,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn a_weight_upload_keeps_strength_matched() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         let (ro, ci, w) = csr();
         let doubled: Vec<f32> = w.iter().map(|x| x * 2.0).collect();
         g.upload_edges_csr(&ro, &ci, &doubled).expect("csr");
@@ -5450,10 +5330,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn invalid_weights_refuse_strength_and_leave_the_buffer() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         let (ro, ci, mut w) = csr();
         w[0] = f32::NAN;
         g.upload_edges_csr(&ro, &ci, &w)
@@ -5468,10 +5345,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn switching_modes_leaves_positions_and_velocities_untouched() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         step_and_read(&mut g, 20);
         let snap = |g: &mut UnifiedGPUCompute| {
             let (px, py, pz) = g.get_node_positions().expect("positions");
@@ -5500,14 +5374,11 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn strength_mode_changes_the_layout_and_uniform_matches_the_golden_after_it() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let (Some(mut a), Some(mut b)) = (live_engine(&ptx), live_engine(&ptx)) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let (mut a, mut b) = (live_engine(&ptx), live_engine(&ptx));
         b.upload_repulsion(RepulsionMode::Strength)
             .expect("strength");
         assert_ne!(step_and_read(&mut a, 40), step_and_read(&mut b, 40));
-        let mut c = live_engine(&ptx).expect("device");
+        let mut c = live_engine(&ptx);
         c.upload_repulsion(RepulsionMode::Strength)
             .expect("strength");
         c.upload_repulsion(RepulsionMode::Uniform).expect("uniform");
@@ -5521,10 +5392,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn strength_mode_refuses_unusable_weights_before_writing_any_buffer() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         g.upload_repulsion(RepulsionMode::Strength)
             .expect("strength");
         let read = |g: &UnifiedGPUCompute| {
@@ -5544,10 +5412,7 @@ mod adr_2204_repulsion_gpu_tests {
     #[test]
     fn a_graph_change_discards_the_repulsion_state() {
         let (_ctx, ptx) = gpu_or_skip!();
-        let Some(mut g) = live_engine(&ptx) else {
-            eprintln!("[adr_2204_repulsion_gpu_tests] SKIPPED, no CUDA device");
-            return;
-        };
+        let mut g = live_engine(&ptx);
         assert!(g.repulsion_uploaded);
         g.resize_buffers(N, g.num_edges).expect("resize");
         assert!(!g.repulsion_uploaded);

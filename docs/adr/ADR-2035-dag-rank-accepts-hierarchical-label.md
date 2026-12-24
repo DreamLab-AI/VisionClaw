@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -602,6 +602,10 @@ Each sync now names different pages of the corpus that share one node id. No id,
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -614,8 +618,24 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
 
+## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
+
+A GPU test that cannot run says so and fails instead of passing.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
