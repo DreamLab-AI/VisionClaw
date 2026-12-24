@@ -141,6 +141,7 @@ impl UnifiedGPUCompute {
                     self.pos_in_x.as_device_ptr(),
                     self.pos_in_y.as_device_ptr(),
                     self.pos_in_z.as_device_ptr(),
+                    DevicePointer::<f32>::null(),
                     self.aabb_block_results.as_device_ptr(),
                     self.num_nodes as i32
                 )
@@ -511,7 +512,7 @@ impl UnifiedGPUCompute {
         }
         let kernel = self
             ._module
-            .get_function("compute_connected_aabb_reduction_kernel")?;
+            .get_function("compute_aabb_reduction_kernel")?;
         let stream = &self.stream;
         // SAFETY: position/degree buffers contain num_nodes entries and the
         // existing block-result buffer has one AABB per 256-thread block.
