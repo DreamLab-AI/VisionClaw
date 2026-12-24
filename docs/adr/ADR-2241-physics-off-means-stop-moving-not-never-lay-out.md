@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
+verified_commit: aa3aea1f7f8e6d9d1d1fe912ae614c0da7a9247d
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -175,5 +175,11 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
 
 **The decision holds.**
