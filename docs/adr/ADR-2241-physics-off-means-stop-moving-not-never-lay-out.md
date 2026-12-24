@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -111,5 +111,11 @@ A position read-back from before a graph change is dropped, and a renamed page r
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). That follows item 6: a mostly new graph is laid out. A frozen layout still does not move.
 
 **The decision holds.**

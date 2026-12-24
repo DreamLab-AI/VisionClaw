@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -724,3 +724,9 @@ Only tests in the engine and its supervisor changed since the last check.
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
 Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_optimized` choice and a doc comment in `shared.rs` names the surviving step method. The crate split is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (ADR-2261) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
+
+**The decision holds.**

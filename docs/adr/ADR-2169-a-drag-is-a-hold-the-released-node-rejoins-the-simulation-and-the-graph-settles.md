@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -278,3 +278,9 @@ Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused sc
 ## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
 
 Since the last stamp, `execution.rs` changed in one test comment only. The merge of main brought one comment in `layout_handler.rs`, noted above. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (ADR-2261) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). Holds, release and settling are unchanged here.
+
+**The decision holds.**

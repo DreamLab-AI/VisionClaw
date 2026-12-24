@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -254,3 +254,9 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 ## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
 
 Since the last stamp, `GPU-wire-abi.md` gained the changelog line, step name and source entry for the single-copy clean-up; nothing about the supervisors or their actors changed. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (ADR-2261) is merged in; its own check is above. No supervisor changed here.
+
+**The decision holds.**

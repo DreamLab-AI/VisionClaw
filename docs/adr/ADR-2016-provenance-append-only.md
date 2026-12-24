@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -343,5 +343,11 @@ A reasoner run whose closure is already stored writes nothing, so it also adds n
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 The new store methods write to `:assert` and to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`. A first ordinary sync appends no corpus history, because it is not a full replace.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The record of classes given is written to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
 **The decision holds.**

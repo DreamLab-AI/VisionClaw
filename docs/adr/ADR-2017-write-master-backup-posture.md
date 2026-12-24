@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -358,5 +358,11 @@ The `:assert` rebuild also runs in an ordinary sync while the store holds no cla
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+This refines the note above. Instead of one marker for the store, each corpus class given is recorded, so a page the first sync could not read gets its class later, and a deleted class stays deleted until a forced sync. Only a forced sync clears.
 
 **The decision holds.**
