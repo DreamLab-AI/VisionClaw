@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -226,5 +226,11 @@ Node positions are saved and restored by page identity (ADR-2252). The switches 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). The switches are read and applied as before.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**

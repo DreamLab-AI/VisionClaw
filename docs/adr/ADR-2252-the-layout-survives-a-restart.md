@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -86,3 +86,9 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
   after the graph, both keep a finished layout.
 - `the_servers_engine_keeps_its_layout_until_a_reset` runs the engine the supervisor starts.
 - `a_restart_keeps_the_layout` and `a_graph_change_leaves_a_frozen_layout_in_place` run on the GPU.
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**

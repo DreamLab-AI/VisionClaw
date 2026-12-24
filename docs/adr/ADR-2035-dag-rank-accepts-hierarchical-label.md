@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -517,5 +517,11 @@ Node positions are saved and restored by page identity (ADR-2252). The sync stil
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). The `hierarchical` label is accepted and ranked as before.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**

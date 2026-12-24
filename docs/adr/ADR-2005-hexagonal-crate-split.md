@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
+verified_commit: 680eb6aadd367bcfb6de7b77e8446e7e9955c381
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -712,5 +712,11 @@ The new `saved_layout.rs` sits with the actor that owns the positions. `Knowledg
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 `saved_layout.rs` and the engine changed inside their own modules. The store gained three methods in the adapter that owns it. The dependency directions are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
