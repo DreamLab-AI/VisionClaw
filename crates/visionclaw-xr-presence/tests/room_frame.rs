@@ -122,3 +122,36 @@ fn a_count_the_frame_cannot_hold_costs_no_memory_and_one_too_many_is_not_sent() 
         })
     );
 }
+
+// --- added by review ---------------------------------------------------------
+
+struct Largest;
+static LARGEST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local!(static WATCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+unsafe impl std::alloc::GlobalAlloc for Largest {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        if WATCH.try_with(std::cell::Cell::get).unwrap_or(false) {
+            LARGEST.fetch_max(l.size(), std::sync::atomic::Ordering::SeqCst);
+        }
+        std::alloc::System.alloc(l)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        std::alloc::System.dealloc(p, l)
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Largest = Largest;
+
+#[test]
+fn a_claimed_count_reserves_nothing_the_bytes_cannot_fill() {
+    let mut bytes = GOLDEN[..15].to_vec();
+    bytes[13..15].copy_from_slice(&u16::MAX.to_le_bytes());
+    WATCH.with(|w| w.set(true));
+    let refused = decode_room_frame(&bytes);
+    WATCH.with(|w| w.set(false));
+    assert!(refused.is_err());
+    let largest = LARGEST.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(largest < 4096, "one allocation of {largest} bytes");
+}
