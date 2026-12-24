@@ -1,0 +1,213 @@
+//! Who is in a room and what each of them points at (ADR-2260): the text frames that let people
+//! at a desk and people in headsets see each other.
+//!
+//! These are additions to the room's JSON events. Poses (opcode 0x43), the sign-in and the older
+//! events are unchanged, and a headset that does not know these frames ignores them.
+//!
+//! Node ids are graph-wide wire ids without their type flags. A node's label is never carried: a
+//! receiver looks it up in the graph it was itself sent.
+
+use serde::{Deserialize, Serialize};
+
+/// Low 26 bits of a wire id; the rest are type flags.
+pub const NODE_ID_MASK: u32 = 0x03FF_FFFF;
+/// Type flag of an agent. Agents have ids of their own, which without the flag would name some
+/// other node of the graph.
+const AGENT_FLAG: u32 = 0x8000_0000;
+/// A person has two hands.
+pub const MAX_HELD: usize = 2;
+/// Longest name passed on, in characters. The headset cuts name labels at the same length.
+pub const MAX_NAME_CHARS: usize = 24;
+/// How far from the graph's origin a head may be reported, in graph units. A graph is a few
+/// hundred across.
+pub const MAX_HEAD_COORDINATE: f32 = 20_000.0;
+
+/// Where somebody is looking at the graph from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface {
+    Desk,
+    Headset,
+}
+
+/// One person in the room, as one receiver may see them.
+///
+/// A selection the receiver may not see is left out entirely, so it looks the same as none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Participant {
+    pub did: String,
+    /// The name they gave, or empty. It is their own claim; the key in `did` is what was proved.
+    #[serde(default)]
+    pub name: String,
+    pub surface: Surface,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<u32>,
+}
+
+/// Where a headset user's head is, in the graph's own coordinates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeadPosition {
+    pub did: String,
+    pub position: [f32; 3],
+}
+
+/// What a member says about themselves. Each one replaces the last.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ParticipantState {
+    #[serde(default)]
+    pub selected: Option<u32>,
+    #[serde(default)]
+    pub held: Vec<u32>,
+    /// Headsets only, in the graph's own coordinates.
+    #[serde(default)]
+    pub head: Option<[f32; 3]>,
+}
+
+fn graph_node(id: u32) -> Option<u32> {
+    (id & AGENT_FLAG == 0).then_some(id & NODE_ID_MASK)
+}
+
+impl ParticipantState {
+    /// This state as the room keeps it: ids without flags, no more held nodes than hands, and no
+    /// head that is not a place.
+    pub fn checked(self) -> Self {
+        let mut held: Vec<u32> = Vec::with_capacity(MAX_HELD);
+        for id in self.held.into_iter().filter_map(graph_node) {
+            if held.len() < MAX_HELD && !held.contains(&id) {
+                held.push(id);
+            }
+        }
+        Self {
+            selected: self.selected.and_then(graph_node),
+            held,
+            head: self.head.filter(|p| {
+                p.iter()
+                    .all(|c| c.is_finite() && c.abs() <= MAX_HEAD_COORDINATE)
+            }),
+        }
+    }
+
+    /// Every node this state names.
+    pub fn nodes(&self) -> impl Iterator<Item = u32> + '_ {
+        self.selected.iter().chain(&self.held).copied()
+    }
+}
+
+/// What the room sends a headset besides its older events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RoomParticipants {
+    /// Everybody else in the room now; it replaces the last list.
+    ///
+    /// The first one tells the headset that the room understands [`HeadsetSays`]. Without it the
+    /// headset must stay silent: a room of an older server closes on a text it does not expect.
+    Participants { participants: Vec<Participant> },
+}
+
+/// What a headset may say once it has been sent [`RoomParticipants`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HeadsetSays {
+    ParticipantState(ParticipantState),
+}
+
+/// A self-declared name made fit to show beside others: one line, no characters that reorder or
+/// hide text, at most [`MAX_NAME_CHARS`] long. Empty if nothing is left.
+pub fn clean_name(raw: &str) -> String {
+    let text: String = raw
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{FEFF}'
+                | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}')
+        })
+        .map(|c| match c {
+            '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= MAX_NAME_CHARS {
+        return text;
+    }
+    let cut: String = text.chars().take(MAX_NAME_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_keeps_two_hands_and_drops_type_flags_agents_and_impossible_heads() {
+        let state = ParticipantState {
+            selected: Some(0x4000_0007),
+            held: vec![0x4000_0007, 7, 8, 9],
+            head: Some([f32::NAN, 0.0, 0.0]),
+        }
+        .checked();
+        assert_eq!(state.selected, Some(7));
+        assert_eq!(state.held, [7, 8]);
+        assert_eq!(state.head, None);
+        let agent = ParticipantState {
+            selected: Some(0x8000_0007),
+            held: vec![0x8000_0007],
+            head: None,
+        };
+        assert_eq!(agent.checked(), ParticipantState::default());
+        let far = ParticipantState {
+            head: Some([0.0, 1.0e9, 0.0]),
+            ..Default::default()
+        };
+        assert_eq!(far.checked().head, None);
+        let near = ParticipantState {
+            head: Some([1.0, 2.0, 3.0]),
+            ..Default::default()
+        };
+        assert_eq!(near.checked().head, Some([1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn a_name_is_one_short_line_that_cannot_reorder_its_neighbours() {
+        assert_eq!(clean_name("  Ada\n\tLovelace "), "Ada Lovelace");
+        assert_eq!(clean_name("Ada\u{202E}ecilA\u{2028}x"), "AdaecilA x");
+        assert_eq!(clean_name("\u{200B}\n"), "");
+        let long = clean_name(&"x".repeat(200));
+        assert_eq!(long.chars().count(), MAX_NAME_CHARS);
+        assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn a_participant_without_a_visible_selection_has_no_such_field() {
+        let frame = RoomParticipants::Participants {
+            participants: vec![Participant {
+                did: "did:nostr:aa".into(),
+                name: "Ada".into(),
+                surface: Surface::Desk,
+                selected: None,
+                held: Vec::new(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&frame).unwrap(),
+            r#"{"type":"participants","participants":[{"did":"did:nostr:aa","name":"Ada","surface":"desk"}]}"#
+        );
+    }
+
+    #[test]
+    fn what_a_headset_says_is_read_with_fields_missing_or_added() {
+        let say = |text: &str| serde_json::from_str::<HeadsetSays>(text);
+        assert_eq!(
+            say(r#"{"type":"participant_state"}"#).unwrap(),
+            HeadsetSays::ParticipantState(ParticipantState::default())
+        );
+        let HeadsetSays::ParticipantState(state) =
+            say(r#"{"type":"participant_state","selected":4,"held":[4],"head":[1,2,3],"later":1}"#)
+                .unwrap();
+        assert_eq!(state.selected, Some(4));
+        assert_eq!(state.head, Some([1.0, 2.0, 3.0]));
+        assert!(say(r#"{"type":"auth"}"#).is_err());
+    }
+}
