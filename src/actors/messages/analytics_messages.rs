@@ -13,7 +13,7 @@ pub use visionclaw_actors::messages::analytics_messages::{
     AnomalyDetectionMethod, AnomalyDetectionParams, AnomalyDetectionStats, AnomalyMethod,
     AnomalyParams, ClearPageRankCache, CommunityDetectionAlgorithm, CommunityDetectionParams,
     ComputeAllPairsShortestPaths, ComputeSSSP, DBSCANParams, DBSCANStats, ExportClusterAssignments,
-    GetClusteringResults, GetClusteringStatus, KMeansParams, SetNodeAnalytics, StartGPUClustering,
+    GetClusteringResults, GetClusteringStatus, KMeansParams, StartGPUClustering,
 };
 
 // ---------------------------------------------------------------------------
@@ -125,14 +125,11 @@ pub struct PerformGPUClustering {
     pub automatic: bool,
 }
 
-/// Persist a finished K-means or DBSCAN run's assignment into the shared `node_analytics` store
-/// through its single writer (ADR-031 D3), ClusteringActor. `clusters` is largest first and
-/// `nodes` carry graph node ids; a cluster's position + 1 is its `cluster_id`. Community runs
-/// never send this: they own `community_id`.
+/// Hand the shared analytics of the nodes to the actors that fill them.
 #[derive(Message, Clone)]
 #[rtype(result = "()")]
-pub struct WriteClusterAnalytics {
-    pub clusters: Vec<crate::handlers::api_handler::analytics::Cluster>,
+pub struct SetNodeAnalytics {
+    pub node_analytics: crate::services::node_analytics::SharedNodeAnalytics,
 }
 
 // ---------------------------------------------------------------------------

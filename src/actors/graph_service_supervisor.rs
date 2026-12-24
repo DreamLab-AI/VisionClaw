@@ -362,6 +362,8 @@ pub struct GraphServiceSupervisor {
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
     /// The nodes' numbers; they outlive a restart of the graph state actor.
     numbers: crate::actors::node_numbers::NodeNumbers,
+    /// The nodes' analytics, which the graph state actor keeps with their nodes.
+    analytics: crate::services::node_analytics::SharedNodeAnalytics,
 }
 
 impl GraphServiceSupervisor {
@@ -389,6 +391,7 @@ impl GraphServiceSupervisor {
             graph_update_notify_pending: false,
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
             numbers: Default::default(),
+            analytics: Default::default(),
         }
     }
 
@@ -404,6 +407,15 @@ impl GraphServiceSupervisor {
     /// Share the node numbers owned by `AppState` with the graph state actor.
     pub fn with_numbers(mut self, numbers: crate::actors::node_numbers::NodeNumbers) -> Self {
         self.numbers = numbers;
+        self
+    }
+
+    /// Share the analytics owned by `AppState` with the graph state actor.
+    pub fn with_analytics(
+        mut self,
+        analytics: crate::services::node_analytics::SharedNodeAnalytics,
+    ) -> Self {
+        self.analytics = analytics;
         self
     }
 
@@ -498,6 +510,7 @@ impl GraphServiceSupervisor {
                     GraphStateActor::new(kg_repo.clone())
                         .with_readiness(self.readiness.clone())
                         .with_numbers(self.numbers.clone())
+                        .with_analytics(self.analytics.clone())
                         .start(),
                 );
             }

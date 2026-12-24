@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
+verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -256,9 +256,35 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
+
+Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
+
 ## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
 
 Only tests changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
+
+Only a test changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`07e1482a1`, searches go on until nothing is gained)
+
+Only when a community search ends has changed, as ADR-2061 says.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**
 

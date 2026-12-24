@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
-verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
+verified_commit: 6fd931a294f4f8110e0c7a825ad468e7c72d122b
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
 repo: visionclaw
@@ -91,6 +91,17 @@ node count.
     in the order of the ids and move the others. Refusing such numbers for a few seconds was weighed and
     left out: it would not cover a client that stays behind longer, and only a graph revision in the
     message would.
+16. **Analytics follow their page.** Clusters, communities, anomaly scores and centrality are kept by number
+    (`src/services/node_analytics.rs`), as are the members of the last communities
+    (`StableRegistry`). When a load gives a number to another page, the graph actor moves these values with
+    their pages and drops those of removed pages, all under one lock. Before, a new page showed the group of the
+    page whose number it took. `GraphData::numbering` counts such loads. The engine remembers it from the upload,
+    and a result is written only while it is still the number of now, checked under the same lock. A run that is
+    overtaken says "The graph changed during the run" and changes nothing. A load that only adds pages does not
+    count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
+    A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
+    kept PageRank result is not given out after such a load, nor are the clusters kept for the insights and for
+    "focus on cluster". Both say that the graph has changed since the last run.
 
 ## Consequences
 
@@ -227,11 +238,29 @@ Each sync now names different pages of the corpus that share one node id. No id,
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6fd931a29`, kept clusters follow the numbering)
+
+Clusters kept from earlier runs are used only for the graph numbering they were read from.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 

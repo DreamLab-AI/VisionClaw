@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: 1e06fe6f22ac4caa6784f3be1928dca9a388b228
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -132,3 +132,21 @@ A state frame for an agent known only by its hub actions carries `quiet_s`, the 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
 **The decision holds.** Checked by reading the diff.
+
+Re-verified 2026-12-24 at `e48fe44e3`. `virtualAgents.ts` gains `agentMarkerRadius`: a marker is drawn at its usual size, but never smaller than 5 px in radius, so that agents can be found from the overview. The marker map is still the only agent position path; the reserved ids, the 30 s expiry and the hover point are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests).
+
+## Amended 2026-12-24 at `102072131`: the desktop waits 60 s
+
+Where this record gives the desktop's evidence time as 30 s (D4, the state frames and the backstop), it is now 60 s (`VIRTUAL_AGENT_TTL_MS`), as in the headset (ADR-2266). A resting demo agent sends nothing for up to 26 s, and its last frame can be up to 5 s before the rest begins, so at 30 s its marker could vanish for about a second. `retired` and stopping the demo still remove an agent at once; one lost without either now stays up to a minute. `virtualAgents.test.ts` reads both times from `agent_demo_director.rs`.
+
+## Amended 2026-12-24 at `628f51b63`: an agent without word, and names among many
+
+The desktop reads `quiet_s` on a `working` state frame (ADR-2266 decision 7: no action for a minute or more). Such an agent keeps its marker, in slate, at its node; the list and its nameplate say "no word for 12 min" in place of its task, it has no beam and is not counted as at work. Its next action brings it back, and a server that does not send the key changes nothing. The registry also notes when each agent last acted, which decides who keeps a name when there are more than eight. A demo agent now carries its mark wherever the desktop names it (decision 5 still holds: nothing in a frame says demo, only the reserved id). **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Amended 2026-12-24 at `51c5720cf`: a blocked agent
+
+The desktop reads `blocked: true` on a `working` state frame (ADR-2266, decision 8); nothing but `true` counts. Such an agent is shown as "blocked" in amber-red, stands first in the list, has no beam and is not counted as at work, until its next action or a keep-alive without the key. This outranks the roster's status unless that says how the agent ended. **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
+
+The server's changes and the desktop's, each described above, now stand together. In the desktop's reading of a frame two things are new since: an agent whose roster says `error` is shown so and not as blocked, and a `quiet_s` above a day is ignored. What agents said about pages is dropped when the graph changes; the registry keeps the agents themselves. **The decision holds.** Checked by reading the diff; the client suite passed.

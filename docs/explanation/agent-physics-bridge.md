@@ -31,6 +31,23 @@ one agent passes one strictly-increasing timestamp guard.
   registered agent per frame: beside its target node, or on the centre ring when it has none. The
   marker map is the only agent position path: markers, nameplate, trail, collaboration edges, payment
   labels and the beam source read it. Agents are not in the drawn-positions array.
+  A marker is never drawn smaller than 5 px in radius, and eight agents keep their names at any
+  distance, raised where one would cover another or a label, so agents at work can be found from the
+  overview. With more than eight, the selected agent, the blocked and those that acted last have the
+  places, each kept for two minutes after an action (`namedAgents.ts`), and the Agents button says how
+  many have none. A name is cut at 160 px; the list
+  and the card have it in full, and a demo agent carries its mark wherever it is named.
+  A keep-alive with `quiet_s` (ADR-2266: no action for a minute or more) shows the agent as "no word
+  for 12 min" in place of its task: slate marker, no beam, not counted as at work, still at its node.
+  The next action brings it back.
+  A keep-alive with `blocked: true` (the agent cannot go on without its user) shows it as "blocked":
+  amber-red marker, no beam, first in the list and, after the selected one, for a name. It also ends
+  with the next action.
+  The activity record (`agentActivityStore`) holds the last 200 actions of all agents. It is shown in
+  Agent Ops, where an action repeated within five minutes of the last is one line with a count, and per
+  node in the node panel, from the same runs (`activityRuns.ts`). What agents said is dropped when the
+  server says that the graph changed, or when a load shows a number with another page
+  (`useForgetPages.ts`): the words would otherwise stand under a page they were not about.
 - **Headset.** `RenderStore`'s agent registry and `agent_choreography.gd` embody the agent. The beam
   starts at the embodiment anchor and nowhere else; an agent without an anchor has no beam.
 

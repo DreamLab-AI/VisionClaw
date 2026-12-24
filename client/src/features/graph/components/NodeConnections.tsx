@@ -42,7 +42,7 @@ export function relationWords(relation: string | null): string {
   return relation.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
 }
 
-const Group: React.FC<{ group: ConnectionGroup; onOpen: (id: string) => void }> = ({ group, onOpen }) => {
+const Group: React.FC<{ group: ConnectionGroup; marked: boolean; onOpen: (id: string) => void }> = ({ group, marked, onOpen }) => {
   const [expanded, setExpanded] = useState(false);
   const outgoing = group.direction === 'outgoing';
   const words = relationWords(group.relation);
@@ -72,7 +72,7 @@ const Group: React.FC<{ group: ConnectionGroup; onOpen: (id: string) => void }> 
               >
                 {c.label}
               </button>
-              <span title={p.title} style={{ color: p.color, fontSize: 11, flexShrink: 0 }}>{p.label}</span>
+              {marked && <span title={p.title} style={{ color: p.color, fontSize: 11, flexShrink: 0 }}>{p.label}</span>}
             </li>
           );
         })}
@@ -101,5 +101,14 @@ export const NodeConnections: React.FC<{
   onOpen: (id: string) => void;
 }> = ({ nodeId, connections, onOpen }) => {
   const groups = useMemo(() => groupConnections(connections), [connections]);
-  return <>{groups.map((g) => <Group key={`${nodeId}:${g.key}`} group={g} onOpen={onOpen} />)}</>;
+  // The same two words on every row say nothing: once is enough when no link has an origin.
+  const marked = connections.some((c) => c.provenance !== null);
+  return (
+    <>
+      {!marked && connections.length > 0 && (
+        <p style={{ margin: '0 0 8px', fontSize: 11, color: '#b4b4b4' }}>The server did not say where these links came from.</p>
+      )}
+      {groups.map((g) => <Group key={`${nodeId}:${g.key}`} group={g} marked={marked} onOpen={onOpen} />)}
+    </>
+  );
 };
