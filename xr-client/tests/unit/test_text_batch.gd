@@ -158,6 +158,19 @@ func test_the_shipping_gate_judges_the_worst_view() -> void:
 	assert_false(Shipping.verdict({})["pass"])
 
 
+func test_only_a_named_view_may_take_spare_calls_and_never_more_than_all() -> void:
+	var by_design := {"panel": {"calls": 2, "why": "a ring while a menu is open"}, "all": {"calls": 9, "why": "too much"}}
+	var most: int = Shipping.MAX_CALLS
+	assert_true(Shipping.verdict({"panel": _view(most + 2, 10)}, by_design)["pass"])
+	assert_false(Shipping.verdict({"panel": _view(most + 3, 10)}, by_design)["pass"], "only what it was given")
+	var other: Dictionary = Shipping.verdict({"panel": _view(most + 1, 10), "overview": _view(most + 1, 10)}, by_design)
+	assert_false(other["pass"], "no other view")
+	assert_eq(Array(other["too_many_calls"]), ["overview"])
+	assert_false(Shipping.verdict({"all": _view(51, 10)}, by_design)["pass"], "50 is the end")
+	for view: String in Shipping.OVER_BY_DESIGN:
+		assert_ne(str(Shipping.OVER_BY_DESIGN[view].get("why", "")), "", "%s says why" % view)
+
+
 # --- the angle a text may fill ----------------------------------------------------------------
 
 func _size(i: int) -> Vector2:

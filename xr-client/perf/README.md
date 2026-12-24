@@ -142,6 +142,11 @@ every frame, then all five again with a crowd of five people and ten agents, pri
 of the 50 stay free) or 100 000 triangles, when the scene's own allocator says it is over its
 budget (from 95 000 triangles), or when a part of the scene did not appear. Options are at the top of the file.
 
+The view with the panel takes exactly 46. A view that is meant to take more is named in
+`OVER_BY_DESIGN` in that file, with the calls it adds and the reason; the calls come out of the four
+spare ones, 50 is still the end, and the 46 stay for every other view. That is for something on
+show only for a while, such as a ring round the chosen node while its menu is open.
+
 Only a headset can show: GPU time with two eyes, foveation and the Quest's tiled renderer; frame
 time p99 at 90 Hz and what the compositor drops; motion to photon; what the transparent layers
 cost in overdraw; heat over a long session. The draw calls and triangles counted here are the

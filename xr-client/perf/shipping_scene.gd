@@ -5,7 +5,8 @@ extends SceneTree
 ## it: three volumes, the panel, the memory cloud, people, agents, labels, edges and the voice
 ## card, and what somebody at work in it adds: both bare hands with their rays, a selected node
 ## with its marks, the ring round the node pointed at, the marks of two people at desks, the open
-## menu, an open palm with its hint, a line in the view, and the clusters' hulls. Data goes in through the doors the network uses. Nothing connects anywhere.
+## menu, an open palm with its hint, a line in the view, and the clusters' hulls. Data goes in
+## through the doors the network uses. Nothing connects anywhere.
 ##
 ##   godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
 ##     --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
@@ -13,8 +14,9 @@ extends SceneTree
 ## It needs a window (any GL, software too: Xvfb and llvmpipe will do); --headless draws nothing
 ## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
 ## when a view takes more than MAX_CALLS or 100,000 triangles, or when the scene's own allocator
-## says it is over budget (frame_budget_pass.gd), which it does from 95,000 triangles. Every view is measured twice: with a few people and agents, and
-## then with a crowd of them. The counts are the renderer's and hold for the headset, where
+## says it is over budget (frame_budget_pass.gd), which it does from 95,000 triangles. A view that
+## is meant to go over MAX_CALLS is named in OVER_BY_DESIGN. Every view is measured twice: with a
+## few people and agents, and then with a crowd of them. The counts are the renderer's and hold for the headset, where
 ## multiview draws both eyes in one call; the frame time printed is this machine's and says
 ## nothing about a headset.
 ##
@@ -24,12 +26,21 @@ extends SceneTree
 ## each view).
 
 const Benchmark := preload("res://perf/benchmark.gd")
+const CrowdView := preload("res://scripts/crowd_view.gd")
 const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const RESULT_MARKER := "[XR_SHIPPING_RESULT]"
 const DT := 1.0 / 90.0
 ## Calls kept free for what this scene does not hold: controllers' models, a fault's notice.
 const SPARE_CALLS := 4
 const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
+## Views that may take some of the spare calls. This check shows everything at once, and the view
+## with the panel (`panel`) takes all 46, so one more mark on a node puts it over. First see
+## whether the new thing can share a call with something drawn already. If it cannot, and is on show
+## only for a while, name the view here with the calls it adds and the reason:
+##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}
+## Nothing else in that view gets more room, no other view does, and 50 is still the end. What is
+## always on show does not belong here: something else has to give up its call. MAX_CALLS stays.
+const OVER_BY_DESIGN := {}
 ## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
 const FOV_DEG := 96.0
 ## Drawn frames before counting, and scene steps to each: the budget pass holds its peaks for
@@ -127,24 +138,29 @@ func _measure_views(prefix: String, people: int, agents: int, views: Dictionary)
 		print("SHIPPING %s %s" % [key, JSON.stringify(views[key])])
 
 
-## The worst view against the budget. `complete` guards against passing an empty scene.
-static func verdict(views: Dictionary) -> Dictionary:
+## The worst view against the budget. `complete` guards against passing an empty scene. `by_design`
+## is as OVER_BY_DESIGN.
+static func verdict(views: Dictionary, by_design: Dictionary = OVER_BY_DESIGN) -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
 	var complete: bool = not views.is_empty()
 	var over := PackedStringArray()
+	var too_many := PackedStringArray()
 	for key: String in views:
 		var v: Dictionary = views[key]
 		if bool(v["caps"]["over_budget"]):
 			over.append(key)
+		var more: int = int(by_design.get(key, {}).get("calls", 0))
+		if int(v["draw_calls"]) > mini(MAX_CALLS + more, Benchmark.MAX_DRAW_CALLS):
+			too_many.append(key)
 		calls = maxi(calls, int(v["draw_calls"]))
 		tris = maxi(tris, int(v["triangles"]))
 		complete = complete and bool(v["complete"])
 	return {
 		"draw_calls_max": calls, "triangles_max": tris,
 		"max_draw_calls": MAX_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
-		"complete": complete, "over_budget": over, "views": views,
-		"pass": complete and over.is_empty() and calls <= MAX_CALLS and tris <= Benchmark.MAX_TRIANGLES,
+		"complete": complete, "over_budget": over, "too_many_calls": too_many, "over_by_design": by_design, "views": views,
+		"pass": complete and over.is_empty() and too_many.is_empty() and tris <= Benchmark.MAX_TRIANGLES,
 	}
 
 
@@ -224,6 +240,23 @@ func _look_at_in_use() -> void:
 			_seen[one[0]] = true
 
 
+# Whether the engine holds for every body what crowd_view.gd set, which only a renderer can say:
+# it sets those that change and no others.
+func _bodies_as_told() -> bool:
+	for part: CrowdView.Part in scene._crowd._parts.values():
+		var mesh: MultiMesh = part.view.multimesh
+		if part.count > 0 and mesh.visible_instance_count != part.count:
+			return false
+		for i: int in part.count:
+			var off: Color = mesh.get_instance_color(i) - part.inks[i]
+			if not mesh.get_instance_transform(i).is_equal_approx(part.ats[i]) \
+					or maxf(maxf(absf(off.r), absf(off.g)), maxf(absf(off.b), absf(off.a))) > 0.005:
+				return false
+			if mesh.use_custom_data and absf(mesh.get_instance_custom_data(i).r - part.marks[i].r) > 0.01:
+				return false
+	return true
+
+
 func _desks_marked() -> bool:
 	return int(opts["desks"]) == 0 or scene._room_marks._names.any(func(l: Label3D) -> bool: return l.visible)
 
@@ -264,8 +297,10 @@ func _measure() -> Dictionary:
 		drawn[vid] = scene._sources[vid].demand()
 		filled = filled and int(drawn[vid]["nodes"]) > 0 and int(drawn[vid]["edges"]) > 0
 	var missing: Array = []
+	await RenderingServer.frame_post_draw
 	var here := {"graphs": filled, "people": scene._avatars.size() == _people, "agents": scene._agents.size() == _working,
 		"voice card": scene._voice.card.visible, "desk marks": _desks_marked(),
+		"bodies as told": _bodies_as_told(),
 		"memory cloud": scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
 			and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)}
 	if int(opts["in_use"]) != 0:
