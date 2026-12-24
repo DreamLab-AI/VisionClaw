@@ -4408,7 +4408,9 @@ func _tick_frame_budget(delta: float) -> void:
 	if _splat != null and _splat.visible_state and _splat.has_method("overhead_draw_calls"):
 		calls += int(_splat.overhead_draw_calls())
 	var layers := sum.duplicate()
-	layers["hulls"] = _parity.hull_count if _parity != null else 0
+	var hulls: Vector2i = _parity.hull_demand() if _parity != null else Vector2i.ZERO
+	layers["hulls"] = hulls.x
+	layers["hull_tris_wanted"] = hulls.y
 	layers["hull_tris"] = _parity.hull_triangles if _parity != null else 0
 	if agent_multi != null and agent_multi.multimesh != null and agent_multi.visible and agent_multi.multimesh.instance_count > 0:
 		calls += 1
@@ -4420,6 +4422,8 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += 1
 	if _hands != null:
 		calls += _hands.draw_calls()
+	if _hud_cue != null and _hud_cue.visible:
+		calls += 2
 	if _text_batch != null:
 		calls += _text_batch.draw_calls()
 	if _crowd != null:

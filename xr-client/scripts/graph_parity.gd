@@ -38,6 +38,8 @@ var hull_source: int = 0            # 0 off, 1 clusters, 2 communities
 var max_hulls: int = HULL_MAX
 var hull_count: int = 0
 var hull_triangles: int = 0
+## Triangles of the last hulls that were drawn, kept while the budget has no room for any.
+var _hulls_took: int = 0
 var last_event: Dictionary = {}     # last handle_settings_text result (debug/tests)
 var physics_refetches: int = 0      # GETs dispatched (debug/tests)
 
@@ -228,11 +230,21 @@ func _apply_hull_dict(d: Dictionary) -> void:
 	var prev: int = hull_count
 	hull_count = int(d.get("hulls", 0))
 	hull_triangles = int(d.get("triangles", 0))
+	if hull_triangles > 0:
+		_hulls_took = hull_triangles
 	if _hull_inst != null:
 		_hull_inst.mesh = make_hull_mesh(d)
 		_hull_inst.visible = _hull_inst.mesh != null
 	if prev != hull_count:
 		_refresh_hud()
+
+
+## Hulls and triangles to ask the budget for: those on show, or, while hulls are on and none is
+## shown, as many as there may be. Asking for none would be answered with none for good.
+func hull_demand() -> Vector2i:
+	if hull_source != 0 and hull_count == 0:
+		return Vector2i(HULL_MAX, _hulls_took)
+	return Vector2i(hull_count, hull_triangles)
 
 
 func _clear_hulls() -> void:

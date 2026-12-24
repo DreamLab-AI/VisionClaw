@@ -24,9 +24,10 @@ class FakeMemory:
 		applied.append(caps)
 
 
-# Production graph drawn with full near tiers (13 164 nodes, 20 000 edges, hulls).
+# A graph that fills the budget, drawn with full near tiers: twice the production graph's 13 164
+# nodes, its 20 000 edges and its hulls.
 func _production_layers() -> Dictionary:
-	return {"gems": 80, "faded": 0, "halos": 80, "impostors": 13084, "cylinders": 96,
+	return {"gems": 80, "faded": 0, "halos": 80, "impostors": 26248, "cylinders": 96,
 		"ribbons": 19904, "hulls": 32, "hull_tris": 2938, "draw_calls": 6}
 
 
@@ -52,7 +53,7 @@ func test_graph_alone_fills_the_budget_with_near_detail() -> void:
 	var p = FrameBudgetPass.new()
 	var layers := _production_layers()
 	assert_true(p.tick(1.0, client, layers, null, _measured(client, layers, 0, 0)))
-	# 95 186 at full caps is just over the 95k (5 % reserve) limit: near detail
+	# 95 266 at full caps is just over the 95k (5 % reserve) limit: near detail
 	# trims a little, nothing else gives way.
 	assert_gt(int(p.caps["gem_nodes"]), 16)
 	assert_eq(int(p.caps["max_hulls"]), 32)
@@ -435,3 +436,29 @@ func test_the_splat_demand_is_clamped_and_the_constants_match_the_allocator() ->
 	assert_eq(int(spec["max_volumes"]), 2)
 	assert_eq(int(spec["tris_per_splat"]), 2)
 	assert_eq(Array(spec["tier_counts"]), [0, 25000, 50000, 100000])
+
+
+# The budget used to grant as many hulls as were on show, which is none when they are turned on.
+func test_hulls_turned_on_later_are_granted_and_do_not_blink_when_there_is_no_room() -> void:
+	var client := _client()
+	var p = FrameBudgetPass.new()
+	var parity: Node = autofree((load("res://scripts/graph_parity.gd") as GDScript).new())
+	var ask := func(layers: Dictionary) -> int:
+		var want: Vector2i = parity.hull_demand()
+		layers["hulls"] = want.x
+		layers["hull_tris_wanted"] = want.y
+		layers["hull_tris"] = parity.hull_triangles
+		p.tick(1.0, client, layers, null, 0)
+		return int(p.caps["max_hulls"])
+	var small := {"gems": 80, "faded": 0, "halos": 80, "impostors": 920, "cylinders": 96, "ribbons": 1404, "draw_calls": 6}
+	assert_eq(ask.call(small), 0, "off")
+	parity.hull_source = 1
+	assert_eq(ask.call(small), 32, "on")
+	parity._apply_hull_dict({"hulls": 32, "triangles": 2938})
+	assert_eq(ask.call(small), 32)
+	var full := _production_layers()
+	full["impostors"] = 60_000
+	assert_eq(ask.call(full), 0)
+	parity._apply_hull_dict({"hulls": 0, "triangles": 0})
+	assert_eq(ask.call(full), 0, "and it stays so")
+	assert_eq(ask.call(small), 32, "until there is room")

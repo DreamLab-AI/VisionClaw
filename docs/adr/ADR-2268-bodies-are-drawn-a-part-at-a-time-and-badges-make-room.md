@@ -27,12 +27,13 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 2. `avatar.gd` and `agent_avatar.gd` own where a body is and how it looks, and draw nothing. Their parts are plain nodes.
 3. How a person or a role looks does not change: same shapes, colours, bands and badges.
 4. An agent's body fills at most 12 degrees of the view. It has its full size from 2 m on and gets smaller nearer than that; what a ray must hit gets smaller with it. People keep their size and their own fade (ADR-2239).
-5. No agent's badge lies on another, on a person's name, or on the label of a node that is held, selected or hovered. `badge_room.gd` gives out the room: first the agent pointed at, then the one looked at, then the one selected, then the nearest. A badge whose place is taken moves up, then is cut to the name, then is left out, and the badge in its way counts it ("+2").
+5. No agent's badge lies on another, on a person's name, or on the label of a node that is held, selected or hovered. `badge_room.gd` gives out the room: first the agent pointed at, then the one looked at, then those that wait for their user (blocked), then the one selected, then the nearest. A badge whose place is taken moves up, then is cut to the name, then is left out, and the badge in its way counts it ("+2").
 6. A badge keeps its place while that is free, and goes back to a better one only when that has been free for 0.6 s. Places are directions in the room, so turning the head moves nothing.
-7. Nodes and bodies do not hide the badge pointed at, looked at or selected.
+7. Nodes and bodies do not hide the badge pointed at, looked at or selected, nor that of an agent that waits for its user. Such an agent's keep-alives say `state: "working"` with `blocked: true` and not `state: "blocked"`, which today's desktop would take for an action every 5 s (ADR-2266, decision 8).
 8. An unchecked key stays marked with "?" however short the badge is.
 9. The titles of other nodes keep clear of names and badges.
-10. `perf/shipping_scene.gd` measures every view a second time with five people and ten agents, and fails when that is over budget.
+10. `perf/shipping_scene.gd` measures every view a second time with five people and ten agents, and fails when that is over budget. It holds all that can be on show at once (also an open palm with its hint, the ring at the node pointed at, a line in the view, and hulls), allows 46 calls so that four stay free, and fails as well when the scene's own allocator says it is over (`frame_budget_pass.gd`, from 95 000 triangles).
+11. A far node is one triangle around its disc instead of a quad of two, as the memory cloud's points already are. The picture is the same. With 13 000 nodes, the far nodes and links alone had left the allocator over its limit, which nothing reported.
 
 ## Consequences
 - The number of people and agents no longer changes the number of draw calls. It still changes the triangles: about 1 000 for a person and 500 to 1 000 for an agent.

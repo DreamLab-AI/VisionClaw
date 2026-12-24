@@ -102,7 +102,8 @@ var _splat_tris: int = 0                 # triangles the splat volumes drew last
 
 
 ## Call every frame. `layers`: instance counts drawn last frame — gems, faded,
-## halos, impostors, cylinders, ribbons, hulls, hull_tris, draw_calls. `memory`:
+## halos, impostors, cylinders, ribbons, hulls, hull_tris, draw_calls; and hull_tris_wanted when
+## more hulls are asked for than were drawn. `memory`:
 ## the memory-cloud layer (frame_demand/budget/apply_frame_caps) or null.
 ## `measured_tris`: the renderer's total primitives last frame (0 = unknown).
 ## `bursts_on`: memory_flash burst rings enabled. `volumes`: volume_id →
@@ -117,6 +118,7 @@ func tick(delta: float, client: RefCounted, layers: Dictionary, memory: Object, 
 	var cylinders: int = int(layers.get("cylinders", 0))
 	var ribbons: int = int(layers.get("ribbons", 0))
 	var hull_tris: int = int(layers.get("hull_tris", 0))
+	var hulls_want: int = int(layers.get("hull_tris_wanted", hull_tris))
 	var graph_tris: int = int(client.graph_layer_triangles(gems, faded, int(layers.get("halos", 0)), impostors,
 		cylinders, ribbons, hull_tris))
 	var memory_tris: int = 0
@@ -148,17 +150,17 @@ func tick(delta: float, client: RefCounted, layers: Dictionary, memory: Object, 
 	var result: Dictionary
 	if _fb.has_method("allocate_with_splats"):
 		result = _fb.allocate_with_splats(gems + impostors + faded, cylinders + ribbons, int(layers.get("hulls", 0)),
-			hull_tris, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
+			hulls_want, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
 			int(demand.get("route_rows", 0)), int(demand.get("route_sidecar", 0)), burst_demand,
 			int(extras_demand.get("tier", 0)), int(extras_demand.get("frames", 0)), splat_demand)
 	elif _fb.has_method("allocate_with_extras"):
 		result = _fb.allocate_with_extras(gems + impostors + faded, cylinders + ribbons, int(layers.get("hulls", 0)),
-			hull_tris, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
+			hulls_want, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
 			int(demand.get("route_rows", 0)), int(demand.get("route_sidecar", 0)), burst_demand,
 			int(extras_demand.get("tier", 0)), int(extras_demand.get("frames", 0)))
 	else:
 		result = _fb.allocate(gems + impostors + faded, cylinders + ribbons, int(layers.get("hulls", 0)),
-			hull_tris, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
+			hulls_want, faded, other_tris, int(layers.get("draw_calls", 0)), int(demand.get("cloud_rows", 0)),
 			int(demand.get("route_rows", 0)), int(demand.get("route_sidecar", 0)), burst_demand)
 	var changed: bool = result != caps
 	caps = result

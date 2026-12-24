@@ -4,14 +4,16 @@ extends SceneTree
 ## benchmark_scene.tscn builds its own small scene; this loads the real GraphScene and fills
 ## it: three volumes, the panel, the memory cloud, people, agents, labels, edges and the voice
 ## card, and what somebody at work in it adds: both bare hands with their rays, a selected node
-## with its marks, the marks of two people at desks, and the open menu. Data goes in through the doors the network uses. Nothing connects anywhere.
+## with its marks, the ring round the node pointed at, the marks of two people at desks, the open
+## menu, an open palm with its hint, a line in the view, and the clusters' hulls. Data goes in through the doors the network uses. Nothing connects anywhere.
 ##
 ##   godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
 ##     --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
 ##
 ## It needs a window (any GL, software too: Xvfb and llvmpipe will do); --headless draws nothing
 ## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
-## when any view is over budget. Every view is measured twice: with a few people and agents, and
+## when a view takes more than MAX_CALLS or 100,000 triangles, or when the scene's own allocator
+## says it is over budget (frame_budget_pass.gd), which it does from 95,000 triangles. Every view is measured twice: with a few people and agents, and
 ## then with a crowd of them. The counts are the renderer's and hold for the headset, where
 ## multiview draws both eyes in one call; the frame time printed is this machine's and says
 ## nothing about a headset.
@@ -25,6 +27,9 @@ const Benchmark := preload("res://perf/benchmark.gd")
 const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const RESULT_MARKER := "[XR_SHIPPING_RESULT]"
 const DT := 1.0 / 90.0
+## Calls kept free for what this scene does not hold: controllers' models, a fault's notice.
+const SPARE_CALLS := 4
+const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
 ## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
 const FOV_DEG := 96.0
 ## Drawn frames before counting, and scene steps to each: the budget pass holds its peaks for
@@ -45,6 +50,7 @@ var eye: XRCamera3D = null
 var _tick_ms := PackedFloat32Array()
 var _frame: int = 0
 var _hands: Array[FakeHand] = []
+var _seen := {}                          # what of the scene in use was drawn in the view measured
 var _people: int = 0                     # in the room now
 var _working: int = 0                    # agents, likewise
 
@@ -126,15 +132,19 @@ static func verdict(views: Dictionary) -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
 	var complete: bool = not views.is_empty()
-	for v: Dictionary in views.values():
+	var over := PackedStringArray()
+	for key: String in views:
+		var v: Dictionary = views[key]
+		if bool(v["caps"]["over_budget"]):
+			over.append(key)
 		calls = maxi(calls, int(v["draw_calls"]))
 		tris = maxi(tris, int(v["triangles"]))
 		complete = complete and bool(v["complete"])
 	return {
 		"draw_calls_max": calls, "triangles_max": tris,
-		"max_draw_calls": Benchmark.MAX_DRAW_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
-		"complete": complete, "views": views,
-		"pass": complete and calls <= Benchmark.MAX_DRAW_CALLS and tris <= Benchmark.MAX_TRIANGLES,
+		"max_draw_calls": MAX_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
+		"complete": complete, "over_budget": over, "views": views,
+		"pass": complete and over.is_empty() and calls <= MAX_CALLS and tris <= Benchmark.MAX_TRIANGLES,
 	}
 
 
@@ -178,8 +188,8 @@ func _use(view: String) -> void:
 	var ahead: Vector3 = -eye.global_transform.basis.z
 	if _hands.is_empty():
 		_hands = [FakeHand.new(0), FakeHand.new(1)]
-	for h: FakeHand in _hands:
-		h.point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	_hands[1].point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	scene._parity.hull_source = 1
 	if not scene._radial.visible:
 		scene._open_top_labels_radial(scene.right_controller)
 	scene._radial.global_position = eye.global_position + ahead * 1.2
@@ -187,10 +197,31 @@ func _use(view: String) -> void:
 	scene._radial.rotate_object_local(Vector3.UP, PI)
 
 
-func _in_use() -> bool:
-	return int(opts["in_use"]) == 0 or (scene._radial.visible and scene._hands.any_hand() \
-		and [0, 1].all(func(h: int) -> bool: return scene._hands.hand_shown(h) and scene._hands.ray_shown(h)) \
-		and scene._selection_label.visible and scene._highlight_marks.multimesh.visible_instance_count > 1)
+func _in_use() -> Dictionary:
+	return {"menu": scene._radial.visible, "left hand": scene._hands.hand_shown(0), "right hand": scene._hands.hand_shown(1),
+		"ray": scene._hands.ray_shown(1), "selected name": scene._selection_label.visible,
+		"selection marks": scene._highlight_marks.multimesh.visible_instance_count > 1,
+		"hulls": scene._parity.hull_count > 0 or int(scene._budget.caps["max_hulls"]) == 0, "palm hint": _seen.has("palm hint"),
+		"hover ring": _seen.has("hover ring"), "line in the view": _seen.has("line in the view")}
+
+
+# What goes away by itself, kept as somebody keeps it: an open palm, never held long enough
+# to bring the panel, a node pointed at, and a line in the view.
+func _keep_in_use() -> void:
+	if int(opts["in_use"]) == 0 or _hands.is_empty():
+		return
+	# Fingers curled for one step start the wait again.
+	_hands[0].palm_to_face("point" if scene._hands._gestures.palm_charge(0) > 0.5 else "open", eye.transform)
+	scene.node_targeted_in_scene.emit(2)
+	scene._say_in_view("Point and pinch to select\nHold an open palm to your face for the panel")
+
+
+func _look_at_in_use() -> void:
+	var hint: Label3D = scene._hands._palm_hint
+	for one: Array in [["palm hint", hint], ["line in the view", scene._hud_cue],
+			["hover ring", scene.get_node("SpatialEnvironment/GraphFocusRing")]]:
+		if one[1] != null and (one[1] as Node3D).is_visible_in_tree():
+			_seen[one[0]] = true
 
 
 func _desks_marked() -> bool:
@@ -205,6 +236,7 @@ func _step(frames: int, steps: int = 1) -> void:
 			if _frame % 90 == 0:
 				_feed_agents()
 			_frame += 1
+			_keep_in_use()
 			var t0 := Time.get_ticks_usec()
 			scene._physics_process(DT)
 			_tick_ms.append((Time.get_ticks_usec() - t0) / 1000.0)
@@ -214,11 +246,13 @@ func _step(frames: int, steps: int = 1) -> void:
 			scene._voice._say("Heard: \"Go to violet gate.\"", "Going to Violet Gate, in Knowledge.", Color(0.55, 0.80, 1.0), 0.0)
 		scene.hud.get_node("HudRenderOnDemand").request_render()
 		await process_frame
+		_look_at_in_use()
 
 
 func _measure() -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
+	_seen.clear()
 	for i: int in MEASURE_FRAMES:
 		await _step(1)
 		calls = maxi(calls, _info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
@@ -229,17 +263,26 @@ func _measure() -> Dictionary:
 	for vid: StringName in scene._sources:
 		drawn[vid] = scene._sources[vid].demand()
 		filled = filled and int(drawn[vid]["nodes"]) > 0 and int(drawn[vid]["edges"]) > 0
+	var missing: Array = []
+	var here := {"graphs": filled, "people": scene._avatars.size() == _people, "agents": scene._agents.size() == _working,
+		"voice card": scene._voice.card.visible, "desk marks": _desks_marked(),
+		"memory cloud": scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
+			and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)}
+	if int(opts["in_use"]) != 0:
+		here.merge(_in_use())
+	for part: String in here:
+		if not here[part]:
+			missing.append(part)
 	return {
 		"draw_calls": calls, "triangles": tris, "labels": labels, "volumes": drawn,
 		"avatars": scene._avatars.size(), "agents": scene._agents.size(),
 		"memory_rows": int(scene._memory_cloud.frame_demand()["cloud_rows"]),
-		"complete": filled and scene._avatars.size() == _people \
-			and scene._agents.size() == _working and scene._voice.card.visible \
-			and (scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
-				and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)) \
-			and _in_use() and _desks_marked(),
+		"complete": missing.is_empty(), "missing": missing,
 		"caps": {"gems": int(scene._budget.caps["gem_nodes"]), "cylinders": int(scene._budget.caps["cylinder_edges"]),
-			"hulls": int(scene._budget.caps["max_hulls"]), "over_budget": bool(scene._budget.caps["over_budget"])},
+			"hulls": scene._parity.hull_count, "over_budget": bool(scene._budget.caps["over_budget"]),
+			# What the allocator has left of its 95,000 triangles and 48 calls after what must be drawn.
+			"spare_triangles": 95_000 - int(scene._budget.caps["tris_minimum"]),
+			"spare_calls": 48 - int(scene._budget.caps["draw_calls"])},
 	}
 
 

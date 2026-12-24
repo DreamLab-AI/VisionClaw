@@ -600,3 +600,43 @@ func test_demo_agents_are_named_for_their_roles_like_the_server_labels_them() ->
 	assert_eq(SceneScript.demo_role_name(0xD003), "Coder", "class and agent flag bits are masked off")
 	assert_eq(SceneScript.demo_role_name(0x8000D006), "Optimizer")
 	assert_eq(SceneScript.demo_role_name(0x80000010), "", "a real agent has no synthetic name")
+
+
+# Hulls turned on in the live scene long after it started.
+func test_hulls_turned_on_well_after_the_start_are_drawn() -> void:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	for conn: Node in scene._conns.values():
+		conn.close()
+	scene._presence_client.close()
+	var nodes: Array = []
+	var frame := StreamPeerBuffer.new()
+	frame.put_u8(3)
+	for i: int in 24:
+		nodes.append({"id": i + 1, "label": "N%d" % i, "node_type": "page", "metadata": {"type": "page"}})
+		frame.put_u32((i + 1) | 0x40000000)
+		for v: float in [float(i % 3) * 40.0, float(i / 3 % 2) * 40.0, float(i % 5) * 30.0 + 300.0 * float(i / 12), 0.0, 0.0, 0.0, 0.0]:
+			frame.put_float(v)
+		frame.put_32(-1)
+		frame.put_u32(i / 12 + 1)
+		frame.put_float(0.0)
+		frame.put_u32(i / 12 + 1)
+		frame.put_float(0.0)
+	scene._vc_conn.client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": nodes, "edges": []}))
+	scene._vc_conn.client.ingest(frame.data_array)
+	for i: int in 12:
+		scene._vc_conn._connected = true
+		scene._physics_process(0.25)
+		scene._parity._process(0.25)
+	assert_eq(scene._parity.hull_count, 0, "off")
+	scene._parity.handle_control("hulls_cycle")
+	for i: int in 12:
+		scene._vc_conn._connected = true
+		scene._physics_process(0.25)
+		scene._parity._process(0.25)
+	assert_eq(scene._parity.hull_count, 2)
+	assert_true(scene._parity._hull_inst.visible)
+	scene.queue_free()
+	await get_tree().process_frame
