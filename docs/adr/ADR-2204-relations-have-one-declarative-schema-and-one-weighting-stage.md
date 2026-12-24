@@ -138,7 +138,7 @@ Context: the live graph carries 5,275 `hierarchical` edges with provenance `infe
 
 ## Exception 2026-12-24: the desktop draws `enables` in a colour of its own
 
-The schema gives `enables` the green of `requires`, so the legend showed two opposite relations alike. The desktop overrides that one value (`#E0F070`, `useGraphNodeColors.ts`) because `crates/` was outside that change. Against E1 this is a literal outside the schema; it ends when `relations.yaml` takes the colour, and until then the headset still draws both in green. `edgeTypeColors.test.ts` checks that it differs from every other relation, also under the three colour-vision deficiencies.
+The schema gives `enables` the green of `requires`, so the legend showed two opposite relations alike. The desktop overrides that one value (`#E0F070`, `useGraphNodeColors.ts`) because `crates/` was outside that change. Against E1 this is a literal outside the schema; it ends when `relations.yaml` takes the colour, and until then the headset still draws both in green. It is apart from that green in every kind of colour vision (CIEDE2000 19 without a deficiency, 14 to 25 with one). It is not apart from the gold of `hierarchical` and `subclass` with red-green blindness (6.2 and 6.8, against 15.2 without). There the difference is carried by words, not colour: the legend names each relation, and a click on a row dims that relation's edges on the graph. `edgeTypeColors.test.ts` holds both statements.
 
 ## Verification
 
