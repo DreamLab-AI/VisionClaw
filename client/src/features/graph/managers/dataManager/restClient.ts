@@ -7,12 +7,17 @@ import type { GraphData, Node, Edge } from '../graphWorkerProxy';
 
 const logger = createLogger('GraphDataManager.restClient');
 
+/** The server's word on its layout when it answered. */
+export interface Settlement { isSettled: boolean; stableFrameCount: number; kineticEnergy: number }
+
+export interface FetchedGraph extends GraphData { settlement?: Settlement }
+
 /** Shape returned by the REST `/graph/data` endpoint. */
 interface RawGraphResponse {
   nodes?: unknown[];
   edges?: unknown[];
   metadata?: Record<string, unknown>;
-  settlementState?: { isSettled: boolean; stableFrameCount: number; kineticEnergy: number };
+  settlementState?: Settlement;
 }
 
 /**
@@ -37,7 +42,7 @@ export async function fetchGraphData(
   graphTypeFilter: GraphTypeFilter = null,
   excludeLinkedPages: boolean = false,
   nodeFilterSnapshot: string | null = null,
-): Promise<GraphData> {
+): Promise<FetchedGraph> {
   const maxRetries   = 3;
   const initialDelay = 500;
 
@@ -152,7 +157,7 @@ export async function fetchGraphData(
         logger.info(`Received ${nodes.length} nodes, ${edges.length} edges (physics settled: ${settlementState.isSettled})`);
       }
 
-      return { nodes, edges };
+      return { nodes, edges, settlement: settlementState };
 
     } catch (error) {
       logger.error(`Attempt ${attempt} failed:`, createErrorMetadata(error));

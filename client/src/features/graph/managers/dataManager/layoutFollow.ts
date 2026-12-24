@@ -1,0 +1,88 @@
+import { createLogger, createErrorMetadata } from '../../../../utils/loggerConfig';
+import type { Node } from '../graphWorkerProxy';
+import type { FetchedGraph, Settlement } from './restClient';
+
+const logger = createLogger('GraphDataManager.layoutFollow');
+
+/**
+ * Waits between the answers of one load. A recorded 9,909-node layout took about 750 physics steps
+ * (13 seconds at 60 a second) to gather into one body; the later looks are for slower cards and
+ * larger graphs. Each look is a whole `GET /graph/data`, which is why there are few.
+ */
+export const FOLLOW_DELAYS_MS = [5_000, 15_000, 40_000, 100_000];
+
+/** Mean movement between two answers, as a share of the graph's radius, that counts as still. */
+const STILL_SHARE = 0.02;
+
+interface FollowDeps {
+  /** True while the position stream is up: it then owns the positions. */
+  streamLive: () => boolean;
+  ask: () => Promise<FetchedGraph>;
+  place: (nodes: Node[]) => Promise<void>;
+}
+
+/** Before its first physics step the server also says "settled", with nothing measured. */
+const measured = (s: Settlement | undefined): s is Settlement =>
+  s !== undefined && (s.stableFrameCount > 0 || s.kineticEnergy > 0);
+
+function allButStill(before: Node[], after: Node[]): boolean {
+  const old = new Map(before.map((n) => [n.id, n.position]));
+  const centre = { x: 0, y: 0, z: 0 };
+  for (const { position: p } of after) { centre.x += p.x; centre.y += p.y; centre.z += p.z; }
+  let moved = 0, spread = 0;
+  for (const { id, position: p } of after) {
+    const q = old.get(id);
+    if (!q) continue;
+    moved += Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+    spread += Math.hypot(p.x - centre.x / after.length, p.y - centre.y / after.length, p.z - centre.z / after.length);
+  }
+  // A running layout always moves a little: no movement at all is a stalled server, not a still graph.
+  return moved > 0 && moved <= STILL_SHARE * spread;
+}
+
+/**
+ * Follows the layout over REST for a client without the position stream, such as a signed-out
+ * visitor of a public-read server (ADR-2251). Without it the first snapshot, however early, is the
+ * only one that visitor ever sees.
+ */
+export class LayoutFollow {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Changes on every start and stop, so an answer to an earlier run is dropped. */
+  private run = 0;
+
+  constructor(private readonly deps: FollowDeps) {}
+
+  start(first: FetchedGraph): void {
+    this.stop();
+    if (first.nodes.length > 0) this.next(this.run, 0, first);
+  }
+
+  stop(): void {
+    this.run++;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private next(run: number, step: number, last: FetchedGraph): void {
+    if (step >= FOLLOW_DELAYS_MS.length || (measured(last.settlement) && last.settlement.isSettled)) return;
+    this.timer = setTimeout(() => { void this.look(run, step, last); }, FOLLOW_DELAYS_MS[step]);
+  }
+
+  private async look(run: number, step: number, last: FetchedGraph): Promise<void> {
+    if (this.deps.streamLive()) return;
+    let latest = last;
+    try {
+      const answer = await this.deps.ask();
+      // An answer older than the stream's own positions must not undo them.
+      if (run !== this.run || this.deps.streamLive()) return;
+      await this.deps.place(answer.nodes);
+      if (run !== this.run) return;
+      if (measured(answer.settlement) && allButStill(last.nodes, answer.nodes)) return;
+      latest = answer;
+    } catch (error) {
+      logger.warn('Asking for the layout again failed:', createErrorMetadata(error));
+      if (run !== this.run) return;
+    }
+    this.next(run, step + 1, latest);
+  }
+}

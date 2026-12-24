@@ -95,7 +95,7 @@ export const ConnectionWarning: React.FC = () => {
             <div className="text-[10px] opacity-90">
               {signedIn
                 ? 'Running in offline mode. Real-time features disabled.'
-                : 'Live updates need a sign-in. The public graph still loads, but does not update.'}
+                : 'Live updates need a sign-in. The public graph still loads; reload the page to see later changes.'}
             </div>
           </div>
         </div>

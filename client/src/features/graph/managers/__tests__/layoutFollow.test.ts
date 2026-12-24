@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * A visitor without the position stream (signed out on a public-read server) gets positions only
+ * from `GET /graph/data`. One that arrives seconds after a server start shows a layout that has
+ * barely begun, so it must not be the last one (ADR-2251).
+ */
+vi.mock('../../../../store/settingsStore', () => ({
+  useSettingsStore: { getState: () => ({ settings: {} }), subscribe: vi.fn() },
+}));
+const placeNodes = vi.hoisted(() => vi.fn());
+vi.mock('../graphWorkerProxy', () => ({
+  graphWorkerProxy: {
+    isReady: () => true, isInitRequested: () => true,
+    setGraphTopology: vi.fn().mockResolvedValue(undefined), placeNodes,
+  },
+}));
+const rest = vi.hoisted(() => vi.fn());
+vi.mock('../dataManager/restClient', () => ({ fetchGraphData: rest, scheduleEmptyDataRetry: vi.fn() }));
+
+import { graphDataManager } from '../graphDataManager';
+import { FOLLOW_DELAYS_MS } from '../dataManager/layoutFollow';
+
+const moving = { isSettled: false, stableFrameCount: 0, kineticEnergy: 118 };
+const atRest = { isSettled: true, stableFrameCount: 60, kineticEnergy: 0 };
+/** What the server says before its physics has produced anything. */
+const notMeasured = { isSettled: true, stableFrameCount: 0, kineticEnergy: 0 };
+const answer = (spread: number, settlement: object | undefined, label = 'n') => ({
+  nodes: [1, 2, 3].map((id) => ({ id: String(id), label: `${label}${id}`, position: { x: id * spread, y: 0, z: 0 } })),
+  edges: [], settlement,
+});
+const all = FOLLOW_DELAYS_MS.reduce((a, b) => a + b, 0) + 1000;
+
+describe('the layout is followed over REST while there is no stream', () => {
+  let live = false;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    live = false;
+    rest.mockReset();
+    placeNodes.mockReset().mockResolvedValue(undefined);
+    graphDataManager.setWebSocketService({ isReady: () => live, send: vi.fn() } as never);
+    await graphDataManager.setGraphData({ nodes: [], edges: [] });
+  });
+  afterEach(() => { graphDataManager.dispose(); vi.useRealTimers(); });
+
+  it('replaces an early snapshot, and stops once the server says the layout is at rest', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValueOnce(answer(50, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(3);
+    expect(placeNodes).toHaveBeenCalledTimes(2);
+    const [ids, positions] = placeNodes.mock.calls[1];
+    expect(ids).toEqual(['1', '2', '3']);
+    expect(Array.from(positions as Float32Array)).toEqual([90, 0, 0, 180, 0, 0, 270, 0, 0]);
+  });
+
+  it('asks once and no more when the first answer is already at rest', async () => {
+    rest.mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when a running layout has all but stopped moving, as a large one never reports rest', async () => {
+    rest.mockResolvedValueOnce(answer(90, moving)).mockResolvedValue(answer(90.1, moving));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not take a stalled layout for a finished one', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not take a server whose physics has not started for one at rest, and gives up in the end', async () => {
+    rest.mockResolvedValue(answer(90, notMeasured));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all * 3);
+    expect(rest).toHaveBeenCalledTimes(1 + FOLLOW_DELAYS_MS.length);
+  });
+
+  it('goes on after an answer that failed', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValueOnce(new Error('503')).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(placeNodes).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves positions to the stream, also when it comes up while an answer is on its way', async () => {
+    rest.mockResolvedValue(answer(1, moving));
+    live = true;
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1);
+
+    live = false;
+    let reply!: (v: unknown) => void;
+    await graphDataManager.fetchInitialData();
+    rest.mockReturnValue(new Promise((r) => { reply = r; }));
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS[0]);
+    live = true;
+    reply(answer(50, moving));
+    await vi.advanceTimersByTimeAsync(all);
+    expect(placeNodes).not.toHaveBeenCalled();
+  });
+
+  it('places no node that the answer knows under another name', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest, 'other'));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(placeNodes).not.toHaveBeenCalled();
+  });
+});
