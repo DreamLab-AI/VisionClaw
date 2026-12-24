@@ -585,3 +585,19 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	assert_string_contains(scene.hud._help_text.text, "Trigger on a node")
 	assert_false(scene._hands.hand_shown(RIGHT))
 	await _free(scene)
+
+
+func test_a_lost_hand_leaves_the_one_draw() -> void:
+	var view: MultiMeshInstance3D = add_child_autofree(preload("res://scripts/held_view.gd").new())
+	var bones := PackedFloat32Array()
+	bones.resize(23 * 12)
+	view.show_hand(LEFT, bones, Color.WHITE)
+	view.show_hand(RIGHT, bones, Color.WHITE)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 46)
+	view.hide_hand(LEFT)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 23, "the left hand is no longer drawn")
+	view.hide_hand(RIGHT)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 0)
