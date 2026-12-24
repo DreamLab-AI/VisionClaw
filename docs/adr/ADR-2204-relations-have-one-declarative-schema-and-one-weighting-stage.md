@@ -136,9 +136,13 @@ Context: the live graph carries 5,275 `hierarchical` edges with provenance `infe
 - **If neutral:** the remaining graph changes since 19 Nov are tested next: S3's co-citation fan-out boundary, and `explicit_link` labels reaching the registry and the dynamic-relationship kernel, which S4b gives an `enabled` switch whatever the result.
 - **Held fixed.** Uniform repulsion, constraints off, Legacy weighting, `hierarchyAffinity` 0, both semantic kernels on, no community detection, one writer. The gate is restored to on at the end.
 
-## Exception 2026-12-24: the desktop draws `enables` in a colour of its own
+## Note 2026-12-24: `enables` has a colour of its own
 
-The schema gives `enables` the green of `requires`, so the legend showed two opposite relations alike. The desktop overrides that one value (`#E0F070`, `useGraphNodeColors.ts`) because `crates/` was outside that change. Against E1 this is a literal outside the schema; it ends when `relations.yaml` takes the colour, and until then the headset still draws both in green. It is apart from that green in every kind of colour vision (CIEDE2000 19 without a deficiency, 14 to 25 with one). It is not apart from the gold of `hierarchical` and `subclass` with red-green blindness (6.2 and 6.8, against 15.2 without). There the difference is carried by words, not colour: the legend names each relation, and a click on a row dims that relation's edges on the graph. `edgeTypeColors.test.ts` holds both statements.
+The schema gave `enables` the green of `requires`, so the desktop's legend showed two opposite relations alike, and for a short time the desktop overrode the value in its own code. The schema has it now (`alias_colours` in `relations.yaml`, `#E0F070`), the override is gone, and E1 holds without an exception. The loader takes such a colour only for an alias of a relation that has a colour itself.
+
+It is apart from the green in every kind of colour vision (CIEDE2000 19 without a deficiency, 14 to 25 with one). It is not apart from the gold of `hierarchical` and `subclass` with red-green blindness (6.2 and 6.8, against 15.2 without). There the difference is carried by words, not colour: the legend names each relation, and a click on a row dims that relation's edges on the graph. `edgeTypeColors.test.ts` holds both statements.
+
+The headset is not touched by this. It never drew relations in these colours: it tells untyped, typed, subclass and inferred links apart (`edge_style_code`, `render_store.rs`). Nor could it tell these two: `initialGraphLoad` sends the label, which is `dependency` for both, and leaves out the predicate (`owl_property_iri`).
 
 ## Verification
 

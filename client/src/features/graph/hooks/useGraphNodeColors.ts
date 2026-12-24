@@ -18,15 +18,8 @@ export { DOMAIN_COLORS, DEFAULT_DOMAIN_COLOR, getDomainColor } from '../utils/do
 // Generated from crates/visionclaw-domain/data/relations.yaml (ADR-2204 D1, E1): edit the schema, then
 // `cargo test -p visionclaw-domain --test relations_schema -- --ignored regenerate`.
 // A producer/consumer test pins the JSON to the YAML.
-//
-// `enables` is the one exception: the schema gives it the green of `requires`, its opposite in meaning. This
-// lime stays apart from that green in every kind of colour vision (CIEDE2000 14 or more). From the gold of
-// `hierarchical` and `subclass` it does not with red-green blindness (6 to 7, against 15 without): there the
-// difference is carried by words, the legend naming each relation and dimming its edges on a click
-// (edgeTypeColors.test.ts). Drop it when the schema has a colour of its own for it.
-const DESKTOP_COLOURS: Record<string, string> = { ...relationsProjection.colours, enables: '#E0F070' }
 export const EDGE_TYPE_COLORS: Record<string, THREE.Color> = Object.fromEntries(
-  Object.entries(DESKTOP_COLOURS).map(([key, hex]) => [key, new THREE.Color(hex)]),
+  Object.entries(relationsProjection.colours).map(([key, hex]) => [key, new THREE.Color(hex)]),
 )
 export const DEFAULT_EDGE_COLOR = new THREE.Color(relationsProjection.defaultColour)
 
