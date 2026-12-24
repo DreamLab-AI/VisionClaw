@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -401,7 +401,7 @@ Point 2 amended; the cited code holds.
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 

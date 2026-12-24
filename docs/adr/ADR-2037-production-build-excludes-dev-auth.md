@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 34fb9c2e045955481d9b55f67b078d17756f80fb
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -367,7 +367,7 @@ Point 2 amended; the cited code holds.
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`34fb9c2e0`, links to hidden pages, shares judged by identity)
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
