@@ -203,7 +203,7 @@ class FakeArbiter:
 func test_a_hud_press_is_consumed_for_the_agent_arbiter_until_release() -> void:
 	var scene: Node3D = await _make_scene()
 	var c: Array = await _open_case(scene)
-	var agent := Node3D.new()
+	var agent: Node3D = (load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate()
 	add_child_autofree(agent)
 	scene._agents = {"a": agent}
 	var arb := FakeArbiter.new()
@@ -239,7 +239,7 @@ func test_an_agent_in_front_of_a_node_takes_the_press() -> void:
 	var scene: Node3D = await _make_scene()
 	var at := _seed(scene)
 	var eye := Vector3(0.0, 1.4, 0.0)
-	var agent := Node3D.new()
+	var agent: Node3D = (load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate()
 	add_child_autofree(agent)
 	scene._agents = {"a": agent}
 	agent.global_position = eye.lerp(at[5], 0.5)
@@ -258,7 +258,7 @@ func test_an_agent_keeps_the_press_from_a_node_beside_the_ray() -> void:
 	var at := _seed(scene)
 	# Close to the node, where its size counts and not the 1.5 degree cone.
 	var eye: Vector3 = at[5] + (Vector3(0.0, 1.4, 0.0) - at[5]).normalized() * 0.5
-	var agent := Node3D.new()
+	var agent: Node3D = (load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate()
 	add_child_autofree(agent)
 	var tick := func() -> void:
 		scene._update_presses()

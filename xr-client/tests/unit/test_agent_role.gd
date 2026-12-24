@@ -34,16 +34,31 @@ func test_inference_prefers_name_then_task_then_generic() -> void:
 	assert_eq(Role.infer("", "Refactoring: parser"), "coder")
 
 
-func test_frames_build_once_per_role_with_real_geometry() -> void:
+func test_every_role_has_a_frame_of_struts_or_hoops() -> void:
 	for k: String in Role.role_keys() + ["generic"]:
-		var m: ArrayMesh = Role.frame_mesh(k)
-		assert_not_null(m, "mesh for %s" % k)
-		assert_eq(m.get_surface_count(), 1, "one surface for %s" % k)
-		var tris: int = Role.triangle_count(k)
-		assert_gt(tris, 20, "%s has geometry (%d tris)" % [k, tris])
-		assert_lt(tris, 4000, "%s stays cheap (%d tris)" % [k, tris])
-		assert_same(m, Role.frame_mesh(k), "cached and shared")
+		var struts: Array[Transform3D] = Role.struts(k)
+		assert_ne(struts.is_empty(), Role.hoops(k).is_empty(), "%s: one or the other" % k)
+		assert_lte(struts.size(), 16, "%s stays cheap" % k)
+		assert_same(struts, Role.struts(k), "worked out once")
 		# Fits the ~0.42 m silhouette envelope and never collapses to a point.
-		var aabb: AABB = m.get_aabb()
-		assert_between(aabb.get_longest_axis_size(), 0.30, 0.48, "%s width %.2f m" % [k, aabb.get_longest_axis_size()])
-	assert_same(Role.frame_mesh("unknown"), Role.frame_mesh("generic"), "unknown role uses the generic hoop")
+		var box := AABB()
+		var parts: Array[AABB] = []
+		for strut: Transform3D in struts:
+			assert_gt(strut.basis.determinant(), 0.0, "not turned inside out")
+			parts.append(strut * AABB(Vector3.ONE * -0.5, Vector3.ONE))
+		for hoop: Transform3D in Role.hoops(k):
+			parts.append(hoop * Role.hoop_mesh().get_aabb())
+		for i: int in parts.size():
+			box = parts[i] if i == 0 else box.merge(parts[i])
+		assert_between(box.get_longest_axis_size(), 0.30, 0.48, "%s width %.2f m" % [k, box.get_longest_axis_size()])
+	assert_eq(Role.hoops("unknown"), Role.hoops("generic"), "unknown role uses the generic hoop")
+
+
+func test_a_hoop_faces_outwards() -> void:
+	# The signed volume of the skin; Godot's front faces run clockwise.
+	var f: PackedVector3Array = Role.hoop_mesh().get_faces()
+	assert_eq(f.size() / 3, Role.RING_SEGMENTS * 8, "no ends")
+	var volume: float = 0.0
+	for i: int in range(0, f.size(), 3):
+		volume -= f[i].dot(f[i + 1].cross(f[i + 2])) / 6.0
+	assert_gt(volume, 0.0)
