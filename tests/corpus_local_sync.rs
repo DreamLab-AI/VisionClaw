@@ -1034,3 +1034,173 @@ async fn without_history_synced_pages_omit_the_temporal_keys() {
         }
     }
 }
+
+const REVIEWER: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
+
+/// `page` as `vault apply` leaves it after `REVIEWER` approved a change to it.
+fn approved(id: &str, page: &str) -> String {
+    use vault_core::apply::{apply_promotion, case_id_for, page_digest, Citation};
+    use vault_core::proposal::{Level, PatchProposal};
+    let after = page.replace("quality: 0.35", "quality: 0.55");
+    let n = page.lines().count();
+    let mut diff = format!("--- a/{id}\n+++ b/{id}\n@@ -1,{n} +1,{n} @@\n");
+    for (old, new) in page.lines().zip(after.lines()) {
+        if old == new {
+            diff.push_str(&format!(" {old}\n"));
+        } else {
+            diff.push_str(&format!("-{old}\n+{new}\n"));
+        }
+    }
+    let proposal = PatchProposal::new(
+        Level::Content,
+        "urn:ngm:class:fixture",
+        id,
+        "why",
+        diff,
+        vec![],
+        "process:vault/1.0",
+        "g",
+        "2027-01-01T00:00:00Z",
+    )
+    .with_base(page_digest(Some(page)));
+    let citation = Citation {
+        case_id: case_id_for(&proposal),
+        proposal_event_id: "a".repeat(64),
+        proposal_signed_at: "2026-12-20T10:00:00Z".into(),
+        decision_event_id: "b".repeat(64),
+        decision_signed_at: "2026-12-21T10:00:00Z".into(),
+        decider: REVIEWER.into(),
+        human: true,
+    };
+    let roster = vault_core::roster::Roster::from_yaml_str(&roster_yaml());
+    apply_promotion(id, Some(page), &proposal, &citation, &roster)
+        .expect("a fixture change applies")
+        .text
+}
+
+fn roster_yaml() -> String {
+    format!("principals:\n  - did: did:nostr:{REVIEWER}\n    label: reviewer\n    kind: human\n")
+}
+
+fn write_page(h: &Harness, rel: &str, text: &str) {
+    std::fs::write(h.vault.path().join(rel), text).unwrap();
+}
+
+/// The approval state a caller sees on the node labelled `label`: `None` for a
+/// node with no state, a panic for a node the caller is not given.
+fn state_of(graph: &visionclaw_domain::models::graph::GraphData, label: &str) -> Option<String> {
+    graph
+        .nodes
+        .iter()
+        .find(|n| n.label == label)
+        .unwrap_or_else(|| panic!("no node {label}"))
+        .metadata
+        .get("approval_state")
+        .cloned()
+}
+
+/// ADR-2267: a sync says of each published page whether its approval stamp
+/// stands, was overtaken by an edit, or is not there. It holds nothing back.
+#[actix_rt::test]
+async fn a_sync_reports_the_approval_state_of_each_published_page() {
+    use visionclaw_domain::utils::visibility_filter::visible_subgraph;
+    let h = harness().await;
+    std::fs::write(
+        h.vault.path().join("ontology/attribution.yaml"),
+        roster_yaml(),
+    )
+    .unwrap();
+    let page = |name: &str, publication: &str| {
+        format!("---\ntype: Class\ntitle: {name}\nresource: urn:ngm:class:{}\n{publication}domain: data\nquality: 0.35\n---\n\nFixture.\n", name.to_lowercase())
+    };
+    let public = "public: true\n";
+    write_page(
+        &h,
+        "knowledge/Stands.md",
+        &approved("Stands", &page("Stands", public)),
+    );
+    let edited = approved("Edited", &page("Edited", public)) + "A later line.\n";
+    write_page(&h, "knowledge/Edited.md", &edited);
+    let broken = approved("Broken", &page("Broken", public)).replace("base: ", "was: ");
+    write_page(&h, "knowledge/Broken.md", &broken);
+    // Held back: one that no reader may know of, and one that is in the graph as
+    // a formal class but is not published.
+    write_page(
+        &h,
+        "knowledge/Secret.md",
+        &approved("Secret", &page("Secret", "")),
+    );
+    write_page(
+        &h,
+        "knowledge/Unpublished.md",
+        &approved(
+            "Unpublished",
+            "---\ntitle: Unpublished\nowl-class: mv:Unpublished\nquality: 0.35\n---\n\nFixture.\n",
+        ),
+    );
+
+    let stats = h.service.sync_graphs().await.expect("sync");
+    assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    let counts = stats.approvals.expect("the roster loads");
+    assert_eq!(
+        (
+            counts.approval_claimed,
+            counts.changed_since_approval,
+            counts.unconfirmed
+        ),
+        (1, 1, 1),
+        "held-back pages are not counted: {counts:?}"
+    );
+    // The nineteen published fixture pages carry no stamp.
+    assert_eq!(counts.never_approved, 19);
+
+    let graph = h.kg_repo.load_graph().await.unwrap();
+    let state = |label: &str| state_of(&graph, label);
+    assert_eq!(state("Stands").as_deref(), Some("approval_claimed"));
+    assert_eq!(state("Edited").as_deref(), Some("changed_since_approval"));
+    assert_eq!(state("Broken").as_deref(), Some("unconfirmed"));
+    assert_eq!(state("Alpha").as_deref(), Some("never_approved"));
+    assert_eq!(state("Page 00").as_deref(), Some("never_approved"));
+    assert_eq!(state("Unpublished").as_deref(), Some("approval_claimed"));
+
+    // What a caller who may not see a page is given: neither node nor state.
+    let seen = visible_subgraph(&graph, None, true);
+    for hidden in ["Secret", "Unpublished"] {
+        assert!(!seen.nodes.iter().any(|n| n.label == hidden), "{hidden}");
+    }
+    assert!(seen.nodes.iter().any(|n| n.label == "Edited"));
+
+    // An edit after approval is noticed at the next sync, which counts only
+    // what it read.
+    let stands = h.vault.path().join("knowledge/Stands.md");
+    let text = std::fs::read_to_string(&stands).unwrap();
+    std::fs::write(&stands, text + "Edited by hand.\n").unwrap();
+    let again = h.service.sync_graphs().await.expect("second sync");
+    let counts = again.approvals.unwrap();
+    assert_eq!(
+        (counts.changed_since_approval, counts.never_approved),
+        (1, 0)
+    );
+    let graph = h.kg_repo.load_graph().await.unwrap();
+    assert_eq!(
+        state_of(&graph, "Stands").as_deref(),
+        Some("changed_since_approval")
+    );
+}
+
+/// The check reports; it cannot fail a sync. A roster that does not load leaves
+/// the states unsaid, not "never approved".
+#[actix_rt::test]
+async fn a_roster_that_does_not_load_costs_only_the_approval_states() {
+    let h = harness().await;
+    std::fs::write(
+        h.vault.path().join("ontology/attribution.yaml"),
+        "principals: 3\n",
+    )
+    .unwrap();
+    let stats = h.service.sync_graphs().await.expect("sync");
+    assert_no_stage_failed(&stats);
+    assert_eq!(stats.approvals, None);
+    let graph = h.kg_repo.load_graph().await.unwrap();
+    assert_eq!(state_of(&graph, "Alpha"), None);
+}

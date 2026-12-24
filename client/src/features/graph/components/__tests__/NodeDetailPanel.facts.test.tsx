@@ -55,6 +55,21 @@ describe('NodeDetailPanel facts', () => {
     expect(rowsOf('Page quality')).toMatchObject({ Authority: '0.40' });
   });
 
+  it.each([
+    ['approval_claimed', 'approved, signatures not checked'],
+    ['changed_since_approval', 'changed since approval'],
+    ['never_approved', 'never approved'],
+    ['unconfirmed', 'stamp cannot be confirmed'],
+  ])('says what the last sync read from the approval stamp: %s', (state, words) => {
+    show({ metadata: { approval_state: state } });
+    expect(rowsOf('Page quality')).toMatchObject({ Approval: words });
+  });
+
+  it('has no approval row for a page no sync has checked, or a state it does not know', () => {
+    show({ metadata: { approval_state: 'something_else' } });
+    expect(rowsOf('Page quality')).not.toHaveProperty('Approval');
+  });
+
   it('groups connections by relation and direction and marks where each came from', () => {
     show({ connections: [
       link(2, 'subClassOf', 'outgoing', 'asserted'), link(3, 'subClassOf', 'outgoing', 'inferred'),

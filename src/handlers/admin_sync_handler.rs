@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::sync::Arc;
 
 use crate::actors::messages::ReloadGraphFromDatabase;
-use crate::services::github_sync_service::{GitHubSyncService, SyncStatistics};
+use crate::services::github_sync_service::{ApprovalCounts, GitHubSyncService, SyncStatistics};
 use crate::AppState;
 
 #[derive(Serialize)]
@@ -38,6 +38,10 @@ pub struct SyncStatisticsDto {
     pub duration_secs: f64,
     pub total_nodes: usize,
     pub total_edges: usize,
+    /// The published pages this sync read, by what the offline check of their
+    /// approval stamp says (ADR-2267). A claim: no signature is checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<ApprovalCounts>,
 }
 
 impl From<SyncStatistics> for SyncStatisticsDto {
@@ -51,6 +55,7 @@ impl From<SyncStatistics> for SyncStatisticsDto {
             duration_secs: stats.duration.as_secs_f64(),
             total_nodes: stats.total_nodes,
             total_edges: stats.total_edges,
+            approvals: stats.approvals,
         }
     }
 }

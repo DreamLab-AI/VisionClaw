@@ -32,6 +32,7 @@ use oxigraph::model::Quad;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
+use vault_core::apply::{approval_state, ApprovalState};
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::models::canonical_entity::{CanonicalEntity, EntityKind};
 use visionclaw_domain::models::edge::{Edge, DOMAIN_MEMBER_EDGE_TYPE};
@@ -106,6 +107,45 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
+    /// What the offline check of the approval stamps said of the published
+    /// pages this sync stored (ADR-2267); `None` when the roster did not load.
+    pub approvals: Option<ApprovalCounts>,
+}
+
+/// Node metadata key: the page's [`ApprovalState`] when a sync last read it.
+/// The node's visibility governs it like every other key.
+const APPROVAL_STATE_KEY: &str = "approval_state";
+
+/// Published pages by [`ApprovalState`]. Held-back pages are not counted, so a
+/// count cannot tell that one exists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ApprovalCounts {
+    pub approval_claimed: usize,
+    pub changed_since_approval: usize,
+    pub never_approved: usize,
+    pub unconfirmed: usize,
+}
+
+impl ApprovalCounts {
+    fn add(&mut self, state: ApprovalState) {
+        *match state {
+            ApprovalState::Claimed => &mut self.approval_claimed,
+            ApprovalState::ChangedSince => &mut self.changed_since_approval,
+            ApprovalState::Never => &mut self.never_approved,
+            ApprovalState::Unconfirmed => &mut self.unconfirmed,
+        } += 1;
+    }
+}
+
+/// Put the page's approval state on its node.
+fn write_approval_state(
+    node: &mut visionclaw_domain::models::node::Node,
+    state: Option<ApprovalState>,
+) {
+    if let Some(state) = state {
+        node.metadata
+            .insert(APPROVAL_STATE_KEY.to_string(), state.as_str().to_string());
+    }
 }
 
 /// Build a graph node directly from a canonical entity.
@@ -367,6 +407,7 @@ impl GitHubSyncService {
             assert_digest: None,
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
+            approvals: None,
         };
         Quarantine::global().clear();
 
@@ -452,6 +493,16 @@ impl GitHubSyncService {
                 return Err(format!("Corpus sync failed: vocabulary: {}", e));
             }
         };
+        // Reported, never enforced: a roster that will not load costs the
+        // approval states of this sync and nothing else.
+        let roster = match self.source.roster().await {
+            Ok(roster) => Some(roster.unwrap_or_default()),
+            Err(e) => {
+                warn!("Corpus roster failed to load; approval states are not reported: {e}");
+                None
+            }
+        };
+        stats.approvals = roster.as_ref().map(|_| ApprovalCounts::default());
         // Node ids with a `knowledge/` page behind them, from the FULL listing:
         // a `working/` twin yields to its knowledge page whichever batch
         // either lands in.
@@ -526,6 +577,7 @@ impl GitHubSyncService {
             vocabulary: vocabulary.as_ref(),
             jev: jev_suggester.as_ref(),
             history: &history,
+            roster: roster.as_ref(),
         };
 
         // Clear the graph only on a full sync. On an incremental sync (SHA1
@@ -1939,6 +1991,7 @@ impl GitHubSyncService {
     ) -> Result<PageVerdicts, String> {
         let mut verdicts = PageVerdicts::new();
         let mut published = Vec::new();
+        let mut approvals = stats.approvals;
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
         let mut public_pages = std::collections::HashSet::new();
@@ -1993,10 +2046,16 @@ impl GitHubSyncService {
 
             match content_result {
                 Ok(content) => {
+                    let admitted = page_is_admitted(&content, &file, scope);
+                    let approval = scope
+                        .roster
+                        .filter(|_| admitted)
+                        .map(|roster| approval_state(&content, roster));
                     match self
                         .process_fetched_file(
                             &file,
                             &content,
+                            approval,
                             &mut batch_nodes,
                             &mut batch_edges,
                             &mut public_pages,
@@ -2007,9 +2066,13 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
-                            let admitted = page_is_admitted(&content, &file, scope);
                             if admitted {
                                 published.push(file.name.clone());
+                            }
+                            if let (Some(counts), Some(state)) = (approvals.as_mut(), approval) {
+                                if page_is_public(&content, scope.rules_for(&file.path)) {
+                                    counts.add(state);
+                                }
                             }
                             verdicts.insert(file.path.clone(), admitted);
                         }
@@ -2104,6 +2167,7 @@ impl GitHubSyncService {
 
         // Named only now that the batch is in the store.
         stats.processed_pages.append(&mut published);
+        stats.approvals = approvals;
         Ok(verdicts)
     }
 
@@ -2180,6 +2244,7 @@ impl GitHubSyncService {
                 remove.remove(&id);
                 continue;
             }
+            let counted = stats.approvals;
             let stored = self
                 .process_batch_incremental(
                     std::slice::from_ref(twin),
@@ -2188,6 +2253,10 @@ impl GitHubSyncService {
                     twin_scope,
                 )
                 .await?;
+            // Read a second time in this sync: already counted.
+            if verdicts.contains_key(&twin.path) {
+                stats.approvals = counted;
+            }
             match stored.get(&twin.path) {
                 Some(true) => {
                     remove.remove(&id);
@@ -2254,6 +2323,7 @@ impl GitHubSyncService {
         &self,
         file: &CorpusPage,
         content: &str,
+        approval: Option<ApprovalState>,
         nodes: &mut std::collections::HashMap<u32, visionclaw_domain::models::node::Node>,
         edges: &mut std::collections::HashMap<String, Edge>,
         public_pages: &mut std::collections::HashSet<String>,
@@ -2265,7 +2335,9 @@ impl GitHubSyncService {
         let parsed = match parse_page(content, &file.path, scope.vault.base_paths()) {
             Ok(Some(parsed)) => parsed,
             Ok(None) => {
-                self.process_plain_vault_file(file, content, nodes, edges, stub_ids, scope);
+                self.process_plain_vault_file(
+                    file, content, approval, nodes, edges, stub_ids, scope,
+                );
                 // VC-21-S1-01: an opt-in draft suggestion for a page the §V4
                 // gate admitted and that declares no `type`. After the node is
                 // built and independent of it: the result is never read back.
@@ -2329,6 +2401,7 @@ impl GitHubSyncService {
         page_node
             .metadata
             .insert(ONTOLOGY_TYPE_KEY.to_string(), parsed.ontology_type.clone());
+        write_approval_state(&mut page_node, approval);
         nodes.insert(source_id, page_node);
         // A real authored node always supersedes a stub — or a yielding
         // working-graph twin — that a sibling file put in this batch earlier.
@@ -2488,10 +2561,12 @@ impl GitHubSyncService {
     /// join. The knowledge page wins that join: a working twin is written as
     /// a yielding (insert-if-absent) node, so it never clobbers the class
     /// whichever batch either lands in.
+    #[allow(clippy::too_many_arguments)]
     fn process_plain_vault_file(
         &self,
         file: &CorpusPage,
         content: &str,
+        approval: Option<ApprovalState>,
         nodes: &mut std::collections::HashMap<u32, visionclaw_domain::models::node::Node>,
         edges: &mut std::collections::HashMap<String, Edge>,
         stub_ids: &mut std::collections::HashSet<u32>,
@@ -2544,6 +2619,7 @@ impl GitHubSyncService {
             ensure_source_domain(&mut node, &file.path);
             node.metadata
                 .insert("wikilink_count".to_string(), wikilink_count.to_string());
+            write_approval_state(&mut node, approval);
             if let Some(h) = scope.history.get(&file.path) {
                 h.temporal_keys().write(&mut node.metadata);
             }
@@ -2725,6 +2801,12 @@ fn page_is_admitted(content: &str, file: &CorpusPage, scope: SyncScope<'_>) -> b
         && page_is_kg_included(content, scope.rules_for(&file.path))
 }
 
+/// Whether the page is published, not only admitted: a formal class is admitted
+/// whatever its publication key says.
+fn page_is_public(content: &str, rules: visionclaw_domain::vault::Rules) -> bool {
+    visionclaw_domain::vault::parse(content, rules).public
+}
+
 /// The pages whose change marker is not the recorded one.
 ///
 /// Keyed on the full repo path, NOT the basename: the base paths share hundreds
@@ -2834,6 +2916,9 @@ struct SyncScope<'a> {
     /// Commit history per page path, when the source can read it (ADR-2184/2185 temporal
     /// keys). A page absent from it gets no temporal keys.
     history: &'a crate::services::corpus_source::HistoryMap,
+    /// Who is a human reviewer; `None` when the roster did not load, and then no
+    /// approval state is worked out.
+    roster: Option<&'a vault_core::roster::Roster>,
 }
 
 impl SyncScope<'_> {
@@ -3988,6 +4073,7 @@ mod sovereign_corpus_scope_tests {
             vocabulary: None,
             jev: None,
             history: &crate::services::corpus_source::HistoryMap::new(),
+            roster: None,
         };
         assert!(scope.yields_to_knowledge("working/Camera.md", camera));
         assert!(
