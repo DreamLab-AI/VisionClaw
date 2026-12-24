@@ -3,6 +3,9 @@ use crate::app_state::AppState;
 use crate::handlers::socket_flow_handler::ws_auth;
 use crate::handlers::socket_flow_handler::ws_upgrade::Standing;
 use crate::services::nostr_service::NostrService;
+use crate::services::speech_recogniser::{
+    Permit, Unheard, MAX_UTTERANCE, MAX_UTTERANCE_BYTES, SAMPLE_RATE,
+};
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
@@ -35,6 +38,11 @@ const NOT_PERMITTED: &str = "Speech is not permitted for your account.";
 const MAX_FRAMES_PER_WINDOW: u32 = 200;
 const MAX_BYTES_PER_WINDOW: usize = 4 * MAX_FRAME_BYTES;
 const FRAME_WINDOW: Duration = Duration::from_secs(10);
+/// How long after its start an utterance is given up if its end does not come: the
+/// longest one, and some for the network.
+const UTTERANCE_DEADLINE: Duration = Duration::from_secs(MAX_UTTERANCE.as_secs() + 3);
+/// The one form of audio an utterance is taken in.
+const UTTERANCE_FORMAT: &str = "pcm_s16le";
 
 // Define message types
 #[derive(Debug, Serialize, Deserialize)]
@@ -92,6 +100,25 @@ enum GovernedVoiceResult {
     /// The gate held the utterance — the system spoke a clarification and did NOT
     /// dispatch; carries the clarification prompt and the ambiguous slot name.
     Clarified { prompt: String, slot: String },
+}
+
+/// Begins, ends or cancels held speech (ADR-2262). The binary frames between a start
+/// and its end are its audio.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UtteranceRequest {
+    /// The client's own number for it, given back in every answer.
+    id: u64,
+    format: Option<String>,
+    sample_rate: Option<usize>,
+}
+
+/// Held speech of which the end has not come. Dropping it frees its user to begin again.
+struct OpenUtterance {
+    id: u64,
+    pcm: Vec<u8>,
+    permit: Permit,
+    deadline: SpawnHandle,
 }
 
 /// Who a socket speaks for.
@@ -157,6 +184,12 @@ pub struct SpeechSocket {
     /// Whether the transcript and audio streams are being forwarded.
     listening: bool,
     budget: FrameBudget,
+    /// Set for good by the first `utterance_start`. From then on a binary frame belongs
+    /// to the open utterance or to nothing: a late one is never taken for a recording.
+    holds_to_talk: bool,
+    utterance: Option<OpenUtterance>,
+    /// The utterance being recognised, which its id cancels.
+    recognising: Option<(u64, SpawnHandle)>,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
@@ -188,6 +221,9 @@ impl SpeechSocket {
             }),
             listening: false,
             budget: FrameBudget::new(Instant::now()),
+            holds_to_talk: false,
+            utterance: None,
+            recognising: None,
             connection_url,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
@@ -290,6 +326,7 @@ impl SpeechSocket {
                     handle(act, caller, ctx);
                 } else {
                     warn!("[SpeechSocket] {} may not use speech", caller.pubkey);
+                    act.drop_utterance(ctx);
                     ctx.text(json!({"type": "error", "message": NOT_PERMITTED}).to_string());
                 }
             }),
@@ -314,6 +351,123 @@ impl SpeechSocket {
                 .into_actor(self),
             );
         }
+    }
+
+    fn answer_utterance(ctx: &mut ws::WebsocketContext<Self>, id: u64, state: &str) {
+        ctx.text(json!({"type": "utterance", "id": id, "state": state}).to_string());
+    }
+
+    fn refuse_utterance(ctx: &mut ws::WebsocketContext<Self>, id: u64, why: Unheard) {
+        ctx.text(
+            json!({
+                "type": "utterance",
+                "id": id,
+                "state": "failed",
+                "code": why.code(),
+                "message": why.message()
+            })
+            .to_string(),
+        );
+    }
+
+    /// Forget the open utterance and its audio.
+    fn drop_utterance(&mut self, ctx: &mut ws::WebsocketContext<Self>) -> Option<u64> {
+        let open = self.utterance.take()?;
+        ctx.cancel_future(open.deadline);
+        Some(open.id)
+    }
+
+    fn start_utterance(
+        &mut self,
+        caller: SpeechCaller,
+        asked: UtteranceRequest,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.holds_to_talk = true;
+        // A client that begins again has given up the one before.
+        self.drop_utterance(ctx);
+        let id = asked.id;
+        if asked.format.as_deref() != Some(UTTERANCE_FORMAT)
+            || asked.sample_rate != Some(SAMPLE_RATE)
+        {
+            return Self::refuse_utterance(ctx, id, Unheard::BadFormat);
+        }
+        let permit = match self.app_state.speech_service.as_ref() {
+            Some(speech) => speech.recogniser().begin(&caller.pubkey, Instant::now()),
+            None => Err(Unheard::NotConfigured),
+        };
+        match permit {
+            Ok(permit) => {
+                let deadline = ctx.run_later(UTTERANCE_DEADLINE, |act, ctx| {
+                    if let Some(open) = act.utterance.take() {
+                        Self::refuse_utterance(ctx, open.id, Unheard::TooLong);
+                    }
+                });
+                self.utterance = Some(OpenUtterance {
+                    id,
+                    pcm: Vec::new(),
+                    permit,
+                    deadline,
+                });
+                Self::answer_utterance(ctx, id, "listening");
+            }
+            Err(why) => Self::refuse_utterance(ctx, id, why),
+        }
+    }
+
+    fn utterance_audio(&mut self, audio: &[u8], ctx: &mut ws::WebsocketContext<Self>) {
+        let Some(open) = self.utterance.as_mut() else {
+            return;
+        };
+        if open.pcm.len() + audio.len() > MAX_UTTERANCE_BYTES {
+            if let Some(id) = self.drop_utterance(ctx) {
+                Self::refuse_utterance(ctx, id, Unheard::TooLong);
+            }
+            return;
+        }
+        open.pcm.extend_from_slice(audio);
+    }
+
+    /// The control was let go: have the words recognised and answer this socket alone.
+    fn end_utterance(&mut self, id: u64, ctx: &mut ws::WebsocketContext<Self>) {
+        // One that was refused or given up has had its answer.
+        let Some(open) = self.utterance.take_if(|open| open.id == id) else {
+            return;
+        };
+        ctx.cancel_future(open.deadline);
+        let Some(speech) = self.app_state.speech_service.clone() else {
+            return;
+        };
+        Self::answer_utterance(ctx, id, "recognising");
+        let (pcm, permit) = (open.pcm, open.permit);
+        let task = ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                let words = speech.recogniser().words(&pcm).await;
+                drop(permit);
+                words
+            })
+            .map(move |words, act, ctx| {
+                act.recognising = None;
+                match words {
+                    Ok(text) => ctx.text(
+                        json!({"type": "utterance", "id": id, "state": "heard", "text": text})
+                            .to_string(),
+                    ),
+                    Err(why) => Self::refuse_utterance(ctx, id, why),
+                }
+            }),
+        );
+        self.recognising = Some((id, task));
+    }
+
+    fn cancel_utterance(&mut self, id: u64, ctx: &mut ws::WebsocketContext<Self>) {
+        if self.utterance.as_ref().is_some_and(|open| open.id == id) {
+            self.drop_utterance(ctx);
+        }
+        if let Some((_, task)) = self.recognising.take_if(|(of, _)| *of == id) {
+            ctx.cancel_future(task);
+        }
+        Self::answer_utterance(ctx, id, "cancelled");
     }
 
     /// Handle one command frame from a signed-in speaker.
@@ -567,6 +721,31 @@ impl SpeechSocket {
                         json!({"type": "error", "message": "Invalid voice command format"})
                             .to_string(),
                     );
+                }
+            }
+            // Whether holding to talk can work here, for a client to say beforehand.
+            Some("utterance_status") => {
+                let speech = self.app_state.speech_service.as_ref();
+                ctx.text(
+                    json!({
+                        "type": "utterance_status",
+                        "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
+                        "maxSeconds": MAX_UTTERANCE.as_secs()
+                    })
+                    .to_string(),
+                );
+            }
+            Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
+                let kind = kind.to_string();
+                match serde_json::from_value::<UtteranceRequest>(msg) {
+                    Ok(asked) => match kind.as_str() {
+                        "utterance_start" => self.start_utterance(caller, asked, ctx),
+                        "utterance_end" => self.end_utterance(asked.id, ctx),
+                        _ => self.cancel_utterance(asked.id, ctx),
+                    },
+                    Err(_) => ctx.text(
+                        json!({"type": "error", "message": "Invalid utterance format"}).to_string(),
+                    ),
                 }
             }
             _ => {
@@ -959,8 +1138,9 @@ impl Handler<Streamed<Transcript>> for SpeechSocket {
         if !self.is_for_our_user(&line.speaker.pubkey) {
             return;
         }
+        // The service's own lines are not the user's words, so they are not sent as such.
         let message = json!({
-            "type": "transcription",
+            "type": if line.spoken { "transcription" } else { "speech_notice" },
             "data": {
                 "text": line.text,
                 "isFinal": true,
@@ -1051,6 +1231,12 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 let Some(user) = self.signed_in(ctx, "audio") else {
                     return;
                 };
+                // The role is read when an utterance starts and again when it ends,
+                // before any of it is used.
+                if self.holds_to_talk {
+                    self.utterance_audio(&bin, ctx);
+                    return;
+                }
                 self.as_speaker(user, ctx, move |act, caller, ctx| {
                     act.handle_audio(caller, bin.to_vec(), ctx)
                 });

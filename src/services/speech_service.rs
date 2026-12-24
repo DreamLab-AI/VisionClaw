@@ -2,19 +2,25 @@ use crate::config::AppFullSettings;
 use crate::time;
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
-use tokio::sync::{mpsc, Mutex, RwLock};
+use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
 use tokio::task;
 use tokio_tungstenite::{connect_async, tungstenite, MaybeTlsStream, WebSocketStream};
 use tungstenite::http::Request;
 // use crate::config::Settings;
 use crate::actors::voice_commands::{SwarmIntent, VoiceCommand};
 use crate::errors::{SpeechError as VisionSpeechError, VisionClawError, VisionClawResult};
+use crate::services::integration_config::{process_env, speech_recogniser_url};
+use crate::services::speech_recogniser::{Patience, Recogniser};
+use crate::services::speech_upload;
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
     TranscriptionOptions,
 };
+use crate::utils::auth::AccessLevel;
 use crate::utils::mcp_connection::{
     call_agent_list, call_agent_spawn, call_swarm_init, call_task_orchestrate,
 };
@@ -47,6 +53,36 @@ pub(crate) fn describe_intent(intent: &SwarmIntent) -> String {
     }
 }
 
+/// Recordings one user may have waiting to be transcribed.
+const MAX_UPLOADS: usize = 4;
+
+/// One user's recordings under way: how many, and the last of them.
+struct Uploads {
+    waiting: Arc<AtomicUsize>,
+    last: task::JoinHandle<()>,
+}
+
+/// One listener's speech being fetched and played. Dropping it stops it.
+struct Playback {
+    task: task::JoinHandle<()>,
+    /// Resolves once the speech service has answered, or the task is over.
+    begun: oneshot::Receiver<()>,
+}
+
+impl Playback {
+    /// Stop it, and return once it sends nothing more.
+    async fn stop(mut self) {
+        self.task.abort();
+        let _ = (&mut self.task).await;
+    }
+}
+
+impl Drop for Playback {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 pub struct SpeechService {
     sender: Arc<Mutex<mpsc::Sender<SpeechCommand>>>,
 
@@ -63,6 +99,8 @@ pub struct SpeechService {
     http_client: Arc<Client>,
 
     context_manager: Arc<VoiceContextManager>,
+
+    recogniser: Recogniser,
 }
 
 impl SpeechService {
@@ -72,7 +110,15 @@ impl SpeechService {
 
         let (audio_tx, _) = broadcast::channel(100);
 
-        let http_client = Arc::new(Client::new());
+        // Neither service may hold a request for ever: a stream may be long, but not
+        // silent for half a minute.
+        let http_client = Arc::new(
+            Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .read_timeout(Duration::from_secs(30))
+                .build()
+                .unwrap_or_default(),
+        );
 
         let (transcription_tx, _) = broadcast::channel(100);
 
@@ -85,6 +131,7 @@ impl SpeechService {
             transcription_tx,
             http_client,
             context_manager: Arc::new(VoiceContextManager::new()),
+            recogniser: Recogniser::new(speech_recogniser_url(process_env), Patience::default()),
         };
 
         service.start(rx);
@@ -104,7 +151,8 @@ impl SpeechService {
             let mut ws_stream: Option<WebSocketStream<MaybeTlsStream<TcpStream>>> = None;
             // One playback per listener, so one user's request never cuts off
             // another's.
-            let mut tts_tasks: HashMap<String, task::JoinHandle<()>> = HashMap::new();
+            let mut tts_tasks: HashMap<String, Playback> = HashMap::new();
+            let mut uploads: HashMap<String, Uploads> = HashMap::new();
 
             while let Some(command) = receiver.recv().await {
                 match command {
@@ -268,15 +316,13 @@ impl SpeechService {
                         }
                     }
                     SpeechCommand::StopSpeech { listener } => {
-                        if let Some(task) = tts_tasks.remove(&listener) {
-                            task.abort();
-                            let _ = task.await;
+                        if let Some(playback) = tts_tasks.remove(&listener) {
+                            playback.stop().await;
                         }
                     }
                     SpeechCommand::Close => {
-                        for (_, task) in tts_tasks.drain() {
-                            task.abort();
-                            let _ = task.await;
+                        for (_, playback) in tts_tasks.drain() {
+                            playback.stop().await;
                         }
                         if let Some(mut stream) = ws_stream.take() {
                             if let Err(e) = stream.send(tungstenite::Message::Close(None)).await {
@@ -295,130 +341,54 @@ impl SpeechService {
                         options,
                         listener,
                     } => {
-                        tts_tasks.retain(|_, task| !task.is_finished());
-                        if let Some(task) = tts_tasks.remove(&listener) {
-                            task.abort();
-                            let _ = task.await;
-                        }
+                        tts_tasks.retain(|_, playback| !playback.task.is_finished());
+                        let before = tts_tasks.remove(&listener);
                         let provider = tts_provider.read().await.clone();
 
                         match provider {
                             TTSProvider::PocketTts => {
                                 info!("Processing TextToSpeech command with PocketTts provider");
-                                let pocket_tts_config = {
-                                    let s = settings.read().await;
-                                    Some(s.pocket_tts.clone().unwrap_or_default())
-                                };
-
-                                if let Some(config) = pocket_tts_config {
-                                    let api_url_base = match config.api_url.as_deref() {
-                                        Some(url) if !url.is_empty() => url,
-                                        _ => {
-                                            info!(
-                                                "Using default PocketTts API URL on Docker network"
-                                            );
-                                            "http://pocket-tts:8000"
-                                        }
-                                    };
-                                    let api_url = format!(
-                                        "{}/v1/audio/speech",
-                                        api_url_base.trim_end_matches('/')
-                                    );
-                                    info!("Sending TTS request to PocketTts API: {}", api_url);
-
-                                    let response_format = "pcm";
-
-                                    let request_body = json!({
+                                let config =
+                                    settings.read().await.pocket_tts.clone().unwrap_or_default();
+                                let base = config
+                                    .api_url
+                                    .filter(|url| !url.is_empty())
+                                    .unwrap_or_else(|| "http://pocket-tts:8000".to_string());
+                                let request = http_client
+                                    .post(format!("{}/v1/audio/speech", base.trim_end_matches('/')))
+                                    .json(&json!({
                                         "model": "pocket-tts",
                                         "input": text,
-                                        "voice": options.voice.clone(),
-                                        "response_format": response_format,
+                                        "voice": options.voice,
+                                        "response_format": "pcm",
                                         "speed": 1.0,
                                         "stream": true
-                                    });
-
-                                    let response = match http_client
-                                        .post(&api_url)
-                                        .header("Content-Type", "application/json")
-                                        .body(request_body.to_string())
-                                        .send()
-                                        .await
-                                    {
-                                        Ok(response) => {
-                                            if !response.status().is_success() {
-                                                let status = response.status();
-                                                let error_text =
-                                                    response.text().await.unwrap_or_default();
-                                                error!(
-                                                    "PocketTts API error {}: {}",
-                                                    status, error_text
-                                                );
-                                                continue;
-                                            }
-                                            response
-                                        }
-                                        Err(e) => {
-                                            error!("Failed to connect to PocketTts API: {}", e);
-                                            continue;
-                                        }
-                                    };
-
-                                    if true {
-                                        let stream = response.bytes_stream();
-                                        let audio_broadcaster = audio_tx.clone();
-
-                                        let owner = listener.clone();
-                                        let playback = tokio::spawn(async move {
-                                            let mut stream = Box::pin(stream);
-
-                                            while let Some(item) = stream.next().await {
-                                                match item {
-                                                    Ok(bytes) => {
-                                                        let chunk = SpeechAudio {
-                                                            listener: owner.clone(),
-                                                            bytes: bytes.to_vec(),
-                                                        };
-                                                        if let Err(e) =
-                                                            audio_broadcaster.send(chunk)
-                                                        {
-                                                            error!("Failed to broadcast audio chunk: {}", e);
-                                                        }
-                                                    }
-                                                    Err(e) => {
-                                                        error!(
-                                                            "Error receiving audio stream: {}",
-                                                            e
-                                                        );
-                                                        break;
-                                                    }
-                                                }
-                                            }
-                                            debug!("Finished streaming audio from PocketTts");
-                                        });
-                                        tts_tasks.insert(listener, playback);
-                                    } else {
-                                        match response.bytes().await {
-                                            Ok(bytes) => {
-                                                if let Err(e) = audio_tx.send(SpeechAudio {
-                                                    listener,
-                                                    bytes: bytes.to_vec(),
-                                                }) {
-                                                    error!("Failed to send audio data: {}", e);
-                                                } else {
-                                                    debug!(
-                                                        "Sent {} bytes of audio data",
-                                                        bytes.len()
-                                                    );
-                                                }
-                                            }
-                                            Err(e) => {
-                                                error!("Failed to get audio bytes: {}", e);
-                                            }
-                                        }
+                                    }));
+                                let audio_tx = audio_tx.clone();
+                                let transcripts = transcription_tx.clone();
+                                let owner = listener.clone();
+                                let (answered, begun) = oneshot::channel();
+                                // The request too: a service that hangs holds up only
+                                // the listener who asked.
+                                let task = tokio::spawn(async move {
+                                    // It takes the place of the one before, which has at
+                                    // least been asked for by then.
+                                    if let Some(mut before) = before {
+                                        let _ = (&mut before.begun).await;
+                                        before.stop().await;
                                     }
-                                } else {
-                                    error!("PocketTts configuration not found");
-                                }
+                                    if let Err(why) =
+                                        Self::play(request, &owner, audio_tx, answered).await
+                                    {
+                                        // Nothing acts on a notice, so it carries no authority.
+                                        let to = SpeechCaller {
+                                            pubkey: owner,
+                                            access: AccessLevel::ReadOnly,
+                                        };
+                                        let _ = transcripts.send(Self::notice(&to, why));
+                                    }
+                                });
+                                tts_tasks.insert(listener, Playback { task, begun });
                             }
                         }
                     }
@@ -493,318 +463,143 @@ impl SpeechService {
                             }
                         }
                     }
-                    SpeechCommand::ProcessAudioChunk(audio_data, caller) => {
-                        debug!("Processing audio chunk of size: {} bytes", audio_data.len());
-
-                        let provider = stt_provider.read().await.clone();
-
-                        match provider {
-                            STTProvider::Whisper => {
-                                let whisper_config = {
-                                    let s = settings.read().await;
-                                    s.whisper.clone()
-                                };
-
-                                if let Some(config) = whisper_config {
-                                    let api_url_base = config
-                                        .api_url
-                                        .as_deref()
-                                        .unwrap_or("http://whisper-webui-backend:8000");
-                                    let api_url = format!(
-                                        "{}/transcription/",
-                                        api_url_base.trim_end_matches('/')
-                                    );
-
-                                    let (mime_type, file_ext) = if audio_data.len() >= 4 {
-                                        let header = &audio_data[0..4];
-                                        if header == [0x1A, 0x45, 0xDF, 0xA3] {
-                                            ("audio/webm", "audio.webm")
-                                        } else if header == [0x52, 0x49, 0x46, 0x46] {
-                                            ("audio/wav", "audio.wav")
-                                        } else {
-                                            info!("Unknown audio format, header: {:?}, defaulting to webm", header);
-                                            ("audio/webm", "audio.webm")
-                                        }
-                                    } else {
-                                        ("audio/webm", "audio.webm")
-                                    };
-
-                                    info!(
-                                        "Detected audio format: {} for upload to Whisper",
-                                        mime_type
-                                    );
-
-                                    let mut form = reqwest::multipart::Form::new().part(
-                                        "file",
-                                        reqwest::multipart::Part::bytes(audio_data)
-                                            .file_name(file_ext)
-                                            .mime_str(mime_type)
-                                            .unwrap_or_else(|_| {
-                                                reqwest::multipart::Part::bytes(vec![])
-                                                    .mime_str("audio/webm")
-                                                    .expect("static MIME type 'audio/webm' is always valid")
-                                            }),
-                                    );
-
-                                    if let Some(model) = config.default_model.clone() {
-                                        form = form.text("model_size", model);
-                                    }
-                                    if let Some(language) = config.default_language.clone() {
-                                        form = form.text("lang", language);
-                                    }
-                                    if let Some(temperature) = config.temperature {
-                                        form = form.text("temperature", temperature.to_string());
-                                    }
-                                    if let Some(vad_filter) = config.vad_filter {
-                                        form = form.text("vad_filter", vad_filter.to_string());
-                                    }
-                                    if let Some(word_timestamps) = config.word_timestamps {
-                                        form = form
-                                            .text("word_timestamps", word_timestamps.to_string());
-                                    }
-                                    if let Some(initial_prompt) = config.initial_prompt.clone() {
-                                        form = form.text("initial_prompt", initial_prompt);
-                                    }
-
-                                    let http_client_clone = Arc::clone(&http_client);
-                                    let transcription_broadcaster = transcription_tx.clone();
-                                    let api_url_clone = api_url.clone();
-
-                                    {
-                                        match http_client_clone
-                                            .post(&api_url_clone)
-                                            .multipart(form)
-                                            .send()
-                                            .await
-                                        {
-                                            Ok(response) => {
-                                                if response.status().is_success() {
-                                                    match response.json::<serde_json::Value>().await
-                                                    {
-                                                        Ok(json) => {
-                                                            if let Some(identifier) = json
-                                                                .get("identifier")
-                                                                .and_then(|t| t.as_str())
-                                                            {
-                                                                info!("Whisper task queued with ID: {}", identifier);
-
-                                                                let task_url = format!(
-                                                                    "{}/task/{}",
-                                                                    api_url_clone.trim_end_matches(
-                                                                        "/transcription/"
-                                                                    ),
-                                                                    identifier
-                                                                );
-                                                                let mut attempts = 0;
-                                                                const MAX_ATTEMPTS: u32 = 30;
-                                                                const POLL_DELAY_MS: u64 = 200;
-
-                                                                loop {
-                                                                    attempts += 1;
-                                                                    if attempts > MAX_ATTEMPTS {
-                                                                        error!("Timeout waiting for Whisper task {}", identifier);
-                                                                        break;
-                                                                    }
-
-                                                                    tokio::time::sleep(tokio::time::Duration::from_millis(POLL_DELAY_MS)).await;
-
-                                                                    match http_client_clone
-                                                                        .get(&task_url)
-                                                                        .send()
-                                                                        .await
-                                                                    {
-                                                                        Ok(task_response) => {
-                                                                            if task_response
-                                                                                .status()
-                                                                                .is_success()
-                                                                            {
-                                                                                if let Ok(task_json) = task_response.json::<serde_json::Value>().await {
-                                                                                    if let Some(status) = task_json.get("status").and_then(|s| s.as_str()) {
-                                                                                        match status {
-                                                                                            "completed" => {
-
-                                                                                                if let Some(result) = task_json.get("result").and_then(|r| r.as_array()) {
-                                                                                                    let mut full_text = String::new();
-                                                                                                    for segment in result {
-                                                                                                        if let Some(text) = segment.get("text").and_then(|t| t.as_str()) {
-                                                                                                            full_text.push_str(text);
-                                                                                                            full_text.push(' ');
-                                                                                                        }
-                                                                                                    }
-
-                                                                                                    let transcription_text = full_text.trim().to_string();
-                                                                                                    if !transcription_text.is_empty() {
-                                                                                                        info!("Whisper transcription of {} characters", transcription_text.len());
-                                                                                                        let _ = transcription_broadcaster.send(Self::spoken(&caller, &transcription_text));
-
-
-                                                                                                        if Self::is_voice_command(&transcription_text) {
-                                                                                                            let session_id = Uuid::new_v4().to_string();
-                                                                                                            debug!("Processing the transcription as a voice command");
-
-
-                                                                                                            if let Ok(voice_cmd) = VoiceCommand::parse(&transcription_text, session_id) {
-                                                                                                                debug!("Executing voice command: {}", describe_intent(&voice_cmd.parsed_intent));
-
-
-                                                                                                                let context_manager = Arc::new(VoiceContextManager::new());
-                                                                                                                let response_text = Self::execute_voice_command_with_context(voice_cmd, context_manager, &caller).await;
-
-
-                                                                                                                let _ = transcription_broadcaster.send(Self::notice(&caller, &format!("Response: {}", response_text)));
-                                                                                                            }
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                                break;
-                                                                                            },
-                                                                                            "failed" => {
-                                                                                                error!("Whisper task {} failed: {:?}", identifier, task_json.get("error"));
-                                                                                                break;
-                                                                                            },
-                                                                                            "queued" | "in_progress" => {
-
-                                                                                                debug!("Whisper task {} status: {}", identifier, status);
-                                                                                            },
-                                                                                            _ => {
-                                                                                                debug!("Unknown Whisper task status: {}", status);
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        Err(e) => {
-                                                                            error!("Failed to poll Whisper task {}: {}", identifier, e);
-                                                                            break;
-                                                                        }
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                error!("No identifier field in the Whisper response");
-                                                            }
-                                                        }
-                                                        Err(e) => {
-                                                            error!("Failed to parse Whisper response JSON: {}", e);
-                                                        }
-                                                    }
-                                                } else {
-                                                    let status = response.status();
-                                                    let error_text =
-                                                        response.text().await.unwrap_or_default();
-                                                    error!(
-                                                        "Whisper API error {}: {}",
-                                                        status, error_text
-                                                    );
-                                                }
-                                            }
-                                            Err(e) => {
-                                                error!("Failed to connect to Whisper API: {}", e);
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    error!("Whisper configuration not found for audio processing");
-                                }
-                            }
-                            STTProvider::OpenAI => {
-                                debug!("Processing audio chunk with OpenAI STT");
-                                let openai_config = {
-                                    let s = settings.read().await;
-                                    s.openai.clone()
-                                };
-
-                                if let Some(config) = openai_config {
-                                    if let Some(api_key) = config.api_key.as_ref() {
-                                        let api_url =
-                                            "https://api.openai.com/v1/audio/transcriptions";
-
-                                        let form = reqwest::multipart::Form::new()
-                                            .part(
-                                                "file",
-                                                reqwest::multipart::Part::bytes(audio_data)
-                                                    .file_name("audio.wav")
-                                                    .mime_str("audio/wav")
-                                                    .unwrap_or_else(|_| {
-                                                        reqwest::multipart::Part::bytes(vec![])
-                                                            .mime_str("audio/wav")
-                                                            .expect("static MIME type 'audio/wav' is always valid")
-                                                    }),
-                                            )
-                                            .text("model", "whisper-1")
-                                            .text("response_format", "json");
-
-                                        let http_client_clone = Arc::clone(&http_client);
-                                        let transcription_broadcaster = transcription_tx.clone();
-                                        let api_key_clone = api_key.clone();
-
-                                        tokio::spawn(async move {
-                                            match http_client_clone
-                                                .post(api_url)
-                                                .header(
-                                                    "Authorization",
-                                                    format!("Bearer {}", api_key_clone),
-                                                )
-                                                .multipart(form)
-                                                .send()
-                                                .await
-                                            {
-                                                Ok(response) => {
-                                                    if response.status().is_success() {
-                                                        match response
-                                                            .json::<serde_json::Value>()
-                                                            .await
-                                                        {
-                                                            Ok(json) => {
-                                                                if let Some(text) = json
-                                                                    .get("text")
-                                                                    .and_then(|t| t.as_str())
-                                                                {
-                                                                    if !text.trim().is_empty() {
-                                                                        let _ = transcription_broadcaster.send(Self::spoken(&caller, text));
-                                                                    }
-                                                                } else {
-                                                                    error!("No text field in the OpenAI response");
-                                                                }
-                                                            }
-                                                            Err(e) => {
-                                                                error!("Failed to parse OpenAI response JSON: {}", e);
-                                                            }
-                                                        }
-                                                    } else {
-                                                        let status = response.status();
-                                                        let error_text = response
-                                                            .text()
-                                                            .await
-                                                            .unwrap_or_default();
-                                                        error!(
-                                                            "OpenAI STT API error {}: {}",
-                                                            status, error_text
-                                                        );
-                                                    }
-                                                }
-                                                Err(e) => {
-                                                    error!(
-                                                        "Failed to connect to OpenAI STT API: {}",
-                                                        e
-                                                    );
-                                                }
-                                            }
-                                        });
-                                    } else {
-                                        error!(
-                                            "OpenAI API key not configured for audio processing"
-                                        );
-                                    }
-                                } else {
-                                    error!("OpenAI configuration not found for audio processing");
-                                }
-                            }
+                    SpeechCommand::ProcessAudioChunk(audio, caller) => {
+                        // Off this loop, which serves everybody; one recording after
+                        // another for each user.
+                        uploads.retain(|_, u| !u.last.is_finished());
+                        let user = caller.pubkey.clone();
+                        let queue = uploads.remove(&user);
+                        let waiting = queue
+                            .as_ref()
+                            .map(|q| Arc::clone(&q.waiting))
+                            .unwrap_or_default();
+                        if waiting.load(Ordering::SeqCst) >= MAX_UPLOADS {
+                            info!("A recording was dropped: its user has {MAX_UPLOADS} waiting");
+                            let _ = transcription_tx.send(Self::notice(
+                                &caller,
+                                "Too many recordings are waiting, so this one was not used.",
+                            ));
+                            uploads.extend(queue.map(|q| (user, q)));
+                            continue;
                         }
+                        waiting.fetch_add(1, Ordering::SeqCst);
+                        let job = Self::transcribe_upload(
+                            Arc::clone(&http_client),
+                            Arc::clone(&settings),
+                            stt_provider.read().await.clone(),
+                            transcription_tx.clone(),
+                            audio,
+                            caller,
+                        );
+                        let counter = Arc::clone(&waiting);
+                        let last = tokio::spawn(async move {
+                            if let Some(q) = queue {
+                                let _ = q.last.await;
+                            }
+                            job.await;
+                            counter.fetch_sub(1, Ordering::SeqCst);
+                        });
+                        uploads.insert(user, Uploads { waiting, last });
                     }
                 }
             }
         });
+    }
+
+    /// Stream synthesised speech to its listener. The error is a sentence for them; the
+    /// service's own answer may quote the text, so it is not logged.
+    async fn play(
+        request: reqwest::RequestBuilder,
+        listener: &str,
+        audio_tx: broadcast::Sender<SpeechAudio>,
+        answered: oneshot::Sender<()>,
+    ) -> Result<(), &'static str> {
+        const FAILED: &str = "The reply could not be spoken: the speech service did not answer.";
+        let response = request.send().await;
+        let _ = answered.send(());
+        let response = response.map_err(|e| {
+            error!(
+                "PocketTts {}",
+                if e.is_timeout() {
+                    "timed out"
+                } else {
+                    "could not be reached"
+                }
+            );
+            FAILED
+        })?;
+        if !response.status().is_success() {
+            error!("PocketTts answered {}", response.status());
+            return Err(FAILED);
+        }
+        let mut stream = Box::pin(response.bytes_stream());
+        while let Some(item) = stream.next().await {
+            let bytes = item.map_err(|_| {
+                error!("PocketTts stopped in mid-reply");
+                "The rest of the reply could not be spoken."
+            })?;
+            // Refused only when nobody is listening any more.
+            let _ = audio_tx.send(SpeechAudio {
+                listener: listener.to_string(),
+                bytes: bytes.to_vec(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Transcribe one recording and act on it with its speaker's authority. Whatever
+    /// goes wrong is said to the speaker.
+    async fn transcribe_upload(
+        http: Arc<Client>,
+        settings: Arc<RwLock<AppFullSettings>>,
+        provider: STTProvider,
+        transcripts: broadcast::Sender<Transcript>,
+        audio: Vec<u8>,
+        caller: SpeechCaller,
+    ) {
+        let words = match provider {
+            STTProvider::Whisper => match settings.read().await.whisper.clone() {
+                Some(config) => speech_upload::whisper(&http, &config, audio).await,
+                None => Err("This server has no transcription service configured."),
+            },
+            STTProvider::OpenAI => {
+                let key = settings.read().await.openai.clone().and_then(|o| o.api_key);
+                match key {
+                    Some(key) => speech_upload::openai(&http, &key, audio).await,
+                    None => Err("This server has no transcription service configured."),
+                }
+            }
+        };
+        let text = match words {
+            Ok(text) if text.is_empty() => return,
+            Ok(text) => text,
+            Err(why) => {
+                let _ = transcripts.send(Self::notice(&caller, why));
+                return;
+            }
+        };
+        let _ = transcripts.send(Self::spoken(&caller, &text));
+
+        // Only Whisper's words have ever been read as commands here.
+        if !matches!(provider, STTProvider::Whisper) || !Self::is_voice_command(&text) {
+            return;
+        }
+        if let Ok(command) = VoiceCommand::parse(&text, Uuid::new_v4().to_string()) {
+            debug!(
+                "Executing voice command: {}",
+                describe_intent(&command.parsed_intent)
+            );
+            let context = Arc::new(VoiceContextManager::new());
+            let response =
+                Self::execute_voice_command_with_context(command, context, &caller).await;
+            let _ = transcripts.send(Self::notice(&caller, &format!("Response: {response}")));
+        }
+    }
+
+    /// The recogniser for held speech. Its words go back to the socket that asked and
+    /// never onto the transcript stream, whose listeners act on what they read.
+    pub fn recogniser(&self) -> &Recogniser {
+        &self.recogniser
     }
 
     pub async fn initialize(&self) -> VisionClawResult<()> {
@@ -839,8 +634,9 @@ impl SpeechService {
             listener: listener.to_string(),
         };
         self.sender.lock().await.send(command).await.map_err(|e| {
+            // This error is logged and shown, so it says how much, not what.
             VisionClawError::Speech(VisionSpeechError::TTSFailed {
-                text,
+                text: format!("{} characters", text.chars().count()),
                 reason: e.to_string(),
             })
         })?;
