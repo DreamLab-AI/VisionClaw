@@ -336,6 +336,9 @@ pub const AGENT_IDLE: u8 = 0;
 pub const AGENT_WORKING: u8 = 1;
 pub const AGENT_BLOCKED: u8 = 2;
 pub const AGENT_DONE: u8 = 3;
+/// Known only by its actions, and silent since the last one: it may wait for its user, still
+/// work, or have gone (ADR-2266).
+pub const AGENT_NO_WORD: u8 = 4;
 
 /// Map a server status STRING (free-form `String` on the wire — see
 /// `src/services/agent_visualization_protocol.rs`) onto the derived 4-channel
@@ -356,12 +359,13 @@ pub fn agent_status_code(status: &str) -> u8 {
 /// Status halo colour (Pillar 3) for an agent node, keyed by the derived status
 /// code. Applied in `build_node_buffer` (overriding the community colour) and used
 /// by the Swarm roster dot (P5): idle = calm slate, working = the beam's green,
-/// blocked = the beam's amber-red, done = cool cyan-white.
+/// blocked = the beam's amber-red, done = cool cyan-white. No word = a greyer slate.
 pub fn agent_status_color(status: u8) -> [f32; 4] {
     match status {
         AGENT_WORKING => [0.30, 0.90, 0.72, 1.0],
         AGENT_BLOCKED => [1.0, 0.35, 0.20, 1.0],
         AGENT_DONE => [0.60, 0.85, 1.0, 1.0],
+        AGENT_NO_WORD => [0.62, 0.60, 0.72, 1.0],
         _ => [0.50, 0.58, 0.68, 1.0], // idle / unknown
     }
 }
@@ -399,7 +403,7 @@ pub struct AgentRec {
     pub target_node_id: u32,
     /// Last `AgentActionType` (0 Query..5 Transform); tints the beam later.
     pub action_type: u8,
-    /// Derived status channel (`AGENT_IDLE|WORKING|BLOCKED|DONE`).
+    /// Derived status channel (`AGENT_IDLE|WORKING|BLOCKED|DONE|NO_WORD`).
     pub status: u8,
     /// Wire timestamp of the last action (server ms, `% u32::MAX` — may wrap).
     pub last_action_ts: u32,
@@ -414,6 +418,9 @@ pub struct AgentRec {
     pub expired: bool,
     /// Current task line from the JSON `state` channel (empty until it arrives).
     pub task: String,
+    /// With `AGENT_NO_WORD`: the store clock at the agent's last action. Kept as a moment, so
+    /// the minutes run on between frames.
+    pub silent_since_ms: f64,
     /// The store clock ([`RenderStore::set_clock_ms`]) when a frame last named this agent.
     pub heard_ms: f64,
     /// Display name from a `0x23` state frame (ADR-2142 amendment: real agents have
@@ -1178,6 +1185,36 @@ impl RenderStore {
             rec.name = name.to_owned();
         }
         true
+    }
+
+    /// After an applied `working` state frame that says the agent's last action was `quiet_s`
+    /// seconds ago: nobody knows that it works, so it is shown as silent and not as at work.
+    /// Any later action or state frame without that word ends it.
+    pub fn set_agent_silent(&mut self, agent_id: u32, quiet_s: u32) {
+        let now = self.clock_ms;
+        if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
+            if rec.status == AGENT_WORKING {
+                rec.status = AGENT_NO_WORD;
+                let since = now - f64::from(quiet_s) * 1_000.0;
+                // A frame that was longer under way must not turn the minutes back.
+                if (since - rec.silent_since_ms).abs() > 5_000.0 {
+                    rec.silent_since_ms = since;
+                }
+            }
+        }
+    }
+
+    /// What an agent's badge and roster row say it is doing: its task, or how long nothing has
+    /// been heard from it.
+    pub fn agent_line(&self, agent_id: u32) -> String {
+        match self.agent_rec(agent_id) {
+            Some(rec) if rec.status == AGENT_NO_WORD => {
+                let minutes = ((self.clock_ms - rec.silent_since_ms) / 60_000.0).floor();
+                format!("no word for {} min", minutes.max(1.0))
+            }
+            Some(rec) => rec.task.clone(),
+            None => String::new(),
+        }
     }
 
     /// Remove agents from the registry outright (record + anchor). This is the
@@ -3634,6 +3671,34 @@ mod tests {
             NODE_STRIDE
         );
         assert_eq!(s.badge_of(1), 2, "cleared query var re-folds into rep");
+    }
+
+    #[test]
+    fn a_silent_agent_says_for_how_long_and_an_action_ends_it() {
+        let mut s = RenderStore::new();
+        s.set_clock_ms(5_000_000.0);
+        s.record_agent_action(7, 42, 0, 1_000, "Which gate?");
+        assert_eq!(s.agent_line(7), "Which gate?");
+        assert!(s.apply_agent_state_frame(7, 42, "working", "Which gate?", "coder", 2_000));
+        s.set_agent_silent(7, 60);
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_NO_WORD);
+        assert_eq!(s.agent_rec(7).unwrap().target_node_id, 42, "on its node");
+        assert_eq!(s.agent_line(7), "no word for 1 min");
+        assert!(!RenderStore::beam_active(AGENT_NO_WORD));
+        // The minutes run on between the frames, and the next one agrees with them.
+        s.set_clock_ms(5_000_000.0 + 11.0 * 60_000.0);
+        assert_eq!(s.agent_line(7), "no word for 12 min");
+        s.apply_agent_state_frame(7, 42, "working", "Which gate?", "coder", 3_000);
+        s.set_agent_silent(7, 12 * 60);
+        assert_eq!(s.agent_line(7), "no word for 12 min");
+        s.record_agent_action(7, 43, 0, 4_000, "Gate 3");
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_WORKING);
+        assert_eq!(s.agent_line(7), "Gate 3");
+        // A finished agent is finished, whatever else the frame says.
+        s.apply_agent_state_frame(7, 43, "done", "", "", 5_000);
+        s.set_agent_silent(7, 600);
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_DONE);
+        assert_eq!(s.agent_line(99), "");
     }
 
     #[test]

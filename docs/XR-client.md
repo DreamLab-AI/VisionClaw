@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.51
+version: 0.1.52
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.52 (2026-12-24): an agent known only by its actions and silent for a minute is shown as silent, with the time, and no longer as at work (ADR-2266). Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.51 (2026-12-24): review of 0.1.49 and 0.1.50: a letter the batch lacks no longer goes missing, texts keep their order as the wearer walks, hands and rays are one draw call, and the shipping check holds a scene in use to the budget. Links lose at most a quarter of their strength as they breathe, and nothing under Reduced motion. An agent known only by its actions stays while it waits (ADR-2266). A damaged settings file starts muted. Community 0 means none and nothing else. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.50 (2026-12-24): Mute works: while it is on nothing in the headset opens the microphone, and it is kept between sessions (ADR-2262). A badge, name or node label stops growing near the wearer. Invariant 10 gains Mute. Headless GUT and software-GL evidence only, no headset."
   - "0.1.49 (2026-12-24): an agent nothing names for a minute leaves the headset (ADR-2266, proposed); labels, badges and names are one draw call; `perf/shipping_scene.gd` holds the real scene to the budget. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -207,7 +208,8 @@ scene edge in 30 s at 0.3 alpha and hold (stopping at the 1 m head-exclusion sph
 head is on its way) → re-task; a lapsed work record relaxes onto
 the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
 registry and despawns; the server names every agent every 5 s, one it knows only by its actions
-for half an hour after the last of them (ADR-2266). The done run is the desktop's rule, one definition in ADR-2135:
+for half an hour after the last of them (ADR-2266). After a minute without one it shows as silent, not as
+at work: it stays at its node and holds still, and its badge says "no word for 12 min". The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a

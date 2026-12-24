@@ -35,7 +35,10 @@
 //!   an agent, and it is sent once. The clients drop an agent they have not heard of for a
 //!   while, so one that stops to wait for its user used to vanish just when it was wanted. The
 //!   feed names these agents too with every keep-alive ([`RosterFeed::hear`]), on the node of
-//!   their last action. Nobody says when such an agent leaves, so it is `retired` after
+//!   their last action. Nobody knows that it still works, so after [`HUB_NO_WORD_MS`] the
+//!   payload also carries `quiet_s`, the seconds since that action. `state` stays `working`:
+//!   the desktop takes any other word for an ordinary action and would draw a beam for each
+//!   keep-alive. Nobody says when such an agent leaves, so it is `retired` after
 //!   [`HUB_QUIET_MS`] without an action, or when an action's own payload says so. They are on
 //!   no roster: [`RosterFeed::view`] leaves them out.
 
@@ -59,6 +62,9 @@ pub const KEEPALIVE_MS: u64 = 5_000;
 /// How many finished agents that left their roster the feed holds at the scene edge. Past this
 /// the oldest is retired, so a long session cannot grow the roster without bound.
 pub const MAX_HELD_FINISHED: usize = 64;
+/// After this long without an action, the keep-alives of an agent known only by its actions say
+/// how long it has been silent.
+pub const HUB_NO_WORD_MS: u64 = 60 * 1_000;
 /// How long an agent known only by its actions is still shown after the last of them. Long
 /// enough to find the one that waits for an answer; an agent that has gone stands there as long.
 pub const HUB_QUIET_MS: u64 = 30 * 60 * 1_000;
@@ -412,6 +418,9 @@ impl RosterFeed {
                 payload[key] = serde_json::Value::from(value.as_str());
             }
         }
+        if state == STATE_WORKING && h.quiet_ms >= HUB_NO_WORD_MS {
+            payload["quiet_s"] = serde_json::Value::from(h.quiet_ms / 1_000);
+        }
         let target_node_id = h.target;
         Some(AgentActionEvent {
             source_agent_id: AGENT_NODE_FLAG | id,
@@ -626,6 +635,8 @@ mod tests {
                     let v: serde_json::Value = serde_json::from_slice(&ev.payload).unwrap();
                     assert_eq!(v["name"], "coder 1");
                     assert_eq!(v["intent"], "Which gate?");
+                    let quiet = (second >= 60).then_some(second);
+                    assert_eq!(v["quiet_s"].as_u64(), quiet, "after {second} s");
                     named += 1;
                 } else {
                     assert_eq!(state_of(&ev), STATE_RETIRED);
@@ -654,6 +665,24 @@ mod tests {
         let next = f.tick(KEEPALIVE_MS, 14_000);
         assert_eq!(state_of(&next[0]), STATE_WORKING);
         assert_eq!(next[0].target_node_id, 43);
+        let said = |ev: &AgentActionEvent| String::from_utf8(ev.payload.clone()).unwrap();
+        assert!(said(&kept[0]).contains("quiet_s"));
+        assert!(!said(&next[0]).contains("quiet_s"), "at work again at once");
+    }
+
+    /// Only silence that nobody explains is reported: not a finished agent's, and not that of
+    /// one on a roster, whose producer knows its state.
+    #[test]
+    fn a_finished_agent_and_one_on_a_roster_are_never_reported_silent() {
+        let mut f = RosterFeed::new();
+        f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 1_000);
+        let done = serde_json::json!({"state": "done"});
+        f.hear(&mut action(7, 42, 1_000), &done);
+        let out = f.tick(10 * HUB_NO_WORD_MS, 601_000);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|ev| !String::from_utf8_lossy(&ev.payload).contains("quiet_s")));
     }
 
     #[test]

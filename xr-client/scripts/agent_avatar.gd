@@ -15,6 +15,8 @@ const ACT_WORKING: int = 1
 const ACT_AWAITING: int = 2
 const ACT_SPEAKING: int = 3
 const ACT_DONE: int = 4
+# Work layer only, so not in the Rust machine: nothing heard for over a minute (ADR-2266).
+const ACT_NO_WORD: int = 5
 
 # LOD feature bits mirror lod.rs AGENT_FEAT_* (agent_feature_mask).
 const FEAT_BADGE: int = 1
@@ -33,6 +35,7 @@ const COLOR_SPEAKING: Color = Color(0.7, 0.85, 1.0)
 # §7: idle slate / working green / blocked amber-red / done cyan-white); the
 # 0.3 alpha carries "finished", the tint keeps it in the palette.
 const COLOR_DONE: Color = Color(0.80, 0.95, 1.0)
+const COLOR_NO_WORD: Color = Color(0.62, 0.60, 0.72)
 const COLOR_WORK_BADGE: Color = Color(0.9, 0.95, 1.0)
 
 const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
@@ -374,6 +377,9 @@ func _animate_motion() -> void:
 		ACT_DONE:
 			core.position.y = sin(_time * 0.5) * 0.008
 			_set_emission(0.12)
+		ACT_NO_WORD:
+			core.position.y = 0.0
+			_set_emission(0.2)
 
 
 func _set_emission(energy: float) -> void:
@@ -397,6 +403,8 @@ func _apply_state_visual() -> void:
 			col = COLOR_SPEAKING
 		ACT_DONE:
 			col = COLOR_DONE
+		ACT_NO_WORD:
+			col = COLOR_NO_WORD
 	_core_mat.albedo_color = Color(col.r, col.g, col.b, _core_mat.albedo_color.a)
 	_core_mat.emission = col
 

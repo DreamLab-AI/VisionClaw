@@ -1025,6 +1025,9 @@ pub struct AgentAction {
     pub state: Option<String>,
     /// `name` from a state frame's payload (empty if none).
     pub name: String,
+    /// `quiet_s` from a state frame's payload: the agent's last action was this many seconds
+    /// ago, and nothing has been heard since (ADR-2266).
+    pub quiet_s: Option<u32>,
 }
 
 /// Apply one decoded `0x23` batch to the registry: the single agent ingest path for demo,
@@ -1038,7 +1041,7 @@ pub fn apply_agent_actions(
 ) {
     for a in actions {
         if let Some(state) = &a.state {
-            store.apply_agent_state_frame(
+            let applied = store.apply_agent_state_frame(
                 a.source_agent_id,
                 a.target_node_id,
                 state,
@@ -1046,6 +1049,9 @@ pub fn apply_agent_actions(
                 &a.name,
                 a.timestamp,
             );
+            if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
+                store.set_agent_silent(a.source_agent_id, quiet_s);
+            }
             continue;
         }
         let applied = store.record_agent_action(
@@ -1061,11 +1067,11 @@ pub fn apply_agent_actions(
     }
 }
 
-/// The `state` and `name` keys of a `0x23` payload, when it is a JSON object carrying a
+/// The `state`, `name` and `quiet_s` keys of a `0x23` payload, when it is a JSON object carrying a
 /// `state` string (a state frame from the server's real-agent producer). Never fails.
-fn extract_action_state(payload: &[u8]) -> (Option<String>, String) {
+fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>) {
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(payload) else {
-        return (None, String::new());
+        return (None, String::new(), None);
     };
     let state = val.get("state").and_then(|v| v.as_str()).map(str::to_owned);
     let name = val
@@ -1073,7 +1079,11 @@ fn extract_action_state(payload: &[u8]) -> (Option<String>, String) {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_owned();
-    (state, name)
+    let quiet_s = val
+        .get("quiet_s")
+        .and_then(|v| v.as_u64())
+        .map(|s| u32::try_from(s).unwrap_or(u32::MAX));
+    (state, name, quiet_s)
 }
 
 /// Best-effort extraction of a human task line from a `0x23` action payload. The
@@ -1142,7 +1152,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
         let timestamp = u32::from_le_bytes([ev[9], ev[10], ev[11], ev[12]]);
         // ev[13..15] = duration_ms (animation hint) — unused by the data plane.
         let task = extract_action_task(&ev[EV_HEADER..]);
-        let (state, name) = extract_action_state(&ev[EV_HEADER..]);
+        let (state, name, quiet_s) = extract_action_state(&ev[EV_HEADER..]);
         out.push(AgentAction {
             source_agent_id,
             target_node_id,
@@ -1151,6 +1161,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
             task,
             state,
             name,
+            quiet_s,
         });
     }
     Some(out)
@@ -1866,7 +1877,7 @@ impl BinaryProtocolClient {
     }
 
     /// Derived status channel for an agent (`0` idle, `1` working, `2` blocked,
-    /// `3` done), or `-1` if unknown. Drives the status halo (P2) + roster dot (P5).
+    /// `3` done, `4` no word), or `-1` if unknown. Drives the status halo (P2) + roster dot (P5).
     #[func]
     fn agent_status(&self, agent_id: i64) -> i64 {
         match self.store.agent_rec(agent_id as u32) {
@@ -1875,14 +1886,12 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// Current task line for an agent (empty string if unknown or none). Rendered
+    /// Current task line for an agent, or how long nothing has been heard from it (empty
+    /// string if unknown or none). Rendered
     /// in the proximity label (P4) + Swarm roster (P5).
     #[func]
     fn agent_task(&self, agent_id: i64) -> GString {
-        match self.store.agent_rec(agent_id as u32) {
-            Some(rec) => GString::from(rec.task.as_str()),
-            None => GString::new(),
-        }
+        GString::from(self.store.agent_line(agent_id as u32).as_str())
     }
 
     /// Pack the work-beam MultiMesh buffer (Pillar 2, P3): one cylinder per active
@@ -2961,6 +2970,33 @@ mod tests {
         let work = build_agent_action_frame(&[(0x8200_0009, 42, 1, 1_001, b"")]);
         apply_agent_actions(&mut store, &decode_agent_action_frame(&work).unwrap(), 0.1);
         assert!(store.heat_of(42) > 0.0);
+    }
+
+    /// The frames as `RosterFeed::heard_event` writes them.
+    #[test]
+    fn a_keep_alive_that_says_quiet_shows_the_agent_as_silent_and_an_action_wakes_it() {
+        use crate::render_store::{RenderStore, AGENT_NO_WORD, AGENT_WORKING};
+        let mut store = RenderStore::new();
+        store.set_clock_ms(9_000_000.0);
+        let mut send = |ts: u32, payload: &[u8]| {
+            let frame = build_agent_action_frame(&[(0x8000_0007, 42, 0, ts, payload)]);
+            apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            let rec = store.agent_rec(7).unwrap();
+            (rec.status, rec.target_node_id, store.agent_line(7))
+        };
+        let quiet = br#"{"intent":"Which gate?","quiet_s":725,"state":"working"}"#;
+        let silent = (AGENT_NO_WORD, 42, "no word for 12 min".to_owned());
+        assert_eq!(send(1_000, quiet), silent, "a headset that has just joined");
+        let act = br#"{"intent":"Gate 3"}"#;
+        let at_work = (AGENT_WORKING, 42, "Gate 3".to_owned());
+        assert_eq!(send(2_000, act), at_work);
+        assert_eq!(
+            send(1_500, quiet),
+            at_work,
+            "an older frame changes nothing"
+        );
+        let alive = br#"{"intent":"Gate 3","state":"working"}"#;
+        assert_eq!(send(3_000, alive), at_work);
     }
 
     #[test]

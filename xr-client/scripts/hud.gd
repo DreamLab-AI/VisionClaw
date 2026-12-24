@@ -338,12 +338,13 @@ const STATUS_WRAP_W: int = 900
 
 # Agent status → roster dot colour (ADR-140, Pillar 3). Mirrors
 # render_store::agent_status_color: idle slate / working green / blocked amber-red /
-# done cyan-white.
+# done cyan-white. No word = a greyer slate.
 const SWARM_STATUS_COLORS: Dictionary = {
 	0: Color(0.50, 0.58, 0.68),
 	1: Color(0.30, 0.90, 0.72),
 	2: Color(1.0, 0.35, 0.20),
 	3: Color(0.60, 0.85, 1.0),
+	4: Color(0.62, 0.60, 0.72),
 }
 
 # --- Colour key (Key tab) ----------------------------------------------------
@@ -1576,7 +1577,8 @@ func _mk_swarm_row(r: Dictionary) -> Control:
 	row.add_child(head)
 	var task_s: String = str(r.get("task", ""))
 	if task_s != "":
-		row.add_child(_mk_label("    ⚙ %s" % task_s, "Current task"))
+		var silent: bool = int(r.get("status", 0)) == 4
+		row.add_child(_mk_label(("    %s" if silent else "    ⚙ %s") % task_s, "Time since its last action" if silent else "Current task"))
 	return row
 
 
@@ -1642,6 +1644,7 @@ func _key_sections() -> Array:
 			[[SWARM_STATUS_COLORS[1]], "Working", "Agent acting on a node — a work beam links it to that node"],
 			[[SWARM_STATUS_COLORS[2]], "Blocked / error", "Agent blocked or errored — needs attention"],
 			[[SWARM_STATUS_COLORS[3]], "Done", "Agent finished or offline"],
+			[[SWARM_STATUS_COLORS[4]], "No word", "Agent not heard from for over a minute — it may wait for its user, or have gone"],
 		]},
 		{"title": "Work beam — action (desktop colours)", "rows": [
 			[[KEY_BEAM_ACTIONS[0]], "Query (thin probe)", "Agent reading a node"],

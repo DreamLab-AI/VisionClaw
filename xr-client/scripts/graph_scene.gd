@@ -2257,7 +2257,7 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 		if is_vc and client.has_method("agent_task"):
 			var task: String = client.agent_task(node_id)
 			if task != "":
-				d = "⚙ %s" % task
+				d = task if client.agent_status(node_id) == AgentChoreography.ST_NO_WORD else "⚙ %s" % task
 	detail.text = d
 	detail.visible = d != ""
 	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
@@ -5085,7 +5085,7 @@ func _reconcile_embodiment() -> void:
 		if agent.has_method("set_task_caption"):
 			agent.set_task_caption(task)
 		# A live agent whose name carried no role may reveal it in its task line.
-		if agent.has_method("role") and agent.role() == "generic" and agent.has_method("set_role"):
+		if status != AgentChoreography.ST_NO_WORD and agent.has_method("role") and agent.role() == "generic" and agent.has_method("set_role"):
 			var inferred: String = AgentRole.infer(String(agent.get_meta("display_name", "")), task)
 			if inferred != "generic":
 				agent.set_role(inferred)
@@ -5242,12 +5242,12 @@ func _update_agents(delta: float) -> void:
 				var phase: int = p["phase"]
 				if agent.has_method("set_display_state"):
 					var engaged: bool = bool(p["working"]) or (phase == AgentChoreography.PH_TRAVEL and bool(p["has_target"]))
-					agent.set_display_state(1 if engaged else (4 if bool(p["done"]) else 0))
-				# Caption only while a task is being announced (travel/arrive) or
-				# while this agent is the one you selected.
+					agent.set_display_state(5 if bool(p["no_word"]) else (1 if engaged else (4 if bool(p["done"]) else 0)))
+				# Caption only while a task is being announced (travel/arrive),
+				# while this agent is the one you selected, or to say it is silent.
 				if agent.has_method("set_caption_visible"):
 					var announcing: bool = phase == AgentChoreography.PH_TRAVEL or phase == AgentChoreography.PH_ARRIVE
-					agent.set_caption_visible(announcing or agent_id == _selected_agent_id)
+					agent.set_caption_visible(announcing or bool(p["no_word"]) or agent_id == _selected_agent_id)
 				if _effects != null:
 					if bool(p["working"]) and bool(p["has_target"]):
 						_effects.set_ring(agent_id, p["target_world"])
