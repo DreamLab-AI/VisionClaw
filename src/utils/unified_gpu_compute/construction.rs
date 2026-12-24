@@ -312,6 +312,9 @@ impl UnifiedGPUCompute {
             return Err(anyhow!("PTX validation failed: {}\n{}", e, diagnosis));
         }
 
+        // Nothing else in the process may have done this yet; every other CUDA call fails before
+        // it, and repeating it is harmless.
+        cust::init(cust::CudaFlags::empty())?;
         let device = Device::get_device(0)?;
         let _context = Context::new(device)?;
 
