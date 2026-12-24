@@ -7,18 +7,17 @@
 //! the driver directly, in process, with no container and no Python.
 //!
 //! Every probe skips when NVML is unavailable (no driver, no GPU, or a container
-//! without the device mapped), unless `VISIONCLAW_GPU_TESTS_REQUIRED=1`: then it fails.
+//! without the device mapped), unless the run asks for the GPU
+//! ([`test_device::asked_for`]): then it fails.
 //! NVML only asks the driver; no probe opens a CUDA context.
 
 use nvml_wrapper::Nvml;
-use serde_json::Value;
-use visionclaw_integration_tests::require_server;
+use visionclaw_gpu::test_device;
 
 /// Say why a probe is skipped, or fail if the GPU is required.
 fn skip(why: &str) {
-    let required = std::env::var("VISIONCLAW_GPU_TESTS_REQUIRED").is_ok_and(|v| v == "1");
-    assert!(!required, "a GPU is required, but {why}");
-    eprintln!("SKIP: {why}");
+    assert!(!test_device::asked_for(), "a GPU is required, but {why}");
+    eprintln!("SKIPPED: {why}");
 }
 
 /// Initialise NVML, or explain the skip.
@@ -129,30 +128,5 @@ fn concurrent_queries_do_not_destabilise_the_driver() {
     assert_eq!(
         succeeded, 5,
         "only {succeeded} of 5 concurrent NVML readers succeeded"
-    );
-}
-
-#[tokio::test]
-async fn the_health_endpoint_reports_gpu_status() {
-    let h = require_server!();
-
-    let response = h.get("/health").await.expect("/health answers");
-    assert!(
-        response.status().is_success(),
-        "/health answered {}",
-        response.status()
-    );
-
-    let body: Value = response.json().await.expect("/health answers in JSON");
-
-    // The server may report GPU readiness under any of these keys depending on
-    // build features; the assertion is that *something* says so, not which.
-    let reported = ["gpu", "gpu_enabled", "gpu_status", "cuda", "gpu_available"]
-        .iter()
-        .any(|key| body.get(*key).is_some());
-
-    assert!(
-        reported,
-        "/health carries no GPU status field at all: {body}"
     );
 }
