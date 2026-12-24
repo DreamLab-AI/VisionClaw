@@ -30,15 +30,20 @@ fn insight_scope(
     }
 }
 
-/// The clusters of the last completed run, if they name their pages by the numbers of now.
-fn latest_clusters_in<'a>(
+/// Why there are no clusters although a run has found some.
+pub(super) const CLUSTERS_ARE_OUTDATED: &str =
+    "The graph has changed since the last clustering run; run it again to see clusters";
+
+/// The clusters of the last completed run. `None` without one, and [`CLUSTERS_ARE_OUTDATED`] if
+/// they name their pages by other numbers than those of now.
+pub(super) fn latest_clusters_in<'a>(
     tasks: impl Iterator<Item = &'a super::ClusteringTask>,
     numbering: u64,
-) -> Option<&'a [super::Cluster]> {
-    tasks
+) -> Option<Result<&'a [super::Cluster], &'static str>> {
+    let latest = tasks
         .filter(|t| t.status == "completed")
-        .max_by_key(|t| (t.numbering, t.started_at))?
-        .clusters_in(numbering)
+        .max_by_key(|t| (t.numbering, t.started_at))?;
+    Some(latest.clusters_in(numbering).ok_or(CLUSTERS_ARE_OUTDATED))
 }
 
 /// What can be said from the caller's part of the graph, the latest clusters and the agent-health
@@ -168,16 +173,19 @@ pub async fn get_ai_insights(
         .as_ref()
         .and_then(|graph| latest_clusters_in(clustering_tasks.values(), graph.numbering));
     let (graph_data, latest_clusters) = if graph.is_some() {
-        insight_scope(graph.as_ref(), latest, gate.as_ref())
+        insight_scope(graph.as_ref(), latest.and_then(Result::ok), gate.as_ref())
     } else {
         (None, None)
     };
 
-    let (insights, patterns, recommendations) = compose_insights(
+    let (mut insights, patterns, recommendations) = compose_insights(
         graph_data.as_deref(),
         latest_clusters.as_deref(),
         &anomaly_state,
     );
+    if let Some(Err(outdated)) = latest {
+        insights.insert(0, outdated.to_string());
+    }
 
     ok_json!(InsightsResponse {
         success: true,
@@ -448,13 +456,15 @@ mod tests {
             clusters: Some(vec![cluster("a", vec![1]); clusters]),
             error: None,
         };
-        let found =
-            |tasks: &[_], numbering| latest_clusters_in(tasks.iter(), numbering).map(<[_]>::len);
+        let found = |tasks: &[_], numbering| {
+            latest_clusters_in(tasks.iter(), numbering).map(|found| found.map(<[_]>::len))
+        };
         let mut tasks = vec![task(0, 5, 1), task(0, 6, 2)];
-        assert_eq!(found(&tasks, 0), Some(2));
-        assert_eq!(found(&tasks, 1), None, "other pages have these numbers now");
+        assert_eq!(found(&[], 0), None, "no run, no reason");
+        assert_eq!(found(&tasks, 0), Some(Ok(2)));
+        assert_eq!(found(&tasks, 1), Some(Err(CLUSTERS_ARE_OUTDATED)));
         tasks.push(task(1, 6, 3));
-        assert_eq!(found(&tasks, 1), Some(3));
+        assert_eq!(found(&tasks, 1), Some(Ok(3)));
     }
 
     #[test]

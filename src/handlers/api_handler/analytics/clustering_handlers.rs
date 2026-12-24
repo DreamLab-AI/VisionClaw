@@ -8,6 +8,7 @@ use crate::AppState;
 use crate::{not_found, ok_json};
 
 use super::clustering::{effective_method, run_task, ClusteringRoutes};
+use super::insights_handlers::latest_clusters_in;
 use super::params_handlers::set_focus;
 use super::state::CLUSTERING_TASKS;
 use super::types::{
@@ -103,6 +104,7 @@ pub async fn focus_cluster(
     request: web::Json<ClusterFocusRequest>,
 ) -> Result<HttpResponse> {
     info!("Focusing on cluster: {}", request.cluster_id);
+    let numbering = numbering_now(&app_state);
 
     let cluster = {
         let tasks = CLUSTERING_TASKS.lock().await;
@@ -152,11 +154,16 @@ pub async fn focus_cluster(
         }
     }
 
+    // Said of the last run, whatever cluster was asked for: that a hidden one existed stays unsaid.
+    let reason = match latest_clusters_in(CLUSTERING_TASKS.lock().await.values(), numbering) {
+        Some(Err(outdated)) => outdated,
+        _ => "Cluster not found or no centroid available",
+    };
     ok_json!(super::types::FocusResponse {
         success: true,
         focus_node: None,
         focus_region: None,
-        error: Some("Cluster not found or no centroid available".to_string()),
+        error: Some(reason.to_string()),
     })
 }
 
