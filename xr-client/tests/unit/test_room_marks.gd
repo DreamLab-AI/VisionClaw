@@ -16,6 +16,17 @@ class StateSink:
 		said.append([selected, held, head, has_head])
 
 
+# Stands in for the VisionClaw connection: every node is a knowledge node.
+class KnownNodes:
+	extends Node
+
+	func class_of(_id: int) -> int:
+		return 0
+
+	func node_position(_id: int) -> Vector3:
+		return Vector3.ZERO
+
+
 # The desktop client's tests read the same file, so a person has one colour everywhere.
 func test_a_key_has_the_colour_it_has_on_the_desktop() -> void:
 	var looks: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/person_looks.json"))
@@ -63,6 +74,51 @@ func test_a_mark_is_wider_than_its_node() -> void:
 	for radius: float in [0.002, 0.01, 0.06]:
 		assert_gt(RoomMarks.ball_radius(radius, 0), radius)
 		assert_gt(RoomMarks.ball_radius(radius, 1), RoomMarks.ball_radius(radius, 0), "two on one node")
+
+
+func test_a_mark_is_close_enough_to_its_node_to_leave_the_neighbours_in_view() -> void:
+	for radius: float in [0.02, 0.06]:
+		assert_lte(RoomMarks.ball_radius(radius, 0), radius * 1.25)
+
+
+func test_two_people_of_one_name_are_told_apart_in_words() -> void:
+	var marks: Array[Dictionary] = RoomMarks.marks_of([
+		{"did": ADA, "name": "Sam", "surface": "desk", "selected": 7},
+		{"did": BOB, "name": "Sam", "surface": "desk", "selected": 7},
+	])
+	assert_eq([marks[0]["name"], marks[1]["name"]], ["Sam aaaa", "Sam 1234"])
+	# One person at a desk and in a headset is not two.
+	marks = RoomMarks.marks_of([
+		{"did": ADA, "name": "Sam", "surface": "desk", "selected": 7},
+		{"did": ADA, "name": "Sam", "surface": "headset", "selected": 8},
+	])
+	assert_eq([marks[0]["name"], marks[1]["name"]], ["Sam", "Sam"])
+
+
+func test_names_on_one_node_do_not_cover_each_other() -> void:
+	var room: Node3D = add_child_autofree(RoomMarks.new())
+	room.show_people([
+		{"did": ADA, "name": "Ada", "surface": "desk", "selected": 7},
+		{"did": BOB, "name": "Bob", "surface": "desk", "selected": 7},
+	])
+	room.follow(func(_node: int) -> Array: return [Vector3.ZERO, 0.03])
+	var first: Label3D = room._names[0]
+	var line: float = (first.font_size + first.outline_size) * first.pixel_size
+	assert_gte(room._names[1].position.y - first.position.y, line)
+
+
+func test_a_node_type_that_is_switched_off_carries_no_mark() -> void:
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child_autofree(scene)
+	scene._presence_client.close()
+	var graph := KnownNodes.new()
+	autofree(graph)
+	scene._vc_conn = graph
+	assert_eq(scene._mark_place(7).size(), 2)
+	scene._apply_type_toggle("knowledge:0")
+	assert_eq(scene._mark_place(7), [])
+	scene._apply_type_toggle("knowledge:1")
+	assert_eq(scene._mark_place(7).size(), 2)
 
 
 func test_the_scene_shows_who_is_at_a_desk_and_forgets_them_with_the_connection() -> void:

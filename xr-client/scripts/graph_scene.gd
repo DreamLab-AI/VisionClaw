@@ -2764,6 +2764,7 @@ func _apply_type_toggle(spec: String) -> void:
 		return
 	var visible: bool = parts[1] == "1"
 	_binary_client.set_type_visible(class_code, visible)
+	_hidden_types[class_code] = not visible
 	# Agent type (2): also toggle the embodiments and their work-cue effects so
 	# they hide alongside the Rust render store's MultiMesh spheres. Visual only:
 	# the choreography, registry and selection handles keep running untouched.
@@ -5481,6 +5482,8 @@ const RoomMarks := preload("res://scripts/room_marks.gd")
 const STATE_SEC: float = 0.2
 
 var _room_marks: Node3D = null
+# Node classes switched off on the HUD: their nodes keep a position but are not drawn.
+var _hidden_types: Dictionary = {}
 var _state_wait: float = 0.0
 
 
@@ -5502,7 +5505,8 @@ func _show_participants(people: Array) -> void:
 
 # Where a mark on node `id` of the knowledge graph goes, or empty while it is not drawn.
 func _mark_place(id: int) -> Array:
-	if _vc_conn == null or _vc_conn.class_of(id) < 0:
+	var cls: int = _vc_conn.class_of(id) if _vc_conn != null else -1
+	if cls < 0 or _hidden_types.get(cls, false):
 		return []
 	var vid: StringName = _volume_of_node(id)
 	var v: Node3D = _volumes.get(vid, null)
