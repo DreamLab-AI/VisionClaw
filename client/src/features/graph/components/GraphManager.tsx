@@ -28,9 +28,10 @@ import type { SceneEdge } from '../utils/agentNudge'
 import { useGraphVisualState, type GraphVisualMode } from '../hooks/useGraphVisualState'
 import { useGraphFiltering } from '../hooks/useGraphFiltering'
 import { useFpsMonitor } from '../hooks/useFpsMonitor'
+import { usePlacedOnceLayout } from '../hooks/usePlacedOnceLayout'
 import { useCameraAutoFit, CAMERA_FIT_EVENT } from '../hooks/useCameraAutoFit'
 import { InstancedLabels } from './InstancedLabels'
-import { layoutApi, type LayoutPosition } from '../../../api/layoutApi'
+import type { LayoutPosition } from '../../../api/layoutApi'
 import { type GraphData } from '../managers/graphDataManager'
 import { useGraphDataSubscription } from '../hooks/useGraphDataSubscription'
 import { useGraphSelection } from '../hooks/useGraphSelection'
@@ -203,8 +204,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     duration: number
     startTime: number
   } | null>(null)
-  const [activeLayoutMode, setActiveLayoutMode] = useState<string>('')
-  const [layoutTransitioning, setLayoutTransitioning] = useState(false)
 
   const { tickFit: tickCameraFit, holdCamera } = useCameraAutoFit(nodePositionsRef, graphData.nodes.length)
 
@@ -282,7 +281,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       active: true, startPositions: startSnap, targetPositions: targetSnap, progress: 0, duration: durationMs, startTime: Date.now(),
       degree: slotDegrees(graphData.nodes, nodeIdToIndexMap, connectionCountMap, nodeCount),
     }
-    setLayoutTransitioning(true)
   }, [graphData.nodes, nodeIdToIndexMap, connectionCountMap])
 
   // Physics fingerprint (ADR-03 D7: no-op worker forward; kept as dependency marker)
@@ -291,32 +289,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const physicsFingerprint = useMemo(() => JSON.stringify({ vf: visionclawPhysics, lq: knowledgePhysics }), [visionclawPhysics, knowledgePhysics])
   useEffect(() => { void physicsFingerprint }, [physicsFingerprint])
 
-  // layoutMode → layoutApi.setMode
-  // The stored mode is physics.layoutMode (ADR-2140). The POST writes through the server's one
-  // physics write path and writes nothing when the mode is already stored, so repeating it on
-  // mount is safe; it is still needed to receive the one-shot positions of spectral/temporal.
-  const layoutMode = useSettingsStore(s =>
-    s.settings?.visualisation?.graphs?.knowledge?.physics?.layoutMode as string | undefined
-  )
-  const prevLayoutModeRef = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (!layoutMode || layoutMode === prevLayoutModeRef.current) return
-    prevLayoutModeRef.current = layoutMode
-    const TRANSITION_MS = 800
-    setActiveLayoutMode(layoutMode)
-    setLayoutTransitioning(true)
-    layoutApi.setMode(layoutMode, TRANSITION_MS).then(response => {
-      const { data } = response
-      if (data.success && data.positions && data.positions.length > 0) {
-        startLayoutTransition(data.positions, data.transitionMs ?? TRANSITION_MS)
-      } else {
-        setLayoutTransitioning(false)
-      }
-    }).catch(err => {
-      logger.warn('[GraphManager] layoutApi.setMode failed:', err)
-      setLayoutTransitioning(false)
-    })
-  }, [layoutMode, startLayoutTransition])
+  usePlacedOnceLayout(startLayoutTransition)
 
   // === Graph data subscription ===
   useGraphDataSubscription({
@@ -456,7 +429,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
           ? 2 * rawProgress * rawProgress
           : 1 - Math.pow(-2 * rawProgress + 2, 2) / 2
         lerpLayoutTransition(drawn, t.startPositions, t.targetPositions, progress, t.degree)
-        if (rawProgress >= 1.0) { transitionRef.current.active = false; setLayoutTransitioning(false) }
+        if (rawProgress >= 1.0) transitionRef.current.active = false
       }
 
       if (sceneEdgeRef.current === null || ++sceneEdgeTickRef.current >= 30) {

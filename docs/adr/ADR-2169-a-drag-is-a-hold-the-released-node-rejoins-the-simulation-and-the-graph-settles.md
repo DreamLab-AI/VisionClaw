@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 5f09541aaf3db37d703e5bfa1be247d6170dd3f2
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -248,3 +248,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who may hold a node changes with it; what a hold does, and the initial layout (ADR-2241), do not.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`5f09541aa`, a comment)
+
+Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
+**The decision holds.**

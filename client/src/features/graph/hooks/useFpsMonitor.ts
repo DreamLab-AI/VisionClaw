@@ -1,29 +1,23 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
+import { MAX_EFFECTS_REDUCTION, setEffectsReduction } from '../state/effectsReduction';
 
 interface FpsMonitorState {
   samples: number[];
   lastDegradeTime: number;
   lastRestoreTime: number;
-  degradeLevel: number; // 0 = full quality, 1 = light degrade, 2 = medium, 3 = heavy
+  degradeLevel: number; // see effectsReduction.ts
 }
 
 const SAMPLE_SIZE = 60; // ~1 second at 60fps
 const DEGRADE_SUSTAIN_MS = 2000;
 const RESTORE_SUSTAIN_MS = 3000;
-const MAX_DEGRADE_LEVEL = 3;
 
 /**
- * Monitors real-time FPS inside the R3F render loop and automatically
- * degrades / restores visual quality settings to maintain a minimum
- * frame-rate when `qualityGates.autoAdjust` is enabled.
- *
- * Degradation levels:
- *   0 - Full quality (defaults restored)
- *   1 - Reduced particles + atmosphere resolution
- *   2 - Wisps disabled, minimum particles
- *   3 - Scene effects disabled entirely
+ * Watches the frame rate inside the render loop and draws fewer scene effects while it stays below
+ * `qualityGates.minFpsThreshold`, if `qualityGates.autoAdjust` is on. Only what this page draws
+ * changes: the settings are shared, and one slow machine must not change them for everyone.
  */
 export function useFpsMonitor() {
   const stateRef = useRef<FpsMonitorState>({
@@ -39,8 +33,6 @@ export function useFpsMonitor() {
     const autoAdjust = settings?.qualityGates?.autoAdjust;
 
     if (!autoAdjust) {
-      // When the feature is toggled off, reset internal tracking state
-      // but leave the current visual settings alone (user controls those).
       if (stateRef.current.degradeLevel > 0) {
         stateRef.current = {
           samples: [],
@@ -48,6 +40,7 @@ export function useFpsMonitor() {
           lastRestoreTime: 0,
           degradeLevel: 0,
         };
+        setEffectsReduction(0);
       }
       return;
     }
@@ -70,14 +63,14 @@ export function useFpsMonitor() {
       state.samples.reduce((sum, v) => sum + v, 0) / state.samples.length;
 
     // --- Degrade path: sustained low FPS ---
-    if (avgFps < minFps && state.degradeLevel < MAX_DEGRADE_LEVEL) {
+    if (avgFps < minFps && state.degradeLevel < MAX_EFFECTS_REDUCTION) {
       if (state.lastDegradeTime === 0) {
         state.lastDegradeTime = now;
       } else if (now - state.lastDegradeTime > DEGRADE_SUSTAIN_MS) {
         state.degradeLevel++;
         state.lastDegradeTime = now;
         state.lastRestoreTime = 0;
-        applyDegradeLevel(state.degradeLevel);
+        setEffectsReduction(state.degradeLevel);
       }
     } else if (avgFps >= minFps) {
       // FPS recovered above threshold -- reset degrade timer
@@ -92,7 +85,7 @@ export function useFpsMonitor() {
         state.degradeLevel--;
         state.lastRestoreTime = now;
         state.lastDegradeTime = 0;
-        applyDegradeLevel(state.degradeLevel);
+        setEffectsReduction(state.degradeLevel);
       }
     } else if (avgFps <= minFps + 10) {
       // Not yet high enough -- reset restore timer
@@ -100,65 +93,6 @@ export function useFpsMonitor() {
     }
   });
 
-  return stateRef;
-}
-
-/**
- * Applies a single atomic settings update for the given degradation level.
- * Uses `updateSettings` (immer-based) to batch all changes into one store
- * update, avoiding cascading re-renders from multiple `set()` calls.
- */
-function applyDegradeLevel(level: number): void {
-  const store = useSettingsStore.getState();
-
-  switch (level) {
-    case 0:
-      // Full quality -- restore defaults
-      store.updateSettings(draft => {
-        if (!draft.visualisation) return;
-        if (!draft.visualisation.sceneEffects) {
-          draft.visualisation.sceneEffects = {};
-        }
-        draft.visualisation.sceneEffects.enabled = true;
-        draft.visualisation.sceneEffects.particleCount = 256;
-        draft.visualisation.sceneEffects.wispsEnabled = true;
-        draft.visualisation.sceneEffects.atmosphereResolution = 128;
-      });
-      break;
-
-    case 1:
-      // Light degrade -- reduce particles, lower atmosphere
-      store.updateSettings(draft => {
-        if (!draft.visualisation) return;
-        if (!draft.visualisation.sceneEffects) {
-          draft.visualisation.sceneEffects = {};
-        }
-        draft.visualisation.sceneEffects.particleCount = 128;
-        draft.visualisation.sceneEffects.atmosphereResolution = 64;
-      });
-      break;
-
-    case 2:
-      // Medium degrade -- disable wisps, minimum particles
-      store.updateSettings(draft => {
-        if (!draft.visualisation) return;
-        if (!draft.visualisation.sceneEffects) {
-          draft.visualisation.sceneEffects = {};
-        }
-        draft.visualisation.sceneEffects.wispsEnabled = false;
-        draft.visualisation.sceneEffects.particleCount = 64;
-      });
-      break;
-
-    case 3:
-      // Heavy degrade -- disable scene effects entirely
-      store.updateSettings(draft => {
-        if (!draft.visualisation) return;
-        if (!draft.visualisation.sceneEffects) {
-          draft.visualisation.sceneEffects = {};
-        }
-        draft.visualisation.sceneEffects.enabled = false;
-      });
-      break;
-  }
+  // The next canvas starts at full quality and measures for itself.
+  useEffect(() => () => setEffectsReduction(0), []);
 }

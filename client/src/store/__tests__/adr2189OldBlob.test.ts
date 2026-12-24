@@ -67,6 +67,8 @@ vi.mock('../autoSaveManager', () => ({
     setInitialized: vi.fn(),
     queueChange: (...args: unknown[]) => mockQueueChange(...args),
     queueChanges: (...args: unknown[]) => mockQueueChanges(...args),
+    supersede: vi.fn(),
+    discardAll: vi.fn(),
   },
 }));
 

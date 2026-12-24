@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onDeviceLoss, onRendererStart } from '../../../rendering/deviceLoss';
+import { fallBackToWebGL } from '../../../rendering/rendererFactory';
 import { holdView, releaseView } from '../state/heldView';
 
 /** Time for a reset driver to come back before the canvas is rebuilt. */
@@ -14,7 +15,8 @@ const MESSAGES = {
 
 /**
  * Rebuilds its children, which hold the canvas, after the graphics device is lost: once by
- * itself, and again only when the user asks, so a device that keeps failing cannot loop.
+ * itself, once more on WebGL2 if WebGPU is lost again soon, and after that only when the user
+ * asks, so a device that keeps failing cannot loop.
  * A canvas that gets no renderer at all, first time or on a rebuild, also waits for the user.
  */
 export const DeviceLossGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -35,7 +37,8 @@ export const DeviceLossGuard: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const stopLoss = onDeviceLoss(() => {
       setTrouble('lost');
-      if (timer.current === null && Date.now() - lastRestore.current > REPEAT_LOSS_MS) {
+      if (timer.current !== null) return;
+      if (Date.now() - lastRestore.current > REPEAT_LOSS_MS || fallBackToWebGL()) {
         timer.current = setTimeout(restore, AUTO_RESTORE_DELAY_MS);
       }
     });
