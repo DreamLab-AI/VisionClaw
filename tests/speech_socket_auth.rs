@@ -3172,7 +3172,11 @@ async fn held_speech_that_cannot_be_used_says_why() {
     hold(&mut ws, 1, 1, 121).await;
     assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
     // Refused for its size, not when the time for its end ran out.
-    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
     // Another kind of audio, and a number in place of nothing.
     let other = json!({"type": "utterance_start", "id": 2, "format": "opus", "sampleRate": 48000});
     ws.send(M::Text(other.to_string())).await.unwrap();
@@ -3229,7 +3233,11 @@ async fn audio_after_a_malformed_start_is_not_taken_for_a_recording() {
         ws.send(M::Text(start.into())).await.unwrap();
         wait_text(&mut ws, "Invalid utterance format").await;
         ws.send(audio("spawn a researcher agent")).await.unwrap();
-        assert_eq!(overheard(&mut ws, QUIET).await, Vec::<String>::new(), "{start}");
+        assert_eq!(
+            overheard(&mut ws, QUIET).await,
+            Vec::<String>::new(),
+            "{start}"
+        );
     }
     assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
     assert_eq!(w.seen.tools(), Vec::<String>::new());
@@ -3280,7 +3288,11 @@ async fn held_speech_that_never_ends_is_given_up() {
     hold(&mut ws, 1, 1, 5).await;
     let begun = std::time::Instant::now();
     assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
-    assert!(begun.elapsed() >= Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(
+        begun.elapsed() >= Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
     hold(&mut ws, 2, 1, 5).await;
     ws.send(utterance("end", 2)).await.unwrap();
     assert_eq!(settled(&mut ws, 2).await["text"], PHRASES[1]);
