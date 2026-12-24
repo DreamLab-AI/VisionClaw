@@ -1,7 +1,6 @@
 //! Core types, FFI declarations, and constants for the unified GPU compute module.
 
 use cust_core::DeviceCopy;
-use std::collections::HashMap;
 
 // Opaque type for curandState (CUDA random number generator state)
 #[repr(C)]
@@ -16,56 +15,6 @@ pub struct curandState {
 // 3. The CUDA runtime treats this as opaque state that can be safely memcpy'd
 // 4. The 48-byte size matches the curandState size in the CUDA runtime headers
 unsafe impl DeviceCopy for curandState {}
-
-// GPU Performance Metrics tracking structure
-#[derive(Debug, Clone)]
-pub struct GPUPerformanceMetrics {
-    pub kernel_times: HashMap<String, Vec<f32>>,
-    pub total_kernel_calls: HashMap<String, u64>,
-
-    pub total_memory_allocated: usize,
-    pub peak_memory_usage: usize,
-    pub current_memory_usage: usize,
-
-    pub force_kernel_avg_time: f32,
-    pub integrate_kernel_avg_time: f32,
-    pub grid_build_avg_time: f32,
-    pub sssp_avg_time: f32,
-    pub clustering_avg_time: f32,
-    pub anomaly_detection_avg_time: f32,
-    pub community_detection_avg_time: f32,
-
-    pub gpu_utilization_percent: f32,
-    pub memory_bandwidth_utilization: f32,
-
-    pub frames_per_second: f32,
-    pub total_simulation_time: f32,
-    pub last_frame_time: f32,
-}
-
-impl Default for GPUPerformanceMetrics {
-    fn default() -> Self {
-        Self {
-            kernel_times: HashMap::new(),
-            total_kernel_calls: HashMap::new(),
-            total_memory_allocated: 0,
-            peak_memory_usage: 0,
-            current_memory_usage: 0,
-            force_kernel_avg_time: 0.0,
-            integrate_kernel_avg_time: 0.0,
-            grid_build_avg_time: 0.0,
-            sssp_avg_time: 0.0,
-            clustering_avg_time: 0.0,
-            anomaly_detection_avg_time: 0.0,
-            community_detection_avg_time: 0.0,
-            gpu_utilization_percent: 0.0,
-            memory_bandwidth_utilization: 0.0,
-            frames_per_second: 0.0,
-            total_simulation_time: 0.0,
-            last_frame_time: 0.0,
-        }
-    }
-}
 
 // External CUDA/Thrust function for sorting
 // This is provided by the compiled CUDA object file
@@ -147,17 +96,6 @@ unsafe extern "C" {
     );
 
     pub(crate) fn pagerank_iterate(
-        pagerank_old: *const f32,
-        pagerank_new: *mut f32,
-        row_offsets: *const ::std::os::raw::c_int,
-        col_indices: *const ::std::os::raw::c_int,
-        out_degree: *const ::std::os::raw::c_int,
-        num_nodes: ::std::os::raw::c_int,
-        damping: f32,
-        stream: *mut ::std::os::raw::c_void,
-    );
-
-    pub(crate) fn pagerank_iterate_optimized(
         pagerank_old: *const f32,
         pagerank_new: *mut f32,
         row_offsets: *const ::std::os::raw::c_int,

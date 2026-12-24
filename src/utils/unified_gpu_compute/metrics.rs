@@ -1,188 +1,12 @@
-//! Performance metrics, kernel statistics and PageRank.
+//! PageRank centrality.
 
 use super::construction::UnifiedGPUCompute;
-use super::types::GPUPerformanceMetrics;
-use crate::utils::advanced_logging::{log_gpu_error, log_gpu_kernel, log_memory_event};
-use crate::utils::result_helpers::safe_json_number;
+use crate::utils::advanced_logging::log_gpu_kernel;
 use anyhow::Result;
-use cust::event::{Event, EventFlags};
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::info;
-use std::collections::HashMap;
 
 impl UnifiedGPUCompute {
-    pub fn record_kernel_time(&mut self, kernel_name: &str, execution_time_ms: f32) {
-        *self
-            .performance_metrics
-            .total_kernel_calls
-            .entry(kernel_name.to_string())
-            .or_insert(0) += 1;
-
-        let times = self
-            .performance_metrics
-            .kernel_times
-            .entry(kernel_name.to_string())
-            .or_default();
-        times.push(execution_time_ms);
-        if times.len() > 100 {
-            times.remove(0);
-        }
-
-        let avg_time = times.iter().sum::<f32>() / times.len() as f32;
-        match kernel_name {
-            "force_pass_kernel" => self.performance_metrics.force_kernel_avg_time = avg_time,
-            "integrate_pass_kernel" => {
-                self.performance_metrics.integrate_kernel_avg_time = avg_time
-            }
-            "build_grid_kernel" => self.performance_metrics.grid_build_avg_time = avg_time,
-            "relaxation_step_kernel" | "compact_frontier_kernel" => {
-                self.performance_metrics.sssp_avg_time = avg_time
-            }
-            "kmeans_assign_kernel" | "kmeans_update_centroids_kernel" => {
-                self.performance_metrics.clustering_avg_time = avg_time
-            }
-            "compute_lof_kernel" | "zscore_kernel" => {
-                self.performance_metrics.anomaly_detection_avg_time = avg_time
-            }
-            "label_propagation_kernel" => {
-                self.performance_metrics.community_detection_avg_time = avg_time
-            }
-            _ => {}
-        }
-
-        let execution_time_us = execution_time_ms * 1000.0;
-        let memory_mb = self.performance_metrics.current_memory_usage as f64 / (1024.0 * 1024.0);
-        let peak_memory_mb = self.performance_metrics.peak_memory_usage as f64 / (1024.0 * 1024.0);
-        log_gpu_kernel(
-            kernel_name,
-            execution_time_us as f64,
-            memory_mb,
-            peak_memory_mb,
-        );
-    }
-
-    pub fn execute_kernel_with_timing<F>(
-        &mut self,
-        kernel_name: &str,
-        mut kernel_func: F,
-    ) -> Result<()>
-    where
-        F: FnMut() -> Result<()>,
-    {
-        let start_event = Event::new(EventFlags::DEFAULT)?;
-        let stop_event = Event::new(EventFlags::DEFAULT)?;
-
-        start_event.record(&self.stream)?;
-
-        kernel_func()?;
-
-        stop_event.record(&self.stream)?;
-
-        self.stream.synchronize()?;
-        let elapsed_ms = start_event.elapsed_time_f32(&stop_event)?;
-
-        self.record_kernel_time(kernel_name, elapsed_ms);
-
-        Ok(())
-    }
-
-    pub fn get_performance_metrics(&self) -> &GPUPerformanceMetrics {
-        &self.performance_metrics
-    }
-
-    pub fn get_performance_metrics_mut(&mut self) -> &mut GPUPerformanceMetrics {
-        &mut self.performance_metrics
-    }
-
-    pub fn update_memory_usage(&mut self) {
-        let node_memory = self.allocated_nodes * std::mem::size_of::<f32>() * 12;
-        let edge_memory =
-            self.allocated_edges * (std::mem::size_of::<i32>() * 2 + std::mem::size_of::<f32>());
-        let grid_memory = self.max_grid_cells * std::mem::size_of::<i32>() * 4;
-        let cluster_memory = self.max_clusters * std::mem::size_of::<f32>() * 3;
-        let anomaly_memory = self.allocated_nodes * std::mem::size_of::<f32>() * 4;
-
-        let current_usage =
-            node_memory + edge_memory + grid_memory + cluster_memory + anomaly_memory;
-        let previous_usage = self.performance_metrics.current_memory_usage;
-
-        self.performance_metrics.current_memory_usage = current_usage;
-        if current_usage > self.performance_metrics.peak_memory_usage {
-            self.performance_metrics.peak_memory_usage = current_usage;
-        }
-        self.performance_metrics.total_memory_allocated = self.total_memory_allocated;
-
-        if (current_usage as f64 - previous_usage as f64).abs() > (1024.0 * 1024.0) {
-            let event_type = if current_usage > previous_usage {
-                "allocation"
-            } else {
-                "deallocation"
-            };
-            let allocated_mb = current_usage as f64 / (1024.0 * 1024.0);
-            let peak_mb = self.performance_metrics.peak_memory_usage as f64 / (1024.0 * 1024.0);
-            log_memory_event(event_type, allocated_mb, peak_mb);
-        }
-    }
-
-    pub fn log_gpu_error(&self, error_msg: &str, recovery_attempted: bool) {
-        log_gpu_error(error_msg, recovery_attempted);
-    }
-
-    pub fn reset_performance_metrics(&mut self) {
-        let peak_memory = self.performance_metrics.peak_memory_usage;
-        let total_allocated = self.performance_metrics.total_memory_allocated;
-
-        self.performance_metrics = GPUPerformanceMetrics::default();
-        self.performance_metrics.peak_memory_usage = peak_memory;
-        self.performance_metrics.total_memory_allocated = total_allocated;
-    }
-
-    pub fn get_kernel_statistics(&self) -> HashMap<String, serde_json::Value> {
-        let mut stats = HashMap::new();
-
-        for (kernel_name, times) in &self.performance_metrics.kernel_times {
-            if !times.is_empty() {
-                let avg_time = times.iter().sum::<f32>() / times.len() as f32;
-                let min_time = times.iter().cloned().fold(f32::INFINITY, f32::min);
-                let max_time = times.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-                let total_calls = self
-                    .performance_metrics
-                    .total_kernel_calls
-                    .get(kernel_name)
-                    .unwrap_or(&0);
-
-                let mut kernel_stats = HashMap::new();
-                kernel_stats.insert(
-                    "avg_time_ms".to_string(),
-                    serde_json::Value::Number(safe_json_number(avg_time as f64)),
-                );
-                kernel_stats.insert(
-                    "min_time_ms".to_string(),
-                    serde_json::Value::Number(safe_json_number(min_time as f64)),
-                );
-                kernel_stats.insert(
-                    "max_time_ms".to_string(),
-                    serde_json::Value::Number(safe_json_number(max_time as f64)),
-                );
-                kernel_stats.insert(
-                    "total_calls".to_string(),
-                    serde_json::Value::Number(serde_json::Number::from(*total_calls)),
-                );
-                kernel_stats.insert(
-                    "recent_samples".to_string(),
-                    serde_json::Value::Number(serde_json::Number::from(times.len())),
-                );
-
-                stats.insert(
-                    kernel_name.clone(),
-                    serde_json::Value::Object(kernel_stats.into_iter().collect()),
-                );
-            }
-        }
-
-        stats
-    }
-
     /// Run PageRank centrality computation on the graph using GPU kernels.
     ///
     /// Uses the linked CUDA PageRank kernels from `pagerank.cu` for GPU-accelerated
@@ -193,7 +17,6 @@ impl UnifiedGPUCompute {
     /// - `max_iterations`: Maximum number of iterations
     /// - `epsilon`: Convergence threshold
     /// - `normalize`: Whether to normalize the results
-    /// - `use_optimized`: Use optimized kernel variant with shared memory
     /// # Returns
     /// Tuple of (PageRank scores, iterations performed, converged, convergence value)
     pub fn run_pagerank_centrality(
@@ -202,7 +25,6 @@ impl UnifiedGPUCompute {
         max_iterations: usize,
         epsilon: f32,
         normalize: bool,
-        use_optimized: bool,
     ) -> Result<(Vec<f32>, usize, bool, f32)> {
         let num_nodes = self.get_num_nodes();
         if num_nodes == 0 {
@@ -301,29 +123,16 @@ impl UnifiedGPUCompute {
             // DeviceBuffers with sufficient capacity. num_nodes matches the
             // allocation sizes. stream_ptr is a valid CUDA stream.
             unsafe {
-                if use_optimized {
-                    super::types::pagerank_iterate_optimized(
-                        d_pagerank_old.as_device_ptr().as_raw() as *const f32,
-                        d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
-                        d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
-                        d_csc_row_indices.as_device_ptr().as_raw() as *const _,
-                        d_out_degree.as_device_ptr().as_raw() as *const _,
-                        num_nodes as ::std::os::raw::c_int,
-                        damping,
-                        stream_ptr,
-                    );
-                } else {
-                    super::types::pagerank_iterate(
-                        d_pagerank_old.as_device_ptr().as_raw() as *const f32,
-                        d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
-                        d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
-                        d_csc_row_indices.as_device_ptr().as_raw() as *const _,
-                        d_out_degree.as_device_ptr().as_raw() as *const _,
-                        num_nodes as ::std::os::raw::c_int,
-                        damping,
-                        stream_ptr,
-                    );
-                }
+                super::types::pagerank_iterate(
+                    d_pagerank_old.as_device_ptr().as_raw() as *const f32,
+                    d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
+                    d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
+                    d_csc_row_indices.as_device_ptr().as_raw() as *const _,
+                    d_out_degree.as_device_ptr().as_raw() as *const _,
+                    num_nodes as ::std::os::raw::c_int,
+                    damping,
+                    stream_ptr,
+                );
 
                 // Handle dangling nodes
                 super::types::pagerank_handle_dangling_global(
@@ -379,7 +188,14 @@ impl UnifiedGPUCompute {
             }
         }
 
-        self.record_kernel_time("pagerank_iteration", final_delta);
+        // The second argument is a duration field; it has always been given the final delta.
+        // Memory use is not tracked, so both memory fields are zero.
+        log_gpu_kernel(
+            "pagerank_iteration",
+            f64::from(final_delta * 1000.0),
+            0.0,
+            0.0,
+        );
 
         Ok((scores, final_iterations, converged, final_delta))
     }

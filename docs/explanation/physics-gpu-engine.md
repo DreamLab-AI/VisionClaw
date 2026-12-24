@@ -43,18 +43,22 @@ threshold, so a stable graph costs almost nothing to maintain.
 ## CUDA kernel inventory
 
 The GPU code lives in `crates/visionclaw-gpu/src/cuda_sources/` and is the
-canonical, exhaustive inventory: **63 `__global__` kernels across 5 `.cu` files,
-4,409 lines of CUDA**. The kernels split into the core physics path, the
+canonical, exhaustive inventory: **61 `__global__` kernels across 5 `.cu` files,
+4,075 lines of CUDA with the sort wrapper**. The kernels split into the core physics path, the
 ontology-aware semantic forces, and the GPU-resident analytics suite.
 
 | File | Kernels | LOC | Role | Owning actor(s) |
 |------|--------:|----:|------|-----------------|
-| `visionclaw_unified.cu` | 23 | 2,169 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
+| `visionclaw_unified.cu` | 22 | 2,008 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, label propagation and shortest paths | `ForceComputeActor` |
 | `gpu_clustering_kernels.cu` | 16 | 737 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly | `ClusteringActor`, `AnomalyDetectionActor` |
-| `semantic_forces.cu` | 15 | 886 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
-| `pagerank.cu` | 6 | 433 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
+| `semantic_forces.cu` | 15 | 763 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
+| `pagerank.cu` | 5 | 341 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
 | `gpu_connected_components.cu` | 3 | 184 | Label-propagation connected components | `ConnectedComponentsActor` |
-| **Total** | **63** | **4,409** | | |
+| `thrust_sort.cu` | 0 | 42 | Host key sort for the spatial grid (Thrust); linked, not loaded as PTX | `ForceComputeActor` |
+| **Total** | **61** | **4,075** | | |
+
+`pagerank.cu` and `gpu_connected_components.cu` are launched through host functions linked into
+the server; every other kernel is launched by name from PTX.
 
 All kernels share a single `UnifiedGPUCompute` context behind an
 `Arc<Mutex<…>>`. Physics and analytics actors lock the *same* mutex, which is why
