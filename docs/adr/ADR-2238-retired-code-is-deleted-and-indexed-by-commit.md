@@ -240,6 +240,7 @@ Under `xr-client/`. No script, scene, resource, Rust source or test named the GD
 | Readings and requests | `burst_count` in `agent_effects.gd`; `http_requests`, `send_unpin` in `backend_connection.gd`; `clear_conn` in `highlight_writer.gd`; `swatches` in `hud_batching.gd`; `placement_root`, `hovered_row` in `memory_cloud_layer.gd`; `has_fallen_back`, `container_bounds`, `container_app_mode` in `native_container_shim.gd`; `plane_count` in `plane_manager.gd` | nothing asked |
 | Pins held by a connection | `_pinned`, `pinned_ids`, `release_pins` in `backend_connection.gd` | nothing recorded a pin there; the server frees a released node (ADR-2172 F3) |
 | A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
+| Meshes and materials of each person and agent (removed 2026-12-24 with ADR-2268) | `frame_mesh`, `triangle_count` in `agent_role.gd`; the `CoreBillboard` quad in `AgentAvatar.tscn`, which never faced the viewer; `_apply_look` in `avatar.gd` | `crowd_view.gd`, from `AgentRole.struts` and one mesh each for head, body and hand; the core itself at 15 m and more |
 | Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
 
 A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
@@ -256,6 +257,19 @@ history and must not be reused.
 - Some server and client rows are deleted by the revamp branches that replaced them, not by
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.
+
+### Headset menus, 2026-12-24 (ADR-2270)
+
+`git show b91cd6a91:<path>` has all of these.
+
+| Feature | Where | Now |
+|---|---|---|
+| List of pins, "Unpin All (0)" | `xr-client/scripts/hud.gd` `_build_pins_page`, `graph_scene.gd` `_unpin_all` | nothing had filled the list since a released node rejoins the physics (ADR-2169). Pin and Unpin are in the node's menu; undoing everybody's pins is not offered |
+| MTP, motion-to-photon time | `hud.gd` `set_mtp_ms` | nothing; no code ever measured it |
+| Pulsing lamp for open cases, "ACSP: 0 open" | `hud.gd` | the count on the Agents tab and the cases first in its list |
+| Frame rate in the header | `hud.gd` | Settings › About |
+| Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
+| Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
 
 ## Verification
 

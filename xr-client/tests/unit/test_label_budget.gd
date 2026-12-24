@@ -245,3 +245,11 @@ func test_every_visible_volume_gets_labels() -> void:
 		assert_lte(shown, LabelBudget.POOL_SIZE, "one budget for all volumes")
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+func test_a_ranked_title_keeps_clear_of_other_texts_and_a_pinned_one_does_not() -> void:
+	var rect_for := func(id: int) -> Variant: return Rect2(id * 0.1, 0.0, 0.05, 0.02)
+	var badge: Array[Rect2] = [Rect2(0.1, 0.01, 0.15, 0.02)]
+	assert_eq(LabelBudget.select(PackedInt32Array(), PackedInt32Array([1, 2, 3]), 3, rect_for, badge), PackedInt32Array([3]))
+	assert_eq(LabelBudget.select(PackedInt32Array([1]), PackedInt32Array([2, 3]), 3, rect_for, badge), PackedInt32Array([1, 3]))
+	assert_eq(badge.size(), 1, "the caller's list is its own")

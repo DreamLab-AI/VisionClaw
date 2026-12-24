@@ -53,6 +53,7 @@ class Link:
 	var frames := 0
 	var events: Array[Dictionary] = []
 	var id := 0
+	var slow := false
 
 	func open(to: String, _secret: String) -> bool:
 		url = to
@@ -61,6 +62,7 @@ class Link:
 
 	func close() -> void:
 		log.append("close")
+		slow = false
 
 	func start(_rate: float) -> int:
 		id += 1
@@ -70,6 +72,9 @@ class Link:
 
 	func push(f: PackedVector2Array) -> void:
 		frames += f.size()
+
+	func sending() -> bool:
+		return slow
 
 	func finish() -> void:
 		log.append("finish")
@@ -176,15 +181,15 @@ func test_it_is_off_at_the_start_and_the_control_then_does_nothing() -> void:
 
 
 func test_the_hud_switch_turns_it_on_over_the_graphs_own_connection() -> void:
-	_scene.hud._voice_toggle.pressed.emit()
+	_scene.hud.settings_pages.voice.pressed.emit()
 	_voice.step(DT, false)
 	assert_eq(_link.url, "wss://server.local:3001/ws/speech")
 	assert_eq(_mic.starts, 0, "being on is not listening")
-	assert_true(_scene.hud._voice_hold.disabled, "nothing to hold until the server is ready")
+	assert_true(_scene.hud.settings_pages.voice_hold.disabled, "nothing to hold until the server is ready")
 	_link.events = [{"kind": "ready", "configured": true}] as Array[Dictionary]
 	_voice.step(DT, false)
-	assert_false(_scene.hud._voice_hold.disabled)
-	_scene.hud._voice_toggle.pressed.emit()
+	assert_false(_scene.hud.settings_pages.voice_hold.disabled)
+	_scene.hud.settings_pages.voice.pressed.emit()
 	assert_false(_voice.is_on())
 
 
@@ -194,14 +199,14 @@ func test_a_server_without_a_recogniser_is_said_plainly() -> void:
 	_link.events = [{"kind": "ready", "configured": false}] as Array[Dictionary]
 	_voice.step(DT, false)
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "no speech recogniser")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "no speech recogniser")
 
 
 func test_no_audio_goes_over_a_connection_others_can_read() -> void:
 	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
 	_voice.set_on(true)
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not encrypted")
 	# Nor after a move to such a server.
 	_scene._vc_conn.ws_base = "wss://server.local:3001"
 	_ready_to_hear()
@@ -251,7 +256,7 @@ func test_a_refusal_or_a_change_of_mind_leaves_it_off() -> void:
 	_voice.set_on(true)
 	_mic.answered.emit(false)
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "not allowed")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not allowed")
 	_voice.set_on(true)
 	_voice.set_on(false)
 	_mic.answered.emit(true)
@@ -267,7 +272,7 @@ func test_it_records_while_held_and_stops_at_release() -> void:
 	_hold(5)
 	assert_true(_mic.running)
 	assert_true(_scene.hud._mic_badge.visible, "seen on every page")
-	assert_string_contains(_card(), "Listening")
+	assert_string_contains(_card(), "Mic on")
 	_voice.step(DT, false)
 	assert_false(_mic.running)
 	assert_false(_scene.hud._mic_badge.visible)
@@ -375,18 +380,18 @@ func test_the_beat_gives_up_the_microphone_and_gets_it_back() -> void:
 func test_the_panel_button_counts_as_held_only_while_it_can_be_seen() -> void:
 	_ready_to_hear()
 	var hud: Node3D = _scene.hud
-	hud._show_tab("headset")
+	hud.show_page("voice")
 	await get_tree().process_frame
 	assert_false(hud.voice_button_held())
-	var at: Vector2 = hud._voice_hold.get_global_rect().get_center()
+	var at: Vector2 = hud.settings_pages.voice_hold.get_global_rect().get_center()
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.position = at
 	press.global_position = at
 	press.pressed = true
-	hud._voice_hold.get_viewport().push_input(press)
+	hud.settings_pages.voice_hold.get_viewport().push_input(press)
 	assert_true(hud.voice_button_held())
-	hud._show_tab("session")
+	hud.show_page("server")
 	assert_false(hud.voice_button_held())
 
 
@@ -402,7 +407,7 @@ func test_a_server_that_refuses_or_cannot_be_reached() -> void:
 	_link.events = [{"kind": "failed", "problem": '{"kind":"http","status":403}'}] as Array[Dictionary]
 	_voice.step(DT, false)
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "may not use voice")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "may not use voice")
 
 
 # --- what was said ------------------------------------------------------------------------
@@ -482,10 +487,10 @@ func test_labels_volumes_view_document_and_help() -> void:
 	assert_string_contains(_card(), "Opening the page of Harbour")
 	_hear("switch to ontology")
 	assert_eq(_scene._focused_volume, &"ontology")
-	_hear("next volume")
+	_hear("next box")
 	assert_ne(_scene._focused_volume, &"ontology")
 	_scene._manual_transform = true
-	_hear("reset view")
+	_hear("fit view")
 	assert_false(_scene._manual_transform)
 	_hear("help")
 	assert_string_contains(_card(), "Clear selection")
@@ -542,7 +547,7 @@ func test_a_permission_answered_after_a_move_to_an_open_server_dials_nothing() -
 	_voice.step(DT, false)
 	assert_eq(_link.opened, 0, "nothing is dialled in the clear")
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not encrypted")
 
 
 func test_an_address_that_cannot_be_judged_is_not_trusted() -> void:
@@ -716,7 +721,7 @@ func test_a_move_to_an_open_server_turns_voice_off_even_while_offline() -> void:
 	_scene.use_server()
 	OS.set_environment("XR_BACKEND_WS", before)
 	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not encrypted")
 
 
 func test_an_approval_case_puts_the_card_away_and_drops_the_press() -> void:
@@ -738,10 +743,10 @@ func test_an_approval_case_puts_the_card_away_and_drops_the_press() -> void:
 	_voice.step(DT, false)
 	assert_eq(_mic.starts, starts)
 	assert_false(_voice.card_visible())
-	assert_string_contains(_scene.hud._voice_line.text, "approval")
-	_scene.hud.clear_case()
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "approval")
+	_scene.hud.decisions.put_off()
 	_voice.step(DT, false)
-	assert_string_contains(_scene.hud._voice_line.text, "Ready")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "Ready")
 	_hear("go to harbour")
 	assert_true(_voice.card_visible())
 
@@ -755,7 +760,7 @@ func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -
 	_voice.step(DT, false)
 	assert_false(_voice.card_visible())
 	assert_false(_scene._radial.visible, "the names go with their card")
-	_scene.hud.clear_case()
+	_scene.hud.decisions.put_off()
 	_voice.step(DT, false)
 	_hold(5)
 	_voice.step(DT, false)
@@ -778,9 +783,9 @@ func test_no_decision_counts_while_the_voice_card_shows() -> void:
 	_scene.hud.show_case("case-1", "An agent asks")
 	assert_true(_voice.card_visible(), "not put away yet")
 	assert_string_contains(_scene._decision_blocked(), "voice card")
-	_scene.hud._card_shown_ms = -100000  # long settled
-	_scene.hud._on_approve_pressed()
-	assert_eq(_scene.hud._confirm_outcome, "", "the press armed nothing")
+	_scene.hud.decisions._card_shown_ms = -100000  # long settled
+	_scene.hud.decisions._press_decision("approve")
+	assert_eq(_scene.hud.decisions._confirm_outcome, "", "the press armed nothing")
 	_voice.step(DT, true)
 	assert_false(_voice.card_visible())
 	assert_false(_scene._decision_blocked().contains("voice card"))
@@ -830,27 +835,30 @@ func test_a_page_or_view_that_cannot_be_had_is_not_announced() -> void:
 	assert_string_contains(_card(), "no page")
 	for vid: StringName in _scene._volumes:
 		_scene._volumes[vid].request_visible(false)
-	_hear("reset view")
-	assert_does_not_have_text("View reset")
+	_hear("fit view")
+	assert_does_not_have_text("is fitted")
 
 
 # --- Mute --------------------------------------------------------------------------------------
 
-func _mute() -> CheckButton:
-	return _scene.hud._mute_toggle
+# As the wearer does it: a press on the panel's button when that is not how it stands.
+func _mute(on: bool, scene: Node3D = _scene) -> void:
+	if scene.hud._muted != on:
+		scene.hud._mute.pressed.emit()
+	assert_eq(scene.hud._muted, on)
 
 
 func test_muted_a_press_opens_no_microphone_and_says_where_to_turn_it_on() -> void:
 	_ready_to_hear()
-	_mute().button_pressed = true
+	_mute(true)
 	_hold(20)
 	_voice.step(DT, false)
 	assert_eq(_mic.starts, 0)
 	assert_false(_mic.running)
 	assert_does_not_have(_link.log, "start")
-	assert_string_contains(_card(), "Microphone muted")
-	assert_string_contains(_card(), "System › Connection")
-	_mute().button_pressed = false
+	assert_string_contains(_card(), "× Muted")
+	assert_string_contains(_card(), "Press Unmute on the panel")
+	_mute(false)
 	_hold(3)
 	assert_true(_mic.running, "and it hears again once Mute is off")
 
@@ -860,14 +868,14 @@ func test_muting_while_talking_stops_at_once_and_throws_it_away() -> void:
 	_hold(5)
 	assert_true(_mic.running)
 	_link.log.clear()
-	_mute().button_pressed = true
+	_mute(true)
 	assert_false(_mic.running)
 	assert_has(_link.log, "cancel")
 	assert_eq(_voice.state, State.READY)
-	assert_string_contains(_card(), "Microphone muted")
+	assert_string_contains(_card(), "× Muted")
 	# Still held, unmuted while held, and let go: nothing more comes of that press.
 	_hold(3)
-	_mute().button_pressed = false
+	_mute(false)
 	_hold(3)
 	_voice.step(DT, false)
 	assert_eq(_mic.starts, 1)
@@ -880,7 +888,7 @@ func test_muting_drops_what_is_still_being_recognised() -> void:
 	_voice.step(DT, false)
 	assert_eq(_voice.state, State.RECOGNISING)
 	_link.log.clear()
-	_mute().button_pressed = true
+	_mute(true)
 	assert_has(_link.log, "cancel")
 	assert_eq(_voice.state, State.READY)
 
@@ -889,14 +897,14 @@ func test_muting_stops_the_beats_microphone_and_unmuting_does_not_start_it() -> 
 	var beat: Node = _scene._beat
 	_scene._on_hud_control("beat_mic:1")
 	assert_true(beat._mic_player.playing)
-	_mute().button_pressed = true
+	_mute(true)
 	assert_false(beat._mic_player.playing)
 	assert_false(beat.mic_on())
 	_scene._on_hud_control("beat_mic:1")
 	assert_false(beat._mic_player.playing, "nor can it be started")
 	assert_false(beat.mic_on())
 	assert_string_contains(_scene.hud._notice_text, "muted")
-	_mute().button_pressed = false
+	_mute(false)
 	assert_false(beat._mic_player.playing, "unmuting opens no microphone by itself")
 
 
@@ -905,39 +913,139 @@ func test_muting_while_both_uses_want_the_microphone_leaves_none_running() -> vo
 	_scene._on_hud_control("beat_mic:1")
 	_ready_to_hear()
 	_hold(5)
-	_mute().button_pressed = true
+	_mute(true)
 	assert_false(_mic.running)
 	assert_false(beat._mic_player.playing, "the beat does not take up what voice let go")
 
 
 func test_mute_shows_on_every_page_and_in_the_voice_line() -> void:
 	_ready_to_hear()
-	_mute().button_pressed = true
+	_mute(true)
 	assert_true(_scene.hud._mic_badge.visible)
-	assert_eq(_scene.hud._mic_badge.text, "MIC MUTED")
-	assert_string_contains(_scene.hud._voice_line.text, "Microphone muted")
-	_mute().button_pressed = false
+	assert_eq(_scene.hud._mic_badge.text, "× Muted")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "× Muted")
+	_mute(false)
 	assert_false(_scene.hud._mic_badge.visible)
-	assert_string_contains(_scene.hud._voice_line.text, "Ready")
+	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "Ready")
 
 
-func test_the_mute_button_names_only_what_there_is_to_mute() -> void:
-	assert_eq(_mute().text, "Mute microphone (beat only)", "Voice is off")
+# The answer to the last command stays up to be read, and must not look as if it were heard muted.
+func test_a_card_that_is_up_says_when_mute_goes_on_and_off() -> void:
 	_ready_to_hear()
-	assert_eq(_mute().text, "Mute microphone (voice and beat)")
-	_link.events = [{"kind": "refused", "text": "Not permitted."}] as Array[Dictionary]
+	_voice._say("“fit view”", "Fitted.", _voice.VoiceCard.BLUE)
+	var before: String = _card()
+	_mute(true)
+	assert_eq(_card(), before + "\n× Muted")
+	_mute(false)
+	assert_eq(_card(), before)
+	_mute(true)
+	_hold(1)
+	assert_string_contains(_card(), "Press Unmute")
 	_voice.step(DT, false)
-	assert_eq(_mute().text, "Mute microphone (beat only)", "a role taken away")
-	_voice.set_on(true)
+	_mute(false)
+	assert_eq(_card(), "", "it said how to unmute")
+
+
+func test_the_help_of_mute_says_where_sound_goes() -> void:
+	var help := func() -> String: return str(_scene.hud._mute.get_meta("hint"))
+	assert_string_contains(help.call(), "closed")
+	_scene._on_hud_control("beat_mic:1")
+	assert_string_contains(help.call(), "no sound leaves it")
+	_ready_to_hear()
+	_hold(5)
+	assert_string_contains(help.call(), "graph's server")
 	_voice.step(DT, false)
-	assert_eq(_mute().text, "Mute microphone (beat only)", "not yet connected")
-	_link.events = [{"kind": "ready", "configured": false}] as Array[Dictionary]
+	assert_string_contains(help.call(), "no sound leaves it", "the beat has the microphone again")
+
+
+func test_on_a_slow_line_the_panel_says_sending_until_all_has_gone() -> void:
+	var hud: Node3D = _scene.hud
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
 	_voice.step(DT, false)
-	assert_eq(_mute().text, "Mute microphone (beat only)", "no recogniser at the server")
+	assert_false(_mic.running)
+	assert_eq([hud._mute.state_text(), hud._mic_badge.text], ["▲ Sending", "▲ Sending"])
+	assert_string_contains(_card(), "▲ Sending")
+	assert_string_contains(str(hud._mute.get_meta("hint")), "on its way")
+	_voice.step(DT, false)
+	_link.slow = false
+	_voice.step(DT, false)
+	assert_eq(hud._mute.state_text(), "☐ Mic idle")
+	assert_string_contains(str(hud._mute.get_meta("hint")), "nothing is sent")
+	assert_string_contains(_card(), "Working it out")
+
+
+func test_sending_ends_with_a_word_when_the_server_never_answers() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
+	_voice.step(DT, false)
+	_voice.step(_voice.ANSWER_MAX_SEC - 1.0, false)
+	assert_eq(_scene.hud._mute.state_text(), "▲ Sending")
+	_voice.step(1.0, false)
+	assert_eq(_link.log.back(), "cancel")
+	assert_string_contains(_card(), "did not answer")
+	assert_eq(_scene.hud._mute.state_text(), "▲ Sending", "nor is the cancel answered yet")
+	_voice.step(_voice.CANCEL_MAX_SEC, false)
+	assert_eq(_link.log.back(), "close", "the connection is given up")
+	assert_eq(_scene.hud._mute.state_text(), "☐ Mic idle")
+	assert_string_contains(_card(), "The server did not answer")
+	assert_eq(_voice.state, State.CONNECTING, "and made anew")
+
+
+func test_a_touch_of_the_control_leaves_the_last_sentence_alone() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	var last: int = _link.id
+	_link.log.clear()
+	_hold(2)
+	assert_eq(_link.log, [] as Array[String], "nothing is sent of a touch")
+	_link.events = [{"kind": "utterance", "id": last, "state": "heard", "text": "help"}] as Array[Dictionary]
+	_hold(1)
+	_voice.step(DT, false)
+	assert_eq(_link.log, [] as Array[String])
+	assert_false(_mic.running)
+	assert_eq(_voice.state, State.READY, "the answer that came meanwhile is followed")
+	assert_string_contains(_card(), "You can say")
+
+
+func test_a_touch_says_that_the_last_sentence_goes_on() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_hold(1)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_string_contains(_card(), "still being worked out")
+
+
+func test_a_real_press_replaces_the_last_sentence_and_says_so() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_hold(6)
+	assert_eq(_link.id, 2)
+	assert_eq(_link.frames, 6 * 4800, "with its first moments")
+	assert_string_contains(_card(), "The last one was dropped")
+
+
+func test_mute_while_sending_drops_the_rest_and_says_muted() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
+	_voice.step(DT, false)
+	_link.log.clear()
+	_mute(true)
+	_voice.step(DT, false)
+	assert_has(_link.log, "cancel")
+	assert_eq([_scene.hud._mute.state_text(), _scene.hud._mic_badge.text], ["× Muted", "× Muted"])
+	assert_string_contains(_card(), "× Muted")
 
 
 func test_muted_with_voice_off_the_control_still_does_nothing() -> void:
-	_mute().button_pressed = true
+	_mute(true)
 	_hold(5)
 	assert_eq(_card(), "", "the wearer has not asked for voice")
 	assert_eq(_mic.starts, 0)
@@ -949,19 +1057,25 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	if FileAccess.file_exists(file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	assert_false(XrPrefs.starts_muted(), "no file yet: the first start")
-	for content: String in ["[xr]\nmic_muted=tr", "", "[xr]\nmic_muted=\"no\""]:
+	assert_false(XrPrefs.mute_is_a_guess())
+	for case: Array in [
+			# content, muted, and whether the wearer is told that it is a guess
+			["[xr]\nhaptics=true", false, false], ["[xr]\n", true, true],
+			["[xr]\nmic_muted=true", true, false], ["[xr]\nmic_muted=false", false, false],
+			["", true, true], ["[xr]\nhaptics=true\nmic_mu", true, true], ["[xr]\nmic_muted=tr", true, true],
+			["[xr]\nmic_muted=0", true, true], ["[xr]\nmic_muted=\"no\"", true, true]]:
 		var f := FileAccess.open(file, FileAccess.WRITE)
-		f.store_string(content)
+		f.store_string(case[0])
 		f.close()
-		assert_true(XrPrefs.starts_muted(), content)
-		assert_true(XrPrefs.mute_is_a_guess(), content)
+		assert_eq(XrPrefs.starts_muted(), case[1], case[0])
+		assert_eq(XrPrefs.mute_is_a_guess(), case[2], case[0])
 	# Godot names the damaged file in the log each time it is read.
-	for i: int in 3:
+	for i: int in 2:
 		assert_engine_error("ConfigFile parse error")
 	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(next)
 	await get_tree().process_frame
-	assert_true(next.hud._mute_toggle.button_pressed)
+	assert_true(next.hud._muted)
 	assert_string_contains(next._hud_cue.text, "starts muted")
 	XrPrefs.set_flag(XrPrefs.KEY_HAPTICS, true)
 	assert_true(XrPrefs.starts_muted(), "and stays so when something else is saved")
@@ -975,6 +1089,116 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	next._presence_client.close()
 	next.queue_free()
 	await get_tree().process_frame
+
+
+func test_an_upgrade_that_never_chose_mute_is_neither_muted_nor_told_anything() -> void:
+	var file := "user://mute_never.cfg"
+	XrPrefs.path_override = file
+	var f := FileAccess.open(file, FileAccess.WRITE)
+	f.store_string("[xr]\nhaptics=true")
+	f.close()
+	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(next)
+	await get_tree().process_frame
+	assert_false(next.hud._muted)
+	assert_false("could not be read" in next.hud._notice_text, next.hud._notice_text)
+	assert_false(next._hud_cue != null and "muted" in next._hud_cue.text)
+	assert_false(next._beat.mic_on(), "nor does anything open the microphone")
+	assert_false(next._voice.is_on())
+	assert_false(XrPrefs.has_value(XrPrefs.KEY_MIC_MUTED), "still never chosen")
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	for conn: Node in next._conns.values():
+		conn.close()
+	next._presence_client.close()
+	next.queue_free()
+	await get_tree().process_frame
+
+
+# Each length the file can be cut to, muted and not.
+func test_a_settings_file_cut_short_anywhere_never_starts_unmuted_by_mistake() -> void:
+	var file := "user://mute_cut.cfg"
+	XrPrefs.path_override = file
+	for muted: bool in [true, false]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+		XrPrefs.set_flag(XrPrefs.KEY_HAPTICS, true)
+		assert_false(XrPrefs.starts_muted(), "a setting saved on the first day mutes nobody")
+		XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, muted)
+		XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 500)
+		assert_false(FileAccess.file_exists(file + ".new"), "put in its place")
+		var whole: String = FileAccess.get_file_as_string(file)
+		var said: int = whole.find("mic_muted=%s" % muted) + ("mic_muted=%s" % muted).length()
+		assert_gt(said, 20)
+		for n: int in whole.length():
+			var f := FileAccess.open(file, FileAccess.WRITE)
+			f.store_string(whole.left(n))
+			f.close()
+			# Cut between two lines it is a sound file that never mentions Mute (which no write can
+			# leave behind, as the file is replaced whole).
+			var left: String = whole.left(n)
+			var last: String = left.get_slice("\n", left.count("\n"))
+			var sound: bool = "haptics=true" in left and not "mic_muted" in left and last in ["", "haptics=true"]
+			if (muted or n < said) and not sound:
+				assert_true(XrPrefs.starts_muted(), whole.left(n))
+	# Godot names each file it cannot read.
+	for e: Object in get_errors():
+		if e.contains_text("ConfigFile parse error"):
+			e.handled = true
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file)
+
+
+func test_every_kind_of_damage_to_the_settings_file_starts_muted() -> void:
+	var file := "user://mute_kinds.cfg"
+	XrPrefs.path_override = file
+	var whole := "[xr]\n\nmic_muted=false\nhaptics=true\n"
+	var kinds := {
+		"empty": PackedByteArray(), "zeros": PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]),
+		"noise": PackedByteArray([0xff, 0xfe, 0x5b, 0x91, 0x0a, 0x3d, 0x80]),
+		"other text": "not a settings file".to_utf8_buffer(), "only a line end": "\n".to_utf8_buffer(),
+		"no section": "mic_muted=false\n".to_utf8_buffer(), "another section": "[xrr]\nmic_muted=false\n".to_utf8_buffer(),
+		"the value damaged": whole.replace("false", "fal5e").to_utf8_buffer(),
+		"a number": whole.replace("false", "0").to_utf8_buffer(), "a text": whole.replace("false", "\"false\"").to_utf8_buffer(),
+		"nothing": whole.replace("mic_muted=false", "mic_muted=").to_utf8_buffer(),
+		"null": whole.replace("false", "null").to_utf8_buffer(),
+		"a later line damaged": (whole + "dwell_ms=[[").to_utf8_buffer(),
+		"zeros after it": whole.to_utf8_buffer() + PackedByteArray([0, 0, 0, 0]) + "x=(".to_utf8_buffer(),
+	}
+	for kind: String in kinds:
+		var f := FileAccess.open(file, FileAccess.WRITE)
+		f.store_buffer(kinds[kind])
+		f.close()
+		assert_true(XrPrefs.starts_muted(), kind)
+	for e: Object in get_errors():
+		if e.contains_text("ConfigFile parse error") or e.contains_text("Unicode") or e.contains_text("UTF-8"):
+			e.handled = true
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file)
+
+
+func test_a_write_cut_short_leaves_the_old_settings_whole() -> void:
+	var file := "user://mute_write.cfg"
+	XrPrefs.path_override = file
+	XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
+	XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 500)
+	var whole: String = FileAccess.get_file_as_string(file)
+	# The power goes while the next one is written.
+	var f := FileAccess.open(file + ".new", FileAccess.WRITE)
+	f.store_string(whole.left(9))
+	f.close()
+	assert_eq(FileAccess.get_file_as_string(file), whole)
+	assert_true(XrPrefs.starts_muted())
+	assert_eq(XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, false), OK, "what is left of it is in nobody's way")
+	assert_false(XrPrefs.starts_muted())
+	# The disk refuses the new file.
+	whole = FileAccess.get_file_as_string(file)
+	DirAccess.make_dir_absolute(file + ".new")
+	assert_ne(XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true), OK, "and the caller is told")
+	assert_eq(FileAccess.get_file_as_string(file), whole)
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file + ".new")
+	DirAccess.remove_absolute(file)
 
 
 func test_the_beat_lets_go_of_the_device_itself() -> void:
@@ -994,16 +1218,16 @@ func test_the_beat_lets_go_of_the_device_itself() -> void:
 
 func test_mute_is_kept_for_the_next_start() -> void:
 	XrPrefs.path_override = "user://mute_test.cfg"
-	_mute().button_pressed = true
+	_mute(true)
 	assert_true(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, false))
 	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(next)
 	await get_tree().process_frame
-	assert_true(next.hud._mute_toggle.button_pressed)
+	assert_true(next.hud._muted)
 	assert_true(next.hud._mic_badge.visible)
 	next._on_hud_control("beat_mic:1")
 	assert_false(next._beat.mic_on())
-	next.hud._mute_toggle.button_pressed = false
+	_mute(false, next)
 	assert_false(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, true))
 	XrPrefs.path_override = ""
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://mute_test.cfg"))
@@ -1012,3 +1236,100 @@ func test_mute_is_kept_for_the_next_start() -> void:
 	next._presence_client.close()
 	next.queue_free()
 	await get_tree().process_frame
+
+
+# --- the same words as the panel -------------------------------------------------------------
+
+func test_a_jump_made_by_voice_is_undone_by_voice() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	_hear("go back")
+	assert_string_contains(_card(), "nothing to go back to")
+	_hear("go to harbour")
+	assert_eq(_scene._history.size(), 1)
+	for i: int in 200:
+		_scene._portals.tick(0.02)
+	_hear("go back")
+	assert_string_contains(_card(), "Going back")
+	assert_eq(_scene._history.size(), 0)
+
+
+func test_populations_are_shown_and_hidden_and_the_panel_follows() -> void:
+	_ready_to_hear()
+	_hear("hide ontology")
+	assert_string_contains(_card(), "Ontology hidden")
+	assert_eq(_scene.hud.show_pages.types["ontology"].state_text(), "☐ Off")
+	_hear("show ontology")
+	assert_eq(_scene.hud.show_pages.types["ontology"].state_text(), "☑ On")
+
+
+func test_a_place_is_opened_by_its_name() -> void:
+	_ready_to_hear()
+	for pair: Array in [["legend", "legend"], ["room", "room"], ["open agents", "agents"]]:
+		_hear(pair[0])
+		assert_eq(_scene.hud.active_page(), pair[1], pair[0])
+	assert_true(_scene._hud_in_view(), "and the panel is in front")
+
+
+func test_mute_can_be_said_and_only_the_panel_undoes_it() -> void:
+	_ready_to_hear()
+	_hear("mute")
+	assert_true(_scene.hud._muted)
+	assert_string_contains(_card(), "× Muted")
+	assert_true(VoiceGrammar.parse("unmute", PackedStringArray(), false).is_empty(), "muted, nobody listens for it")
+
+
+func test_help_opens_the_list_on_the_panel_when_that_is_in_view() -> void:
+	_ready_to_hear()
+	_scene.summon_hud()
+	_hear("help")
+	assert_eq(_scene.hud.active_page(), "help")
+	for p: PackedStringArray in VoiceGrammar.phrases():
+		assert_string_contains(_scene.hud.settings_pages.help_text.text, p[0])
+
+
+# --- where the card stands ---------------------------------------------------------------------
+
+func test_the_card_never_covers_the_panel() -> void:
+	_ready_to_hear()
+	_scene.summon_hud()
+	_voice._say("A title", "Line\n".repeat(6), Color.WHITE)
+	var panel: Node3D = _scene.hud.get_node("HudPanel")
+	var bottom: Vector3 = panel.global_transform.affine_inverse() * (_voice.card.global_transform * Vector3(0.0, -_voice.card._height_m, 0.0))
+	assert_gt(bottom.y, _scene.HUD_QUAD_H * 0.5, "above its upper edge")
+	assert_almost_eq(bottom.z, 0.0, 0.001, "in its plane")
+
+
+func test_the_card_makes_way_for_what_is_pointed_at_and_stays_there() -> void:
+	_ready_to_hear()
+	_scene.hud.global_position = Vector3(6.0, 1.0, 6.0)
+	_voice._say("A title", "Words", Color.WHITE)
+	var card: Node3D = _voice.card
+	var none: Array[Transform3D] = []
+	card.stand_low(none)
+	assert_lt(card.position.y, -0.2, "low in the view")
+	var eye: Transform3D = (card.get_parent() as Node3D).global_transform
+	var at: Vector3 = card.global_transform * Vector3(0.0, -card._height_m * 0.5, 0.0)
+	var rays: Array[Transform3D] = [Transform3D(Basis.IDENTITY, eye.origin).looking_at(at, Vector3.UP)]
+	card.stand_low(rays)
+	assert_gt(card.position.y - card._height_m, 0.3, "out of the ray's way")
+	card.stand_low(none)
+	assert_gt(card.position.y, 0.3, "and it does not jump back while it is read")
+	card.put_away()
+	_voice._say("A title", "Words", Color.WHITE)
+	card.stand_low(none)
+	assert_lt(card.position.y, -0.2, "the next one starts low again")
+
+
+func test_the_longest_card_ends_within_the_view() -> void:
+	_ready_to_hear()
+	_scene.hud.global_position = Vector3(6.0, 1.0, 6.0)
+	_voice._say("You can say", _voice.help_text(), Color.WHITE)
+	assert_gte(_voice.card.position.y - _voice.card._height_m, _voice.VoiceCard.LOWEST_M - 0.001)
+
+
+func test_every_card_says_so_while_muted() -> void:
+	_ready_to_hear()
+	_voice.set_muted(true)
+	_voice._say("Something else", "Words", Color.WHITE)
+	assert_string_contains(_card(), "× Muted")

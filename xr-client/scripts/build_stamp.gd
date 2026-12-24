@@ -1,7 +1,7 @@
 extends RefCounted
 ## Used via `const BuildStamp := preload("res://scripts/build_stamp.gd")`.
 ##
-## What is deployed, shown on the HUD Session page: the commit the tree was
+## What is deployed, shown on the panel (Settings › About): the commit the tree was
 ## exported from and when (`build_stamp.json`, written by tools/export.sh and
 ## never tracked), when the gdext library was built, and the backend URL the
 ## client is actually using. A tree that was not exported (a git checkout, the

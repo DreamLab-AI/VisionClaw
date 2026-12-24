@@ -23,8 +23,9 @@ class FakeClient:
 	func send_drag_end(id: int) -> void:
 		calls.append(["end", id])
 
-	func send_node_unpin(id: int) -> void:
-		calls.append(["unpin", id])
+	func send_node_pin(id: int, pinned: bool) -> bool:
+		calls.append(["pin", id, pinned])
+		return true
 
 	func connect_to_url(url: String, _secret: String) -> void:
 		calls.append(["dial", url])
@@ -388,8 +389,8 @@ func test_release_no_longer_records_a_pin() -> void:
 	var f := _fake(scene)
 	scene._begin_grab(0, &"knowledge", 11, Vector3.ZERO)
 	scene._end_grab(0)
-	assert_true(scene._pinned_ids.is_empty(), "the server unpins on release: nothing for Unpin All")
-	assert_eq(f.of_kind("unpin").size(), 0)
+	assert_true(scene._node_menu.pinned.is_empty(), "the server unpins on release: a carried node is no pin")
+	assert_eq(f.of_kind("pin").size(), 0)
 	await _free(scene)
 
 

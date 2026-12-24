@@ -1,44 +1,15 @@
 // PTX cold-start smoke tests
-// Run only when RUN_GPU_SMOKE=1 to avoid failing on non-GPU CI.
+// They skip in a run that does not ask for the GPU (`visionclaw_gpu::test_device`).
 // Validates that PTX loads, Module::from_ptx succeeds, and required kernels exist.
 // Also sanity-checks UnifiedGPUCompute::new for a tiny graph.
 
-#![allow(unused_imports)]
-
-use cust::context::Context;
-use cust::device::Device;
 use cust::module::Module;
-
-fn should_run() -> bool {
-    std::env::var("RUN_GPU_SMOKE").ok().as_deref() == Some("1")
-}
-
-fn try_create_context() -> Option<Context> {
-    if let Err(e) = cust::init(cust::CudaFlags::empty()) {
-        eprintln!("[PTX-SMOKE] CUDA does not start: {e}");
-        return None;
-    }
-    match Device::get_device(0) {
-        Ok(device) => match Context::new(device) {
-            Ok(ctx) => Some(ctx),
-            Err(e) => {
-                eprintln!("[PTX-SMOKE] Failed to create CUDA context: {e}");
-                None
-            }
-        },
-        Err(e) => {
-            eprintln!("[PTX-SMOKE] No CUDA device(0): {e}");
-            None
-        }
-    }
-}
 
 #[test]
 fn ptx_module_loads_and_kernels_present() {
-    if !should_run() {
-        eprintln!("[PTX-SMOKE] Skipping (set RUN_GPU_SMOKE=1 to enable)");
+    let Some(_ctx) = visionclaw_gpu::test_device::context("PTX smoke") else {
         return;
-    }
+    };
 
     // 1) Load PTX (build-time path or runtime nvcc fallback)
     let ptx = match visionclaw_server::utils::ptx::load_ptx_sync() {
@@ -55,15 +26,7 @@ fn ptx_module_loads_and_kernels_present() {
         }
     };
 
-    // 2) Create CUDA context
-    let _ctx = match try_create_context() {
-        Some(ctx) => ctx,
-        None => {
-            panic!("[PTX-SMOKE] Cannot create CUDA context - ensure NVIDIA drivers and GPU availability.");
-        }
-    };
-
-    // 3) Create module from PTX
+    // 2) Create module from PTX
     let module = match Module::from_ptx(&ptx, &[]) {
         Ok(m) => {
             println!("[PTX-SMOKE] PTX module created successfully");
@@ -78,7 +41,7 @@ fn ptx_module_loads_and_kernels_present() {
         }
     };
 
-    // 4) Validate expected kernels exist
+    // 3) Validate expected kernels exist
     let expected = [
         "build_grid_kernel",
         "compute_cell_bounds_kernel",
@@ -99,10 +62,9 @@ fn ptx_module_loads_and_kernels_present() {
 
 #[test]
 fn unified_gpu_compute_new_smoke() {
-    if !should_run() {
-        eprintln!("[PTX-SMOKE] Skipping (set RUN_GPU_SMOKE=1 to enable)");
+    let Some(_ctx) = visionclaw_gpu::test_device::context("PTX smoke") else {
         return;
-    }
+    };
 
     // Try building a minimal UnifiedGPUCompute context to catch wiring issues end-to-end.
     let ptx = match visionclaw_server::utils::ptx::load_ptx_sync() {

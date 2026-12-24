@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 const BUTTON_TYPES: &[&str] = &[
     "Button",
+    "StateButton", // scripts/hud_state_button.gd
     "CheckButton",
     "CheckBox",
     "LinkButton",
@@ -62,7 +63,8 @@ fn every_button_built_in_a_script_fires_on_press() {
             }
         }
     }
-    assert!(built > 10, "the scan found only {built} buttons");
+    // Most are made in one place, scripts/hud_widgets.gd.
+    assert!(built > 5, "the scan found only {built} buttons");
     assert!(
         release_mode.is_empty(),
         "buttons that fire on release: {release_mode:#?}"
