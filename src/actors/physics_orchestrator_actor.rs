@@ -65,9 +65,8 @@ pub struct PhysicsOrchestratorActor {
     /// physics actor has to build itself has only this.
     graph_service_addr: Option<Addr<crate::actors::GraphServiceSupervisor>>,
 
-    /// Content fingerprint of the last graph seen by `update_graph_data`; the GPU
-    /// re-upload gate (a count-only gate missed swaps and edge-only changes).
-    last_graph_fingerprint: u64,
+    /// Content fingerprint of the last graph the GPU actor was sent, so that it gets each one once.
+    sent_graph_fingerprint: u64,
 
     current_iteration: u64,
 
@@ -233,7 +232,7 @@ impl PhysicsOrchestratorActor {
             force_resume_timer: None,
             last_node_count: 0,
             graph_service_addr: None,
-            last_graph_fingerprint: 0,
+            sent_graph_fingerprint: 0,
             current_iteration: 0,
             performance_metrics: PhysicsPerformanceMetrics::default(),
             ontology_constraints: None,
@@ -524,6 +523,7 @@ impl PhysicsOrchestratorActor {
                 // Only set in_progress when we actually send messages
                 self.gpu_init_in_progress = true;
                 self.gpu_init_started_at = Some(Instant::now());
+                self.sent_graph_fingerprint = graph_fingerprint(graph_data);
 
                 // H4: Track InitializeGPU message
                 let msg_id = MessageId::new();
@@ -566,40 +566,36 @@ impl PhysicsOrchestratorActor {
     }
 
     fn update_graph_data(&mut self, graph_data: Arc<GraphData>) {
-        let prev_count = self.last_node_count;
         let new_count = graph_data.nodes.len();
-        let new_fingerprint = graph_fingerprint(&graph_data);
-        let changed = new_fingerprint != self.last_graph_fingerprint;
-        self.last_graph_fingerprint = new_fingerprint;
-        self.graph_data_ref = Some(graph_data.clone());
-        self.last_node_count = new_count;
-
-        // If GPU is already initialised and the graph just grew/changed, forward
-        // the new graph to ForceComputeActor — otherwise the GPU keeps computing
-        // on the previous (stale) graph forever. This is the documented
-        // "UpdateGPUGraphData propagation gap" from the ADR-090 sprint.
-        if self.gpu_initialized && self.gpu_compute_addr.is_some() && changed {
-            if let Some(ref gpu_addr) = self.gpu_compute_addr {
-                let msg_id = crate::actors::messaging::MessageId::new();
-                let tracker = self.message_tracker.clone();
-                actix::spawn(async move {
-                    tracker
-                        .track_default(
-                            msg_id,
-                            crate::actors::messaging::MessageKind::UpdateGPUGraphData,
-                        )
-                        .await;
-                });
-                info!(
-                    "PhysicsOrchestratorActor: graph content changed ({} → {} nodes) — forwarding UpdateGPUGraphData to GPU",
-                    prev_count, new_count
-                );
-                gpu_addr.do_send(UpdateGPUGraphData {
-                    graph: Arc::clone(&graph_data),
-                    correlation_id: Some(msg_id),
-                });
-            }
+        let prev_count = std::mem::replace(&mut self.last_node_count, new_count);
+        self.graph_data_ref = Some(graph_data);
+        if self.gpu_initialized && self.send_graph_if_new() {
+            info!("PhysicsOrchestratorActor: graph changed ({prev_count} → {new_count} nodes) and sent to the GPU");
         }
+    }
+
+    /// Send the GPU actor the graph of now, unless it has it: it would go on with the one before,
+    /// and results for that one's numbering are refused.
+    fn send_graph_if_new(&mut self) -> bool {
+        let (Some(gpu_addr), Some(graph)) = (&self.gpu_compute_addr, &self.graph_data_ref) else {
+            return false;
+        };
+        let fingerprint = graph_fingerprint(graph);
+        if std::mem::replace(&mut self.sent_graph_fingerprint, fingerprint) == fingerprint {
+            return false;
+        }
+        let msg_id = MessageId::new();
+        let tracker = self.message_tracker.clone();
+        actix::spawn(async move {
+            tracker
+                .track_default(msg_id, MessageKind::UpdateGPUGraphData)
+                .await;
+        });
+        gpu_addr.do_send(UpdateGPUGraphData {
+            graph: Arc::clone(graph),
+            correlation_id: Some(msg_id),
+        });
+        true
     }
 
     fn execute_gpu_physics_step(
@@ -1692,6 +1688,10 @@ impl Handler<crate::actors::messages::GPUInitialized> for PhysicsOrchestratorAct
             });
             info!("PhysicsOrchestratorActor: Sent address to ForceComputeActor for sequential pipeline");
         }
+        // One that came while the GPU started was only kept.
+        if self.send_graph_if_new() {
+            info!("PhysicsOrchestratorActor: the graph changed while the GPU started; sent again");
+        }
 
         // GPU is ready -- kick the sequential pipeline if it's not already running.
         if self.simulation_running.load(Ordering::SeqCst) && !self.is_halted() {
@@ -2072,7 +2072,10 @@ pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
         }));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (acc, graph.nodes.len(), graph.edges.len()).hash(&mut h);
+    // The engine must hear of every renumbering, one that was taken back included: it says which
+    // numbering its results are for.
+    let size = (graph.nodes.len(), graph.edges.len());
+    (acc, size, graph.numbering).hash(&mut h);
     h.finish()
 }
 
@@ -2128,6 +2131,14 @@ mod graph_fingerprint_tests {
             graph_fingerprint(&g(&[0, 1, 2], &[])),
             graph_fingerprint(&g(&[0, 1, 3], &[]))
         );
+    }
+
+    #[test]
+    fn the_same_graph_after_a_renumbering_differs() {
+        let before = g(&[0, 1, 2], &[]);
+        let mut after = g(&[0, 1, 2], &[]);
+        after.numbering += 2;
+        assert_ne!(graph_fingerprint(&before), graph_fingerprint(&after));
     }
 
     #[test]
@@ -2525,6 +2536,36 @@ mod tests {
             "UpdateGPUGraphData timed out ({sent} sent, {acked} acked)"
         );
         assert_eq!(acked, sent, "every UpdateGPUGraphData is acknowledged");
+    }
+
+    /// A sync at the start often replaces the stored graph while the GPU starts with it.
+    #[actix::test]
+    async fn a_graph_that_arrives_while_the_gpu_starts_is_sent_once_it_is_ready() {
+        let sent_after = |numbering: u64| async move {
+            let graph = |numbering| {
+                let mut graph = GraphData::new();
+                graph.numbering = numbering;
+                Arc::new(graph)
+            };
+            let gpu = ForceComputeActor::headless().start();
+            let params = SimulationParams::default();
+            let mut actor = PhysicsOrchestratorActor::new(params, Some(gpu), Some(graph(0)));
+            // The GPU was sent the first graph and has not answered yet.
+            actor.sent_graph_fingerprint = graph_fingerprint(&graph(0));
+            actor.gpu_init_in_progress = true;
+            actor.gpu_init_started_at = Some(Instant::now());
+            actor.update_graph_data(graph(numbering));
+            let addr = actor.start();
+            for _ in 0..2 {
+                let ready = crate::actors::messages::GPUInitialized;
+                addr.send(ready).await.unwrap();
+            }
+            actix::clock::sleep(Duration::from_millis(50)).await;
+            let probe = ProbeTrackedKind(MessageKind::UpdateGPUGraphData);
+            addr.send(probe).await.unwrap().0
+        };
+        assert_eq!(sent_after(0).await, 0, "the GPU has this one");
+        assert_eq!(sent_after(1).await, 1, "other numbers, sent once");
     }
 
     /// Every tracked send needs an ack path. The orchestrator tracks

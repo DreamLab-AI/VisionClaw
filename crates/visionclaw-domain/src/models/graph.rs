@@ -15,6 +15,11 @@ pub struct GraphData {
 
     #[serde(skip)]
     pub id_to_metadata: HashMap<String, String>,
+
+    /// How often a load has given a node's number to another page: results that name nodes by
+    /// number hold only for graphs with the same value. 0 for a graph that was never numbered.
+    #[serde(skip)]
+    pub numbering: u64,
 }
 
 impl GraphData {
@@ -24,6 +29,7 @@ impl GraphData {
             edges: Vec::new(),
             metadata: MetadataStore::new(),
             id_to_metadata: HashMap::new(),
+            numbering: 0,
         }
     }
 }

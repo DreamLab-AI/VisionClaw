@@ -438,6 +438,10 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
@@ -449,5 +453,9 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 ## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
 
 Main merged; the cited code is unchanged in substance.
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
 
 **The decision holds.**
