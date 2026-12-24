@@ -1168,6 +1168,8 @@ Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the
 
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 
+`GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. A page that was edited after it was mirrored is 404 too, until the mirror is filled again.
+
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.
 
 Set `FORCE_FULL_SYNC=1` environment variable to bypass SHA1 incremental filtering for a single run, then reset to 0.
