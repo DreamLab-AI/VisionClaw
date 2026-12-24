@@ -250,3 +250,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 `mod.rs` gained the `saved_layout` module. The supervisors are untouched.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
+
+Since the last stamp, `GPU-wire-abi.md` gained the changelog line, step name and source entry for the single-copy clean-up; nothing about the supervisors or their actors changed. Decision unaffected.

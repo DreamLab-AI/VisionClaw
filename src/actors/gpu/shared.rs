@@ -103,14 +103,14 @@ impl GPUOperationBatch {
 /// let unified_compute_arc = shared_context.unified_compute.clone();
 /// let result = tokio::task::spawn_blocking(move || {
 ///     let mut guard = unified_compute_arc.lock().unwrap();
-///     guard.execute_physics_step(&params)
+///     guard.execute_physics_step_with_bypass(&params, false)
 /// }).await;
 /// ```
 /// ## Incorrect Usage (causes thread starvation)
 /// ```ignore
 /// // DON'T do this in async handlers!
 /// let guard = shared_context.unified_compute.lock().unwrap();
-/// guard.execute_physics_step(&params);
+/// guard.execute_physics_step_with_bypass(&params, false);
 /// ```
 /// For non-critical operations that can be skipped if the GPU is busy,
 /// use `try_lock()` instead to avoid blocking entirely.

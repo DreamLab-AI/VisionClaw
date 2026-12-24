@@ -188,3 +188,7 @@ The data document gained the saved layout file. The relation law is untouched.
 The data document now says when a removed page can stay named in the saved layout file. The relation law is untouched.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `semantic_type_registry.rs` changed in its module comment only. Decision unaffected.

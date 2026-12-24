@@ -2,7 +2,6 @@
 
 use super::buffers::{Extent, GraphSizedBuffers};
 use super::construction::UnifiedGPUCompute;
-use super::types::ComputeMode;
 use crate::models::constraints::ConstraintData;
 use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
@@ -345,19 +344,6 @@ impl UnifiedGPUCompute {
         Ok(())
     }
 
-    /// Download the CSR graph structure from GPU device memory.
-    /// Returns (row_offsets, col_indices) where row_offsets has length num_nodes+1
-    /// and col_indices has length num_edges.
-    pub fn download_csr(&self) -> Result<(Vec<i32>, Vec<i32>)> {
-        let mut row_offsets = vec![0i32; self.num_nodes + 1];
-        let mut col_indices = vec![0i32; self.num_edges];
-        checked_copy_to(&self.edge_row_offsets, &mut row_offsets, "edge_row_offsets")?;
-        if self.num_edges > 0 {
-            checked_copy_to(&self.edge_col_indices, &mut col_indices, "edge_col_indices")?;
-        }
-        Ok((row_offsets, col_indices))
-    }
-
     pub fn download_positions(&self, x: &mut [f32], y: &mut [f32], z: &mut [f32]) -> Result<()> {
         // Device buffers may be overallocated (allocated_nodes > num_nodes).
         // Download the full buffer then truncate, or download exactly num_nodes.
@@ -650,8 +636,6 @@ impl UnifiedGPUCompute {
         info!("SimParams successfully updated");
         Ok(())
     }
-
-    pub fn set_mode(&mut self, _mode: ComputeMode) {}
 
     pub fn set_constraints(&mut self, mut constraints: Vec<ConstraintData>) -> Result<()> {
         let current_iteration = self.iteration;

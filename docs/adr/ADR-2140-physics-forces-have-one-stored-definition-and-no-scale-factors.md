@@ -366,3 +366,11 @@ A position read-back from before a graph change is dropped, and a renamed page r
 Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. Force definitions are applied as before. Decision unaffected.
+
+## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+
+Since the last stamp, `execution.rs` changed in one test comment only. The merge of main brought one comment in `layout_handler.rs`, noted above. Decision unaffected.

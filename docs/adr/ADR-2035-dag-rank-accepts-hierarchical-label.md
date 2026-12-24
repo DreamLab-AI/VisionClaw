@@ -525,3 +525,7 @@ A position read-back from before a graph change is dropped, and a renamed page r
 Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `semantic_type_registry.rs` changed in its module comment only. Decision unaffected.

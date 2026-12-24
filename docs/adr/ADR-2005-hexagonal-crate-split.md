@@ -720,3 +720,7 @@ The new `saved_layout.rs` sits with the actor that owns the positions. `Knowledg
 Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_optimized` choice and a doc comment in `shared.rs` names the surviving step method. The crate split is unchanged. Decision unaffected.

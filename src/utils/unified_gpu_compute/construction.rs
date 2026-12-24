@@ -1,7 +1,7 @@
 //! Construction and initialization of the `UnifiedGPUCompute` struct.
 
 use super::buffers::{Extent, GraphSizedBuffers};
-use super::types::{curandState, Aabb, ForceExtras, GPUPerformanceMetrics};
+use super::types::{curandState, Aabb, ForceExtras};
 use crate::models::constraints::ConstraintData;
 pub use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
@@ -175,8 +175,6 @@ pub struct UnifiedGPUCompute {
 
     /// Whether the SSSP-spring-adjust feature is enabled (toggled at runtime).
     pub(crate) sssp_spring_adjust_enabled: bool,
-
-    pub(crate) performance_metrics: GPUPerformanceMetrics,
 
     pub centroids_x: DeviceBuffer<f32>,
     pub centroids_y: DeviceBuffer<f32>,
@@ -530,7 +528,6 @@ impl UnifiedGPUCompute {
             inject_resize_carry_failure: false,
             sssp_device_distances: None,
             sssp_spring_adjust_enabled: false,
-            performance_metrics: GPUPerformanceMetrics::default(),
 
             centroids_x,
             centroids_y,

@@ -28,12 +28,12 @@ int main() {
     CUDA_OK(cudaMallocManaged(&connected, sizeof(AABB)));
     degree[0] = 1; degree[1] = 2; degree[2] = 0;
     for (int axis=0; axis<3; axis++) { p[axis*3] = -2; p[axis*3+1] = 3; p[axis*3+2] = 10000; }
-    compute_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,all,3);
-    compute_connected_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,degree,connected,3);
+    compute_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,nullptr,all,3);
+    compute_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,degree,connected,3);
     CUDA_OK(cudaGetLastError()); CUDA_OK(cudaDeviceSynchronize());
     if (all->max.x != 10000 || connected->min.x != -2 || connected->max.x != 3 || connected->max.y != 3 || connected->max.z != 3) return 1;
     degree[0] = 0; degree[1] = 0;
-    compute_connected_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,degree,connected,3);
+    compute_aabb_reduction_kernel<<<1,32,6*32*sizeof(float)>>>(p,p+3,p+6,degree,connected,3);
     CUDA_OK(cudaGetLastError()); CUDA_OK(cudaDeviceSynchronize());
     if (!(connected->min.x > connected->max.x)) return 1;
     printf("PASS: connected extent excludes isolated outlier; spatial extent retains it; empty population is invalid extent\n");
