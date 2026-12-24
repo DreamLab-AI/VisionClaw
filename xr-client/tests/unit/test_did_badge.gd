@@ -43,9 +43,16 @@ func test_unverified_identity_is_distinct():
 	await get_tree().process_frame
 
 
+# The scene dials a server that is not there, and the refusal, which comes when the other thread
+# gets to it, takes every avatar away. Held still, the scene never hears it.
+func _hold(scene: Node3D) -> void:
+	scene.set_physics_process(false)
+
+
 func test_what_the_server_checked_is_said_to_be_the_servers_check():
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child(scene)
+	_hold(scene)
 	await get_tree().process_frame
 	scene._on_avatar_joined("did:nostr:" + "a".repeat(60) + "1234", "Alice", "avatar_001")
 	var badge: Label3D = scene._avatars["avatar_001"].get_node("Head/DidBadge")

@@ -17,12 +17,22 @@ func _member(digit: String, local_id: int) -> Dictionary:
 			"model_uri": null, "local_id": local_id}
 
 
+# Whether to go on waiting: until ten seconds have passed and the other side has had a few
+# hundred turns, so that one long stall does not use up the wait.
+func _patience() -> Callable:
+	var t0: int = Time.get_ticks_msec()
+	var turns: Array[int] = [0]
+	return func() -> bool:
+		turns[0] += 1
+		return turns[0] <= 300 or Time.get_ticks_msec() - t0 < 10000
+
+
 # Serves one session: challenge, then `joined` with one member, then one who comes later.
 func _serve(scene: Node3D) -> void:
 	_peer = null
 	var greeted: bool = false
-	var deadline: int = Time.get_ticks_msec() + 10000
-	while Time.get_ticks_msec() < deadline:
+	var more := _patience()
+	while more.call():
 		if _peer == null and _server.is_connection_available():
 			_peer = WebSocketPeer.new()
 			_peer.accept_stream(_server.take_connection())
@@ -44,7 +54,8 @@ func _serve(scene: Node3D) -> void:
 					_peer.send_text(JSON.stringify(late))
 					break
 		await get_tree().process_frame
-	while Time.get_ticks_msec() < deadline and scene._avatars.size() < 2:
+	more = _patience()
+	while scene._avatars.size() < 2 and more.call():
 		_peer.poll()
 		scene._presence_client.poll()
 		await get_tree().process_frame
