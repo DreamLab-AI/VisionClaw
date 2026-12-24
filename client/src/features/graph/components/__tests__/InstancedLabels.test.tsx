@@ -36,7 +36,7 @@ vi.mock('../../../../rendering/renderFaults', async (orig) => ({
   ...(await orig<typeof import('../../../../rendering/renderFaults')>()), onRenderFault: () => {}, onPipelineError: () => {},
 }));
 
-import { InstancedLabels, titleColor } from '../InstancedLabels';
+import { InstancedLabels, buildLabelLines, titleColor } from '../InstancedLabels';
 import { groupNames } from '../../overview/groupNames';
 import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
@@ -144,5 +144,17 @@ describe('InstancedLabels', () => {
     expect(titleColor(undefined)).toBe('#F2F5F8');
     expect(titleColor('#676565')).toBe('#F2F5F8');
     expect(titleColor('#ff0000')).toBe('#ff0000');
+  });
+});
+
+describe('the lines under an ontology name', () => {
+  const lines = (metadata: object) => buildLabelLines(
+    { id: '1', label: 'Robot', position: { x: 0, y: 0, z: 0 }, metadata } as unknown as GraphNode,
+    'ontology', 'Robot', '#fff', 1, 0.5, true, new Map(), new Map(), null,
+  ).map((l) => l.text);
+  it('gives depth and instances only when the server sent them', () => {
+    expect(lines({}).join(' ')).not.toMatch(/Depth|instance/);
+    expect(lines({ depth: 2 })).toContain('↳ Depth 2');
+    expect(lines({ depth: 0, instanceCount: 1 })).toContain('↳ Depth 0 · 1 instance');
   });
 });

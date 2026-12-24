@@ -11,7 +11,7 @@ import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import { computeNodeScale } from '../utils/nodeScaling';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
 
-import { getDomainColor } from '../utils/domainColors';
+import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
@@ -180,7 +180,7 @@ const _tempColor = new THREE.Color();
 
 
 // Build label lines for a node (pure function, extracted from GraphManager NodeLabels useMemo)
-function buildLabelLines(
+export function buildLabelLines(
   node: GraphNode,
   mode: GraphVisualMode,
   labelText: string,
@@ -214,7 +214,7 @@ function buildLabelLines(
     const recencyColor = getRecencyColor(recencyField);
 
     const line2Parts: string[] = [];
-    if (sourceDomain) line2Parts.push(`\u25CF ${sourceDomain}`);
+    if (sourceDomain) line2Parts.push(`\u25CF ${domainWords(sourceDomain)}`);
     if (qualityStars) line2Parts.push(qualityStars);
     const line2 = line2Parts.join('  ');
     const line3 = `\u27E8${connectionCount} link${connectionCount !== 1 ? 's' : ''}\u27E9`;
@@ -224,20 +224,24 @@ function buildLabelLines(
     if (showMetadata) lines.push({ text: line3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && recencyText) lines.push({ text: recencyText, color: recencyColor, fontSize: metaFontSize * 0.85 });
   } else if (mode === 'ontology') {
-    const depth = node.metadata?.hierarchyDepth ?? node.metadata?.depth ?? 0;
-    const instanceCount = node.metadata?.instanceCount ?? 0;
+    const depth = node.metadata?.hierarchyDepth ?? node.metadata?.depth;
+    const instanceCount = node.metadata?.instanceCount;
     const category = getOntologyCategory(node);
     const categoryDisplay = ONTOLOGY_CATEGORY_DISPLAY[category];
-    const depthColor = getOntologyDepthHex(depth);
+    const depthColor = getOntologyDepthHex(depth ?? 0);
     const violations = node.metadata?.violations ?? 0;
-    const depthLine = `\u21B3 Depth ${depth} \u00B7 ${instanceCount} instance${instanceCount !== 1 ? 's' : ''}`;
+    // Only what the server sent: a class without these fields is not a root with no instances.
+    const depthLine = [
+      depth !== undefined && `\u21B3 Depth ${depth}`,
+      instanceCount !== undefined && `${instanceCount} instance${Number(instanceCount) !== 1 ? 's' : ''}`,
+    ].filter(Boolean).join(' \u00B7 ');
     const constraintLine = violations > 0
       ? `\u26A0 ${violations} violation${violations !== 1 ? 's' : ''}`
       : (node.metadata?.constraintValid !== undefined ? '\u2713 Valid' : '');
     const constraintColor = violations > 0 ? '#F39C12' : '#2ECC71';
 
     lines.push({ text: labelText, color: textColor, fontSize });
-    if (showMetadata) lines.push({ text: depthLine, color: depthColor, fontSize: metaFontSize });
+    if (showMetadata && depthLine) lines.push({ text: depthLine, color: depthColor, fontSize: metaFontSize });
     if (showMetadata) lines.push({ text: categoryDisplay, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && constraintLine) lines.push({ text: constraintLine, color: constraintColor, fontSize: metaFontSize * 0.85 });
   } else if (mode === 'agent') {
