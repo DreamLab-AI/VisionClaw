@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -567,5 +567,11 @@ The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull 
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`PROTOCOL-registry.md` 0.1.38 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.

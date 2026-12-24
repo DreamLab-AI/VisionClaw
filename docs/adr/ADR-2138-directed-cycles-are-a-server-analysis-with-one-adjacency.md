@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
+verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -361,3 +361,9 @@ The engine detects communities again when the links' weights change (ADR-2061), 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
 **The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`settings_routes.rs`: main's repair of stored detector settings, not the cycle analysis. `render_store.rs`: a blocked state and the wording of silence. The adjacency is untouched.
+
+**The decision holds.** Checked by reading the diff.

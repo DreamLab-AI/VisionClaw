@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
+verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -326,5 +326,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). `hud.gd`: one more row in the Key. Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. `xr_prefs.gd`: every write names the mute state and replaces the file whole; no other key changes. Rooms and portals are untouched.
 
 **The decision holds.** Checked by reading the diff.

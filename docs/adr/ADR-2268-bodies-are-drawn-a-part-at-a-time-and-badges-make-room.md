@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
+verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -49,3 +49,9 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 - The far nodes as quads and as triangles in one still frame, without multisampling as on a headset: 4 pixels of 914 112 differ where the near and far nodes meet, 317 in the overview. With multisampling the edges of the discs differ slightly, and no disc is cut.
 - A picture of eight people and fourteen agents of every role, state and fade, drawn before and after, differs only by thin edges.
 - Not shown: a headset. Whether 12 degrees, the order of the badges and their steadiness suit somebody who walks about needs one, so the implementation is `partial`.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+The changes are the ones decisions 5, 7, 10 and 11 describe.
+
+**The decision holds.** Checked by reading the diff.
