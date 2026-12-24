@@ -217,6 +217,9 @@ pub struct UnifiedGPUCompute {
     pub last_cohesion_refresh_iter: Option<i32>,
     /// The community search under way (`follow_communities`).
     pub(crate) community_search: Option<crate::utils::communities::Search>,
+    /// The groups found last, where the next search starts. Kept when the graph changes: nodes
+    /// mostly keep their index, and a start that no longer fits does no harm (`detect_near`).
+    pub(crate) last_communities: Vec<i32>,
 
     pub lof_scores: DeviceBuffer<f32>,
     pub local_densities: DeviceBuffer<f32>,
@@ -562,6 +565,7 @@ impl UnifiedGPUCompute {
             cohesion_refresh_interval: COHESION_REFRESH_INTERVAL,
             last_cohesion_refresh_iter: None,
             community_search: None,
+            last_communities: Vec::new(),
 
             lof_scores,
             local_densities,

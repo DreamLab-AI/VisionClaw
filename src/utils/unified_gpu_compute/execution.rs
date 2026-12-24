@@ -5041,7 +5041,17 @@ mod adr_2204_repulsion_gpu_tests {
             assert!(g.community_search.is_some(), "one search per change");
             assert_eq!(g.community_count_active > 1, step > 0, "step {step}");
         }
+        assert_eq!(
+            g.last_communities.len(),
+            N,
+            "the next search starts from these"
+        );
         g.resize_buffers(N - 1, ci.len()).expect("other graph");
+        assert_eq!(
+            g.last_communities.len(),
+            N,
+            "and does so on the changed graph"
+        );
         assert!(g.community_search.is_none());
         assert_eq!(g.community_count_active, 0);
     }
@@ -5088,6 +5098,11 @@ mod adr_2204_repulsion_gpu_tests {
             assert_eq!(cohesion_step(&mut g), now, "the same settings again");
             last = now;
         }
+        assert_eq!(
+            g.last_communities.len(),
+            0,
+            "other settings start from nothing"
+        );
         g.set_community_detector("bogus", 99.0, 0);
         assert_eq!(g.clustering_algorithm, "leiden");
         assert_eq!(g.clustering_resolution, 10.0);

@@ -437,7 +437,8 @@ raises the modularity, so the search ends by itself.
 **What it does.** Levels as Leiden has them (Traag, Waltman and van Eck, 2019): move nodes, split communities
 into their connected parts, refine (Leiden), contract. Then further rounds from the communities found, until
 a round gains less than 0.001. `clusteringIterations` and `max_iterations` limit the rounds; the graphs below
-needed two to five. No random numbers, no threads: the same graph gives the same communities on any machine.
+needed two to five. No random numbers, no threads: the same graph, with its nodes in the same
+order, gives the same communities on any machine.
 
 Modularity, and the time of one detection on the HP (RTX 6000 Ada before, one core of its processor after):
 
@@ -451,6 +452,8 @@ Modularity, and the time of one detection on the HP (RTX 6000 Ada before, one co
 | 10,000 nodes, 8 links each, groups of 200 | 0.762 to 0.763 | the same | 0.762 to 0.763 | the same | 15 / 29 ms |
 | 100,000 nodes, 5 links each | 0.779 | 0.798 | 0.789 | 0.799 | 198 / 397 ms |
 | 100,000 nodes, 1 link each | 0.993 | 0.994 | 0.994 | 0.994 | 40 / 61 ms |
+
+One graph got worse: with a hub of 5,000 links Louvain went from 0.649 to 0.631 (networkx: 0.632).
 
 Whole detections on the GPU took 20 to 90 ms at 10,000 nodes and 390 to 610 ms at 100,000 nodes with about a
 million directed links. The real graph of 9,909 nodes, with its weights, went from modularity 0.5898 to
@@ -483,3 +486,27 @@ the layout go on.
 Copying the links on the HP (RTX 6000 Ada): 0.25 ms with 9,909 nodes and 234,862 directed links, 1.0 to
 1.6 ms with 100,000 nodes and 999,624. The search itself takes the times above. The step at which new groups
 take effect now depends on the machine, so two runs with cohesion on can differ slightly in their layout.
+
+## Amendment — 2026-12-24: groups stay as they are when little changes
+
+Many groupings of a sparse graph are about equally good, and a search from single nodes lands on another one
+after the least change. Two hundred small changes one after the other (a page added, one removed, five weights
+raised), nodes that changed group per change:
+
+| Graph | From nothing, mean / most | Now, mean / most |
+|---|---|---|
+| 10,000 nodes, 2 links each, groups of 50 | 38 / 51 % | 0.1 / 3.5 % |
+| the same, 3 links | 19 / 39 % | 0.05 / 1.0 % |
+| the same, 5 links | 0.9 / 9 % | 0.07 / 1.5 % |
+| the real graph, 9,909 nodes (40 changes) | 0.6 / 5 % | 0.01 / 0.1 % |
+
+(Leiden; Louvain moves fewer.) `communities::detect_near` searches from the previous communities and from
+nothing, and takes the second only if its modularity is higher by more than 0.01. So the groups cannot drift
+away from what a fresh search finds; the widest gap seen was 0.004. It costs about a quarter more time
+(real graph: 82 ms for 63 ms).
+
+- **Detection route:** starts from the communities on the wire, by node id, if algorithm and resolution are the same.
+- **Cohesion force:** starts from the engine's last communities, by index. New settings start from nothing.
+- **Callers with a restricted view** and label propagation start from nothing, as before.
+- **On the wire** `community_id` is the community's stable id (ADR-2206), no longer its rank by size.
+- A weight that is not finite counts as 0. Telemetry counts runs on the host as `cpu_runs`.

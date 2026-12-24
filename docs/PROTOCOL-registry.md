@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.36
+version: 0.1.37
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.37 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: not dense, and kept from run to run. No frame changes."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
@@ -113,7 +114,7 @@ against `encode_position_frame` and the client decoder at
 | `@32` | 4  | i32 | `sssp_parent` | `-1` when absent, so always on the live stream |
 | `@36` | 4  | u32 | `cluster_id` | K-means/DBSCAN, 1-based, 0=unclustered |
 | `@40` | 4  | f32 | `anomaly_score` | LOF, 0.0–1.0 |
-| `@44` | 4  | u32 | `community_id` | Community (Leiden by default) |
+| `@44` | 4  | u32 | `community_id` | Community (Leiden by default): its stable id, 0 for none |
 | `@48` | 4  | f32 | `centrality` | PageRank score |
 
 **Slot 28 carries no distance.** The live `/wss` stream does not feed path results into the

@@ -422,11 +422,14 @@ impl UnifiedGPUCompute {
             self.clustering_resolution,
             leiden,
             self.clustering_iterations,
+            self.last_communities.clone(),
         )?);
         Ok(())
     }
 
     fn take_over(&mut self, search: Search) -> Result<()> {
+        let same_settings = search.resolution == self.clustering_resolution
+            && search.leiden != self.clustering_algorithm.eq_ignore_ascii_case("louvain");
         let Some(found) = search.finish() else {
             return Err(anyhow!(
                 "the community search panicked; the groups stay as they were"
@@ -434,6 +437,9 @@ impl UnifiedGPUCompute {
         };
         if found.labels.len() != self.num_nodes {
             return Err(anyhow!("communities of another graph"));
+        }
+        if same_settings {
+            self.last_communities.clone_from(&found.labels);
         }
         // A single community, or one per node, has nothing to pull together.
         let count = found.sizes.len();
@@ -474,6 +480,7 @@ impl UnifiedGPUCompute {
         // Force re-detection on the next cohesion pass.
         self.community_count_active = 0;
         self.last_cohesion_refresh_iter = None;
+        self.last_communities.clear();
 
         info!(
             "[CohesionDetector] params updated: algorithm={}, resolution={:.3}, iterations={}",

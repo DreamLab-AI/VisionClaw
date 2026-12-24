@@ -444,7 +444,7 @@ pub struct CommunityRun {
     pub unassigned_count: Option<usize>,
     /// RFC 3339, UTC.
     pub computed_at: String,
-    /// `gpu`, or the CPU path that stood in for it.
+    /// `gpu` for label propagation, `cpu` for Leiden and Louvain, which run there by design.
     pub execution_path: crate::actors::gpu::analytics_telemetry::ExecutionPath,
 }
 
@@ -466,19 +466,24 @@ pub fn registry() -> &'static std::sync::Mutex<StableRegistry> {
     R.get_or_init(|| std::sync::Mutex::new(StableRegistry::new()))
 }
 
+fn members_of(assignments: &[(u32, u32)]) -> HashMap<u32, HashSet<u32>> {
+    let mut members: HashMap<u32, HashSet<u32>> = HashMap::new();
+    for &(node, c) in assignments {
+        if c > 0 {
+            members.entry(c).or_default().insert(node);
+        }
+    }
+    members
+}
+
 impl StableRegistry {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Record a finished detection run (`(node id, community id)` after the
-    /// modularity gate; community 0 is ignored) and return its generation.
-    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
-        let mut now: HashMap<u32, HashSet<u32>> = HashMap::new();
-        for &(node, c) in assignments {
-            if c > 0 {
-                now.entry(c).or_default().insert(node);
-            }
-        }
+    /// The stable id of each community in `assignments` (`(node id, community id)`, community 0 is
+    /// ignored): that of the community of the last published run it matches, or a new one.
+    pub fn assign(&mut self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
+        let now = members_of(assignments);
         // Every (old, new) pair with Jaccard >= 0.5, best first; each side is claimed once.
         let mut pairs: Vec<(f64, usize, u32)> = Vec::new();
         for (&c, members) in &now {
@@ -511,13 +516,23 @@ impl StableRegistry {
                 by_community.insert(c, self.next_stable);
             }
         }
-        self.prev = now
+        by_community
+    }
+    /// Record a detection run that clients see now, with the ids they see and the stable id of
+    /// each, and return its generation.
+    pub fn publish(&mut self, assignments: &[(u32, u32)], by_community: HashMap<u32, u64>) -> u64 {
+        self.prev = members_of(assignments)
             .into_iter()
-            .map(|(c, m)| (by_community[&c], m))
+            .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
         self.by_community = by_community;
         self.generation += 1;
         self.generation
+    }
+    #[cfg(test)]
+    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
+        let by_community = self.assign(assignments);
+        self.publish(assignments, by_community)
     }
     /// Remember what the latest detection run was. Kept beside the generation so a reader sees
     /// a run and the communities it left behind in one critical section.
@@ -798,6 +813,31 @@ mod tests {
             assert!(l.exemplars.iter().all(|x| x.id < 20));
         }
         assert_eq!(public_only[0].size, 3, "size counts the view only");
+    }
+
+    /// The numbers clients see are the stable ids: a community that is no longer the largest keeps
+    /// its number, and a run that is not published leaves no trace in the next one's.
+    #[test]
+    fn a_community_keeps_its_number_when_the_order_by_size_changes() {
+        let run = |sizes: [(u32, u32); 2]| -> Vec<(u32, u32)> {
+            let of = |(base, size): (u32, u32), c| (base..base + size).map(move |id| (id, c));
+            of(sizes[0], 1).chain(of(sizes[1], 2)).collect()
+        };
+        let mut r = StableRegistry::new();
+        let publish = |r: &mut StableRegistry, run: &[(u32, u32)]| {
+            let stable = r.assign(run);
+            let seen: Vec<_> = run.iter().map(|&(id, c)| (id, stable[&c] as u32)).collect();
+            r.publish(&seen, stable.values().map(|&s| (s as u32, s)).collect());
+            stable
+        };
+        let first = publish(&mut r, &run([(0, 10), (100, 8)]));
+        assert_eq!(first, HashMap::from([(1, 1), (2, 2)]));
+        r.assign(&run([(500, 10), (700, 8)]));
+        // Nodes from 100 are the larger community now, so the run numbers them 1.
+        let second = publish(&mut r, &run([(100, 12), (0, 9)]));
+        assert_eq!(second, HashMap::from([(1, 2), (2, 1)]));
+        assert_eq!(r.stable_ids(), HashMap::from([(1, 1), (2, 2)]));
+        assert_eq!(r.generation(), 2);
     }
 
     #[test]
