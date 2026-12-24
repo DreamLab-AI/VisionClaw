@@ -22,7 +22,7 @@ const HULL_MAX: int = 32                # desktop maxHulls; Rust ceiling is also
 ## How long the budget must have had no room before the wearer is told: it answers a new wish
 ## within half a second, and lets go of a peak after two.
 const NO_ROOM_SEC: float = 3.0
-const NO_ROOM := "No room for hulls with so many people and things in view. They come back by themselves."
+const NO_ROOM := "No room for hulls with so many people and things here. They come back by themselves."
 const HULL_OPACITY: float = 0.08        # desktop clusterHulls.opacity
 const PHYSICS_PATH := "/api/settings/physics"
 const HANDLED_TYPES: Array[String] = ["settingsUpdated", "filter_update_success", "graphUpdated"]
