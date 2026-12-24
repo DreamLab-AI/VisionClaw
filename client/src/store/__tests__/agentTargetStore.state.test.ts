@@ -73,3 +73,47 @@ describe('transientBeamStore skips state frames', () => {
     expect(useTransientBeamStore.getState().beams).toHaveLength(1);
   });
 });
+
+describe('quiet_s: the server still names the agent, but it has done nothing for a minute or more', () => {
+  const quiet = (s: unknown, state = 'working'): AgentActionEvent => ({
+    ...stateFrame(ID, state, 5), payload: enc({ state, name: 'agent x', quiet_s: s }),
+  });
+
+  it('is kept with the agent, which stays present at its node; an action clears it at once', () => {
+    store().pushActions([quiet(720)]);
+    expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x', quietS: 720 });
+    expect(store().targets.get(ID)).toBe(5);
+    expect(store().seenAt.has(ID)).toBe(true);
+    store().pushActions([action(ID, 6)]);
+    expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
+  });
+
+  it('a state frame without the key clears it too, and a finished agent is finished', () => {
+    store().pushActions([quiet(720)]);
+    store().pushActions([stateFrame(ID, 'working', 5)]);
+    expect(store().agents.get(ID)?.quietS).toBeUndefined();
+    store().pushActions([quiet(720, 'done')]);
+    expect(store().agents.get(ID)).toEqual({ state: 'done', name: 'agent x' });
+  });
+
+  it('takes 0, and ignores what is not a number of seconds', () => {
+    store().pushActions([quiet(0)]);
+    expect(store().agents.get(ID)?.quietS).toBe(0);
+    for (const bad of [-1, '720', null, true, {}]) {
+      store().pushActions([quiet(bad)]);
+      expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
+    }
+    const huge = new TextEncoder().encode('{"state":"working","name":"agent x","quiet_s":1e999}');
+    store().pushActions([{ ...quiet(0), payload: huge }]);
+    expect(store().agents.get(ID)?.quietS).toBeUndefined();
+  });
+
+  it('makes no beam and ends the one its last action left, and only that one', () => {
+    const beams = () => useTransientBeamStore.getState().beams.map(b => b.sourceAgentId);
+    useTransientBeamStore.getState().pushBeams([action(ID, 5), action(0x82000008, 5)]);
+    useTransientBeamStore.getState().pushBeams([stateFrame(ID, 'working', 5)]);
+    expect(beams()).toEqual([ID, 0x82000008]);
+    useTransientBeamStore.getState().pushBeams([quiet(60)]);
+    expect(beams()).toEqual([0x82000008]);
+  });
+});

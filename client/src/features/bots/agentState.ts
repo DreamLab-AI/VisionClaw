@@ -1,6 +1,10 @@
 /** An agent's state in words, and its colour, for every surface that names one. */
 import type { AgentInfo } from '../../store/agentTargetStore';
 import type { BotsAgent } from './types/BotsTypes';
+import { agentMarkerColour } from './virtualAgents';
+
+/** Still announced by the server, but without an action for a minute or more: waiting for its user, or gone. */
+export const NO_WORD = 'no word';
 
 /** States that count as doing something. */
 export const isActiveState = (state: string): boolean => state === 'active' || state === 'busy' || state === 'working';
@@ -16,13 +20,22 @@ export function rosterStatus(raw: string | undefined): BotsAgent['status'] {
 
 /**
  * A live `done` frame outranks the roster, which keeps an agent's last status after it has left; but the
- * server sends `done` for a failure too, so a roster word that already says how it ended is kept.
+ * server sends `done` for a failure too, so a roster word that already says how it ended is kept. Silence says
+ * less than either: it is the state only of an agent whose producer gives none.
  */
 export function agentState(info: AgentInfo | undefined, record: Pick<BotsAgent, 'status'> | undefined): string {
   const recorded = record && record.status !== 'unknown' ? record.status : undefined;
   if (recorded && isFinishedState(recorded)) return recorded;
   if (info?.state === 'done') return 'done';
-  return recorded ?? (info ? 'working' : 'unknown');
+  if (recorded) return recorded;
+  if (!info) return 'unknown';
+  return info.quietS === undefined ? 'working' : NO_WORD;
+}
+
+/** The state as it is shown: silence says how long, in the headset's words (ADR-2266). */
+export function agentStateText(info: AgentInfo | undefined, record: Pick<BotsAgent, 'status'> | undefined): string {
+  const state = agentState(info, record);
+  return state === NO_WORD ? `${NO_WORD} for ${Math.max(1, Math.floor((info?.quietS ?? 0) / 60))} min` : state;
 }
 
 const STATE_COLOUR: Record<string, string> = {
@@ -35,6 +48,17 @@ const STATE_COLOUR: Record<string, string> = {
   error: '#ef4444',
   initializing: '#3b82f6',
   terminating: '#a855f7',
+  [NO_WORD]: '#9e99b8', // the headset's slate
 };
 
 export const stateColour = (state: string): string => STATE_COLOUR[state] ?? '#6b7280';
+
+/** The colour an agent is drawn in on the graph: its role's or type's, and slate while there is no word from it. */
+export function agentDrawColour(
+  wireId: number,
+  info: AgentInfo | undefined,
+  record: Pick<BotsAgent, 'status' | 'type'> | undefined,
+  typeColour?: (type: string) => string,
+): string {
+  return agentState(info, record) === NO_WORD ? stateColour(NO_WORD) : agentMarkerColour(wireId, record?.type, typeColour);
+}

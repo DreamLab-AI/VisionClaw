@@ -15,7 +15,7 @@ import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
 import { nameplateText } from '../agentNames';
-import { agentState } from '../agentState';
+import { agentState, agentStateText, NO_WORD, stateColour } from '../agentState';
 import { agentMarkerRadius, worldPerPxAtUnit } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
@@ -46,7 +46,8 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
   const ref = useRef<THREE.Group>(null);
   const camera = useThree(s => s.camera);
   const registryName = useAgentTargetStore(s => s.agents.get(wireId)?.name);
-  const lifecycle = useAgentTargetStore(s => s.agents.get(wireId)?.state);
+  const silent = useAgentTargetStore(s => agentState(s.agents.get(wireId), record) === NO_WORD);
+  const stateText = useAgentTargetStore(s => agentStateText(s.agents.get(wireId), record));
   const agentVisuals = useSettingsStore(s => s.settings?.visualisation?.graphTypeVisuals?.agent);
   const lod = agentVisuals?.nameplateLod ?? true;
   const fullDistance = agentVisuals?.nameplateFullDistance ?? 40;
@@ -91,9 +92,10 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
       {tier !== 'hidden' && (
         // drei's `center` is itself a transform, which this one would replace: centre here.
         <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: `translate(-50%, calc(-100% - ${NAMEPLATE_GAP_PX}px))` }}>
-          <div ref={plateRef} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', borderStyle: 'solid', borderColor: color, borderWidth: '1px 1px 1px 4px', background: 'rgba(0, 0, 20, 0.92)' }}>
-            <div>{text}</div>
-            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}
+          <div ref={plateRef} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', borderStyle: 'solid', borderColor: silent ? stateColour(NO_WORD) : color, borderWidth: '1px 1px 1px 4px', background: 'rgba(0, 0, 20, 0.92)' }}>
+            {/* On the name's own line: the stack reserves one line per plate. */}
+            <div>{silent ? `${text} · ${stateText}` : text}</div>
+            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{silent ? record.type : `${record.type} · ${stateText}`}</div>}
           </div>
         </Html>
       )}

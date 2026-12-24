@@ -22,6 +22,8 @@ export interface AgentInfo {
   state: 'working' | 'done';
   /** Display name from the last state frame that carried one. */
   name?: string;
+  /** Seconds without an action, from the last keep-alive that said so; any other frame clears it. */
+  quietS?: number;
 }
 
 interface AgentTargetState {
@@ -67,7 +69,10 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
         if (e.targetNodeId > 0) targets.set(id, e.targetNodeId);
         const prev = agents.get(id);
         const name = p.name ?? prev?.name;
-        agents.set(id, name === undefined ? { state: p.state ?? 'working' } : { state: p.state ?? 'working', name });
+        const info: AgentInfo = { state: p.state ?? 'working' };
+        if (name !== undefined) info.name = name;
+        if (p.state === 'working' && p.quietS !== undefined) info.quietS = p.quietS;
+        agents.set(id, info);
       }
       return { targets, seenAt: seen, agents };
     });

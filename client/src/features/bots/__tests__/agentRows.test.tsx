@@ -14,7 +14,8 @@ vi.mock('../../graph/managers/graphDataManager', () => ({
   },
 }));
 
-import { buildAgentRows } from '../agentRows';
+import { buildAgentRows, isActiveState } from '../agentRows';
+import { agentDrawColour, agentStateText, NO_WORD, stateColour } from '../agentState';
 import { AgentList } from '../components/AgentList';
 import { useAgentRows } from '../hooks/useAgentRows';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
@@ -62,6 +63,37 @@ describe('agent rows', () => {
     render(<Harness />);
     act(() => useAgentTargetStore.getState().pushActions([act23(REAL, { payload: bytes({ state: 'working', name: 'Indexer', intent: 'Indexer' }) })]));
     expect(screen.queryByTestId('agent-intent')).toBeNull();
+  });
+
+  it('shows an agent without word as such: no task, not at work, still listed with its node', async () => {
+    render(<Harness />);
+    heard([act23(REAL)]);
+    expect(screen.getByTestId('agent-intent').textContent).toBe('reading the index');
+    const said = (o: object) => act(() => useAgentTargetStore.getState().pushActions([act23(REAL, { payload: bytes({ state: 'working', name: 'Scout', ...o }) })]));
+    said({ quiet_s: 725 });
+    const { agents, targets, seenAt } = useAgentTargetStore.getState();
+    const [row] = buildAgentRows([], { targets, seenAt, agents }, useAgentActivityStore.getState().entries, Date.now());
+    expect(row).toMatchObject({ name: 'Scout', stateText: 'no word for 12 min', live: true, targetNodeId: 7, intent: undefined });
+    expect(isActiveState(row.state)).toBe(false);
+    expect(await screen.findByText('no word for 12 min')).toBeTruthy();
+    expect(screen.queryByTestId('agent-intent')).toBeNull();
+    expect(screen.getByTestId('agent-row').textContent).toContain('Knowledge graphs');
+  });
+
+  it('keeps the state the roster gives, and the end of a finished agent', () => {
+    const quiet = { state: 'working' as const, quietS: 720 };
+    expect(agentStateText(quiet, record as never)).toBe('busy');
+    expect(agentStateText(quiet, { status: 'unknown' } as never)).toBe('no word for 12 min');
+    expect(agentStateText({ ...quiet, state: 'done' }, undefined)).toBe('done');
+    expect(agentStateText({ state: 'working', quietS: 0 }, undefined)).toBe('no word for 1 min');
+    expect(agentStateText({ state: 'working' }, undefined)).toBe('working');
+  });
+
+  it('draws it in a colour of its own, and in its own colour again once it acts', () => {
+    const own = agentDrawColour(REAL, { state: 'working' }, undefined);
+    expect(agentDrawColour(REAL, { state: 'working', quietS: 90 }, undefined)).toBe(stateColour(NO_WORD));
+    expect(own).not.toBe(stateColour(NO_WORD));
+    expect(stateColour(NO_WORD)).not.toBe(stateColour('unknown'));
   });
 
   it('drops an intent once the agent has moved to another node', () => {

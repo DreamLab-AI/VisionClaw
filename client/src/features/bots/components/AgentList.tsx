@@ -47,7 +47,7 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
               />
               <span className="truncate font-medium">{row.name}</span>
               {row.demo && <DemoBadge />}
-              <span className="ml-auto flex-shrink-0 text-muted-foreground">{row.state}</span>
+              <span className="ml-auto flex-shrink-0 text-muted-foreground">{row.stateText}</span>
             </button>
             {(record || !row.live) && (
               <div className="flex gap-2 pl-3.5 text-[10px] text-muted-foreground">
