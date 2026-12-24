@@ -187,19 +187,3 @@ pub struct ClearPageRankCache;
 // handler, the field and that fallback; this is the struct definition it left behind.
 // The GPU-failure branch now propagates the error instead of fabricating a
 // wrong-but-plausible result.
-
-// ---------------------------------------------------------------------------
-// Node Analytics (ADR-014 Phase 2 — DL4 fix)
-// ---------------------------------------------------------------------------
-
-/// Inject the shared node_analytics map into an analytics actor so it can
-/// populate cluster_id / anomaly_score / community_id after computation.
-#[derive(Message, Clone)]
-#[rtype(result = "()")]
-pub struct SetNodeAnalytics {
-    pub node_analytics: std::sync::Arc<
-        std::sync::RwLock<
-            std::collections::HashMap<u32, visionclaw_domain::analytics::NodeAnalytics>,
-        >,
-    >,
-}

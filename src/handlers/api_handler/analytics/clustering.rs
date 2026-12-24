@@ -7,17 +7,16 @@ use log::{error, info};
 
 use super::state::CLUSTERING_TASKS;
 use super::{Cluster, ClusteringRequest};
-use crate::actors::messages::{PerformGPUClustering, WriteClusterAnalytics};
+use crate::actors::messages::PerformGPUClustering;
 use crate::AppState;
 
 const GPU_UNAVAILABLE: &str =
     "GPU compute not available. GPU is required for clustering; CPU fallback not available.";
 
-/// Where a clustering run goes. Recipients, so a test can stand in for the GPU.
+/// Where a clustering run goes. A recipient, so a test can stand in for the GPU.
 #[derive(Clone)]
 pub(crate) struct ClusteringRoutes {
     pub run: Recipient<PerformGPUClustering>,
-    pub write: Recipient<WriteClusterAnalytics>,
 }
 
 impl ClusteringRoutes {
@@ -25,7 +24,6 @@ impl ClusteringRoutes {
     pub fn of(app_state: &AppState) -> Option<Self> {
         app_state.gpu_manager_addr.as_ref().map(|manager| Self {
             run: manager.clone().recipient(),
-            write: manager.clone().recipient(),
         })
     }
 }
@@ -56,12 +54,6 @@ pub(crate) fn effective_method(requested: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `method` groups nodes by position, and so owns `cluster_id`. Community methods own
-/// `community_id` instead (ADR-031 D3).
-fn is_spatial(method: &str) -> bool {
-    matches!(method, "kmeans" | "dbscan")
-}
-
 pub(crate) async fn perform_clustering(
     routes: Option<&ClusteringRoutes>,
     request: &ClusteringRequest,
@@ -84,7 +76,7 @@ pub(crate) async fn perform_clustering(
     }
 }
 
-/// Run `request` and record the outcome on its task. A failed run writes no analytics.
+/// Run `request` and record the outcome on its task.
 pub(crate) async fn run_task(
     routes: Option<&ClusteringRoutes>,
     request: &ClusteringRequest,
@@ -98,13 +90,6 @@ pub(crate) async fn run_task(
                 request.method,
                 clusters.len()
             );
-            if effective_method(&request.method).is_some_and(is_spatial) {
-                if let Some(routes) = routes {
-                    routes.write.do_send(WriteClusterAnalytics {
-                        clusters: clusters.clone(),
-                    });
-                }
-            }
         }
         Err(e) => error!("Clustering task {task_id} ({}) failed: {e}", request.method),
     }
@@ -193,7 +178,6 @@ mod tests {
     struct StubGpu {
         fail: bool,
         ran: Arc<Mutex<Vec<PerformGPUClustering>>>,
-        writes: Arc<Mutex<usize>>,
     }
 
     impl Actor for StubGpu {
@@ -220,17 +204,9 @@ mod tests {
         }
     }
 
-    impl Handler<WriteClusterAnalytics> for StubGpu {
-        type Result = ();
-        fn handle(&mut self, _: WriteClusterAnalytics, _: &mut Context<Self>) {
-            *self.writes.lock().unwrap() += 1;
-        }
-    }
-
     struct Ran {
         task: ClusteringTask,
         messages: Vec<PerformGPUClustering>,
-        writes: usize,
     }
 
     /// Drive the route's task body against a stub (`Some(fail)`) or no GPU manager (`None`).
@@ -251,30 +227,21 @@ mod tests {
                 error: None,
             },
         );
-        let (ran, writes) = (Arc::default(), Arc::default());
+        let ran = Arc::default();
         let routes = gpu.map(|fail| {
             let addr = StubGpu {
                 fail,
                 ran: Arc::clone(&ran),
-                writes: Arc::clone(&writes),
             }
             .start();
             ClusteringRoutes {
-                run: addr.clone().recipient(),
-                write: addr.recipient(),
+                run: addr.recipient(),
             }
         });
         run_task(routes.as_ref(), &request, &task_id).await;
-        // `do_send` is delivered on a later turn of the same arbiter.
-        actix_rt::time::sleep(std::time::Duration::from_millis(20)).await;
         let task = CLUSTERING_TASKS.lock().await.remove(&task_id).unwrap();
         let messages = std::mem::take(&mut *ran.lock().unwrap());
-        let writes = *writes.lock().unwrap();
-        Ran {
-            task,
-            messages,
-            writes,
-        }
+        Ran { task, messages }
     }
 
     #[actix_rt::test]
@@ -319,12 +286,11 @@ mod tests {
     }
 
     #[actix_rt::test]
-    async fn without_a_gpu_manager_the_task_fails_and_nothing_is_written() {
+    async fn without_a_gpu_manager_the_task_fails() {
         let r = run("communities", serde_json::json!({}), None).await;
         assert_eq!(r.task.status, "failed");
         assert!(r.task.clusters.is_none());
         assert!(r.task.error.unwrap().contains("GPU compute not available"));
-        assert_eq!(r.writes, 0);
     }
 
     #[actix_rt::test]
@@ -332,22 +298,6 @@ mod tests {
         let r = run("kmeans", serde_json::json!({}), Some(true)).await;
         assert_eq!(r.task.status, "failed");
         assert!(r.task.error.unwrap().contains("kernel launch failed"));
-        assert_eq!(r.writes, 0);
-    }
-
-    #[actix_rt::test]
-    async fn only_the_spatial_methods_write_cluster_ids() {
-        for (method, writes) in [
-            ("kmeans", 1),
-            ("dbscan", 1),
-            ("spectral", 1),
-            ("communities", 0),
-            ("leiden", 0),
-            ("louvain", 0),
-        ] {
-            let r = run(method, serde_json::json!({}), Some(false)).await;
-            assert_eq!(r.writes, writes, "{method}");
-        }
     }
 
     #[actix_rt::test]

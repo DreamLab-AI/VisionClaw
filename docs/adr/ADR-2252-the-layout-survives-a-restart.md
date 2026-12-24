@@ -91,6 +91,14 @@ node count.
     in the order of the ids and move the others. Refusing such numbers for a few seconds was weighed and
     left out: it would not cover a client that stays behind longer, and only a graph revision in the
     message would.
+16. **Analytics follow their page.** Clusters, communities, anomaly scores and centrality are kept by number
+    (`src/services/node_analytics.rs`), as are the members of the last communities
+    (`StableRegistry`). When a load gives a number to another page, the graph actor moves these values with
+    their pages and drops those of removed pages, all under one lock. Before, a new page showed the group of the
+    page whose number it took. `GraphData::numbering` counts such loads. The engine remembers it from the upload,
+    and a result is written only while it is still the number of now, checked under the same lock. A run that is
+    overtaken says "The graph changed during the run" and changes nothing. A load that only adds pages does not
+    count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
 
 ## Consequences
 

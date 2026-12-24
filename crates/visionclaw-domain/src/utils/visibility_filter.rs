@@ -198,6 +198,7 @@ pub fn visible_subgraph(
     let kept_ids: HashSet<u32> = kept.iter().map(|n| n.id).collect();
     let names = PageNames::new(graph, &kept, &kept_metadata_ids);
     Arc::new(GraphData {
+        numbering: graph.numbering,
         nodes: kept
             .into_iter()
             .map(|n| {

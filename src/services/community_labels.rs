@@ -546,6 +546,27 @@ impl StableRegistry {
             .retain(|_, last| generation - *last < ID_REST_RUNS);
         self.generation
     }
+    /// The members of the last published communities under their numbers of now; removed ones go.
+    pub fn renumber(&mut self, moved: &HashMap<u32, u32>) {
+        for (_, members) in &mut self.prev {
+            *members = members
+                .iter()
+                .filter_map(|n| moved.get(n).copied())
+                .collect();
+        }
+    }
+    /// The last published community of each of `node_ids`, or -1.
+    pub fn last_groups_of(&self, node_ids: &[u32]) -> Vec<i32> {
+        let of: HashMap<u32, i32> = self
+            .prev
+            .iter()
+            .flat_map(|(id, members)| members.iter().map(move |&n| (n, *id as i32)))
+            .collect();
+        node_ids
+            .iter()
+            .map(|n| of.get(n).copied().unwrap_or(-1))
+            .collect()
+    }
     #[cfg(test)]
     pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
         let by_community = self.assign(assignments);

@@ -12,11 +12,20 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
+
+use crate::services::node_analytics::Renumbering;
 use visionclaw_domain::models::graph::GraphData;
 
 /// The numbers of the graph that is loaded, by persistent id. Clones share them.
 #[derive(Debug, Clone, Default)]
-pub struct NodeNumbers(Arc<RwLock<Arc<HashMap<u32, u32>>>>);
+pub struct NodeNumbers(Arc<RwLock<Numbers>>);
+
+#[derive(Debug, Default)]
+struct Numbers {
+    of: Arc<HashMap<u32, u32>>,
+    /// `GraphData::numbering` of the loaded graph.
+    numbering: u64,
+}
 
 impl NodeNumbers {
     /// The numbers of the loaded graph; empty before the first load.
@@ -24,18 +33,32 @@ impl NodeNumbers {
         self.0
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .of
             .clone()
     }
 
     /// Record the numbers of the graph that has just been loaded, given as its persistent ids in
-    /// the order of their numbers.
-    pub fn record(&self, persistent_ids: &[u32]) {
-        let numbers = persistent_ids
+    /// the order of their numbers. Returns its `GraphData::numbering`, and what changed if a
+    /// number was taken from a page.
+    pub fn record(&self, persistent_ids: &[u32]) -> (u64, Option<Renumbering>) {
+        let of: HashMap<u32, u32> = persistent_ids
             .iter()
             .enumerate()
             .map(|(number, &id)| (id, number as u32))
             .collect();
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(numbers);
+        let mut numbers = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let before = std::mem::replace(&mut numbers.of, Arc::new(of));
+        let moved: HashMap<u32, u32> = before
+            .iter()
+            .filter_map(|(id, &old)| Some((old, *numbers.of.get(id)?)))
+            .collect();
+        let all_stayed = moved.len() == before.len() && moved.iter().all(|(old, new)| old == new);
+        if all_stayed {
+            return (numbers.numbering, None);
+        }
+        numbers.numbering += 1;
+        let numbering = numbers.numbering;
+        (numbering, Some(Renumbering { numbering, moved }))
     }
 }
 
@@ -118,6 +141,21 @@ mod tests {
         let numbers = after(&[20, 30, 40, 50, 60]);
         assert_eq!(arranged(&[20, 40, 50, 60], &numbers), [20, 60, 40, 50]);
         assert_eq!(arranged(&[], &numbers), [0u32; 0]);
+    }
+
+    #[test]
+    fn only_a_number_that_changes_its_page_is_a_renumbering() {
+        let numbers = NodeNumbers::default();
+        assert_eq!(numbers.record(&[20, 30, 40]), (0, None), "the first graph");
+        assert_eq!(numbers.record(&[20, 30, 40, 10]), (0, None), "a new page");
+        // 30 is gone and 50 took its number.
+        let (numbering, changed) = numbers.record(&[20, 50, 40, 10]);
+        let moved = HashMap::from([(0, 0), (2, 2), (3, 3)]);
+        assert_eq!((numbering, changed.unwrap().moved), (1, moved));
+        assert_eq!(numbers.record(&[20, 50, 40, 10]), (1, None));
+        // The last page is gone: its number is free for another one.
+        assert_eq!(numbers.record(&[20, 50, 40]).0, 2);
+        assert_eq!(numbers.record(&[20, 50, 40, 60]), (2, None));
     }
 
     #[test]
