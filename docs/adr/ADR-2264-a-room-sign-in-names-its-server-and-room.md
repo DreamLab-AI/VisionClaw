@@ -26,14 +26,16 @@ relates: [ADR-2002, ADR-2022, ADR-2074, ADR-2157, ADR-2205, ADR-2233, ADR-2236, 
 ## Decision
 1. **The answer to a challenge is a NIP-98 event** (kind 27235, `GET`) whose `u` is the socket's URL, with one `challenge` and one `room` tag more. NIP-98 allows a server further checks, and signed events here already carry a `nonce` and a `session` tag. NIP-42 was the other candidate: it names a relay and a challenge but no room either, is meant for relays, and signers often approve it unseen; a room event of that kind would also need a second validator.
 2. **The headset fills in address and room from what it dialled and asked for**, never from what the server sends. Only the challenge is the server's.
-3. **The server compares with its own address**, found as for every other signed request (`OwnOrigins`): a `Host` or forwarded header chooses among configured addresses and never adds one. Case and a default port do not matter; a trailing dot does.
+3. **The server compares with its own address**, found as for every other signed request (`OwnOrigins`): a `Host` or forwarded header chooses among configured addresses and never adds one. Case and a default port do not matter; a trailing dot does. Once `VISIONCLAW_PUBLIC_ORIGINS` lists the server's addresses, only those count for a room: a page in `CORS_ALLOWED_ORIGINS` (the shipped defaults name public domains) or the name containers use may belong to somebody else, who could pass a sign-in on. With none listed they count as before, so that a LAN server set up by `CORS_ALLOWED_ORIGINS` alone still works.
 4. **A loopback address is good only from the machine itself**, by the connection and every forwarded hop, and at a port that is the server's own. Every server answers to `localhost`, so elsewhere such a signature says nothing.
-5. **Room, challenge, time and use are checked**: the signed room is the room asked for, the challenge is this connection's and is answered once, within ten seconds, the event is within 60 s of the server's clock, and its id is used once. A browser session key does not enter rooms.
+5. **Room, challenge, time and use are checked**: there is one `u`, `method`, `room` and `challenge` tag each, the signed room is the room asked for, the challenge is this connection's and is answered once, within ten seconds, the event is within 60 s of the server's clock, and its id is used once. A browser session key does not enter rooms.
 6. **The member is the key that signed.** `did` and `signature` are gone from `auth`.
 7. **No way back.** `challenge` says `"sign_in": "nip98"`. A headset signs nothing for a server that does not, and a server refuses the old answer. There is no setting for either.
 
 ## Consequences
 - Server and headsets must be updated together. An old headset gets the reason in its log only, and keeps retrying. A new one tells its wearer that a server is too old, or why it was refused.
+- A headset's refusal says which is wrong: an address the server does not list, `localhost` from another machine, or a `localhost` port the server does not know. A server that is busy or saw the answer too late is simply tried again.
+- With `VISIONCLAW_PUBLIC_ORIGINS` unset, a page listed in `CORS_ALLOWED_ORIGINS` still counts as the server's address. Set it.
 - The address headsets dial must be listed in `VISIONCLAW_PUBLIC_ORIGINS`, as `/wss` already needs. A headset client that dials `localhost` for a server in a container is refused, since the server sees the container network's gateway.
 - A raw TCP tunnel that ends on the server's machine hides where its callers are, so they count as local under rule 4. Do not offer a server that way to people you do not trust.
 - The headset's clock must be right to a minute, as for `/wss`.

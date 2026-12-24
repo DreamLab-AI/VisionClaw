@@ -16,7 +16,8 @@ headset one on an old server. The graph itself still works in both cases.
   Before this, a dishonest server could pass on another server's challenge and enter that room as the
   wearer. There is no setting that brings the old sign-in back.
 - **List the address headsets dial** in `VISIONCLAW_PUBLIC_ORIGINS`, with scheme and port, for example
-  `http://desk.lan:3001`. The graph socket already needed this.
+  `http://desk.lan:3001` (`http` or `https`, not `ws`). The graph socket already needed this. Once it lists
+  anything, a headset enters a room only at what it lists: list every address headsets use.
 - `localhost` enters a room only from the server's own machine. If the server runs in Docker, a client on the
   same computer does not count as that: dial the computer's own address and list it.
 - The clocks of headset and server must agree to within a minute.

@@ -288,7 +288,7 @@ events (join/leave). The one text a joined client may send is `participant_state
 | Close code | Symbol | Cause |
 |------------|--------|-------|
 | 4400 | `CLOSE_CODE_VALIDATION` | malformed/out-of-phase frame, bad `room_id`, binary before auth |
-| 4401 | `CLOSE_CODE_AUTH_FAIL` | the sign-in was refused (the reason says why: another address, room or challenge, the clocks, used already, a bad signature, a headset that is too old), or handshake timeout |
+| 4401 | `CLOSE_CODE_AUTH_FAIL` | the sign-in was refused (the reason says why: another address, room or challenge, the clocks, used already, a bad signature, a headset that is too old), or handshake timeout. A headset puts the reason to its wearer and waits a minute, except for `handshake timeout` and a busy server, which it simply tries again |
 | 4403 | `CLOSE_CODE_NOT_ADMITTED` | this key has no role on the server, or the room is private and the key is not on its list, or the roles or the list could not be read (the server log says which) |
 | 4409 | `CLOSE_CODE_ROOM_FULL` | the room already holds its maximum number of members |
 | 4410 | `CLOSE_CODE_REPLACED` | the same key has joined again from another connection. Do not reconnect without asking the user, or the two will put each other out in turn |
