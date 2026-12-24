@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: cb026c9caf56eb8171ee33b852f7efe47fe3cc09
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -249,3 +249,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Hands grab through the same per-hand state as controllers, and the room does not take part in a grab.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`graph_scene.gd` reads the per-hand grab state to tell the room what is held, for VisionClaw volumes only, and never writes it.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.

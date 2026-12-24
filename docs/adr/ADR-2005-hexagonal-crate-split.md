@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -702,3 +702,9 @@ The held-node change and the kernel clean-up from main now stand beside the init
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`src/actors` gains `room_roster.rs`, which keeps who sits in a room beside the room's actor there; `presence_actor.rs` learns of people at desks. The types both sides share went into `visionclaw-xr-presence`, as this record asks.
+
+**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.

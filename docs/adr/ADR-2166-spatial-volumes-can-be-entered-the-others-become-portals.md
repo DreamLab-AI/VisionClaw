@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: cb026c9caf56eb8171ee33b852f7efe47fe3cc09
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -256,3 +256,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Entering, leaving and the portals are untouched by both.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`graph_scene.gd` marks the nodes other people point at, through each volume's drawn transform, so the marks go where a portal goes; the dim of a transition covers them. `hud.gd` names the people at desks. Entering and leaving are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
