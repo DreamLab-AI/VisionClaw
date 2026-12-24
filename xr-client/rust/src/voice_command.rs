@@ -428,6 +428,14 @@ mod tests {
             "number two",
             "cancel",
             "the the the the",
+            "I said reset view yesterday",
+            "can you show labels for me",
+            "she told me to open document nine",
+            "we should hide labels and then talk",
+            "is there a next volume after this",
+            "he asked what can I say about it",
+            "please do not clear selection",
+            "then switch to ontology",
         ] {
             assert_eq!(said(text), None, "{text}");
         }

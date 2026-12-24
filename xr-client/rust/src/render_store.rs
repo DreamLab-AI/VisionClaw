@@ -4291,6 +4291,32 @@ mod tests {
         );
     }
 
+    /// A spoken name finds only what is on screen (ADR-2262).
+    #[test]
+    fn a_folded_hidden_type_or_filtered_node_is_not_found_by_name() {
+        let mut s = RenderStore::new();
+        for id in 1..=4 {
+            s.upsert(id, [0.0, id as f32, 0.0], 0, 0.0, 0.0);
+            s.set_node_kind(id, KIND_KNOWLEDGE);
+            let label = format!("Violet Gate {id}");
+            s.set_meta(id, String::new(), label, String::new(), String::new());
+        }
+        s.set_node_kind(2, KIND_ONTOLOGY);
+        let found = |s: &RenderStore| {
+            let mut ids = s.find_named("violet gate", |_| true).ids;
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(found(&s), [1, 2, 3, 4]);
+        s.set_type_visible(KIND_ONTOLOGY, false);
+        assert_eq!(found(&s), [1, 3, 4]);
+        filter_out(&mut s, &[1, 2, 3, 4], &[3]);
+        s.build_node_buffer(&[1, 2, 3, 4], 1.0, 0.7, 1.9);
+        assert_eq!(found(&s), [1, 4]);
+        s.set_fold_plan(&[4], &[], &[]);
+        assert_eq!(found(&s), [1]);
+    }
+
     /// Grey `out` with the received filter (ADR-2188 D4): every id in `all` gets
     /// filter inputs, `out` below the quality threshold, the rest above it.
     fn filter_out(s: &mut RenderStore, all: &[u32], out: &[u32]) {
