@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 3cb22ee7eeac5c2f70c7f087663ca00b679d67dc
+verified_commit: 44a83d8ad789abd525f1e4c54e8c5a52c16c4590
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -323,8 +323,8 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`3cb22ee7e`, the headset's menus)
+## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
-Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd`). `space_portals.gd`: `leave` takes something to do in the same dark moment, which Back uses (`back_history.gd`), so nothing moves in the light. `xr_prefs.gd` changes comments.
+Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd`). `space_portals.gd`: `leave` takes something to do in the same dark moment, which Back uses (`back_history.gd`), so nothing moves in the light. `xr_prefs.gd` changes comments and how Mute is read at the start.
 
 **The decision holds.** Checked by reading the diff; `test_back.gd` holds the darkness.

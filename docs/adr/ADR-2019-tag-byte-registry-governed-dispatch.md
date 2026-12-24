@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3cb22ee7eeac5c2f70c7f087663ca00b679d67dc
+verified_commit: 44a83d8ad789abd525f1e4c54e8c5a52c16c4590
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -393,7 +393,7 @@ No tag byte, dispatch arm or registry entry changes.
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`3cb22ee7e`, the headset's menus)
+## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `binary_protocol.rs`: one more outbound text message (`nodePin`), which the server already took. No tag byte is added, dropped or read otherwise.
 
