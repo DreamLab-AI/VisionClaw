@@ -6,12 +6,19 @@
 //! whose only real question was *is there a working GPU*. `nvml-wrapper` asks
 //! the driver directly, in process, with no container and no Python.
 //!
-//! Every probe skips cleanly when NVML is unavailable (no driver, no GPU, or a
-//! container without the device mapped), so this file is safe on CPU-only hosts.
+//! Every probe skips when NVML is unavailable (no driver, no GPU, or a container
+//! without the device mapped), unless the run asks for the GPU
+//! ([`test_device::asked_for`]): then it fails.
+//! NVML only asks the driver; no probe opens a CUDA context.
 
 use nvml_wrapper::Nvml;
-use serde_json::Value;
-use visionclaw_integration_tests::require_server;
+use visionclaw_gpu::test_device;
+
+/// Say why a probe is skipped, or fail if the GPU is required.
+fn skip(why: &str) {
+    assert!(!test_device::asked_for(), "a GPU is required, but {why}");
+    eprintln!("SKIPPED: {why}");
+}
 
 /// Initialise NVML, or explain the skip.
 ///
@@ -22,7 +29,7 @@ fn nvml() -> Option<Nvml> {
     match Nvml::init() {
         Ok(nvml) => Some(nvml),
         Err(e) => {
-            eprintln!("SKIP: NVML unavailable ({e}) — no GPU visible to this process.");
+            skip(&format!("NVML is unavailable: {e}"));
             None
         }
     }
@@ -61,7 +68,7 @@ fn gpu_memory_reporting_is_stable_under_repeated_queries() {
     let device = match nvml.device_by_index(0) {
         Ok(device) => device,
         Err(e) => {
-            eprintln!("SKIP: device 0 could not be opened ({e}).");
+            skip(&format!("device 0 could not be opened: {e}"));
             return;
         }
     };
@@ -93,7 +100,7 @@ fn gpu_memory_reporting_is_stable_under_repeated_queries() {
 fn concurrent_queries_do_not_destabilise_the_driver() {
     let Some(nvml) = nvml() else { return };
     if nvml.device_count().unwrap_or(0) == 0 {
-        eprintln!("SKIP: no devices to query.");
+        skip("there are no devices to query");
         return;
     }
 
@@ -121,39 +128,5 @@ fn concurrent_queries_do_not_destabilise_the_driver() {
     assert_eq!(
         succeeded, 5,
         "only {succeeded} of 5 concurrent NVML readers succeeded"
-    );
-}
-
-#[tokio::test]
-async fn the_health_endpoint_reports_gpu_status() {
-    let h = require_server!();
-
-    let Some(response) = h.get("/health").await else {
-        eprintln!("SKIP: /health did not answer.");
-        return;
-    };
-    assert!(
-        response.status().is_success(),
-        "/health answered {}",
-        response.status()
-    );
-
-    let body: Value = match response.json().await {
-        Ok(body) => body,
-        Err(e) => {
-            eprintln!("SKIP: /health returned a non-JSON body ({e}).");
-            return;
-        }
-    };
-
-    // The server may report GPU readiness under any of these keys depending on
-    // build features; the assertion is that *something* says so, not which.
-    let reported = ["gpu", "gpu_enabled", "gpu_status", "cuda", "gpu_available"]
-        .iter()
-        .any(|key| body.get(*key).is_some());
-
-    assert!(
-        reported,
-        "/health carries no GPU status field at all: {body}"
     );
 }

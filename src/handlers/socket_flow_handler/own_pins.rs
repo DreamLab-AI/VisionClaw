@@ -24,21 +24,34 @@ impl OwnPins {
         people.insert(person.to_string(), asked);
     }
 
-    /// The pin is off, whoever had set it.
-    pub(crate) fn unpinned(&self, page: &str) {
-        self.pins().remove(page);
+    /// `person` unpins `page`: for everybody, or if it is `hidden` from them, only their own pin.
+    /// Whether the page is free now.
+    pub(crate) fn unpinned(&self, person: &str, page: &str, hidden: bool) -> bool {
+        let mut pins = self.pins();
+        if let Some(people) = pins.get_mut(page).filter(|_| hidden) {
+            people.remove(person);
+            if !people.is_empty() {
+                return false;
+            }
+        }
+        pins.remove(page);
+        true
     }
 
-    /// The page that `person` pinned and means now, by its name or by the number they used.
+    /// The page that `person` pinned and means now, by its name or by the number they used. A
+    /// number they used for two pages means neither.
     pub(crate) fn meant(&self, person: &str, asked: u32, page: Option<&str>) -> Option<String> {
         let pins = self.pins();
         let own = |page: &&String| pins[*page].contains_key(person);
         match page {
             Some(page) => pins.get_key_value(page).map(|(page, _)| page).filter(own),
-            None => pins
-                .iter()
-                .find(|(_, people)| people.get(person) == Some(&asked))
-                .map(|(page, _)| page),
+            None => {
+                let mut used = pins
+                    .iter()
+                    .filter(|(_, people)| people.get(person) == Some(&asked))
+                    .map(|(page, _)| page);
+                used.next().filter(|_| used.next().is_none())
+            }
         }
         .cloned()
     }
@@ -59,8 +72,31 @@ mod tests {
         assert_eq!(pins.meant("ann", 5, Some("b")), None);
         assert_eq!(pins.meant("ann", 6, None), None);
         assert_eq!(pins.meant("eve", 5, None), None);
-        pins.unpinned("a");
+        assert!(pins.unpinned("bob", "a", false), "whoever had set it");
         assert_eq!(pins.meant("ann", 5, Some("a")), None);
         assert_eq!(pins.meant("bob", 5, None).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_number_used_for_two_pages_means_neither() {
+        let pins = OwnPins::default();
+        pins.pinned("ann", "a", 5);
+        pins.pinned("ann", "b", 5);
+        assert_eq!(pins.meant("ann", 5, None), None);
+        assert_eq!(pins.meant("ann", 5, Some("b")).as_deref(), Some("b"));
+        assert!(pins.unpinned("ann", "b", true));
+        assert_eq!(pins.meant("ann", 5, None).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn unpinning_a_hidden_page_leaves_the_pins_of_others() {
+        let pins = OwnPins::default();
+        pins.pinned("ann", "a", 5);
+        pins.pinned("bob", "a", 6);
+        assert!(!pins.unpinned("ann", "a", true));
+        assert_eq!(pins.meant("ann", 5, Some("a")), None);
+        assert_eq!(pins.meant("bob", 6, None).as_deref(), Some("a"));
+        assert!(pins.unpinned("bob", "a", true));
+        assert!(pins.unpinned("bob", "a", true), "nobody has pinned it");
     }
 }

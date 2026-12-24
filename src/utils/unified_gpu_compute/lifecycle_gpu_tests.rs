@@ -13,15 +13,14 @@
 //!   cargo test --lib lifecycle_gpu_tests -- --ignored --test-threads=1
 //! ```
 //!
-//! A host without a CUDA driver or device prints `SKIP` and passes, unless
-//! `VISIONCLAW_EXPECT_PCI_BUS` is set (the gate sets it), in which case it fails. Out-of-bounds device
+//! Without a CUDA device they skip, or fail if one is required (`visionclaw_gpu::test_device`; the
+//! gate requires one). Out-of-bounds device
 //! accesses are not always visible to an ordinary run (a short read inside the same
 //! allocation granule returns garbage rather than faulting), so the gate script also runs
 //! this module under `compute-sanitizer --tool memcheck`.
 
 use super::construction::UnifiedGPUCompute;
 use crate::models::simulation_params::SimulationParams;
-use cust::device::{Device, DeviceAttribute};
 use cust::launch;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use std::cmp::Ordering;
@@ -37,49 +36,21 @@ const PRODUCTION_CAPACITY: usize = 1000;
 // Device and PTX
 // ---------------------------------------------------------------------------
 
-/// Context guard plus the PTX this tree built. `None` means SKIP (no driver or device).
+/// Context guard plus the PTX this tree built. `None` without a device.
 struct Gpu {
     _ctx: cust::context::Context,
     ptx: String,
 }
 
 fn gpu(test: &str) -> Option<Gpu> {
-    let ctx = match cust::quick_init() {
-        Ok(c) => c,
-        Err(e) => {
-            // With a card demanded, no card is a failure: a pass would claim kernels ran.
-            if let Ok(want) = std::env::var("VISIONCLAW_EXPECT_PCI_BUS") {
-                panic!("{test}: CUDA unavailable ({e}), but VISIONCLAW_EXPECT_PCI_BUS={want} requires a GPU");
-            }
-            println!("SKIP {test}: CUDA unavailable: {e}");
-            return None;
-        }
-    };
-    let device = Device::get_device(0).expect("device 0");
-    let name = device.name().expect("device name");
-    let bus = device
-        .get_attribute(DeviceAttribute::PciBusId)
-        .expect("PCI bus id");
-    if let Ok(want) = std::env::var("VISIONCLAW_EXPECT_PCI_BUS") {
-        let want = want.trim();
-        let parsed = match want.strip_prefix("0x").or_else(|| want.strip_prefix("0X")) {
-            Some(hex) => i32::from_str_radix(hex, 16),
-            None => want.parse(),
-        }
-        .expect("VISIONCLAW_EXPECT_PCI_BUS must be an integer");
-        assert_eq!(
-            parsed, bus,
-            "{test}: refusing to run on {name} (PCI bus 0x{bus:02X}); \
-             VISIONCLAW_EXPECT_PCI_BUS={want}. Set CUDA_DEVICE_ORDER=PCI_BUS_ID."
-        );
-    }
+    let ctx = visionclaw_gpu::test_device::context(test)?;
     // The loader refuses a baked artefact whose bytes differ from the build's recorded tag,
     // so a PTX that loads here is the one compiled from this tree's `.cu` sources.
     let module = visionclaw_gpu::ptx_loader::PTXModule::VisionflowUnified;
     let ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(module)
         .unwrap_or_else(|e| panic!("{test}: unified PTX: {e}"));
     println!(
-        "{test}: device {name} (PCI bus 0x{bus:02X}), unified PTX tag {}",
+        "{test}: unified PTX tag {}",
         module.expected_content_tag().unwrap_or("unknown")
     );
     Some(Gpu { _ctx: ctx, ptx })

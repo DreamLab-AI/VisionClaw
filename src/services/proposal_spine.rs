@@ -992,6 +992,43 @@ mod tests {
         assert!(!["", "0", "false", "no"].into_iter().any(is_truthy));
     }
 
+    /// The only test of the real setting: a child of this test binary reads it, so that no other
+    /// test sees the variable.
+    #[test]
+    fn envelope_requirement_comes_from_the_environment() {
+        const VAR: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
+        if let Ok(want) = std::env::var("ENVELOPE_CHILD_EXPECTS") {
+            let refused = verify_envelope("", "{}", None) == Err(EnvelopeError::Required);
+            assert_eq!(refused, want == "refused");
+            return;
+        }
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::envelope_requirement_comes_from_the_environment");
+        let off = [
+            "", "0", "false", "no", "on", "True", "Yes", "YES", " 1", "1 ",
+        ];
+        let on = ["1", "true", "TRUE", "yes"];
+        let cases = std::iter::once((None, "accepted"))
+            .chain(off.map(|v| (Some(v), "accepted")))
+            .chain(on.map(|v| (Some(v), "refused")));
+        for (value, want) in cases {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", &name])
+                .env("ENVELOPE_CHILD_EXPECTS", want)
+                .env_remove(VAR);
+            if let Some(v) = value {
+                child.env(VAR, v);
+            }
+            let out = child.output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && said.contains("1 passed"),
+                "{value:?}: {said}"
+            );
+        }
+    }
+
     #[test]
     fn envelope_valid_signature_passes() {
         let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();

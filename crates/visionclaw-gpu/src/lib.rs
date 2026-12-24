@@ -59,3 +59,5 @@ pub mod ptx_policy;
 /// build applies are the rules the tests check. See the module's header comment
 /// for why the previous hard-coded search failed outside the Debian images.
 pub mod nvcc_toolchain;
+#[doc(hidden)]
+pub mod test_device;

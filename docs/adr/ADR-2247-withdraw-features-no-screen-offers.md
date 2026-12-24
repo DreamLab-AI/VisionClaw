@@ -86,6 +86,10 @@ The speech handler and its tests are as main left them, apart from what ADR-2264
 
 Only when a caller's view is taken changed; the cited code holds.
 
+## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
+
+The cited tests hide the card unless the run asks for it; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
@@ -101,5 +105,9 @@ Only a test cited here changed: missing and hidden pages are not announced, visi
 ## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
 
 Point 16 names every route; the cited code holds.
+
+## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
 
 **The decision holds.**

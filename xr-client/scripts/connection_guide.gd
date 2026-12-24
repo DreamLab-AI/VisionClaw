@@ -7,7 +7,7 @@ extends Node
 ##
 ## The panel opens by itself only for a question (a certificate, an approval, a headset with
 ## no server yet) or for the answer to something done on it. Any other fault is a line on the
-## Session page, as a server that is merely down must not cover the panel.
+## server line, as a server that is merely down must not cover the panel.
 
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")

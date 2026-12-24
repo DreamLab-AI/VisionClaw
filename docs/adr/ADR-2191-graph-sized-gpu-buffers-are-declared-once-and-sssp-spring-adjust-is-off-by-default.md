@@ -65,6 +65,7 @@ An independent review of the first implementation found one regression and five 
 10. **Stored `ssspEnabled: true` is migrated once** (operator decision, 10 November 2026). `SqliteSettingsRepository::open` runs migration `0003_sssp_spring_adjust_off` in one transaction before any reader. It copies each stored `physics` row (every owner layer) that has `ssspEnabled` (or `sssp_enabled`) true verbatim into `settings_archive`, sets that key alone to false, and logs a warning. The `schema_migrations` marker makes it run once, so turning the setting back on afterwards sticks. No other key, row or table is touched; `physics_profiles` are not migrated. This supersedes decision 6's "a stored `true` is honoured" for rows stored before the migration ran.
 11. **The registry test parses structs.** It strips comments, splits fields at top-level commas, resolves crate-wide aliases of device memory, and finds nested holders by fixpoint. Engine fields holding device memory through another type must be listed in `NESTED_DEVICE_STATE`.
 12. **The gate cannot pass without the GPU.** With `VISIONCLAW_EXPECT_PCI_BUS` set, a missing driver or device fails the harness and lifecycle tests instead of skipping. The gate fails on any `SKIP` line, on fewer than 12 lifecycle or 40 harness tests passed, or on fewer device lines on the expected bus than that.
+13. **Every GPU test asks for its device in one place** (`visionclaw_gpu::test_device`, 24 December 2026). `cargo test` counts a test that returns early as passed and hides its output, and some 45 tests did so for any error: no PTX, an engine that could not be built, no memory. Now a run asks for the GPU, with `VISIONCLAW_GPU_TESTS_REQUIRED=1`, `VISIONCLAW_EXPECT_PCI_BUS` or `--ignored`, and then has it or fails. Any other run leaves the card alone, also on a machine that has one, and its total contains these tests as passed. A test that starts a whole server hides the card from its process by the same rule; the server has no switch for it. `RUN_GPU_SMOKE` is gone.
 
 **Outside the table, stated plainly:**
 - `semantic` (`SemanticGpu`, sized from its own inputs, dropped on graph change, rebuilt by `refresh_semantic`);
@@ -282,6 +283,16 @@ Only when a community search ends has changed, as ADR-2061 says.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -291,5 +302,9 @@ Results carry the numbering they were worked out for; values move with their pag
 ## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
 
 Point 16 names every route; the cited code holds.
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b7daef001aee5760fb973e464039e43729485bc1
+verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -525,3 +525,9 @@ nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a b
 - **Callers with a restricted view** and label propagation start from nothing, as before.
 - **On the wire** `community_id` is the community's stable id (ADR-2206), no longer its rank by size.
 - A weight that is not finite counts as 0. Telemetry counts runs on the host as `cpu_runs`.
+
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**

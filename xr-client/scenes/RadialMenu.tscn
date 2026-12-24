@@ -34,18 +34,6 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
-[node name="OverflowSlider" type="HSlider" parent="MenuViewport/MenuControl"]
-visible = false
-anchor_left = 0.15
-anchor_top = 0.92
-anchor_right = 0.85
-anchor_bottom = 0.92
-offset_top = -16.0
-offset_bottom = 16.0
-min_value = 0.0
-max_value = 1.0
-step = 0.001
-
 [node name="MenuPanel" type="MeshInstance3D" parent="."]
 mesh = SubResource("QuadMesh_radial")
 material_override = SubResource("Mat_radial")

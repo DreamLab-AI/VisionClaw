@@ -419,4 +419,14 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 Point 16 names every route; the cited code holds.
 
+## Re-verified 2026-12-24 (`084473eb5`, release build refusals are tested)
+
+A release build is started with each development setting and refuses.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
+
+The cited code holds.
+
 **The decision holds.**

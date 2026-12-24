@@ -22,8 +22,8 @@ extends Node
 ## stick or pad deflection = locomotion (a click is only a tap while the pad
 ## reads inside the locomotion dead zone, so it never moves the rig).
 ##
-## Microphone (WP8): off by default, toggled on the Session page. While on, the
-## HUD header shows a red "● MIC" badge. Audio stays in memory for analysis and
+## Microphone (WP8): off by default, switched on under Settings › Voice & beat. While on, the
+## HUD header shows a red "● Mic on" badge. Audio stays in memory for analysis and
 ## is discarded; it is never recorded, stored or sent anywhere. Mute turns it off and
 ## keeps it off; unmuting does not turn it on again, a press of Mic does. Only a lock at
 ## high confidence, confirmed twice, may drive the pulse.
@@ -354,7 +354,7 @@ func _poll_tap_input() -> void:
 			break
 	if down and not _tap_was_down:
 		tap()
-		# System › Headset haptics switch (ADR-2189): the scene's _pulse honours it.
+		# Settings › Comfort, Controller vibration: the scene's _pulse honours it.
 		if hit != null and (_scene == null or bool(_scene.get("_haptics_on") if "_haptics_on" in _scene else true)):
 			hit.trigger_haptic_pulse("haptic", 0.0, 0.3, 0.04, 0.0)
 	_tap_was_down = down
@@ -364,11 +364,8 @@ func _refresh_hud() -> void:
 	if _hud == null:
 		return
 	var line: String = String(_bp.status_line()) if _bp != null else "Beat: unavailable"
-	var mic_state: String = "off"
-	if _bp != null and _mic_on:
-		mic_state = String(_bp.status().get("mic_state", "listening"))
 	if _hud.has_method("set_beat_status"):
-		_hud.set_beat_status(line, _mic_on, mic_state)
+		_hud.set_beat_status(line, _mic_on)
 
 
 func _notice(text: String) -> void:
