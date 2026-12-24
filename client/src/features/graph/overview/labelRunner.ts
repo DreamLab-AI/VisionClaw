@@ -129,6 +129,15 @@ export class LabelBudgetRunner {
     const c = this._clusters;
     this.boxAt(c.x[j], c.y[j], c.z[j], out);
   };
+  /** Visit the box of every label of the last run's selection. */
+  eachPlaced(visit: (x0: number, y0: number, x1: number, y1: number) => void): void {
+    const s = this._selection;
+    const b = this.placed;
+    for (let k = 0; k < s.count; k++) { this.nodeBox(s.nodes[k], b); visit(b.x0, b.y0, b.x1, b.y1); }
+    for (let k = 0; k < s.nameCount; k++) { this.nameBox(s.names[k], s.nameShiftEm[k], b); visit(b.x0, b.y0, b.x1, b.y1); }
+    for (let k = 0; k < s.clusterCount; k++) { this.clusterBox(s.clusters[k], b); visit(b.x0, b.y0, b.x1, b.y1); }
+  }
+  private readonly placed: LabelBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private _selection: LabelSelection = createLabelSelection(0);
   private rankKey: { nodes: unknown; map: unknown; cc: unknown; analytics: unknown } = { nodes: null, map: null, cc: null, analytics: null };
   private lastRunMs = -Infinity;

@@ -15,6 +15,8 @@ vi.mock('../../../graph/managers/graphDataManager', () => ({
 
 import { AgentOpsSurface } from '../AgentOpsSurface';
 import { useAgentTargetStore } from '../../../../store/agentTargetStore';
+import { reportNameless } from '../../../bots/namedAgents';
+import { useSelectedAgent } from '../../../bots/selectedAgentStore';
 import { agentMarkerSelection } from '../../../bots/agentSelection';
 
 const demoIds = [1, 2, 3, 4, 5, 6].map(n => 0x8000d000 + n);
@@ -38,6 +40,17 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     expect(screen.getByRole('button', { name: /Architect/, pressed: true })).toBeInTheDocument();
     expect(screen.queryByTestId('detail')).toBeNull();
     expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('nothing to steer');
+  });
+
+  it('says how many agents on the graph have no name there, and tells the graph which one is selected', () => {
+    render(<AgentOpsSurface />);
+    expect(screen.queryByTestId('agents-nameless')).toBeNull();
+    act(() => { reportNameless(demoIds[0], true); reportNameless(demoIds[1], true); });
+    expect(screen.getByTestId('agents-nameless')).toHaveTextContent('2 more without a name on the graph');
+    act(() => { reportNameless(demoIds[0], false); reportNameless(demoIds[1], false); });
+    act(() => useAgentTargetStore.getState().pushActions([{ sourceAgentId: demoIds[2], targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]));
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: agentMarkerSelection(demoIds[2], undefined, undefined) })); });
+    expect(useSelectedAgent.getState().wireId).toBe(demoIds[2]);
   });
 
   it('selects the marker clicked, not a roster agent that shares its name', () => {

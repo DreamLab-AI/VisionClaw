@@ -8,6 +8,8 @@ import { PinControls } from '../pins/PinControls';
 import { drawnPosition } from '../pins/pinStore';
 import { PathControls } from '../paths/PathControls';
 import { usePathStore } from '../paths/pathStore';
+import { DemoBadge } from '../../bots/components/DemoBadge';
+import { isDemoAgentDetail } from '../../bots/agentSelection';
 import { NodeAgentActivity } from '../../bots/components/NodeAgentActivity';
 
 /**
@@ -171,13 +173,12 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
           fontSize: 15,
           fontWeight: 600,
           color: '#ffffff',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
+          // In full: this is where a name cut elsewhere is read.
+          overflowWrap: 'anywhere',
           flex: 1,
           marginRight: 8,
         }}>
-          {detail.label}
+          {detail.label}{isDemoAgentDetail(detail) && <> <DemoBadge /></>}
         </h2>
         {!embedded && (
         <button

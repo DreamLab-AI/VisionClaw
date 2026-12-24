@@ -36,8 +36,14 @@ vi.mock('../../../../rendering/renderFaults', async (orig) => ({
   ...(await orig<typeof import('../../../../rendering/renderFaults')>()), onRenderFault: () => {}, onPipelineError: () => {},
 }));
 
-const reserved = vi.hoisted(() => ({ box: null as null | { left: number; right: number; top: number; bottom: number } }));
-vi.mock('../../../bots/nameplateTier', () => ({ reserveFocusLabel: (b: typeof reserved.box) => { reserved.box = b; } }));
+const reserved = vi.hoisted(() => ({ box: null as null | { left: number; right: number; top: number; bottom: number }, agents: false, labels: [] as number[][], layouts: 0 }));
+vi.mock('../../../bots/nameplateTier', () => ({
+  reserveFocusLabel: (b: typeof reserved.box) => { reserved.box = b; },
+  nameplatesStand: () => reserved.agents,
+  reserveLabelsBegin: () => { reserved.labels = []; },
+  reserveLabel: (...b: number[]) => { reserved.labels.push(b); },
+  reserveLabelsEnd: () => { reserved.layouts++; },
+}));
 
 import { InstancedLabels, buildLabelLines, titleColor } from '../InstancedLabels';
 import { groupNames } from '../../overview/groupNames';
@@ -126,6 +132,31 @@ describe('InstancedLabels', () => {
     highlightMask.clearAll();
     tick(); tick();
     expect(reserved.box).toBeNull();
+  });
+
+  it('tells the agents\' names where its labels stand, once a layout and only while there are any', async () => {
+    reserved.layouts = 0; reserved.labels = [];
+    await mount();
+    expect(reserved.layouts).toBe(0);
+    reserved.agents = true;
+    tick();
+    expect(reserved.layouts).toBe(1);
+    expect(reserved.labels.length).toBeGreaterThan(0);
+    for (const [x0, y0, x1, y1] of reserved.labels) { expect(x1).toBeGreaterThan(x0); expect(y1).toBeGreaterThan(y0); }
+    tick(16); // no new layout yet
+    expect(reserved.layouts).toBe(1);
+    reserved.agents = false;
+  });
+
+  it('keeps one object for the space it reserves', async () => {
+    await mount();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const first = reserved.box;
+    tick(16);
+    expect(first).not.toBeNull();
+    expect(reserved.box).toBe(first);
+    highlightMask.clearAll();
   });
 
   it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {

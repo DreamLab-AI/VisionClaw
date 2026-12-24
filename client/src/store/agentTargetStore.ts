@@ -33,6 +33,8 @@ interface AgentTargetState {
   seenAt: Map<number, number>;
   /** agent wire id → lifecycle state and name. */
   agents: Map<number, AgentInfo>;
+  /** agent wire id → wall-clock ms of its last action (a state frame is none). */
+  actedAt: Map<number, number>;
   /** Ingest a batch of 0x23 events (action and state frames); `now` is wall-clock ms. */
   pushActions: (events: AgentActionEvent[], now?: number) => void;
   /** Remove an agent at once (a `retired` state frame, or a despawn). */
@@ -46,6 +48,7 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
   targets: new Map(),
   seenAt: new Map(),
   agents: new Map(),
+  actedAt: new Map(),
 
   pushActions: (events, now = Date.now()) => {
     if (events.length === 0) return;
@@ -53,19 +56,21 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
       const targets = new Map(state.targets);
       const seen = new Map(state.seenAt);
       const agents = new Map(state.agents);
+      const acted = new Map(state.actedAt);
       // Backstop: forget whoever has not been heard from within the presence window.
       for (const [id, t] of seen) {
-        if (now - t >= VIRTUAL_AGENT_TTL_MS) { seen.delete(id); targets.delete(id); agents.delete(id); }
+        if (now - t >= VIRTUAL_AGENT_TTL_MS) { seen.delete(id); targets.delete(id); agents.delete(id); acted.delete(id); }
       }
       for (const e of events) {
         if (!Number.isFinite(e.sourceAgentId)) continue;
         const id = agentWireId(e.sourceAgentId);
         const p = parseActionPayload(e.payload);
         if (p.state === 'retired') {
-          seen.delete(id); targets.delete(id); agents.delete(id);
+          seen.delete(id); targets.delete(id); agents.delete(id); acted.delete(id);
           continue;
         }
         seen.set(id, now);
+        if (p.state === undefined) acted.set(id, now);
         if (e.targetNodeId > 0) targets.set(id, e.targetNodeId);
         const prev = agents.get(id);
         const name = p.name ?? prev?.name;
@@ -74,7 +79,7 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
         if (p.state === 'working' && p.quietS !== undefined) info.quietS = p.quietS;
         agents.set(id, info);
       }
-      return { targets, seenAt: seen, agents };
+      return { targets, seenAt: seen, agents, actedAt: acted };
     });
   },
 
@@ -85,16 +90,17 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
       const targets = new Map(state.targets); targets.delete(id);
       const seen = new Map(state.seenAt); seen.delete(id);
       const agents = new Map(state.agents); agents.delete(id);
-      return { targets, seenAt: seen, agents };
+      const acted = new Map(state.actedAt); acted.delete(id);
+      return { targets, seenAt: seen, agents, actedAt: acted };
     });
   },
 
   clearVirtual: () => {
     set((state) => {
       const keep = <V,>(m: Map<number, V>) => new Map([...m].filter(([id]) => !isVirtualAgentId(id)));
-      return { targets: keep(state.targets), seenAt: keep(state.seenAt), agents: keep(state.agents) };
+      return { targets: keep(state.targets), seenAt: keep(state.seenAt), agents: keep(state.agents), actedAt: keep(state.actedAt) };
     });
   },
 
-  clear: () => set({ targets: new Map(), seenAt: new Map(), agents: new Map() }),
+  clear: () => set({ targets: new Map(), seenAt: new Map(), agents: new Map(), actedAt: new Map() }),
 }));

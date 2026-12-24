@@ -34,6 +34,14 @@ describe('registry state', () => {
     expect(store().agents.get(ID)?.state).toBe('working');
   });
 
+  it('notes when an agent last acted, which a state frame is not', () => {
+    store().pushActions([action(ID, 5)], 1000);
+    store().pushActions([stateFrame(ID, 'working', 5)], 2000);
+    expect(store().actedAt.get(ID)).toBe(1000);
+    store().retire(ID);
+    expect(store().actedAt.has(ID)).toBe(false);
+  });
+
   it('retired removes everything at once; retire(id) does the same', () => {
     store().pushActions([stateFrame(ID, 'working', 5)]);
     store().pushActions([stateFrame(ID, 'retired')]);

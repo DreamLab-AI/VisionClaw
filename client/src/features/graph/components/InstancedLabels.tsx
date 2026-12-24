@@ -15,7 +15,7 @@ import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
-import { reserveFocusLabel } from '../../bots/nameplateTier';
+import { nameplatesStand, reserveFocusLabel, reserveLabel, reserveLabelsBegin, reserveLabelsEnd, type FocusLabelBox } from '../../bots/nameplateTier';
 import { occluderRects } from '../utils/sceneOccluders';
 import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
@@ -429,6 +429,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
 
   /** The selected node's block, in world units: where no agent's name may stand. */
   const focusBlockRef = useRef<{ at: THREE.Vector3; physicsIndex: number; offsetY: number; half: number; up: number; down: number } | null>(null);
+  const focusRectRef = useRef<FocusLabelBox>({ left: 0, right: 0, top: 0, bottom: 0 });
 
   // Priority 0 (default): runs after GraphManager (-2) and GemNodes (-1),
   // ensuring nodePositionsRef.current is populated for this frame.
@@ -526,7 +527,9 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       _tempVec3.copy(b.at).project(camera);
       if (_tempVec3.z >= 1) { reserveFocusLabel(null); return; }
       const x = (_tempVec3.x + 1) * 0.5 * size.width, y = (1 - _tempVec3.y) * 0.5 * size.height;
-      reserveFocusLabel({ left: x - b.half * unit, right: x + b.half * unit, top: y - b.up * unit, bottom: y + b.down * unit });
+      const r = focusRectRef.current;
+      r.left = x - b.half * unit; r.right = x + b.half * unit; r.top = y - b.up * unit; r.bottom = y + b.down * unit;
+      reserveFocusLabel(r);
     };
     reserveFocusBlock();
 
@@ -645,6 +648,12 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     };
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
       occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
+    // Agents' names stand clear of these. Read here, at the pace of the labels, not in every frame.
+    if (nameplatesStand()) {
+      reserveLabelsBegin();
+      runner.eachPlaced(reserveLabel);
+      reserveLabelsEnd();
+    }
     const mask = highlightMask.getMask();
     focusBlockRef.current = null;
 

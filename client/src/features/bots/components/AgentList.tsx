@@ -45,7 +45,7 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
                 className="inline-block h-2 w-2 flex-shrink-0 rounded-full"
                 style={{ background: stateColour(row.state) }}
               />
-              <span className="truncate font-medium">{row.name}</span>
+              <span className="min-w-0 break-words font-medium">{row.name}</span>
               {row.demo && <DemoBadge />}
               <span className="ml-auto flex-shrink-0 text-muted-foreground">{row.stateText}</span>
             </button>
