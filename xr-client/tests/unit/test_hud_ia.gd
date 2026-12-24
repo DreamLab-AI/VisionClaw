@@ -136,21 +136,25 @@ func test_back_fit_mute_and_legend_are_on_every_page() -> void:
 
 
 # The button names what a press does; its state says what is so, with a word, a sign and a colour
-# of its own for each of the three.
-func test_the_microphone_is_on_idle_or_muted_in_words_signs_and_colours() -> void:
+# of its own for each.
+func test_the_microphone_is_on_sending_idle_or_muted_in_words_signs_and_colours() -> void:
 	var hud := await _make_hud()
 	var b: Button = hud.get_node("HudViewport/HudControl/Root/Actions/MuteButton")
 	var seen: Dictionary = {}
-	for st: Array in [[false, false, "Mute", "☐ Mic idle"], [false, true, "Mute", "● Mic on"], [true, false, "Unmute", "× Muted"]]:
+	for st: Array in [[false, false, "Mute", "☐ Mic idle"], [false, true, "Mute", "● Mic on"],
+			[false, false, "Mute", "▲ Sending"], [true, false, "Unmute", "× Muted"]]:
 		hud.set_muted(st[0])
 		hud.set_voice_live(st[1])
+		hud.set_voice_sending(st[3] == "▲ Sending")
 		assert_eq([b.text, b.state_text()], [st[2], st[3]])
 		seen[(b.get_node("State") as Label).get_theme_color("font_color")] = true
-		assert_eq(hud._mic_badge.visible, st[0] or st[1], "the header too, whenever it is not idle")
-	assert_eq(seen.size(), 3, "three colours")
+		assert_eq(hud._mic_badge.visible, st[3] != "☐ Mic idle", "the header too, whenever it is not idle")
+	assert_eq(seen.size(), 4, "four colours")
 	hud.set_muted(false)
 	hud.set_beat_status("Beat: 120", true)
 	assert_eq([b.state_text(), hud._mic_badge.text], ["● Mic on", "● Mic on: beat"])
+	hud.set_voice_sending(true)
+	assert_eq([b.state_text(), hud._mic_badge.text], ["▲ Sending", "▲ Sending · ● Mic on: beat"], "what leaves the headset comes first")
 
 
 func _assert_fits(hud: Node3D, id: String, called: String) -> void:

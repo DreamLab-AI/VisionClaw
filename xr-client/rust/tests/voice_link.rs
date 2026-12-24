@@ -1,6 +1,7 @@
 //! Held speech over a real socket (ADR-2262): the headset's end against a small server
 //! on loopback that notes what it is sent.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,14 @@ struct Got {
 
 /// Answers as the server does. `closes_on` ends the connection at that message.
 fn server(closes_on: &'static str) -> (String, Arc<Mutex<Got>>) {
+    let (url, got, _) = slow_server(closes_on, true);
+    (url, got)
+}
+
+/// Once it has said that it listens it takes nothing more in until the flag is set.
+fn slow_server(closes_on: &'static str, flows: bool) -> (String, Arc<Mutex<Got>>, Arc<AtomicBool>) {
+    let flows = Arc::new(AtomicBool::new(flows));
+    let line = flows.clone();
     let got = Arc::new(Mutex::new(Got::default()));
     let seen = got.clone();
     let listener = runtime()
@@ -93,12 +102,15 @@ fn server(closes_on: &'static str) -> (String, Arc<Mutex<Got>>) {
             if let Some(answer) = answer {
                 ws.send(Message::Text(answer)).await.unwrap();
             }
+            while note.starts_with("start") && !line.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
         }
     });
-    (url, got)
+    (url, got, flows)
 }
 
-fn until(link: &Link, want: impl Fn(&LinkEvent) -> bool) -> Vec<LinkEvent> {
+fn until(link: &mut Link, want: impl Fn(&LinkEvent) -> bool) -> Vec<LinkEvent> {
     let begun = Instant::now();
     let mut seen = Vec::new();
     while begun.elapsed() < Duration::from_secs(10) {
@@ -119,8 +131,8 @@ fn is(state: &'static str) -> impl Fn(&LinkEvent) -> bool {
 }
 
 fn dial(url: &str) -> Link {
-    let link = Link::open(Dialler::shared().clone(), url.into(), KEY.into());
-    until(&link, |e| *e == LinkEvent::Ready { configured: true });
+    let mut link = Link::open(Dialler::shared().clone(), url.into(), KEY.into());
+    until(&mut link, |e| *e == LinkEvent::Ready { configured: true });
     link
 }
 
@@ -137,7 +149,7 @@ fn an_utterance_goes_out_signed_whole_and_in_order() {
     link.finish();
     // Nor after its end.
     link.push(&[0.1; 4800]);
-    let seen = until(&link, is("heard"));
+    let seen = until(&mut link, is("heard"));
     assert_eq!(
         seen.last().unwrap(),
         &LinkEvent::Utterance {
@@ -169,7 +181,7 @@ fn the_longest_hold_stays_well_inside_the_servers_frame_allowance() {
         link.push(&[0.1; 533]);
     }
     link.finish();
-    until(&link, is("heard"));
+    until(&mut link, is("heard"));
     let got = got.lock().unwrap();
     assert!(got.audio_frames <= 100, "{} frames", got.audio_frames);
     // None of it is left behind: 479,700 samples at 48 kHz, but for the filter's length.
@@ -187,11 +199,11 @@ fn a_cancelled_utterance_sends_nothing_more() {
     let mut link = dial(&url);
     link.start(48_000);
     link.push(&[0.1; 4800]);
-    until(&link, is("listening"));
+    until(&mut link, is("listening"));
     link.cancel();
     link.push(&[0.1; 4800]);
     link.finish();
-    until(&link, is("cancelled"));
+    until(&mut link, is("cancelled"));
     std::thread::sleep(Duration::from_millis(100));
     {
         let got = got.lock().unwrap();
@@ -211,12 +223,71 @@ fn a_lost_or_refused_connection_is_said() {
     let (url, _) = server("start 1");
     let mut link = dial(&url);
     link.start(48_000);
-    until(&link, |e| *e == LinkEvent::Closed);
+    until(&mut link, |e| *e == LinkEvent::Closed);
 
-    let link = Link::open(
+    let mut link = Link::open(
         Dialler::shared().clone(),
         "ws://127.0.0.1:1/ws/speech".into(),
         KEY.into(),
     );
-    until(&link, |e| matches!(e, LinkEvent::Failed(_)));
+    until(&mut link, |e| matches!(e, LinkEvent::Failed(_)));
+}
+
+/// Seconds of speech at 24 kHz, in the pieces the microphone gives it.
+fn say(link: &mut Link, seconds: usize) {
+    link.start(24_000);
+    until(link, is("listening"));
+    for _ in 0..seconds * 10 {
+        link.push(&[0.1; 2400]);
+    }
+}
+
+#[test]
+fn on_a_slow_line_speech_counts_as_sending_until_the_server_has_it_all() {
+    let (url, got, flows) = slow_server("", false);
+    let mut link = dial(&url);
+    assert!(!link.sending());
+    say(&mut link, 10);
+    assert!(!link.sending(), "still held");
+    link.finish();
+    std::thread::sleep(Duration::from_millis(200));
+    link.events();
+    assert!(link.sending(), "let go, and the line is stuck");
+    flows.store(true, Ordering::SeqCst);
+    until(&mut link, is("heard"));
+    assert!(!link.sending());
+    assert!(got.lock().unwrap().audio_bytes > 470_000);
+}
+
+#[test]
+fn a_cancel_on_a_slow_line_drops_what_still_waits() {
+    // More than the buffers of the two sockets hold.
+    const SECONDS: usize = 400;
+    let (url, got, flows) = slow_server("", false);
+    let mut link = dial(&url);
+    say(&mut link, SECONDS);
+    link.finish();
+    link.cancel();
+    assert!(link.sending(), "what the socket already has is on its way");
+    flows.store(true, Ordering::SeqCst);
+    until(&mut link, is("cancelled"));
+    assert!(!link.sending());
+    let got = got.lock().unwrap();
+    assert!(
+        got.audio_bytes < SECONDS * 48_000 * 3 / 4,
+        "{}",
+        got.audio_bytes
+    );
+    assert!(!got.said.iter().any(|s| s.starts_with("end")));
+}
+
+#[test]
+fn a_lost_connection_is_not_sending() {
+    let (url, _) = server("end 1");
+    let mut link = dial(&url);
+    say(&mut link, 1);
+    link.finish();
+    until(&mut link, |e| *e == LinkEvent::Closed);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!link.sending());
 }

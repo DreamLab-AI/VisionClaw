@@ -27,6 +27,7 @@ static func press_fire(b: BaseButton) -> BaseButton:
 ## What the microphone does, in the same words and signs wherever it is said. "Idle": it may open,
 ## for the beat or while the talk control is held, and does not hear now.
 const MIC_ON := "● Mic on"
+const MIC_SENDING := "▲ Sending"
 const MIC_IDLE := "☐ Mic idle"
 const MIC_MUTED := "× Muted"
 

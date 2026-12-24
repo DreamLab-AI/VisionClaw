@@ -33,6 +33,8 @@ const RETRY_MAX_SEC := 30.0
 const STICK_CENTRE := 0.3
 const READ_SEC := 6.0
 const HELP_SEC := 20.0
+const WORKING_TITLE := "Working it out…"
+const SENDING_TITLE := preload("res://scripts/xr_theme.gd").MIC_SENDING
 const MUTED_TITLE := preload("res://scripts/xr_theme.gd").MIC_MUTED
 const MUTED_HELP := "Press Unmute on the panel to be heard."
 const CHOICE_DISTANCE_M := 1.0
@@ -57,6 +59,7 @@ var _dialled: bool = false
 var _choices: Array[Dictionary] = []
 var _case_was: bool = false    # an approval case was open at the last step
 var _muted: bool = false
+var _sending: bool = false   # what was said is still going out, as the panel shows it
 
 
 func setup(scene: Node3D, hud: Node3D) -> void:
@@ -238,6 +241,7 @@ func step(delta: float, held: bool) -> void:
 			link.cancel()
 			state = State.READY
 			_say("No answer", "The server did not answer in time.", VoiceCard.AMBER)
+	_show_sending()
 	if not _choices.is_empty() and not _menu_open():
 		_choices.clear()
 		card_away()
@@ -328,7 +332,19 @@ func _release() -> void:
 	link.finish()
 	state = State.RECOGNISING
 	_waited = 0.0
-	_say("Working it out…", "", VoiceCard.BLUE, 0.0)
+	_show_sending()
+	_say(SENDING_TITLE if _sending else WORKING_TITLE, "", VoiceCard.BLUE, 0.0)
+
+
+func _show_sending() -> void:
+	var now: bool = link.sending()
+	if now == _sending:
+		return
+	_sending = now
+	if _hud != null and _hud.has_method("set_voice_sending"):
+		_hud.set_voice_sending(now)
+	if not now and state == State.RECOGNISING:
+		_say(WORKING_TITLE, "", VoiceCard.BLUE, 0.0)
 
 
 ## Stop at once and use nothing: attention, headset or connection was lost.

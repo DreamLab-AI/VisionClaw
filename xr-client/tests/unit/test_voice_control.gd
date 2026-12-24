@@ -53,6 +53,7 @@ class Link:
 	var frames := 0
 	var events: Array[Dictionary] = []
 	var id := 0
+	var slow := false
 
 	func open(to: String, _secret: String) -> bool:
 		url = to
@@ -70,6 +71,9 @@ class Link:
 
 	func push(f: PackedVector2Array) -> void:
 		frames += f.size()
+
+	func sending() -> bool:
+		return slow
 
 	func finish() -> void:
 		log.append("finish")
@@ -951,6 +955,37 @@ func test_the_help_of_mute_says_where_sound_goes() -> void:
 	assert_string_contains(help.call(), "graph's server")
 	_voice.step(DT, false)
 	assert_string_contains(help.call(), "no sound leaves it", "the beat has the microphone again")
+
+
+func test_on_a_slow_line_the_panel_says_sending_until_all_has_gone() -> void:
+	var hud: Node3D = _scene.hud
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
+	_voice.step(DT, false)
+	assert_false(_mic.running)
+	assert_eq([hud._mute.state_text(), hud._mic_badge.text], ["▲ Sending", "▲ Sending"])
+	assert_string_contains(_card(), "▲ Sending")
+	assert_string_contains(str(hud._mute.get_meta("hint")), "on its way")
+	_voice.step(DT, false)
+	_link.slow = false
+	_voice.step(DT, false)
+	assert_eq(hud._mute.state_text(), "☐ Mic idle")
+	assert_string_contains(str(hud._mute.get_meta("hint")), "nothing is sent")
+	assert_string_contains(_card(), "Working it out")
+
+
+func test_mute_while_sending_drops_the_rest_and_says_muted() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
+	_voice.step(DT, false)
+	_link.log.clear()
+	_mute(true)
+	_voice.step(DT, false)
+	assert_has(_link.log, "cancel")
+	assert_eq([_scene.hud._mute.state_text(), _scene.hud._mic_badge.text], ["× Muted", "× Muted"])
+	assert_string_contains(_card(), "× Muted")
 
 
 func test_muted_with_voice_off_the_control_still_does_nothing() -> void:

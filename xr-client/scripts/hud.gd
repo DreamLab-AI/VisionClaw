@@ -48,7 +48,8 @@ const MIC_BADGE_COLOR: Color = Color(1.0, 0.62, 0.58)  # light enough for 4.5:1 
 const MIC_BEAT_HINT := "Open for the beat only: this headset listens, and no sound leaves it"
 const MIC_VOICE_HINT := "While you hold to talk, your voice goes to the graph's server. Let go to stop"
 const MIC_MUTED_HINT := "Nothing in this headset can open the microphone. Press Unmute to be heard"
-const MIC_IDLE_HINT := "The microphone is closed and hears nothing. Hold to talk or Hear the beat opens it, Mute keeps it closed"
+const MIC_SENDING_HINT := "What you said is still on its way to the graph's server. Press Mute to drop the rest"
+const MIC_IDLE_HINT := "The microphone is closed, and nothing is sent. Hold to talk or Hear the beat opens it"
 
 ## A second press on a button that acts for everyone counts after CONFIRM_MIN_GAP_MS and before
 ## CONFIRM_SECONDS (hud_decisions.gd says why).
@@ -116,6 +117,7 @@ var _selection_line: String = ""
 var _muted: bool = false
 var _beat_mic_on: bool = false
 var _voice_live: bool = false
+var _voice_sending: bool = false
 var _link_counts: Vector3i = Vector3i.ZERO
 var _avatar_count: int = 0
 var _stats_next_ms: int = 0
@@ -601,16 +603,42 @@ func set_voice_live(live: bool) -> void:
 	_refresh_mic()
 
 
+## Whether speech is still going out after the control was let go.
+func set_voice_sending(on: bool) -> void:
+	_voice_sending = on
+	_refresh_mic()
+
+
 # The button names what a press does and says beside it what is so.
 func _refresh_mic() -> void:
-	var hears: bool = _beat_mic_on or _voice_live
-	var tint: Color = XRTheme.AMBER if _muted else MIC_BADGE_COLOR
-	var hint: String = MIC_MUTED_HINT if _muted else ((MIC_VOICE_HINT if _voice_live else MIC_BEAT_HINT) if hears else MIC_IDLE_HINT)
+	# What leaves the headset comes before what only listens.
+	var state: String = XRTheme.MIC_IDLE
+	var hint: String = MIC_IDLE_HINT
+	var tint: Color = MIC_BADGE_COLOR
+	var badge: String = ""
+	if _muted:
+		state = XRTheme.MIC_MUTED
+		hint = MIC_MUTED_HINT
+		tint = XRTheme.AMBER
+		badge = state
+	elif _voice_live:
+		state = XRTheme.MIC_ON
+		hint = MIC_VOICE_HINT
+		badge = state + ": voice"
+	elif _voice_sending:
+		state = XRTheme.MIC_SENDING
+		hint = MIC_SENDING_HINT
+		tint = XRTheme.CYAN
+		badge = state + (" · %s: beat" % XRTheme.MIC_ON if _beat_mic_on else "")
+	elif _beat_mic_on:
+		state = XRTheme.MIC_ON
+		hint = MIC_BEAT_HINT
+		badge = state + ": beat"
 	_mute.text = "Unmute" if _muted else "Mute"
-	_mute.show_value(XRTheme.MIC_MUTED if _muted else (XRTheme.MIC_ON if hears else XRTheme.MIC_IDLE), _muted or hears, tint)
+	_mute.show_value(state, badge != "", tint)
 	_mute.set_meta(HINT_META, hint)
-	_mic_badge.visible = hears or _muted
-	_mic_badge.text = XRTheme.MIC_MUTED if _muted else "%s: %s" % [XRTheme.MIC_ON, "voice" if _voice_live else "beat"]
+	_mic_badge.visible = badge != ""
+	_mic_badge.text = badge
 	_mic_badge.add_theme_color_override("font_color", tint)
 	_mic_badge.set_meta(HINT_META, hint)
 

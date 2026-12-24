@@ -465,13 +465,14 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
-  the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says "☐ Mic idle" or "● Mic on". Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
+  the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
   It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so.
-- **What "Mic idle" means.** Neither use has the microphone open. There is no other: other people's speech is not sent from here, and there is
-  no wake word. The beat's sound never leaves the headset; the button's help says so while it listens. Held speech goes to the
-  graph's server while it is held. After release the microphone is closed, but what was said before and is still queued goes out
-  while the card says "Working it out…"; Mute drops what of it has not been written yet.
+- **What the panel says about the microphone.** "● Mic on: voice" while the button is held, "▲ Sending" from the release until the server
+  has answered that all has come, which on a slow line can be seconds, "● Mic on: beat" while the beat listens, of which no sound leaves
+  the headset, and otherwise "☐ Mic idle": closed, and nothing is sent. The card says Sending too. There is no other use: other people
+  are not sent any speech from here, and there is no wake word. Mute while sending drops what has not been written to the socket; what the socket
+  already holds still arrives, and the server throws it away (`Link::sending`, `rust/tests/voice_link.rs`).
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
