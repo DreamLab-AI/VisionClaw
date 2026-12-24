@@ -11,6 +11,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use nostr::JsonUtil;
 use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
 use tokio_tungstenite::tungstenite::Message;
@@ -20,6 +21,7 @@ use visionclaw_xr_gdext::presence::PresenceInbound;
 use visionclaw_xr_gdext::secure::{Problem, ProblemKind};
 use visionclaw_xr_gdext::signer::NostrSigner;
 use visionclaw_xr_gdext::transport::spawn_presence;
+use visionclaw_xr_presence::SignInError;
 
 const ROOM: &str = "urn:visionclaw:room:sha256-12-deadbeefcafe";
 type Inbox = Arc<Mutex<VecDeque<PresenceInbound>>>;
@@ -76,7 +78,10 @@ async fn visit(listen: &str, base: &str, challenge: Value) -> Visit {
         inbox.clone(),
         state.subscribe(),
     );
-    let (tcp, _) = listener.accept().await.unwrap();
+    let (tcp, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept())
+        .await
+        .expect("the headset dials")
+        .unwrap();
     let mut server = tokio_tungstenite::accept_async(tcp).await.unwrap();
     let challenge = Message::Text(challenge.to_string());
     server.send(challenge).await.unwrap();
@@ -214,4 +219,95 @@ async fn a_refused_sign_in_reaches_the_wearer_with_its_reason() {
         "the log is recorded"
     );
     assert!(!text.contains(&visit.signer.secret_hex()));
+}
+
+/// A busy server or a handshake that came too late says nothing about the headset: it is tried
+/// again as any lost connection is, and not put to the wearer as a rejected signature.
+#[tokio::test]
+async fn a_refusal_that_passes_is_an_ending_and_not_a_problem() {
+    for reason in [SignInError::Busy, SignInError::TooLate] {
+        let base = "ws://127.0.0.1:{port}/ws/presence";
+        let mut visit = visit("127.0.0.1:0", base, sly_challenge()).await;
+        visit.hear().await.expect("it signs in");
+        let close = CloseFrame {
+            code: CloseCode::from(4401),
+            reason: reason.to_string().into(),
+        };
+        visit
+            .server
+            .send(Message::Close(Some(close)))
+            .await
+            .unwrap();
+        let mut kicked = None;
+        let mut ended = false;
+        for _ in 0..500 {
+            while let Some(event) = visit.inbox.lock().unwrap().pop_front() {
+                match event {
+                    PresenceInbound::Failed(why) => panic!("{reason}: put to the wearer: {why:?}"),
+                    PresenceInbound::Kicked(why) => kicked = Some(why.code),
+                    PresenceInbound::Disconnected => ended = true,
+                    _ => {}
+                }
+            }
+            if ended {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!((kicked, ended), (Some(4401), true), "{reason}");
+    }
+}
+
+/// The upgrade is not redirected, to another server or anywhere, and nothing is signed.
+#[tokio::test]
+async fn a_redirected_upgrade_is_not_followed() {
+    let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let there = elsewhere.local_addr().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let here = listener.local_addr().unwrap();
+    let inbox = Inbox::default();
+    let state = tokio::sync::watch::Sender::new(Default::default());
+    let _session = spawn_presence(
+        format!("ws://{here}/ws/presence"),
+        ROOM.to_owned(),
+        "tester".to_owned(),
+        String::new(),
+        inbox.clone(),
+        state.subscribe(),
+    );
+    let (mut tcp, _) = listener.accept().await.unwrap();
+    let mut request = [0u8; 4096];
+    let _ = tcp.read(&mut request).await.unwrap();
+    let redirect = format!(
+        "HTTP/1.1 307 Temporary Redirect\r\nLocation: ws://{there}/ws/presence\r\nContent-Length: 0\r\n\r\n"
+    );
+    tcp.write_all(redirect.as_bytes()).await.unwrap();
+    let followed = tokio::time::timeout(Duration::from_secs(1), elsewhere.accept()).await;
+    assert!(followed.is_err(), "followed the redirect");
+    let failed = inbox
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e, PresenceInbound::Failed(why) if why.status == Some(307)));
+    assert!(failed, "said why");
+}
+
+/// An address with a name before the host, which reads as one server and dials another, is not
+/// dialled at all.
+#[tokio::test]
+async fn an_address_with_a_user_name_is_not_dialled() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let here = listener.local_addr().unwrap();
+    let inbox = Inbox::default();
+    let state = tokio::sync::watch::Sender::new(Default::default());
+    let _session = spawn_presence(
+        format!("ws://honest.example@{here}/ws/presence"),
+        ROOM.to_owned(),
+        "tester".to_owned(),
+        String::new(),
+        inbox.clone(),
+        state.subscribe(),
+    );
+    let dialled = tokio::time::timeout(Duration::from_secs(1), listener.accept()).await;
+    assert!(dialled.is_err(), "dialled");
 }

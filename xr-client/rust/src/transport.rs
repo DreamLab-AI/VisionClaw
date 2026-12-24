@@ -37,7 +37,7 @@ fn ws_config() -> WebSocketConfig {
 }
 use tracing::{error, warn};
 
-use visionclaw_xr_presence::{ParticipantState, PoseFrame, RoomId};
+use visionclaw_xr_presence::{ParticipantState, PoseFrame, RoomId, SignInError};
 
 use crate::binary_protocol::GraphInbound;
 use crate::liveness::{Liveness, LivenessAction, LivenessConfig, ReadClock, ReadProgress};
@@ -541,7 +541,9 @@ async fn presence_pump(
                             let old = Problem::new(ProblemKind::OldServer, at, "");
                             push_presence(&inbox, PresenceInbound::Failed(old));
                         }
-                        PresenceError::Closed(why) if why.code == SIGN_IN_REFUSED => {
+                        PresenceError::Closed(why)
+                            if why.code == SIGN_IN_REFUSED && !SignInError::passes(&why.text) =>
+                        {
                             let refused = Problem::new(ProblemKind::SignInRefused, at, why.text);
                             push_presence(&inbox, PresenceInbound::Failed(refused));
                         }
