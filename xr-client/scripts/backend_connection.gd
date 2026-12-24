@@ -20,6 +20,7 @@ extends Node
 
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
 
 const GRAPH_STREAM_PATH := "/wss"
 ## ADR-2143: Codescape is served under this prefix on the same port as VisionClaw.
@@ -35,6 +36,8 @@ signal connected_changed(conn_id: StringName, connected: bool)
 signal topology_changed(conn_id: StringName, generation: int)
 signal text_received(conn_id: StringName, msg_type: String, json: String)
 signal refused(conn_id: StringName, cap: String, label: String)
+## A dial failed: `problem` is rust/src/secure.rs `Problem` (kind, authority, detail, ...).
+signal failed(conn_id: StringName, problem: Dictionary)
 signal generation_changed(conn_id: StringName, generation: int)
 
 var conn_id: StringName
@@ -43,6 +46,8 @@ var ws_base: String = ""
 var generation: int = 0
 var caps: Dictionary = {}
 var client: RefCounted = null
+## Why the last dial failed; empty once connected.
+var problem: Dictionary = {}
 
 var _nostr_secret_hex: String = ""
 var _connected: bool = false
@@ -112,6 +117,8 @@ func _bind_client(c: RefCounted) -> void:
 		return
 	if client.has_signal("connection_changed"):
 		client.connect("connection_changed", _on_client_connection_changed)
+	if client.has_signal("connection_failed"):
+		client.connect("connection_failed", _on_client_failed)
 	if client.has_signal("topology_updated"):
 		client.connect("topology_updated", _on_client_topology_updated)
 	if client.has_signal("text_message"):
@@ -231,6 +238,7 @@ func make_http(req_name: String, timeout_sec: float) -> HTTPRequest:
 	var req := HTTPRequest.new()
 	req.name = req_name
 	req.timeout = timeout_sec
+	NetTrust.secure_request(req, http_base())
 	add_child(req)
 	_http.append(req)
 	return req
@@ -434,13 +442,31 @@ func _on_client_connection_changed(on: bool) -> void:
 		# accepts and then closes would otherwise be redialled every 2 s for ever.
 		# _on_client_stream_live resets it once a position frame is applied.
 		_reconnect_timer = -1.0
+		problem = {}
 		_set_connected(true)
 		return
 	_set_connected(false)
 	# Pins are kept: a drag-end pin persists server-side (fx/fy/fz) across a
 	# reconnect to the same server, so it is still ours to release on close().
 	if _open and _reconnect_timer < 0.0:
-		_schedule_reconnect()
+		_schedule_after(problem)
+
+
+func _on_client_failed(json: String) -> void:
+	var parsed: Variant = JSON.parse_string(json)
+	problem = parsed if parsed is Dictionary else {}
+	failed.emit(conn_id, problem)
+
+
+# Trying again answers no question put to the wearer, so those wait for them. A refusal can
+# only be mended on the server, so it is asked about once a minute.
+func _schedule_after(why: Dictionary) -> void:
+	if NetTrust.asks_wearer(why):
+		return
+	if NetTrust.is_refusal(why):
+		_reconnect_timer = RECONNECT_MAX_DELAY_SEC
+		return
+	_schedule_reconnect()
 
 
 ## The client applied this connection's first position frame: the server is

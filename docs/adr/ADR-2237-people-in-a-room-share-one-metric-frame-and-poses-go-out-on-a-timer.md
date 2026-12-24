@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5e2bbe4a3b4a35a5a9ca67eca5124723c47936cc
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -47,3 +47,9 @@ acceptance_boundary: Unit tests, headless scene tests, software-rendered images 
 
 ## Verification
 Server: `presence_actor` tests, and in `tests/xr_room_admission.rs` `two_members_see_each_other_and_a_stranger_sees_neither`, `a_client_that_stalls_comes_back_to_the_newest_pose` and `one_key_takes_one_place_and_its_newest_session_has_it`. Headset: `pose_pacer` and `presence` tests in `xr-client/rust`, and in `xr-client/tests/unit/test_scene_load.gd` the tests from `test_the_scene_sends_its_head_where_another_draws_it` on. Run at the verified commit.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). The room frame, the pose message and its timer are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

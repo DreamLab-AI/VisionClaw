@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: 2a3f9632810fe85044ea7829c102825283aed818
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -242,8 +242,20 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. The cycle controls are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 `hud.gd` carries the bare-hand Help wording beside main's changes. The cycles control and its request are untouched.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+
+## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
+
+The headset's server panel and certificate checks (ADR-2246) meet main, where `layoutApi.ts` goes through the one HTTP client. The cycles control, its request and the server's analysis are untouched.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -54,3 +54,9 @@ relates: [ADR-2033, ADR-2134, ADR-2236]
 The review of this record's first implementation: decisions 2 and 3 above now state the raised-hand, near-panel, edge and focus rules. The thresholds are still unmeasured on people.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`headset_config.gd`: what the wearer chooses on the connection panel comes first until the app closes, and a test run has its own file. The old keys are read as before. ADR-2246 (proposed) adds TLS, the address panel and passthrough, which this record left open, and gives thumbstick controllers the turn and teleport.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

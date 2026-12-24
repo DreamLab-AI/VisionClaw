@@ -1170,6 +1170,8 @@ use std::time::Instant;
 /// for the transport module's own tests.
 pub enum GraphInbound {
     Connected,
+    /// The connection could not be made, and why. `Disconnected` follows.
+    Failed(crate::secure::Problem),
     Disconnected,
     Frame(Vec<u8>),
     /// Edge topology + node label metadata from the `initialGraphLoad` text frame.
@@ -1259,6 +1261,11 @@ pub struct BinaryProtocolClient {
 impl BinaryProtocolClient {
     #[signal]
     fn connection_changed(connected: bool);
+
+    /// The connection could not be made: a [`crate::secure::Problem`] as JSON.
+    /// `connection_changed(false)` follows.
+    #[signal]
+    fn connection_failed(problem: GString);
 
     /// Fired when an `initialGraphLoad` topology lands; read the edge list via
     /// `get_edges()` / `get_edge_weights()`.
@@ -1369,6 +1376,11 @@ impl BinaryProtocolClient {
                 GraphInbound::Connected => {
                     self.base_mut()
                         .emit_signal("connection_changed", &[Variant::from(true)]);
+                }
+                GraphInbound::Failed(problem) => {
+                    let json = GString::from(problem.to_json());
+                    self.base_mut()
+                        .emit_signal("connection_failed", &[Variant::from(json)]);
                 }
                 GraphInbound::Disconnected => {
                     // ADR-2018: the producer may restart its sequence space, so the
