@@ -305,6 +305,8 @@ pub(crate) fn handle_layout_write(
             _ => crate::utils::auth::AccessLevel::ReadOnly,
         };
         let graph = graph.timeout(GRAPH_WAIT).await.ok().and_then(Result::ok);
+        // The supervisor answers with an empty graph when it cannot reach the real one.
+        let graph = graph.filter(|graph| !graph.nodes.is_empty());
         (role, graph)
     };
     let role_and_graph = actix::fut::wrap_future::<_, SocketFlowServer>(role_and_graph);
