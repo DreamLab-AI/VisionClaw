@@ -711,3 +711,55 @@ func test_a_move_to_an_open_server_turns_voice_off_even_while_offline() -> void:
 	OS.set_environment("XR_BACKEND_WS", before)
 	assert_false(_voice.is_on())
 	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+
+
+func test_an_approval_case_puts_the_card_away_and_drops_the_press() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	assert_false(_voice.card_visible(), "nothing has been said yet")
+	_hold(5)
+	assert_true(_voice.card_visible())
+	_scene.hud.show_case("case-1", "An agent asks")
+	_voice.step(DT, true)
+	assert_false(_voice.card_visible())
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	_voice.step(DT, false)
+	assert_does_not_have(_link.log, "finish", "letting go afterwards sends nothing")
+	# While it is open a press records nothing and draws nothing; the panel says why.
+	var starts: int = _mic.starts
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, starts)
+	assert_false(_voice.card_visible())
+	assert_string_contains(_scene.hud._voice_line.text, "approval")
+	_scene.hud.clear_case()
+	_voice.step(DT, false)
+	assert_string_contains(_scene.hud._voice_line.text, "Ready")
+	_hear("go to harbour")
+	assert_true(_voice.card_visible())
+
+
+func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry", "Harbour"])
+	_ready_to_hear()
+	_hear("find agent")
+	assert_true(_scene._radial.visible)
+	_scene.hud.show_case("case-1", "An agent asks")
+	_voice.step(DT, false)
+	assert_false(_voice.card_visible())
+	assert_false(_scene._radial.visible, "the names go with their card")
+	_scene.hud.clear_case()
+	_voice.step(DT, false)
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	_scene.hud.show_case("case-2", "Another")
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "go to harbour"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+	assert_false(_voice.card_visible())
+	# Nor does a server's refusal draw a card over it.
+	_link.events = [{"kind": "refused", "text": "No."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.card_visible())

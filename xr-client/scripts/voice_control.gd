@@ -51,6 +51,7 @@ var _dial_in: float = 0.0      # seconds until the next dial, while CONNECTING
 var _dialled: bool = false
 # The names on offer: [{id, label}], while the menu that shows them is open.
 var _choices: Array[Dictionary] = []
+var _case_was: bool = false    # an approval case was open at the last step
 
 
 func setup(scene: Node3D, hud: Node3D) -> void:
@@ -187,6 +188,13 @@ func _control_held() -> bool:
 
 
 func step(delta: float, held: bool) -> void:
+	# Before the server is heard: an answer must not move a wearer who is reading a case.
+	var case_open: bool = _case_open()
+	if case_open:
+		_make_way()
+	elif _case_was:
+		_show_state()
+	_case_was = case_open
 	# The state is brought up to date first, so that a press is judged by what is so now.
 	for e: Dictionary in link.poll():
 		_on_event(e)
@@ -219,7 +227,23 @@ func step(delta: float, held: bool) -> void:
 		card.step(delta)
 
 
+# A case on the panel wants the whole of the wearer's attention: nothing is recorded or
+# drawn while one is open (the panel has no way to leave one but to decide it).
+func _case_open() -> bool:
+	return _hud != null and _hud.get("intervention_panel") != null and _hud.intervention_panel.visible
+
+
+func _make_way() -> void:
+	_drop()
+	_forget_choices()
+	card_away()
+
+
 func _press() -> void:
+	if _case_was:
+		if is_on() and _hud.has_method("set_voice_state"):
+			_hud.set_voice_state(true, state >= State.READY, "Not while an approval is waiting. Decide it first.")
+		return
 	match state:
 		State.OFF:
 			return  # the wearer has not asked for this control to do anything
@@ -544,12 +568,17 @@ static func _short(label: String) -> String:
 
 func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC) -> void:
 	var cam: XRCamera3D = _scene._find_xr_camera()
-	if cam == null:
+	if cam == null or _case_open():
 		return
 	if card == null:
 		card = VoiceCard.new()
 		cam.add_child(card)
 	card.show_text(title, body, colour, seconds)
+
+
+## Whether the card is in view. The scene counts no approval while it is.
+func card_visible() -> bool:
+	return card != null and card.visible
 
 
 func card_away() -> void:
