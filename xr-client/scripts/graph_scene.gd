@@ -3965,7 +3965,7 @@ func _ray_hit_hud_uv(controller: XRController3D, panel: Node3D) -> Vector2:
 	if absf(d.z) < 0.00001:
 		return Vector2(-1.0, -1.0)
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return Vector2(-1.0, -1.0)
 	var hit: Vector3 = o + d * t
 	var half_w: float = HUD_QUAD_W * 0.5
@@ -6270,7 +6270,7 @@ func _ray_hit_menu_uv(controller: XRController3D, panel: Node3D) -> Vector2:
 	if absf(d.z) < 0.00001:
 		return Vector2(-1.0, -1.0)
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return Vector2(-1.0, -1.0)
 	var hit: Vector3 = o + d * t
 	var half: float = RADIAL_QUAD * 0.5
@@ -6414,7 +6414,7 @@ func _panel_ray_distance(controller: XRController3D, panel: Node3D, quad_w: floa
 	if absf(d.z) < 0.00001:
 		return INF
 	var t: float = -o.z / d.z
-	if t < 0.0:
+	if t < 0.0 or o.z < 0.0:  # from behind, a panel is not drawn
 		return INF
 	var hit: Vector3 = o + d * t
 	if absf(hit.x) > quad_w * 0.5 or absf(hit.y) > quad_h * 0.5:

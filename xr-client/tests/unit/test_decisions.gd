@@ -4,6 +4,20 @@ extends "res://tests/unit/xr_rig.gd"
 # (ADR-2033, ADR-2263). The real GraphScene and panel, driven by scripted controllers.
 
 
+func test_a_panel_seen_from_behind_takes_no_press() -> void:
+	# Its back is not drawn, so a press there was for something else.
+	var scene: Node3D = await _make_scene()
+	var c: Array = await _open_case(scene)
+	var p := _hud_point(scene, c[0])
+	_aim(scene, RIGHT, p - _hud_normal(scene) * 0.8, p)
+	_step(scene, 2)
+	assert_false(scene._ray_on_panel(scene.right_controller))
+	_trigger(RIGHT, 0.9)
+	_step(scene, 2)
+	assert_eq(c[1].size(), 0)
+	await _free(scene)
+
+
 func test_a_double_click_is_never_both_presses() -> void:
 	var scene: Node3D = await _make_scene()
 	assert_gt(scene.hud.CONFIRM_MIN_GAP_MS, int(GraphScene.DOUBLE_CLICK_SEC * 1000.0))
