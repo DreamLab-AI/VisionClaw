@@ -37,11 +37,16 @@ fn credentialed_url(download_url: &str) -> Result<reqwest::Url, String> {
 #[derive(Clone)]
 pub struct EnhancedContentAPI {
     client: Arc<GitHubClient>,
+    /// Tree listings GitHub cut short.
+    truncated_listings: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl EnhancedContentAPI {
     pub fn new(client: Arc<GitHubClient>) -> Self {
-        Self { client }
+        Self {
+            client,
+            truncated_listings: Arc::default(),
+        }
     }
 
     /// The configured GitHub source prefixes (e.g. `mainKnowledgeGraph/pages`,
@@ -49,6 +54,12 @@ impl EnhancedContentAPI {
     /// vault-relative identity (ADR-2040 §V1).
     pub fn base_paths(&self) -> &[String] {
         self.client.base_paths()
+    }
+
+    /// How many tree listings GitHub has cut short so far.
+    pub(crate) fn truncated_listings(&self) -> u64 {
+        self.truncated_listings
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// `owner/repo@branch` — how the GitHub corpus source identifies itself in
@@ -116,6 +127,8 @@ impl EnhancedContentAPI {
         let tree_data: Value = response.json().await?;
         let truncated = tree_data["truncated"].as_bool().unwrap_or(false);
         if truncated {
+            self.truncated_listings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             warn!("list_markdown_files_via_tree: Tree response was truncated - some files may be missing");
         }
 
