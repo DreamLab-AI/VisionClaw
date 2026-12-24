@@ -1,9 +1,12 @@
+#[cfg(feature = "gpu")]
 use log::{error, info};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(feature = "gpu")]
 use uuid::Uuid;
 
 use crate::actors::gpu::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPath};
+#[cfg(feature = "gpu")]
 use crate::actors::messages::{
     CommunityDetectionAlgorithm, CommunityDetectionParams, RunCommunityDetection,
 };
@@ -177,6 +180,7 @@ pub(crate) fn visible_community_response(
     }
 }
 
+#[cfg(feature = "gpu")]
 fn validate_community_params(params: &CommunityDetectionParams) -> Result<(), String> {
     if params.max_iterations.unwrap_or(100) == 0 || params.max_iterations.unwrap_or(100) > 10000 {
         return Err("max_iterations must be between 1 and 10000".to_string());
@@ -191,6 +195,7 @@ fn validate_community_params(params: &CommunityDetectionParams) -> Result<(), St
     Ok(())
 }
 
+#[cfg(feature = "gpu")]
 fn convert_gpu_result_to_communities(
     result: crate::actors::messages::CommunityDetectionResult,
 ) -> Result<Vec<Community>, String> {
@@ -228,6 +233,7 @@ fn convert_gpu_result_to_communities(
     Ok(communities)
 }
 
+#[cfg(feature = "gpu")]
 fn generate_community_color(community_id: usize) -> String {
     let colors = [
         "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4", "#FECA57", "#FF9FF3", "#54A0FF", "#5F27CD",
