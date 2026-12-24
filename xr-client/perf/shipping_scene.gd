@@ -33,8 +33,8 @@ const DT := 1.0 / 90.0
 ## Calls kept free for what this scene does not hold: controllers' models, a fault's notice.
 const SPARE_CALLS := 4
 const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
-## Views that may take some of the spare calls. This check shows everything at once, and the view
-## with the panel (`panel`) takes all 46, so one more mark on a node puts it over. First see
+## Views that may take some of the spare calls. This check shows everything at once, and the
+## dearest views take 44, so a few more marks on a node put them over. First see
 ## whether the new thing can share a call with something drawn already. If it cannot, and is on show
 ## only for a while, name the view here with the calls it adds and the reason:
 ##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}

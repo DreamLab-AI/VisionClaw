@@ -803,6 +803,9 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   91 582 triangles at most with the few, **39 calls** and **99 152 triangles** with the crowd. **Known
   limit:** the triangles are 848 under the budget with the crowd, and each person more adds about 1 000,
   so a fuller room goes over it in the overview, where the graph is already at its least detail.
+  With the menus of ADR-2270 and that crowd, software GL, `ef86c8c31`, in the order overview, panel,
+  knowledge, ontology, Codescape: **43, 44, 40, 31 and 35 calls**, with the crowd 44, 43, 44, 34 and 36,
+  at most 90 200 triangles; the limit of the check is 46.
 
   Before the HUD fixes the same combined row read 103 236 triangles / 80 calls
   (idle-HUD reserve), then 95 004 / 81 with the dirty frame reserved.
