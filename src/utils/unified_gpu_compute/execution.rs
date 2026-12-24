@@ -510,9 +510,7 @@ impl UnifiedGPUCompute {
         if self.num_nodes == 0 || !self.degree_weights_available {
             return Ok(None);
         }
-        let kernel = self
-            ._module
-            .get_function("compute_aabb_reduction_kernel")?;
+        let kernel = self._module.get_function("compute_aabb_reduction_kernel")?;
         let stream = &self.stream;
         // SAFETY: position/degree buffers contain num_nodes entries and the
         // existing block-result buffer has one AABB per 256-thread block.

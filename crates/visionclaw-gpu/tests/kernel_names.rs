@@ -54,7 +54,10 @@ fn kernel_names(argument: &str, source: &str, construction: &str) -> Vec<String>
     let choice = source[at + marker.len()..].split(';').next().unwrap();
     let mut names: Vec<String> = quoted(choice).map(str::to_owned).collect();
     for field in choice.split("self.").skip(1) {
-        let field = format!("self.{}", last_identifier(field.split_whitespace().next().unwrap()));
+        let field = format!(
+            "self.{}",
+            last_identifier(field.split_whitespace().next().unwrap())
+        );
         names.extend(kernel_names(&field, source, construction));
     }
     assert!(!names.is_empty(), "no kernel name found for `{argument}`");

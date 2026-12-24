@@ -1050,13 +1050,9 @@ mod tests {
 
     #[test]
     fn identity_is_not_checked_without_a_recorded_tag() {
-        assert!(verify_build_identity(
-            PTXModule::SemanticForces,
-            Path::new("p"),
-            "x",
-            None
-        )
-        .is_ok());
+        assert!(
+            verify_build_identity(PTXModule::SemanticForces, Path::new("p"), "x", None).is_ok()
+        );
     }
 
     #[test]
