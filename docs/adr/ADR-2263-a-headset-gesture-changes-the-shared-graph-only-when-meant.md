@@ -30,17 +30,19 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 
 ## Decision
 1. A controller without tracking data presses, grips, holds and points at nothing.
-2. A press selects. The drag is sent after 0.3 s with the trigger in, or once the node has been carried 5 cm.
-3. The headset does not take up a node the room says another person holds. It says who holds it.
-4. A hold ends before anything but the hand moves or hides its node; node travel is refused while holding.
-5. A control that changes the graph for everyone and cannot be undone takes two presses.
-6. Nothing in the graph covers what is to be read or pressed: the panel (and so the approval card), the node menu and the hand hint skip the depth test and draw over every node.
+2. A press selects. The drag is sent after 0.3 s with the trigger in, or once the node has been carried 5 cm, or 2 degrees of the hand where that is more (beyond about 1.4 m): a trembling hand moves a far node further.
+3. The headset does not take up a node the room says another person holds. It says who holds it. The wearer's own session at a desk is not another person.
+4. A hold ends before anything but the hand moves or hides its node, and when the headset is taken off or the app pauses; node travel is refused while holding. Tracking may be lost for 0.15 s without ending it.
+5. A control that changes the graph for everyone and cannot be undone takes two presses, 0.6 s to 6 s apart. That is longer than a double-click, and every early press starts the 0.6 s again, so no run of quick presses passes. Leaving the page, or a card opening over it, forgets the first.
+6. Nothing in the graph covers what is to be read or pressed: the panel (and so the approval card), the node menu and the hand hint skip the depth test and draw over every node. They then write their own depth, and the wearer's hands and aim rays draw after them with the depth test on: a hand in front of the panel is seen in front of it.
+7. Approve and Deny count only from a wearer who can read the card: 0.8 s after it opens, is uncovered or comes back from the reasoning keys; with the panel facing them within 45 degrees of where they look; with no node menu open and no room change running. The card says why a press did not count. A panel takes no press from behind. Reasoning belongs to the case it was written for.
+8. Hovering, selecting, the node menu and dragging use one rule for the node under the ray (`reach` in `interaction.rs`): the one nearest the ray, within its own radius plus 2 cm, or 1.5 degrees where that is more.
 
 ## Consequences
-- A panel drawn over a node that is physically nearer may be uncomfortable to fuse in stereo; only a headset can say. The panel also covers a controller or another person's avatar that passes in front of it.
+- A panel drawn over a node that is physically nearer may be uncomfortable to fuse in stereo; only a headset can say. The panel also covers another person's avatar that passes in front of it: nobody can hide an approval card by standing before it.
 - A click is now free of effect on the shared graph. A drag begins a fraction later, and a node on a moving graph may step back to the hand when it does.
 - Item 3 is a courtesy of this client, not a lock: the server still takes the last write (ADR-2169), and the room's news lags by up to about a quarter of a second.
-- A brief tracking dropout drops the node; it stays where it was.
+- A tracking dropout longer than 0.15 s drops the node; it stays where it was.
 - Other shared controls (spread, hierarchy, flat, layout mode, forces, fold) still act on one press: they can be undone by pressing back.
 
 ## Verification
