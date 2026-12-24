@@ -1644,6 +1644,39 @@ mod grid_gpu_tests {
         p
     }
 
+    /// The scene box covers every node; the connected box leaves out nodes of zero degree.
+    #[test]
+    fn scene_and_connected_boxes_match_the_host() {
+        let Some((_ctx, mut g)) = gpu() else {
+            return;
+        };
+        let (x, y, z) = g.get_node_positions().expect("positions");
+        // The outermost node on each axis is isolated, so the two boxes must differ.
+        let mut weight = vec![1.0f32; N];
+        for axis in [&x, &y, &z] {
+            let far = (0..N).max_by(|&a, &b| axis[a].total_cmp(&axis[b])).unwrap();
+            weight[far] = 0.0;
+        }
+        g.degree_weight.copy_from(&weight).expect("weights");
+        g.degree_weights_available = true;
+
+        let host = |keep: &dyn Fn(usize) -> bool| {
+            let mut b = ([f32::MAX; 3], [f32::MIN; 3]);
+            for i in (0..N).filter(|&i| keep(i)) {
+                for (axis, v) in [x[i], y[i], z[i]].into_iter().enumerate() {
+                    b.0[axis] = b.0[axis].min(v);
+                    b.1[axis] = b.1[axis].max(v);
+                }
+            }
+            b
+        };
+        let scene = g.reduce_scene_aabb().expect("scene box");
+        let connected = g.connected_extent().expect("connected box").expect("some");
+        assert_eq!((scene.min, scene.max), host(&|_| true));
+        assert_eq!((connected.min, connected.max), host(&|i| weight[i] > 0.0));
+        assert_ne!(scene.max, connected.max);
+    }
+
     /// Guards against a vacuous pass: a collapsed grid (one key for every node) makes
     /// any pairing or bounds check trivially true.
     fn assert_grid_is_populated(keys: &[i32]) {
