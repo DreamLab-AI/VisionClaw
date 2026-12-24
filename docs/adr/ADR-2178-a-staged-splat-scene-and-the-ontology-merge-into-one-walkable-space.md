@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -238,5 +238,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `graph_scene.gd` hands the aim rays to `held_view.gd`, counts selection marks and room marks in the frame budget, starts muted when the settings file is damaged, and looks for the camera in its own tree. `hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `xr_prefs.gd` gains the question whether the headset starts muted. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". The merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.

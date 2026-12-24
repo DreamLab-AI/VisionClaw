@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -118,5 +118,11 @@ Re-verified 2026-12-23 at 235d71462. `virtualAgents.ts` gains one constant, `AGE
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 An agent that is on no roster, known only by its hub actions, is now named with the 5 s keep-alives too, on the node of its last action, until 30 minutes after that action or until an action says `retired` (ADR-2266). It takes the same strictly increasing timestamps and the same per-client filter, and is not in the roster view. An agent on a roster, the join and the demo's reserved ids work as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -384,5 +384,11 @@ No tag byte, dispatch arm or registry entry changes.
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `wire.rs` shares its pose reading and writing with the new `room_frame.rs`; tag `0x43` and both of its layouts are unchanged, byte for byte (`tests/golden/room_frame_0x43.bin` was recorded from the old writer). `binary_protocol.rs` dispatches as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame. The tag byte, the frame's layout and its dispatch are untouched.
 
 **The decision holds.** Checked by reading the diff.

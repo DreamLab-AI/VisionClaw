@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -830,5 +830,11 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `src/actors/agent_roster_feed.rs` and `agent_beam_actor.rs`: agents known only by their hub actions are named with the keep-alives (ADR-2266). No file moved, no crate boundary changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`agent_roster_feed.rs`: a keep-alive for an agent known only by its actions says how long it has been silent (ADR-2266). No crate boundary changed.
 
 **The decision holds.** Checked by reading the diff.

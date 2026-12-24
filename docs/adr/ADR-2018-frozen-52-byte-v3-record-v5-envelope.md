@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -372,5 +372,11 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `binary_protocol.rs` loses doors to Godot that nothing called, `freshness_counters()` among them (ADR-2238), so the citation of it above is history. The V3 and V5 decoders are untouched. The web decoders are now also held to V3 and V5 files the wire crate wrote.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame. The position record and its envelope are untouched.
 
 **The decision holds.** Checked by reading the diff.
