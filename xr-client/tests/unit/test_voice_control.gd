@@ -506,3 +506,19 @@ func test_the_real_microphone_and_link_are_quiet_until_asked() -> void:
 	assert_false(link.open("ws://127.0.0.1:1/ws/speech", ""), "nobody speaks unsigned")
 	assert_eq(link.start(48000.0), 0)
 	assert_eq(link.poll().size(), 0)
+
+
+func test_the_card_lies_behind_all_of_its_text() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	for text: String in ["help", "find harbour", "a long sentence that is no command at all and has to be broken over several lines to be read"]:
+		_hear(text)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var card: Node3D = _voice.card
+		var back: AABB = card._back.transform * card._back.get_aabb()
+		for l: Label3D in [card._title, card._body]:
+			var on: AABB = l.transform * l.get_aabb()
+			assert_gt(on.size.y, 0.0)
+			assert_true(back.position.x <= on.position.x and back.end.x >= on.end.x, "wide enough: %s" % text)
+			assert_true(back.position.y <= on.position.y and back.end.y >= on.end.y, "high enough: %s" % text)

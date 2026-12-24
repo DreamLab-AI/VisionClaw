@@ -79,11 +79,6 @@ func _height(l: Label3D) -> float:
 	return font.get_multiline_string_size(l.text, l.horizontal_alignment, l.width, l.font_size).y * PIXEL
 
 
-## The size of the backing (tests: the text must lie on it).
-func size() -> Vector2:
-	return (_back.mesh as QuadMesh).size
-
-
 func text() -> String:
 	return "%s\n%s" % [_title.text, _body.text] if visible else ""
 
