@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createLogger } from '../utils/loggerConfig';
+import { clockTime } from '../utils/clockTime';
 import { webSocketService } from '../store/websocketStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { nostrAuth } from '../services/nostrAuthService';
@@ -7,18 +8,26 @@ import { WifiOff, RefreshCw } from 'lucide-react';
 
 const logger = createLogger('ConnectionWarning');
 
+/** Most cuts mend themselves sooner than this: until then only the chip says so. */
+export const QUIET_MS = 3000;
 /** How long the banner stays open after a loss before it folds into the chip. */
 const FOLD_AFTER_MS = 8000;
+/** A connection that has held this long is steady again. A loss before that belongs to the one already announced. */
+export const STEADY_MS = 30_000;
 
-const clockTime = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
+/**
+ * What is on screen while there is no connection: the chip alone at first, then the banner (once for a
+ * connection that comes and goes), then the chip that says since when. `opened` is the banner on request.
+ */
+type Notice = 'quiet' | 'banner' | 'folded' | 'opened';
 
 export const ConnectionWarning: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
-  const [isDismissed, setIsDismissed] = useState(false);
-  /** When an open connection was lost; null while none has been open yet. */
-  const [lostAt, setLostAt] = useState<Date | null>(null);
+  const [notice, setNotice] = useState<Notice>('quiet');
+  const announced = useRef(false);
+  /** When the server was last heard before the connection was lost; null while none has been open yet. */
+  const [lostAt, setLostAt] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState(() => nostrAuth.isAuthenticated());
   const debugEnabled = useSettingsStore((state) => state.settings?.system?.debug?.enabled === true);
 
@@ -29,8 +38,9 @@ export const ConnectionWarning: React.FC = () => {
       setIsConnected(connected);
       if (open && !connected) {
         logger.warn('Lost connection to backend server');
-        setLostAt(new Date());
-        setIsDismissed(false);
+        // A dead connection is noticed up to 75 s late, so the time of noticing would claim too much.
+        setLostAt(webSocketService.lastHeardAt() ?? Date.now());
+        setNotice('quiet');
       }
       open = connected;
     };
@@ -50,14 +60,25 @@ export const ConnectionWarning: React.FC = () => {
     };
   }, []);
 
-  // The banner folds by itself so that it does not cover the top of the graph for
-  // good. Timed from the loss: timed from the start of the session, a connection
-  // lost later was never announced at all.
   useEffect(() => {
-    if (isConnected) return undefined;
-    const fold = setTimeout(() => setIsDismissed(true), FOLD_AFTER_MS);
-    return () => clearTimeout(fold);
-  }, [isConnected, lostAt]);
+    if (isConnected) {
+      const steady = setTimeout(() => { announced.current = false; }, STEADY_MS);
+      return () => clearTimeout(steady);
+    }
+    if (notice === 'quiet') {
+      const speak = setTimeout(() => {
+        setNotice(announced.current ? 'folded' : 'banner');
+        announced.current = true;
+      }, QUIET_MS);
+      return () => clearTimeout(speak);
+    }
+    if (notice === 'banner') {
+      // The banner folds by itself so that it does not cover the top of the graph for good.
+      const fold = setTimeout(() => setNotice('folded'), FOLD_AFTER_MS);
+      return () => clearTimeout(fold);
+    }
+    return undefined;
+  }, [isConnected, notice, lostAt]);
 
   const handleReconnect = async () => {
     setIsReconnecting(true);
@@ -82,25 +103,27 @@ export const ConnectionWarning: React.FC = () => {
     return null;
   }
 
-  const lost = lostAt ? clockTime(lostAt) : null;
+  const lost = lostAt !== null ? clockTime(lostAt, { hour: '2-digit', minute: '2-digit' }) : null;
+  // Being signed out is not a fault that may mend itself: that is said at once.
+  const quiet = signedIn && notice === 'quiet';
 
-  // Folded: still says what is wrong, without covering the graph.
-  if (isDismissed) {
+  // The chip says what is wrong without covering the graph.
+  if (quiet || notice === 'folded') {
     return (
       <button
-        onClick={() => setIsDismissed(false)}
+        onClick={() => setNotice('opened')}
         className="fixed top-2 right-2 z-40 flex items-center space-x-1.5 px-2.5 py-1.5 bg-orange-800 hover:bg-orange-700 text-white rounded-md text-xs font-medium transition-colors"
         title={signedIn ? 'The graph is not updating. Show details' : 'Signed out, so no live updates. Show details'}
       >
         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{!signedIn ? 'Signed out' : lost ? `Not live since ${lost}` : 'Not connected'}</span>
+        <span>{!signedIn ? 'Signed out' : quiet ? (lost ? 'Reconnecting…' : 'Connecting…') : lost ? `Not live since ${lost}` : 'Not connected'}</span>
       </button>
     );
   }
 
   return (
     <div
-      role={signedIn ? 'alert' : 'status'}
+      role={signedIn && notice === 'banner' ? 'alert' : 'status'}
       className="fixed top-0 left-0 right-0 h-auto z-40 bg-orange-800 text-white px-4 py-2 shadow-lg pointer-events-auto"
     >
       <div className="max-w-7xl mx-auto flex items-center justify-between">
@@ -109,7 +132,7 @@ export const ConnectionWarning: React.FC = () => {
 
           <div className="flex flex-col">
             <div className="font-semibold text-sm">
-              {!signedIn ? 'You are signed out' : lost ? `Connection to the server lost at ${lost}` : 'The server cannot be reached'}
+              {!signedIn ? 'You are signed out' : lost ? `Connection to the server lost. Last heard from it at ${lost}` : 'The server cannot be reached'}
             </div>
             <div className="text-xs">
               {!signedIn
@@ -134,7 +157,7 @@ export const ConnectionWarning: React.FC = () => {
             </span>
           </button>}
           <button
-            onClick={() => setIsDismissed(true)}
+            onClick={() => setNotice('folded')}
             className="flex items-center px-1.5 py-1 bg-white/10 hover:bg-white/20 rounded-md transition-colors"
             title="Fold into the corner"
             aria-label="Fold the connection notice"

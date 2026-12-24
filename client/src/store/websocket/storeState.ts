@@ -40,6 +40,7 @@ function freshStatistics(): WebSocketStatistics {
     messagesByType: {},
     errors: 0,
     lastActivity: Date.now(),
+    lastReceived: null,
   };
 }
 
