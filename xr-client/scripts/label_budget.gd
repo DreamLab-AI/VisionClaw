@@ -12,13 +12,10 @@ extends RefCounted
 ## Budget. The desktop default is 40 overview + 40 cursor + 100 selection
 ## labels (ADR-2186 D1). The headset's is DEFAULT_BUDGET = 8 ranked labels plus
 ## up to PINNED_MAX = 4 pinned ones (selected, hovered, one held per hand), so
-## the pool stays at the 12 anchors it had before. Two limits set it:
-##   * Draw calls. Every visible Label3D is its own draw call. The scene measures
-##     31–34 of PRD-008's 50 (XR-client.md, LOD section), so labels have about 16.
-##     Ranked labels draw a title only (1 call) and pinned ones title + detail
-##     (2), so the worst case is 8 + 4 × 2 = 16, down from 12 × 2 = 24.
-##   * Legibility. Titles are about 1.9 cm tall (LABEL_TITLE_PX); more than about
-##     eight of them inside the central field of view overlap and stop reading.
+## the pool stays at the 12 anchors it had before. Legibility sets it: titles are
+## about 1.9 cm tall (LABEL_TITLE_PX), and more than about eight of them inside the
+## central field of view overlap and stop reading. Draw calls do not: text_batch.gd
+## draws them all in one.
 
 const DEFAULT_BUDGET: int = 8
 const PINNED_MAX: int = 4

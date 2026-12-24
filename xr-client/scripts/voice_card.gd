@@ -42,14 +42,13 @@ func _line(size: int) -> Label3D:
 	var l := Label3D.new()
 	l.pixel_size = PIXEL
 	l.font_size = size
-	l.outline_size = 6
+	l.outline_size = 0     # the card is dark behind the letters, and an outline is a draw call
 	l.width = WIDTH_M / PIXEL
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	l.no_depth_test = true
 	l.render_priority = 24
-	l.outline_render_priority = 23
 	add_child(l)
 	return l
 

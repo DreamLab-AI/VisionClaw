@@ -1,13 +1,15 @@
 # XR Perf Harness — Quest 3 native APK
 
 Performance engineering for the Godot 4 + godot-rust + OpenXR Quest 3 client and the
-`visionclaw-xr-presence` crate. Three layers:
+`visionclaw-xr-presence` crate. Four layers:
 
 1. **Rust micro-benchmarks** — Criterion benches for pose codec, validators, and the
-   gdext crate's 0x42 graph-position decoder.
+   gdext crate's graph-position decoder.
 2. **Godot on-device scene** — `benchmark_scene.tscn` + `benchmark.gd` run a 1000-node /
    10-avatar scene for 30s, capture per-frame stats, and emit a single JSON line.
-3. **Regression gate** — `xr-perf-regression` diffs a fresh result against
+3. **Shipping scene** — `shipping_scene.gd` loads the real `GraphScene`, filled, and fails when
+   it needs more draw calls or triangles than the budget (below).
+4. **Regression gate** — `xr-perf-regression` diffs a fresh result against
    `crates/visionclaw-xr-presence/benches/baseline.json` and exits non-zero on regression.
 
 Authoritative perf budgets live in [PRD-008 §6](../../docs/archive/prd/PRD-008-xr-godot-replacement.md)
@@ -122,6 +124,25 @@ XR_BENCH_NODES=13164 godot --path xr-client --rendering-method gl_compatibility 
   -s res://perf/run_benchmark.gd -- duration=8 memory_rows=20000 route_hops=63 route_sidecar=64
 ```
 
+### The scene that ships
+
+`benchmark_scene.tscn` is a scene of its own, so it cannot say what the real one costs. This does:
+
+```bash
+godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
+  --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
+```
+
+It needs a window and any GL, a software one included (Xvfb and llvmpipe). It connects to
+nothing outside this machine, measures five views with the panel redrawing every frame, prints
+`[XR_SHIPPING_RESULT]={...}` with the cost of each part, and exits 1 above 50 draw calls or
+100 000 triangles, or when a part of the scene did not appear. Options are at the top of the file.
+
+Only a headset can show: GPU time with two eyes, foveation and the Quest's tiled renderer; frame
+time p99 at 90 Hz and what the compositor drops; motion to photon; what the transparent layers
+cost in overdraw; heat over a long session. The draw calls and triangles counted here are the
+renderer's own and do not depend on the machine.
+
 ### Godot benchmark — on-device Quest 3
 
 ```bash
@@ -186,6 +207,7 @@ Per-metric regression budgets live inside the baseline file (`regression_budget_
 - [`benchmark_scene.tscn`](benchmark_scene.tscn) — Godot scene (camera + 3 MultiMeshes + light).
 - [`benchmark.gd`](benchmark.gd) — per-frame sampling, JSON emit, pass/fail exit code.
 - [`run_benchmark.gd`](run_benchmark.gd) — headless `SceneTree` entry point.
+- [`shipping_scene.gd`](shipping_scene.gd) — the real scene, filled, against the budget.
 - [`fixtures/perf_graph_1k.json`](fixtures/perf_graph_1k.json) — deterministic 1000-node /
   1500-edge / 10-avatar fixture (seed `0xC0FFEE`).
 - [`../rust/perf-regression/`](../rust/perf-regression/) — the `xr-perf-regression` bin:

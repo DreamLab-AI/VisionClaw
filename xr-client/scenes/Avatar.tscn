@@ -46,7 +46,7 @@ cast_shadow = 0
 mesh = SubResource("TorusMesh_near")
 material_override = SubResource("StandardMaterial3D_near")
 
-[node name="Nameplate" type="Label3D" parent="Head"]
+[node name="Nameplate" type="Label3D" parent="Head" groups=["batched_text"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.085)
 pixel_size = 0.00078
 text = ""
@@ -54,7 +54,7 @@ font_size = 64
 outline_size = 14
 billboard = 1
 
-[node name="DidBadge" type="Label3D" parent="Head"]
+[node name="DidBadge" type="Label3D" parent="Head" groups=["batched_text"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0.085)
 pixel_size = 0.0006
 text = "? unverified"

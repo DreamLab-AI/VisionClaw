@@ -1055,6 +1055,7 @@ const LABEL_DETAIL_OFFSET_M: float = 0.028
 # showing, so their node does not turn see-through either.
 const LABEL_VISIBLE_MIN_A: float = 0.05
 var _label_pool: Array = []                   # Array[Node3D] anchors, each Title+Detail
+var _text_batch: MultiMeshInstance3D = null   # draws the labels, badges and names in one call
 var _label_accum: float = 0.0
 
 var _presence_ws_url: String = ""
@@ -1290,6 +1291,7 @@ const NodeLod := preload("res://scripts/node_lod.gd")
 # budget, and the highlight-mask writer (pointer and query state → Rust mask).
 const OverviewLod := preload("res://scripts/overview_lod.gd")
 const LabelBudget := preload("res://scripts/label_budget.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const HighlightWriter := preload("res://scripts/highlight_writer.gd")
 var _hl_writer: RefCounted = HighlightWriter.new()
 # Dropped-edge readout last pushed to the HUD (drawn, total), so it updates on change only.
@@ -2086,6 +2088,7 @@ func _init_label_pool() -> void:
 		title.font_size = LABEL_TITLE_FONT
 		title.outline_size = 8
 		title.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		title.add_to_group(TextBatch.GROUP)
 		anchor.add_child(title)
 		var detail := Label3D.new()
 		detail.name = "Detail"
@@ -2095,9 +2098,12 @@ func _init_label_pool() -> void:
 		detail.outline_size = 6
 		detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M, 0.0)
 		detail.modulate = Color(0.8, 0.85, 0.95, 1.0)
+		detail.add_to_group(TextBatch.GROUP)
 		anchor.add_child(detail)
 		add_child(anchor)
 		_label_pool.append(anchor)
+	_text_batch = TextBatch.new()
+	add_child(_text_batch)
 
 
 # The visible, online volumes whose nodes may be labelled, the focused one first: it has
@@ -2235,8 +2241,7 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 		var badge: int = client.fold_badge_of(node_id)
 		if badge > 0:
 			title.text += "  (+%d)" % badge
-	# Detail line only on pinned labels (selected / hovered / held), so a ranked
-	# label is one draw call. Agent task line (ADR-140, Pillar 3 / P4) wins.
+	# Detail line only on pinned labels (selected / hovered / held). Agent task line (ADR-140, Pillar 3 / P4) wins.
 	var d: String = ""
 	if is_pinned:
 		d = client.detail_of(node_id)
@@ -4341,6 +4346,8 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += 1
 	if _hands != null:
 		calls += _hands.draw_calls()
+	if _text_batch != null:
+		calls += _text_batch.draw_calls()
 	layers["draw_calls"] = calls
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
