@@ -572,9 +572,7 @@ pub struct PinNodePositions {
     pub pins: Vec<(u32, [f32; 3])>,
     /// `node_id`s to release from pinning.
     pub unpin: Vec<u32>,
-    /// When true, inject a mild global velocity perturbation (reheat) so a
-    /// settled graph has energy to visibly react to the grab. Set on drag-start
-    /// only, not on every per-frame update.
+    /// If a pin changes, also give the whole layout a mild impulse, so that a settled graph reacts.
     pub reheat: bool,
 }
 
