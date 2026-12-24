@@ -322,6 +322,9 @@ fn insert_at_path(root: &mut serde_json::Value, path: &str, leaf: serde_json::Va
 /// serialises calls onto its own worker thread.
 pub struct SqliteSettingsRepository {
     conn: Arc<Connection>,
+    /// Held by the corpus sync that records its outcome here. The server has two
+    /// sync services over one database, so the turn belongs to the database.
+    pub(crate) sync_turn: tokio::sync::Mutex<()>,
 }
 
 impl SqliteSettingsRepository {
@@ -355,12 +358,16 @@ impl SqliteSettingsRepository {
         }
         Ok(Self {
             conn: Arc::new(conn),
+            sync_turn: Default::default(),
         })
     }
 
     /// Construct over an already-opened connection (used by tests).
     pub fn from_connection(conn: Arc<Connection>) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            sync_turn: Default::default(),
+        }
     }
 
     /// Convenience accessor for tests and the audit-log adapter (which
@@ -387,6 +394,26 @@ impl SqliteSettingsRepository {
                     map.insert(name, sha1);
                 }
                 Ok(map)
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// The recorded hashes of the files whose path ends with `suffix`.
+    pub async fn get_file_sha1s_ending(
+        &self,
+        suffix: &str,
+    ) -> Result<HashMap<String, String>, SettingsRepositoryError> {
+        let suffix = suffix.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                // Not LIKE, which takes `_` and `%` in a name for wildcards.
+                let mut stmt = c.prepare_cached(
+                    "SELECT file_name, sha1 FROM sync_file_metadata
+                     WHERE substr(file_name, -length(?1)) = ?1",
+                )?;
+                let rows = stmt.query_map([&suffix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)

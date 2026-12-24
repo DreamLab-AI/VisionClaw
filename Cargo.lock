@@ -6570,6 +6570,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tungstenite 0.21.0",
+ "unicode-normalization",
+ "urlencoding",
  "uuid",
  "validator",
  "vault-core",

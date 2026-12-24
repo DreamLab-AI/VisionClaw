@@ -2,11 +2,12 @@ use crate::adapters::sqlite_share_repository::{AccessClaim, SqliteShareRepositor
 use crate::middleware::RequireAuth;
 use crate::models::graph_export::*;
 use crate::services::graph_serialization::GraphSerializationService;
+use crate::services::share_contents::{as_of_today, read_pages, remove_stored, Contents};
 use crate::AppState;
 use crate::{
     bad_request, error_json, forbidden, not_found, ok_json, too_many_requests, unauthorized,
 };
-use actix_web::{http::header::HeaderValue, web, HttpRequest, HttpResponse, Result as ActixResult};
+use actix_web::{web, HttpRequest, HttpResponse, Result as ActixResult};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json;
@@ -196,40 +197,154 @@ pub async fn export_graph(
     }
 }
 
+/// The whole graph as it is now, for judging what a stored file may still show; the answer to
+/// give instead when it cannot be read.
+async fn present_graph(
+    app_state: Option<&web::Data<AppState>>,
+) -> std::result::Result<Arc<GraphData>, HttpResponse> {
+    use crate::actors::messages::GetGraphData;
+
+    let closed = || {
+        HttpResponse::ServiceUnavailable()
+            .insert_header(("Retry-After", "5"))
+            .json(serde_json::json!({ "error": "The graph cannot be read now" }))
+    };
+    let Some(app_state) = app_state else {
+        return Err(closed());
+    };
+    if let Some(unavailable) =
+        crate::handlers::api_handler::graph::graph_unavailable(app_state).await
+    {
+        return Err(unavailable);
+    }
+    match app_state.graph_service_addr.send(GetGraphData).await {
+        Ok(Ok(graph)) => Ok(graph),
+        Ok(Err(e)) => {
+            log::error!("Stored graph file not opened, no graph: {}", e);
+            Err(closed())
+        }
+        Err(e) => {
+            log::error!("Stored graph file not opened, no graph: {}", e);
+            Err(closed())
+        }
+    }
+}
+
 /// `GET /api/graph/download/{id}`: the file behind an export's `download_url`,
 /// for the caller who made it. An unknown, expired or someone else's export
-/// all answer the same 404, so the reply does not say which ids exist.
+/// all answer the same 404, so the reply does not say which ids exist. Pages the
+/// caller can no longer see are left out, as from a share.
 pub async fn download_export(
+    app_state: Option<web::Data<AppState>>,
     handler: web::Data<GraphExportHandler>,
     id: web::Path<String>,
     caller: crate::settings::auth_extractor::AuthenticatedUser,
 ) -> ActixResult<HttpResponse> {
+    download_for(
+        &handler,
+        &id,
+        &caller.pubkey,
+        present_graph(app_state.as_ref()),
+    )
+    .await
+}
+
+async fn download_for(
+    handler: &GraphExportHandler,
+    id: &str,
+    caller: &str,
+    graph: impl std::future::Future<Output = std::result::Result<Arc<GraphData>, HttpResponse>>,
+) -> ActixResult<HttpResponse> {
     // The id only selects a record; the path is the one the server wrote to.
-    let file = match Uuid::parse_str(&id) {
+    let file = match Uuid::parse_str(id) {
         Ok(id) => handler.exports.read().await.get(&id).cloned(),
         Err(_) => None,
     };
-    let Some(file) = file.filter(|f| f.owner == caller.pubkey && f.expires_at > Utc::now()) else {
+    let Some(file) = file.filter(|f| f.owner == caller && f.expires_at > Utc::now()) else {
         return not_found!("Export not found");
     };
-    match tokio::fs::read(&file.path).await {
-        Ok(bytes) => {
-            let mut response = HttpResponse::Ok();
-            response
-                .content_type(content_type(&file.format))
-                .insert_header(("Cache-Control", "private, no-store"))
-                .insert_header((
-                    "Content-Disposition",
-                    format!("attachment; filename=\"graph.{}\"", file.format),
-                ));
-            if file.compressed {
-                response.insert_header(("Content-Encoding", "gzip"));
-            }
-            Ok(response.body(bytes))
+    let graph = match graph.await {
+        Ok(graph) => graph,
+        Err(unavailable) => return Ok(unavailable),
+    };
+    let bytes = match tokio::fs::read(&file.path).await {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return not_found!("Export not found")
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => not_found!("Export not found"),
-        Err(e) => error_json!("Failed to read export file: {}", e),
+        Err(e) => return error_json!("Failed to read export file: {}", e),
+    };
+    let contents = match read_as_of_today(
+        bytes,
+        file.path.clone(),
+        file.compressed,
+        file.format.clone(),
+        graph,
+        Some(caller.to_string()),
+    )
+    .await
+    {
+        Ok(contents) => contents,
+        // The error may quote the file, so it goes to the log only.
+        Err(e) => {
+            log::error!("A stored export file could not be read: {}", e);
+            return error_json!("Failed to read export file");
+        }
+    };
+    let mut response = stored_file_answer(&file.format, file.compressed, &contents, true);
+    response.insert_header((
+        "Content-Disposition",
+        format!("attachment; filename=\"graph.{}\"", file.format),
+    ));
+    Ok(response.body(contents.bytes))
+}
+
+/// [`as_of_today`] off the async workers: a large file takes a while to read. `path` is where
+/// `bytes` came from; the record of its pages lies beside it.
+async fn read_as_of_today(
+    bytes: Vec<u8>,
+    path: std::path::PathBuf,
+    compressed: bool,
+    format: ExportFormat,
+    graph: Arc<GraphData>,
+    maker: Option<String>,
+) -> Result<Contents> {
+    let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
+    tokio::task::spawn_blocking(move || {
+        as_of_today(
+            bytes,
+            read_pages(&path)?.as_ref(),
+            compressed,
+            &format,
+            &graph,
+            maker.as_deref(),
+            filter_on,
+        )
+    })
+    .await?
+}
+
+/// The headers of a stored graph file. Only its maker is told how many pages were left out. It is
+/// no secret from others: gaps in the node numbers show that nodes are missing, as in every partial
+/// view of the graph.
+fn stored_file_answer(
+    format: &ExportFormat,
+    compressed: bool,
+    contents: &Contents,
+    to_maker: bool,
+) -> actix_web::HttpResponseBuilder {
+    let mut response = HttpResponse::Ok();
+    response
+        .content_type(content_type(format))
+        // The next answer may hold less.
+        .insert_header(("Cache-Control", "private, no-store"));
+    if compressed {
+        response.insert_header(("Content-Encoding", "gzip"));
     }
+    if to_maker && contents.left_out > 0 {
+        response.insert_header(("X-Nodes-Left-Out", contents.left_out.to_string()));
+    }
+    response
 }
 
 fn content_type(format: &ExportFormat) -> &'static str {
@@ -282,7 +397,7 @@ pub async fn share_graph(
         Ok((shared_graph, share_response)) => match handler.shares.insert(&shared_graph).await {
             Ok(()) => ok_json!(share_response),
             Err(e) => {
-                if let Err(rm) = std::fs::remove_file(&shared_graph.file_path) {
+                if let Err(rm) = remove_stored(shared_graph.file_path.as_ref()) {
                     log::warn!("Failed to remove unrecorded share file: {}", rm);
                 }
                 error_json!("Failed to record shared graph: {}", e)
@@ -292,12 +407,33 @@ pub async fn share_graph(
     }
 }
 
+/// `GET /api/graph-export/shared/{id}`: the stored file, without the pages that are gone or that
+/// the share's maker could no longer see today.
 pub async fn get_shared_graph(
+    app_state: Option<web::Data<AppState>>,
     handler: web::Data<GraphExportHandler>,
     path: web::Path<String>,
     query: web::Query<HashMap<String, String>>,
+    caller: crate::settings::OptionalAuth,
 ) -> ActixResult<HttpResponse> {
-    let share_id = match Uuid::parse_str(&path.into_inner()) {
+    open_share(
+        &handler,
+        &path,
+        &query,
+        crate::handlers::graph_access::caller_pubkey(&caller),
+        present_graph(app_state.as_ref()),
+    )
+    .await
+}
+
+async fn open_share(
+    handler: &GraphExportHandler,
+    id: &str,
+    query: &HashMap<String, String>,
+    caller: Option<&str>,
+    graph: impl std::future::Future<Output = std::result::Result<Arc<GraphData>, HttpResponse>>,
+) -> ActixResult<HttpResponse> {
+    let share_id = match Uuid::parse_str(id) {
         Ok(id) => id,
         Err(_) => {
             return bad_request!("Invalid share ID format");
@@ -328,6 +464,35 @@ pub async fn get_shared_graph(
         return unauthorized!("Password required");
     }
 
+    let graph = match graph.await {
+        Ok(graph) => graph,
+        Err(unavailable) => return Ok(unavailable),
+    };
+    let bytes = match tokio::fs::read(&shared_graph.file_path).await {
+        Ok(bytes) => bytes,
+        Err(e) => return error_json!("Failed to read shared graph file: {}", e),
+    };
+    let maker = shared_graph.creator_id.clone();
+    let to_maker = maker.is_some() && maker.as_deref() == caller;
+    let contents = match read_as_of_today(
+        bytes,
+        shared_graph.file_path.clone().into(),
+        shared_graph.compressed,
+        shared_graph.original_format.clone(),
+        graph,
+        maker,
+    )
+    .await
+    {
+        Ok(contents) => contents,
+        // The error may quote the file, so it goes to the log only.
+        Err(e) => {
+            log::error!("A stored shared graph file could not be read: {}", e);
+            return error_json!("Failed to read shared graph file");
+        }
+    };
+
+    // Counted only now: an answer that could not be given uses up no access.
     match handler.shares.claim_access(share_id).await {
         Ok(AccessClaim::Granted) => {}
         Ok(AccessClaim::LimitReached) => {
@@ -337,23 +502,13 @@ pub async fn get_shared_graph(
         Err(e) => return error_json!("Failed to read share store: {}", e),
     }
 
-    match std::fs::read(&shared_graph.file_path) {
-        Ok(file_data) => {
-            let mut response = HttpResponse::Ok()
-                .content_type(content_type(&shared_graph.original_format))
-                .body(file_data);
-
-            if shared_graph.compressed {
-                response.headers_mut().insert(
-                    actix_web::http::header::CONTENT_ENCODING,
-                    HeaderValue::from_static("gzip"),
-                );
-            }
-
-            Ok(response)
-        }
-        Err(e) => error_json!("Failed to read shared graph file: {}", e),
-    }
+    let mut response = stored_file_answer(
+        &shared_graph.original_format,
+        shared_graph.compressed,
+        &contents,
+        to_maker,
+    );
+    Ok(response.body(contents.bytes))
 }
 
 pub async fn publish_graph(
@@ -398,7 +553,7 @@ pub async fn delete_shared_graph(
 
     match removed_graph {
         Some(graph) => {
-            if let Err(e) = std::fs::remove_file(&graph.file_path) {
+            if let Err(e) = remove_stored(graph.file_path.as_ref()) {
                 log::warn!("Failed to delete shared graph file: {}", e);
             }
 
@@ -507,13 +662,10 @@ mod tests {
     }
 
     async fn fetch(handler: &web::Data<GraphExportHandler>, id: Uuid) -> HttpResponse {
-        get_shared_graph(
-            handler.clone(),
-            web::Path::from(id.to_string()),
-            web::Query(HashMap::new()),
-        )
-        .await
-        .unwrap()
+        let graph = async { Ok(Arc::new(GraphData::new())) };
+        open_share(handler, &id.to_string(), &HashMap::new(), None, graph)
+            .await
+            .unwrap()
     }
 
     #[actix_rt::test]
@@ -576,6 +728,123 @@ mod tests {
         assert_eq!(fetch(&handler, Uuid::new_v4()).await.status(), 404);
     }
 
+    /// The maker's file of the pages Stays and Gone, opened when only Stays is left.
+    #[actix_rt::test]
+    async fn a_share_is_opened_without_the_pages_that_are_gone() {
+        let page = |name: &str| {
+            let mut node = visionclaw_domain::models::node::Node::new(name.into());
+            let file = format!("{name}.md");
+            node.metadata = HashMap::from([
+                ("source_file".to_string(), file),
+                ("public".to_string(), "true".to_string()),
+            ]);
+            node
+        };
+        let mut made = GraphData::new();
+        made.nodes = vec![page("Stays"), page("Gone")];
+        let dir = tempfile::tempdir().unwrap();
+        let handler = GraphExportHandler::new(dir.path().to_path_buf(), store(dir.path()).await);
+        let request = ShareRequest {
+            max_access_count: Some(2),
+            ..Default::default()
+        };
+        let (share, _) = handler
+            .serialization_service
+            .create_shared_graph(&made, &request, Some("maker".into()))
+            .await
+            .unwrap();
+        handler.shares.insert(&share).await.unwrap();
+        let on_disk = std::fs::read(&share.file_path).unwrap();
+        let id = share.id.to_string();
+        let query = HashMap::new();
+
+        // No graph, no share, and no access used up.
+        let none = async { Err(HttpResponse::ServiceUnavailable().finish()) };
+        let closed = open_share(&handler, &id, &query, Some("maker"), none).await;
+        assert_eq!(closed.unwrap().status(), 503);
+        let unmounted = present_graph(None).await.unwrap_err();
+        assert_eq!(unmounted.status(), 503);
+        let stored = handler.shares.get(share.id).await.unwrap().unwrap();
+        assert_eq!(stored.access_count, 0);
+
+        for (caller, told) in [("maker", Some("1")), ("reader", None)] {
+            let mut left = GraphData::new();
+            left.nodes = vec![page("Stays")];
+            let present = async { Ok(Arc::new(left)) };
+            let answer = open_share(&handler, &id, &query, Some(caller), present)
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), 200);
+            let header = |name: &str| {
+                let value = answer.headers().get(name);
+                value.map(|v| v.to_str().unwrap().to_string())
+            };
+            assert_eq!(header("x-nodes-left-out").as_deref(), told, "{caller}");
+            assert_eq!(header("content-encoding").as_deref(), Some("gzip"));
+            let body = answer.into_body().try_into_bytes().unwrap();
+            let mut text = String::new();
+            let mut decoder = flate2::read::GzDecoder::new(body.as_ref());
+            std::io::Read::read_to_string(&mut decoder, &mut text).unwrap();
+            assert!(text.contains("Stays") && !text.contains("Gone"), "{text}");
+        }
+        assert_eq!(
+            std::fs::read(&share.file_path).unwrap(),
+            on_disk,
+            "the stored file is not rewritten"
+        );
+    }
+
+    /// The record of a GEXF share is used when it is opened, and goes with it.
+    #[actix_rt::test]
+    async fn the_record_of_a_share_lies_beside_it_until_it_is_deleted() {
+        use crate::services::share_contents::pages_path;
+        use crate::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
+
+        let mut page = visionclaw_domain::models::node::Node::new("Page".into());
+        page.label = "Old title".into();
+        page.metadata = HashMap::from([
+            ("source_file".to_string(), "Page.md".to_string()),
+            ("public".to_string(), "true".to_string()),
+        ]);
+        let mut graph = GraphData::new();
+        graph.nodes.push(page);
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        let request = ShareRequest {
+            export_format: ExportFormat::Gexf,
+            ..Default::default()
+        };
+        let (share, _) = handler
+            .serialization_service
+            .create_shared_graph(&graph, &request, Some("maker".into()))
+            .await
+            .unwrap();
+        handler.shares.insert(&share).await.unwrap();
+        let file = std::path::PathBuf::from(&share.file_path);
+        assert!(pages_path(&file).exists());
+
+        // Only the record can tell that the page is still there under another title.
+        graph.nodes[0].label = "New title".into();
+        let id = share.id.to_string();
+        let present = async { Ok(Arc::new(graph)) };
+        let answer = open_share(&handler, &id, &HashMap::new(), None, present)
+            .await
+            .unwrap();
+        let body = answer.into_body().try_into_bytes().unwrap();
+        assert_eq!(body, std::fs::read(&file).unwrap());
+
+        let maker = OptionalAuth(Some(AuthenticatedUser {
+            pubkey: "maker".into(),
+            is_power_user: false,
+        }));
+        let deleted = delete_shared_graph(handler.clone(), id.into(), maker).await;
+        assert_eq!(deleted.unwrap().status(), 200);
+        assert!(!file.exists() && !pages_path(&file).exists());
+    }
+
     /// The link an export returns is a route that serves the file: to the
     /// caller who made it, until it expires, and to nobody else.
     #[actix_web::test]
@@ -621,6 +890,7 @@ mod tests {
         let mut graph = GraphData::new();
         let mut node = visionclaw_domain::models::node::Node::new("a".into());
         node.id = 7;
+        node.metadata.insert("public".into(), "true".into());
         graph.nodes.push(node);
         let owner = maker.public_key().to_hex();
         for (compress, format) in [(false, ExportFormat::Graphml), (true, ExportFormat::Json)] {
@@ -634,7 +904,12 @@ mod tests {
             let on_disk = std::fs::read(&handler.exports.read().await[&id].path).unwrap();
             let link = export.download_url.as_str();
 
-            let res = get(link, Some(&maker)).await;
+            // The route has no graph here, so it gives the file to nobody.
+            assert_eq!(get(link, Some(&maker)).await.status(), 503);
+            let present = async { Ok(Arc::new(graph.clone())) };
+            let res = download_for(&handler, &export.export_id, &owner, present)
+                .await
+                .unwrap();
             assert_eq!(res.status(), 200);
             let headers = res.headers().clone();
             assert_eq!(
@@ -642,7 +917,7 @@ mod tests {
                 format!("attachment; filename=\"graph.{}\"", request.format)
             );
             assert_eq!(headers.contains_key("content-encoding"), compress);
-            let body = test::read_body(res).await;
+            let body = res.into_body().try_into_bytes().unwrap();
             assert_eq!(body, on_disk);
             assert_eq!(body.len() as u64, export.file_size);
 

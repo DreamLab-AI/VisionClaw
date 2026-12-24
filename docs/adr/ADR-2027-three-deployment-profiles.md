@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b4b11d80805ed489cfc1771ba9521152649342a2
+verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -634,5 +634,29 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
 **The decision holds.**

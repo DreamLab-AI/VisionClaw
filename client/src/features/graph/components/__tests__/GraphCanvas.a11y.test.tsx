@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
 const none = vi.hoisted(() => () => null);
+const release = vi.hoisted(() => vi.fn(async () => undefined));
 const drawn = vi.hoisted(() => vi.fn());
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children?: React.ReactNode }) => { drawn(children); return <canvas data-testid="canvas" />; },
@@ -11,7 +12,7 @@ vi.mock('@react-three/fiber', () => ({
 }));
 vi.mock('@react-three/drei', () => ({ OrbitControls: none, Stats: none }));
 vi.mock('../../../../rendering/StudioEnvironment', () => ({ StudioEnvironment: none }));
-vi.mock('../../../../rendering/rendererFactory', () => ({ createGemRenderer: none }));
+vi.mock('../../../../rendering/rendererFactory', () => ({ createGemRenderer: none, releaseRenderer: release }));
 vi.mock('../../../../rendering/GemPostProcessing', () => ({ GemPostProcessing: none }));
 vi.mock('../GraphManager', () => ({ default: none }));
 vi.mock('../../../bots/components', () => ({ AgentOverlay: none }));
@@ -69,4 +70,17 @@ it('draws fewer scene effects while the frame rate is low', () => {
   act(() => setEffectsReduction(2));
   expect(effectsProps()).toMatchObject({ enabled: true, particleCount: 64, wispsEnabled: false });
   act(() => setEffectsReduction(0));
+});
+
+it('lets go of the renderer after it has gone, once React Three Fiber has cleaned up', () => {
+  vi.useFakeTimers();
+  try {
+    const { unmount } = render(<GraphCanvas />);
+    const canvas = screen.getByTestId('canvas');
+    unmount();
+    vi.advanceTimersByTime(500);
+    expect(release).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    expect(release).toHaveBeenCalledExactlyOnceWith(canvas);
+  } finally { vi.useRealTimers(); }
 });

@@ -108,12 +108,19 @@ export class AutoSaveManager {
   }
 
 
-  /** The person has changed: what they chose is not sent as the next one's choice. */
-  endStay() {
+  /**
+   * The person has changed: what they chose is not sent as the next one's choice.
+   * Returns how many of their changes the server never got.
+   */
+  endStay(): number {
+    const { unsaved } = useSettingsSyncStatus.getState();
+    // A refused value was put back already.
+    const dropped = new Set([...this.pendingChanges.keys(), ...Object.keys(unsaved).filter((path) => unsaved[path] !== 'rejected')]);
     dropQueuedWrites();
     if (this.saveDebounceTimer) clearTimeout(this.saveDebounceTimer);
     this.saveDebounceTimer = null;
     this.discardAll();
+    return dropped.size;
   }
 
 

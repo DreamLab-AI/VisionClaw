@@ -86,6 +86,16 @@ impl CorpusSource for GitHubSource {
                 .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    fn page_at(&self, path: &str) -> Option<CorpusPage> {
+        Some(CorpusPage {
+            name: path.rsplit('/').next().unwrap_or(path).to_string(),
+            path: path.to_string(),
+            change_marker: String::new(),
+            size: 0,
+            fetch_ref: self.content_api.download_url(path),
+        })
+    }
+
     async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
         let files = self
             .content_api

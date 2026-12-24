@@ -502,7 +502,7 @@ async fn main() -> std::io::Result<()> {
     let corpus_source = visionclaw_server::services::corpus_source::source_from_env_with_github(
         enhanced_content_api,
     );
-    let github_sync_service = GitHubSyncService::new(
+    let github_sync_service = GitHubSyncService::for_server(
         corpus_source,
         app_state.graph_adapter.clone()
             as Arc<
@@ -512,10 +512,7 @@ async fn main() -> std::io::Result<()> {
         app_state.sqlite_settings_repository.clone(),
         app_state.ontology_inference_engine.clone(),
     );
-    let github_sync_service = Arc::new(
-        github_sync_service
-            .with_mirror(visionclaw_server::services::markdown_mirror::MirrorPaths::from_env()),
-    );
+    let github_sync_service = Arc::new(github_sync_service);
     // PRD-018 WS-3 / ADR-098 D1: this is the instance registered as web::Data and
     // used by POST /api/admin/sync. Wire it to the GPUManagerActor so a manual
     // re-sync re-dispatches materialised OWL axioms as GPU constraints. Without
@@ -931,7 +928,9 @@ async fn main() -> std::io::Result<()> {
     {
         Ok(paths) => {
             for path in &paths {
-                if let Err(e) = std::fs::remove_file(path) {
+                if let Err(e) =
+                    visionclaw_server::services::share_contents::remove_stored(path.as_ref())
+                {
                     warn!("main: failed to remove expired share file {}: {}", path, e);
                 }
             }

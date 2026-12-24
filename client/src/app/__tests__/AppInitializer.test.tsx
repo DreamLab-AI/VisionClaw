@@ -15,7 +15,7 @@ vi.mock('../../store/settingsStore', () => {
   };
 });
 vi.mock('../../services/nostrAuthService', () => ({
-  nostrAuth: { isDevMode: () => true, getCurrentUser: () => null },
+  nostrAuth: { isDevMode: () => true, getCurrentUser: () => null, followOtherTabs: () => false },
 }));
 vi.mock('../../features/graph/managers/graphWorkerProxy', () => ({
   graphWorkerProxy: {

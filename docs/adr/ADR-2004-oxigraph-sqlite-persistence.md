@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5f1241563947b7628931ee320b445a9e9ead7ad7
+verified_commit: d349432f348571a011c2a4b3b99167affc1d059a
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -465,3 +465,21 @@ Analytics are kept with the numbering they belong to and move with their pages.
 Main merged; the cited code holds.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/app_state.rs` builds the sync service through `GitHubSyncService::for_server`. The stores are opened, shared and closed as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+The merge joins two sides that were each verified above. In `src/app_state.rs` main adds who pinned which page, in memory, and this branch builds the sync service through `for_server`. No store is opened or closed differently.
+
+**The decision holds.** Checked by reading the diff.

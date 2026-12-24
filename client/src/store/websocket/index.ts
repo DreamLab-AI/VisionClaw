@@ -323,6 +323,7 @@ export const useWebSocketStore = create<WebSocketState>()(
       },
 
       sendMessage: (type: string, data?: unknown) => {
+        if (nostrAuth.followOtherTabs()) return; // this socket was the former person's
         const state = get();
         const message = { type, data };
         const messageStr = JSON.stringify(message);
@@ -354,6 +355,7 @@ export const useWebSocketStore = create<WebSocketState>()(
       },
 
       sendRawBinaryData: (data: ArrayBuffer) => {
+        if (nostrAuth.followOtherTabs()) return;
         const state = get();
         if (!state.isConnected || !state.socket) {
           queueMessage(set, 'binary', data);

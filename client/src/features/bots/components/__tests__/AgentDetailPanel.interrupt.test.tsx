@@ -38,6 +38,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({
 }));
 
 import { endSession } from '../../../../services/session';
+import { unsavedWork } from '../../../../services/unsavedWork';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
 beforeEach(() => {
@@ -68,10 +69,12 @@ describe('AgentDetailPanel interrupt (D2)', () => {
     getSpy.mockResolvedValue({ data: { status: 'running' } });
     render(<AgentDetailPanel />);
     fireEvent.change(await screen.findByPlaceholderText('Enter task description...'), { target: { value: 'sort' } });
+    expect(unsavedWork()).toEqual(['a task for an agent']);
     vi.useFakeTimers();
     try {
       fireEvent.click(screen.getByRole('button', { name: /submit/i }));
       await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+      expect(unsavedWork()).toEqual([]); // handed in, though its text is still in the box
       expect(getSpy).toHaveBeenCalledTimes(1);
       cleanup();
       endSession();
