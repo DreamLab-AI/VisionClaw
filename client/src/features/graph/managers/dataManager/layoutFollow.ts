@@ -17,6 +17,8 @@ const STILL_SHARE = 0.02;
 interface FollowDeps {
   /** True while the position stream is up: it then owns the positions. */
   streamLive: () => boolean;
+  /** False when asking would open the signer's prompt, which nobody asked for. */
+  mayAsk: () => boolean;
   ask: () => Promise<FetchedGraph>;
   place: (nodes: Node[]) => Promise<void>;
 }
@@ -91,7 +93,7 @@ export class LayoutFollow {
   }
 
   private async look(run: number, step: number, last: FetchedGraph): Promise<void> {
-    if (this.deps.streamLive()) return;
+    if (this.deps.streamLive() || !this.deps.mayAsk()) return;
     if (!able()) { this.lookWhenAble(run, step, last); return; }
     let latest = last;
     try {

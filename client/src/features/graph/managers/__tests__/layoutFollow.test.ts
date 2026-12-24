@@ -18,6 +18,11 @@ vi.mock('../graphWorkerProxy', () => ({
 const rest = vi.hoisted(() => vi.fn());
 vi.mock('../dataManager/restClient', () => ({ fetchGraphData: rest, scheduleEmptyDataRetry: vi.fn() }));
 
+const signer = vi.hoisted(() => ({ signedIn: false, prompts: false }));
+vi.mock('../../../../services/nostrAuthService', () => ({
+  nostrAuth: { isAuthenticated: () => signer.signedIn, mayPromptToSign: () => signer.prompts },
+}));
+
 import { graphDataManager } from '../graphDataManager';
 import { FOLLOW_DELAYS_MS } from '../dataManager/layoutFollow';
 
@@ -178,5 +183,14 @@ describe('the layout is followed over REST while there is no stream', () => {
     await vi.advanceTimersByTimeAsync(all);
     expect(rest).toHaveBeenCalledTimes(1);
     hidden.mockRestore();
+  });
+
+  it('never opens the signer\'s prompt to ask in the background', async () => {
+    Object.assign(signer, { signedIn: true, prompts: true });
+    rest.mockResolvedValue(answer(1, moving));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1);
+    Object.assign(signer, { signedIn: false, prompts: false });
   });
 });

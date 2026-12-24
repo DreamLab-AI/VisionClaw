@@ -1,6 +1,7 @@
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
+import { nostrAuth } from '../../../services/nostrAuthService';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
 import { graphWorkerProxy } from './graphWorkerProxy';
@@ -78,6 +79,7 @@ class GraphDataManager {
   /** Asks for the positions again while no stream brings them (ADR-2251). */
   private readonly layoutFollow = new LayoutFollow({
     streamLive: () => this.webSocketService?.isReady() ?? true,
+    mayAsk: () => !(nostrAuth.isAuthenticated() && nostrAuth.mayPromptToSign()),
     ask: () => this.requestGraph(true),
     place: nodes => this.placeKnownNodes(nodes),
   });
