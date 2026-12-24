@@ -868,7 +868,7 @@ mod tests {
         ];
         let numbers = crate::actors::node_numbers::NodeNumbers::default();
         numbers.record(&[30, 20]);
-        let axioms = [sub_class_of("urn:vc:class:New", "urn:vc:class:Animal")];
+        let axioms = [sub_class_of("urn:vc:class:Dog", "urn:vc:class:Animal")];
         let mapped = map_to_live_constraints(&axioms, &graph, &numbers.current());
         crate::actors::graph_state_actor::remap_graph_to_compact(&mut graph, &numbers.current());
         let number = |name: &str| {
@@ -878,7 +878,8 @@ mod tests {
         assert_eq!((number("Animal"), number("Dog"), number("New")), (0, 1, 2));
         let mut named = mapped.constraints[0].node_idx[..2].to_vec();
         named.sort();
-        assert_eq!(named, [0, 2]);
+        // Without the earlier numbers it would be [1, 2].
+        assert_eq!(named, [0, 1]);
     }
 
     /// An axiom naming an IRI that is not in the graph yields no constraint (counted unresolved),

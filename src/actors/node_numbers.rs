@@ -42,6 +42,8 @@ impl NodeNumbers {
 /// Sort the nodes, whose ids are persistent, so that each one's index is its number: the one it
 /// has in `before` where that is possible. Without numbers from before it is the order of the ids,
 /// whatever order the store yielded them in.
+/// The store cannot hold two nodes with one id; given such a pair, neither is lost, but they may
+/// swap numbers.
 pub(super) fn arrange(graph: &mut GraphData, before: &HashMap<u32, u32>) {
     let mut nodes = std::mem::take(&mut graph.nodes);
     nodes.sort_by(|a, b| (a.id, &a.metadata_id).cmp(&(b.id, &b.metadata_id)));
