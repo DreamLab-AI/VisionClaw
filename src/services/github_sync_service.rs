@@ -551,7 +551,7 @@ impl GitHubSyncService {
                 path: path.clone(),
                 identity: vault_ctx.identity_of(path)?,
                 node: node_id(path)?,
-                stored: recorded.contains_key(path),
+                stored: !base_path_changed && recorded.contains_key(path),
             })
         }));
         let gate = Gate {
