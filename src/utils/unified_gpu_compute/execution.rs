@@ -5040,7 +5040,12 @@ mod adr_2204_repulsion_gpu_tests {
             assert!(g.community_search.is_searching(), "one search per change");
             assert_eq!(g.community_count_active > 1, step > 0, "step {step}");
         }
+        let epoch = g.graph_epoch;
         g.resize_buffers(N - 1, ci.len()).expect("other graph");
+        assert!(
+            g.graph_epoch > epoch,
+            "answers from the old graph are now stale"
+        );
         assert!(
             g.community_search.is_searching(),
             "the thread keeps its place"
@@ -5215,6 +5220,7 @@ mod adr_2204_repulsion_gpu_tests {
         let mut g = live_engine(&ptx).expect("engine");
         g.cohesion_refresh_interval = 3;
         let first = cohesion_step(&mut g);
+        assert!(g.community_search_failed, "until labels arrive");
         for _ in 0..7 {
             assert_eq!(cohesion_step(&mut g), first);
             assert!(!g.community_search.is_searching());
