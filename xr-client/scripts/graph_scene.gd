@@ -1586,6 +1586,7 @@ func _ready() -> void:
 	_voice.name = "VoiceControl"
 	add_child(_voice)
 	_voice.setup(self, hud)
+	_set_muted(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, false))
 	_build_hands()
 	_tune_standalone()
 	_build_room()
@@ -2488,6 +2489,15 @@ func _ensure_beat() -> void:
 		_memory_cloud.beat_source = _beat
 
 
+# Mute covers everything here that opens a microphone. The beat goes first, or it would take
+# up the microphone that voice lets go of.
+func _set_muted(on: bool) -> void:
+	_beat.set_muted(on)
+	_voice.set_muted(on)
+	if hud != null and hud.has_method("set_muted"):
+		hud.set_muted(on)
+
+
 func _wire_hud() -> void:
 	if hud == null:
 		return
@@ -2495,6 +2505,10 @@ func _wire_hud() -> void:
 	avatar_count_changed.connect(hud.set_avatar_count)
 	if hud.has_signal("join_requested"):
 		hud.join_requested.connect(_on_hud_join_requested)
+	if hud.has_signal("mute_toggled"):
+		hud.mute_toggled.connect(func(on: bool) -> void:
+			_set_muted(on)
+			XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, on))
 	if hud.has_method("configure_intervention"):
 		hud.configure_intervention(_http_base(), _nostr_auth)
 	if "decision_blocked" in hud:

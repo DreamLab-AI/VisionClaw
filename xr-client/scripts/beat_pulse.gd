@@ -24,7 +24,8 @@ extends Node
 ##
 ## Microphone (WP8): off by default, toggled on the Session page. While on, the
 ## HUD header shows a red "● MIC" badge. Audio stays in memory for analysis and
-## is discarded; it is never recorded, stored or sent anywhere. Only a lock at
+## is discarded; it is never recorded, stored or sent anywhere. Mute turns it off and
+## keeps it off; unmuting does not turn it on again, a press of Mic does. Only a lock at
 ## high confidence, confirmed twice, may drive the pulse.
 
 const MemoryBursts := preload("res://scripts/memory_bursts.gd")
@@ -60,6 +61,7 @@ var _mic_player: AudioStreamPlayer = null
 var _mic_capture: AudioEffectCapture = null
 var _mic_on: bool = false
 var _yielded: bool = false  # hold to talk has the microphone
+var _muted: bool = false
 var _tap_total: int = 0
 var _rows_pushed: bool = false
 
@@ -190,6 +192,10 @@ func set_mic_enabled(on: bool) -> void:
 	if on == _mic_on:
 		_refresh_hud()
 		return
+	if on and _muted:
+		_notice("Microphone muted — turn Mute off first, then Mic on")
+		_refresh_hud()
+		return
 	if on and OS.get_name() == "Android":
 		var granted: PackedStringArray = OS.get_granted_permissions()
 		if not granted.has("android.permission.RECORD_AUDIO"):
@@ -206,6 +212,12 @@ func set_mic_enabled(on: bool) -> void:
 	if _bp != null:
 		_bp.set_mic_enabled(on)
 	_refresh_hud()
+
+
+func set_muted(on: bool) -> void:
+	_muted = on
+	if on:
+		set_mic_enabled(false)
 
 
 func _start_mic() -> void:

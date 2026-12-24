@@ -1,6 +1,6 @@
 extends SceneTree
 ## Screenshots of hold to talk (ADR-2262) in the real GraphScene: listening, what was heard,
-## the choice list, the help and the Headset page. No headset and no microphone: the samples
+## the choice list, the help, the Headset page and Mute. No headset and no microphone: the samples
 ## and the server's answers are given here. Run as connection_capture.gd is; output: CAP_OUT.
 const DT := 1.0 / 90.0
 
@@ -114,6 +114,15 @@ func capture() -> void:
 	scene.hud._show_tab("headset")
 	scene.summon_hud()
 	await _shot("6-headset-page")
+	scene.hud._show_tab("session")
+	await _shot("7-connection-page")
+	scene.hud._mute_toggle.button_pressed = true
+	await _shot("8-connection-page-muted")
+	scene.hud._show_tab("headset")
+	await _shot("9-headset-page-muted")
+	scene.hud.global_position = Vector3(6.0, 1.0, 6.0)
+	await _step(10, true)
+	await _shot("10-pressed-while-muted", true)
 	scene.queue_free()
 	await process_frame
 	quit(0)

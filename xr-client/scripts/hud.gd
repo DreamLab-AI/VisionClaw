@@ -264,6 +264,7 @@ var _swarm_count_label: Label = null
 var _room_label: Label = null
 var _room_entry: LineEdit = null
 var _mute_toggle: CheckButton = null
+var _muted: bool = false
 var _debug_stats: Label = null
 var _people_label: Label = null
 var _conn_status_label: Label = null
@@ -296,6 +297,7 @@ const HINT_BASE_META: StringName = &"hint_base"
 var _backend_line: String = ""
 # Beat row (Session page) + header mic badge (WP5/WP8).
 const MIC_BADGE_COLOR: Color = Color(1.0, 0.32, 0.30)
+const MIC_HINT := "The microphone is on. For the beat, the sound is analysed here and never sent; for voice, it goes to your server while you hold the control. Neither is kept"
 var _beat_label: Label = null
 var _beat_tap_button: Button = null
 var _beat_mic_button: Button = null
@@ -528,7 +530,7 @@ func _build_header() -> void:
 	_fps_header = _mk_label("FPS --", "Render framerate")
 	header.add_child(_conn_dot)
 	# WP8: unmistakable while the microphone is listening (beat sync, opt-in).
-	_mic_badge = _mk_label("● MIC", "The microphone is on. For the beat, the sound is analysed here and never sent; for voice, it goes to your server while you hold the control. Neither is kept")
+	_mic_badge = _mk_label("● MIC", MIC_HINT)
 	_mic_badge.name = "MicBadge"
 	_mic_badge.add_theme_color_override("font_color", MIC_BADGE_COLOR)
 	_mic_badge.visible = false
@@ -883,8 +885,22 @@ func _build_voice_rows(page: VBoxContainer) -> void:
 	set_voice_state(false, false, "")
 
 
+# Names voice only while hold to talk can be used, so that the button promises nothing else.
+func _show_mute_covers(voice: bool) -> void:
+	if _mute_toggle != null:
+		_mute_toggle.text = "Mute microphone (%s)" % ("voice and beat" if voice else "beat only")
+
+
+## Shows Mute as it is, on its button and in the header of every page. Emits nothing.
+func set_muted(on: bool) -> void:
+	_muted = on
+	_mute_toggle.set_pressed_no_signal(on)
+	_refresh_mic_badge()
+
+
 func set_voice_state(on: bool, ready_to_hear: bool, line: String) -> void:
 	_voice_on = on
+	_show_mute_covers(ready_to_hear)
 	_style_toggle(_voice_toggle, "Voice", on)
 	_voice_hold.disabled = not ready_to_hear
 	_voice_line.text = line
@@ -904,10 +920,13 @@ func set_voice_live(live: bool) -> void:
 func _refresh_mic_badge() -> void:
 	if _mic_badge == null:
 		return
-	_mic_badge.visible = _beat_mic_on or _voice_live
-	var badge: String = "● MIC voice" if _voice_live else _beat_badge
+	_mic_badge.visible = _beat_mic_on or _voice_live or _muted
+	var badge: String = "MIC MUTED" if _muted else ("● MIC voice" if _voice_live else _beat_badge)
 	if _mic_badge.text != badge:
 		_mic_badge.text = badge
+		# Red is for a microphone that hears.
+		_mic_badge.add_theme_color_override("font_color", EDGE_BADGE_COLOR if _muted else MIC_BADGE_COLOR)
+		_mic_badge.set_meta(HINT_META, "Nothing in this headset can open the microphone. Turn Mute off on System › Connection" if _muted else MIC_HINT)
 
 
 # A "Name −  value  +" row: emits control_pressed "<action>_minus" / "<action>_plus".
@@ -1749,9 +1768,10 @@ func _build_session_page() -> VBoxContainer:
 	join.pressed.connect(_on_join_pressed)
 	page.add_child(join)
 	_mute_toggle = _press_fire(CheckButton.new()) as CheckButton
-	_mute_toggle.text = "Mute"
+	_mute_toggle.name = "MuteToggle"
 	_mute_toggle.custom_minimum_size = Vector2(0, BTN_H)
-	_mute_toggle.set_meta(HINT_META, "Mute / unmute your microphone")
+	_mute_toggle.set_meta(HINT_META, "While this is on, nothing in the headset opens the microphone, and what is being said is thrown away. Kept until you turn it off")
+	_show_mute_covers(false)
 	_mute_toggle.toggled.connect(_on_mute_toggled)
 	page.add_child(_mute_toggle)
 	# Reconnect sits beside the connection line it acts on, so the volume row below

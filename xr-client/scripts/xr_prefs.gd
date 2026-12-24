@@ -164,6 +164,8 @@ const KEY_REDUCED_MOTION := "reduced_motion"
 const KEY_LOW_COST := "low_cost_visuals"
 ## System › Headset: the room behind the graph (ADR-2246). Off by default.
 const KEY_PASSTHROUGH := "passthrough"
+## System › Connection: Mute. Kept, so that a wearer who muted the headset finds it muted.
+const KEY_MIC_MUTED := "mic_muted"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
 

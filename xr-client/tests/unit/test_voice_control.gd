@@ -7,6 +7,7 @@ extends "res://addons/gut/test.gd"
 const NetTrust := preload("res://scripts/net_trust.gd")
 const State := preload("res://scripts/voice_control.gd").State
 const DT := 0.1
+const XrPrefs := preload("res://scripts/xr_prefs.gd")
 
 
 class Mic:
@@ -831,3 +832,134 @@ func test_a_page_or_view_that_cannot_be_had_is_not_announced() -> void:
 		_scene._volumes[vid].request_visible(false)
 	_hear("reset view")
 	assert_does_not_have_text("View reset")
+
+
+# --- Mute --------------------------------------------------------------------------------------
+
+func _mute() -> CheckButton:
+	return _scene.hud._mute_toggle
+
+
+func test_muted_a_press_opens_no_microphone_and_says_where_to_turn_it_on() -> void:
+	_ready_to_hear()
+	_mute().button_pressed = true
+	_hold(20)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, 0)
+	assert_false(_mic.running)
+	assert_does_not_have(_link.log, "start")
+	assert_string_contains(_card(), "Microphone muted")
+	assert_string_contains(_card(), "System › Connection")
+	_mute().button_pressed = false
+	_hold(3)
+	assert_true(_mic.running, "and it hears again once Mute is off")
+
+
+func test_muting_while_talking_stops_at_once_and_throws_it_away() -> void:
+	_ready_to_hear()
+	_hold(5)
+	assert_true(_mic.running)
+	_link.log.clear()
+	_mute().button_pressed = true
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	assert_eq(_voice.state, State.READY)
+	assert_string_contains(_card(), "Microphone muted")
+	# Still held, unmuted while held, and let go: nothing more comes of that press.
+	_hold(3)
+	_mute().button_pressed = false
+	_hold(3)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, 1)
+	assert_does_not_have(_link.log, "finish")
+
+
+func test_muting_drops_what_is_still_being_recognised() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	_link.log.clear()
+	_mute().button_pressed = true
+	assert_has(_link.log, "cancel")
+	assert_eq(_voice.state, State.READY)
+
+
+func test_muting_stops_the_beats_microphone_and_unmuting_does_not_start_it() -> void:
+	var beat: Node = _scene._beat
+	_scene._on_hud_control("beat_mic:1")
+	assert_true(beat._mic_player.playing)
+	_mute().button_pressed = true
+	assert_false(beat._mic_player.playing)
+	assert_false(beat.mic_on())
+	_scene._on_hud_control("beat_mic:1")
+	assert_false(beat._mic_player.playing, "nor can it be started")
+	assert_false(beat.mic_on())
+	assert_string_contains(_scene.hud._notice_text, "muted")
+	_mute().button_pressed = false
+	assert_false(beat._mic_player.playing, "unmuting opens no microphone by itself")
+
+
+func test_muting_while_both_uses_want_the_microphone_leaves_none_running() -> void:
+	var beat: Node = _scene._beat
+	_scene._on_hud_control("beat_mic:1")
+	_ready_to_hear()
+	_hold(5)
+	_mute().button_pressed = true
+	assert_false(_mic.running)
+	assert_false(beat._mic_player.playing, "the beat does not take up what voice let go")
+
+
+func test_mute_shows_on_every_page_and_in_the_voice_line() -> void:
+	_ready_to_hear()
+	_mute().button_pressed = true
+	assert_true(_scene.hud._mic_badge.visible)
+	assert_eq(_scene.hud._mic_badge.text, "MIC MUTED")
+	assert_string_contains(_scene.hud._voice_line.text, "Microphone muted")
+	_mute().button_pressed = false
+	assert_false(_scene.hud._mic_badge.visible)
+	assert_string_contains(_scene.hud._voice_line.text, "Ready")
+
+
+func test_the_mute_button_names_only_what_there_is_to_mute() -> void:
+	assert_eq(_mute().text, "Mute microphone (beat only)", "Voice is off")
+	_ready_to_hear()
+	assert_eq(_mute().text, "Mute microphone (voice and beat)")
+	_link.events = [{"kind": "refused", "text": "Not permitted."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_mute().text, "Mute microphone (beat only)", "a role taken away")
+	_voice.set_on(true)
+	_voice.step(DT, false)
+	assert_eq(_mute().text, "Mute microphone (beat only)", "not yet connected")
+	_link.events = [{"kind": "ready", "configured": false}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_mute().text, "Mute microphone (beat only)", "no recogniser at the server")
+
+
+func test_muted_with_voice_off_the_control_still_does_nothing() -> void:
+	_mute().button_pressed = true
+	_hold(5)
+	assert_eq(_card(), "", "the wearer has not asked for voice")
+	assert_eq(_mic.starts, 0)
+
+
+func test_mute_is_kept_for_the_next_start() -> void:
+	XrPrefs.path_override = "user://mute_test.cfg"
+	_mute().button_pressed = true
+	assert_true(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, false))
+	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(next)
+	await get_tree().process_frame
+	assert_true(next.hud._mute_toggle.button_pressed)
+	assert_true(next.hud._mic_badge.visible)
+	next._on_hud_control("beat_mic:1")
+	assert_false(next._beat.mic_on())
+	next.hud._mute_toggle.button_pressed = false
+	assert_false(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, true))
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://mute_test.cfg"))
+	for conn: Node in next._conns.values():
+		conn.close()
+	next._presence_client.close()
+	next.queue_free()
+	await get_tree().process_frame
