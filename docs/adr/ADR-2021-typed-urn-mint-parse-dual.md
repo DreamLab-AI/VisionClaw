@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: 6a51536c70a21936da86db9441c896a158b8dd8c
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -259,3 +259,9 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
