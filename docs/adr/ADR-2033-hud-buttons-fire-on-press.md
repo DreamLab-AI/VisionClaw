@@ -135,3 +135,7 @@ behavioural half stays open. The receipt to fill is specified in
 **Also found.** Approve and Deny were drawn below the edge of the HUD and could not be reached at all; the panel now grows upwards.
 
 **Tests.** `xr-client/tests/unit/test_press_ownership.gd` drives the whole scene with scripted trackers; `test_approve_and_deny_stay_on_the_hud` checks the buttons. Both failed before. **Not tested:** a headset, or whether 0.7 and 0.4 suit a real trigger.
+
+## Note — 2026-12-24: two more buttons take a second press
+
+Reset Layout and Unpin All now arm on the first press and act on the second, as Approve and Deny do, because each changes the graph for everyone and cannot be undone. They still fire on press. See ADR-2263.

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.44
+version: 0.1.45
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses. Invariants untouched. Headless GUT only, no headset."
   - "0.1.44 (2026-12-24): people at desks (ADR-2260, proposed): what the others hold or have selected is marked in the graph, the Session page names who is at a desk, and the headset tells the room what its user points at. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.43 (2026-12-23, amended after review): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
@@ -316,6 +317,14 @@ Two overflow lessons are baked in as INVARIANTS:
   is also marked consumed in the agent arbiter (`consume_press`, `selection.rs`). A
   trigger still held after a tracking dropout is not a new press. Headless GUT with
   scripted trackers (`tests/unit/test_press_ownership.gd`); no headset run.
+- **Guards (ADR-2263, `tests/unit/test_hand_safety.gd`; no headset run).**
+  - *Tracking.* `get_is_active` stays true for a controller whose pose is invalid, so every reader asks `_hand_tracked`, which also needs `get_has_tracking_data`. Without it there is no ray, press, grip, hold, two-hand gesture or node menu, and others are not sent the hand. Sticks still fly.
+  - *A click is not a move.* A press on a node selects it. `nodeDragStart` goes only once the trigger has been in for 0.3 s or the hand has carried the node 5 cm.
+  - *Another's hold.* A node the room says somebody else holds (ADR-2260) can be selected, not carried; a line in view names them. The room is told four or five times a second, so two near-simultaneous grabs still end as last write wins (ADR-2169).
+  - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
+  - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). The node menu closes on a new topology.
+  - *Shared and irreversible buttons.* Reset Layout and Unpin All arm on the first press and act on a second, 0.4 s to 6 s later.
+  - *Reduce motion.* Bring-to-front (link follow, HUD Front) changes the boxes at once.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
 GraphScene owns every effect (`hud.gd:76-88`). Overlay panels (intervention,
 document card) raise an overlay shield that hides the tab root so a stray ray
@@ -1300,21 +1309,21 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 
   | Input | Target | Effect | Code |
   |---|---|---|---|
-  | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
+  | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | refused while a node is held; a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
   | Menu or A/X held 0.6 s | anywhere | brings the HUD 1 m in front of the eyes, upright; the panel never moves by itself. An approval or a page that opens while it is out of view ticks both hands and shows a line in the lower view for up to 8 s | `graph_scene.gd` `summon_hud`, `_cue_hud` |
   | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
   | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
   | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:530` `apply_trigger` |
   | Trigger | node in any visible, online box | select it (in the knowledge box the node the Rust drag holds is the selection), focus its box, highlight it, its links and their counterparts; label from that box's own connection on the HUD status line and above the node | `graph_scene.gd:552` `select_volume_node` |
-  | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and the node drag also runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
+  | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and after 0.3 s or 5 cm of movement (ADR-2263) the node drag runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
   | Trigger | box frame, no node under the ray | focus the box (same as HUD `volume_focus:<id>`); in a VisionClaw box the Rust drag may still catch a node within its 5 cm tube | `graph_scene.gd` `trigger_pick` |
   | Grip squeezed near the HUD panel | HUD | carry the HUD (wins first). A hand already closed when it arrives does not, nor does any hand while a box grip is pending or held | `_update_hud_grab` |
   | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:751` `begin_box_grip` |
   | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:788` `drive_box_grip` |
   | Both grips | anywhere in the ring view; refused inside an entered or changing room | move, turn and scale the whole arrangement; a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
-  | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s; the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
-  | HUD Graph **Reset Layout** | all boxes | ring slots and default bounds restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
+  | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s (at once with Reduce motion on); the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
+  | HUD Graph **Reset Layout** | all boxes | pressed twice (ADR-2263): any hold ends, ring slots and default bounds are restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
   | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
 
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**

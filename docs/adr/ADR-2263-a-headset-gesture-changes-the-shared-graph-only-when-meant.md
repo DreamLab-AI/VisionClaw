@@ -1,0 +1,45 @@
+---
+id: ADR-2263
+title: A headset gesture changes the shared graph only when the wearer meant it
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+amends: [ADR-2033, ADR-2172]
+verified_commit: 12a084d6a1e12eceabcd8404411f40ee50163c14
+verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
+repo: visionclaw
+domain: XR-client
+depends_on: [ADR-2169, ADR-2172, ADR-2260]
+relates: [ADR-2242]
+evidence_class: source+test
+acceptance_boundary: headless GUT drives the real scene with scripted controller trackers; it establishes what is and is not sent and which holds end, not how 0.3 s, 5 cm or the second press feel, nor how a Quest reports a controller it has lost
+---
+
+# ADR-2263 — A headset gesture changes the shared graph only when the wearer meant it
+
+## Context
+- Every trigger click on a node sent `nodeDragStart`: it pinned the node, applied the hold forces (ADR-2169) and moved it with the jitter of the hand, for everyone.
+- Godot keeps `XRController3D.get_is_active` true after the pose is invalidated, so a lost controller went on pressing and holding at its last ray.
+- A held node was carried across the graph when the boxes were refitted, reset or eased under the hand.
+- A second person could take a node out of another's hand; one press on Reset Layout re-randomised everyone's graph.
+
+## Decision
+1. A controller without tracking data presses, grips, holds and points at nothing.
+2. A press selects. The drag is sent after 0.3 s with the trigger in, or once the node has been carried 5 cm.
+3. The headset does not take up a node the room says another person holds. It says who holds it.
+4. A hold ends before anything but the hand moves or hides its node; node travel is refused while holding.
+5. A control that changes the graph for everyone and cannot be undone takes two presses.
+
+## Consequences
+- A click is now free of effect on the shared graph. A drag begins a fraction later, and a node on a moving graph may step back to the hand when it does.
+- Item 3 is a courtesy of this client, not a lock: the server still takes the last write (ADR-2169), and the room's news lags by up to about a quarter of a second.
+- A brief tracking dropout drops the node; it stays where it was.
+- Other shared controls (spread, hierarchy, flat, layout mode, forces, fold) still act on one press: they can be undone by pressing back.
+
+## Verification
+`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards were each caught. No headset and no live server.

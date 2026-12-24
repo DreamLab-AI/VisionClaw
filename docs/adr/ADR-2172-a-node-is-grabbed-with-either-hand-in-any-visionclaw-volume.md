@@ -261,3 +261,7 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. H
 `graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Grabbing is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+
+## Note — 2026-12-24: when a grab reaches the server (ADR-2263)
+
+A trigger press still selects and takes up a node at once, but the drag is sent only after 0.3 s or 5 cm of movement, and not at all for a node another person holds. Items 4 and 7 gain more releases: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does a controller losing tracking.
