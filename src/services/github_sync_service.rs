@@ -2213,9 +2213,9 @@ impl GitHubSyncService {
             if let Some(iri) = node.owl_class_iri.as_deref() {
                 if !kept_classes.contains(iri) {
                     self.onto_repo
-                        .remove_owl_class(iri)
+                        .withdraw_corpus_class(iri)
                         .await
-                        .map_err(|e| format!("remove_owl_class: {}", e))?;
+                        .map_err(|e| format!("withdraw_corpus_class: {}", e))?;
                 }
             }
         }

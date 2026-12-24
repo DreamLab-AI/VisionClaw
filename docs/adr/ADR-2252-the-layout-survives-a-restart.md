@@ -56,7 +56,7 @@ node count.
 8. **The graph store is flushed after each sync**, a failed one included. RocksDB keeps a log until
    every table that wrote to it is flushed, and the small tables never filled a buffer.
 9. **Start-up does not read the whole graph** to count it or to see whether it is empty.
-10. **An ordinary sync adds the corpus classes the store was never given** and removes nothing. Only a
+10. **An ordinary sync adds the corpus classes the store was never given** and clears nothing. Only a
     forced sync wrote them before, so a new install had no ontology. Each class given is recorded, not
     just that some were: a page that could not be read at the first sync gets its class later, and a
     class deleted at run time stays deleted until a forced sync, which rebuilds the graph and the record.
@@ -76,7 +76,10 @@ node count.
   first ordinary sync brings deleted ones back, once, and re-creates decision records that were removed
   while their page is still in the corpus. Deletions after that stay.
 - A new class brings its relations to classes that are there already, so such a class can gain one.
-- The class of a page that has left the corpus, and its entry in the record, stay until a forced sync.
+- A page that leaves the corpus takes its class and its entry in the record along at the next sync. If it
+  comes back, so does its class.
+- Decision records are created by a store's first ordinary sync and by a forced one. If that first pass
+  fails, or a decision page is added later, they wait for a forced sync.
 - A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
