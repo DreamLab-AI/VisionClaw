@@ -309,6 +309,27 @@ async fn header_only_space_domains_survive_fresh_ingest_and_have_navigation_root
     }
 }
 
+/// Whatever is only in the store's log is replayed at the next start, which took 49 s after a full
+/// sync of the live corpus. So the tables alone must hold everything a sync wrote.
+#[actix_rt::test]
+async fn a_sync_leaves_nothing_that_only_the_log_holds() {
+    let h = harness().await;
+    assert!(h.kg_repo.is_empty().await.unwrap());
+    h.service.sync_graphs().await.expect("sync should succeed");
+    assert!(!h.kg_repo.is_empty().await.unwrap());
+    let written = h.onto_repo.store().len().unwrap();
+
+    let tables = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(h._dir.path().join("oxigraph")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "log") {
+            std::fs::copy(&path, tables.path().join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let reopened = oxigraph::store::Store::open(tables.path()).unwrap();
+    assert_eq!(reopened.len().unwrap(), written);
+}
+
 #[actix_rt::test]
 async fn sync_graphs_ingests_the_local_vault() {
     let h = harness().await;
@@ -432,6 +453,32 @@ async fn re_syncing_leaves_one_root_and_one_membership_spoke_per_member() {
         let graph = h.kg_repo.load_graph().await.unwrap();
         assert_one_root_one_spoke_per_member(&graph, "infrastructure");
     }
+}
+
+/// A new install does an ordinary first sync. It must get its ontology from that, and a later
+/// ordinary sync must leave a class added at runtime alone.
+#[actix_rt::test]
+async fn the_first_ordinary_sync_brings_the_classes_and_later_ones_keep_runtime_classes() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let h = harness().await;
+    let stats = h.service.sync_graphs().await.expect("first sync");
+    assert_no_stage_failed(&stats);
+    let first = h.onto_repo.get_classes().await.unwrap();
+    assert!(!first.is_empty(), "a new install has its classes");
+
+    let runtime = "urn:ngm:class:added-at-runtime";
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: runtime.to_string(),
+            label: Some("Added at runtime".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("second sync");
+    let second = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(second.len(), first.len() + 1);
+    assert!(second.iter().any(|c| c.iri == runtime));
 }
 
 /// The live store on 2 Oct held what every pre-fix process left behind: an

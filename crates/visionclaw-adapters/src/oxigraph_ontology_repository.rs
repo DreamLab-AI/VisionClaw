@@ -579,6 +579,7 @@ const P_PROV_ENDED_AT: &str = "http://www.w3.org/ns/prov#endedAtTime";
 const P_DERIVATION: &str = "https://narrativegoldmine.com/ns/v1#derivation";
 const P_CONFIDENCE: &str = "https://narrativegoldmine.com/ns/v1#confidence";
 const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
+const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -710,6 +711,49 @@ impl OxigraphOntologyRepository {
             .take(6)
             .map(|b| format!("{:02x}", b))
             .collect()
+    }
+
+    /// SHA-256 over what a run would write for its axioms, in any order, and the reasoner version.
+    /// Two runs with the same digest materialise the same inferred graph.
+    fn closure_digest(results: &InferenceResults) -> String {
+        let blocks: Vec<String> = results
+            .inferred_axioms
+            .iter()
+            .map(Self::axiom_insert_block)
+            .collect();
+        // By line, because the annotations of an axiom come in no fixed order.
+        let mut lines: Vec<&str> = blocks.iter().flat_map(|b| b.lines()).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let mut hasher = Sha256::new();
+        hasher.update(results.reasoner_version.as_bytes());
+        for line in lines {
+            hasher.update(b"\n");
+            hasher.update(line.as_bytes());
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The digest of the closure the inferred graph holds. It is written and cleared together with
+    /// that graph, so it is there only while the closure is.
+    async fn closure_digest_stored(&self) -> RepoResult<Option<String>> {
+        let (_v, rows) = self
+            .run_select(format!(
+                "{PROLOGUE}\
+                 SELECT ?digest\n\
+                 FROM <{GRAPH_ONTOLOGY_INFERRED}>\n\
+                 WHERE {{ <{INFER_META_IRI}> <{P_CLOSURE_DIGEST}> ?digest }}\n"
+            ))
+            .await?;
+        Ok(rows
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|t| t.as_ref())
+            .map(term_lexical))
     }
 
     /// ADR-099 D3 — "clear inferred" is a single-graph `CLEAR`. Idempotent;
@@ -2797,6 +2841,18 @@ impl OntologyRepository for OxigraphOntologyRepository {
         // query can cleanly separate asserted from inferred. The run id is
         // content-addressed over the (timestamp, version, axiom count) so the
         // same closure re-materialised is stable, but distinct runs differ.
+        //
+        // A run that infers what the store already holds writes nothing: the stored quads keep
+        // the run that produced them. On the live corpus the rewrite is about a million quads,
+        // and every start repeated it.
+        let digest = Self::closure_digest(results);
+        if self.closure_digest_stored().await?.as_deref() == Some(digest.as_str()) {
+            tracing::info!(
+                "Inferred graph unchanged ({} axioms), not rewritten",
+                results.inferred_axioms.len()
+            );
+            return Ok(());
+        }
         let run_id = Self::inference_run_id(results);
         let run_iri = format!("urn:ngm:inference:run:{run_id}");
 
@@ -2830,6 +2886,9 @@ impl OntologyRepository for OxigraphOntologyRepository {
         body.push_str(&format!(
             "<{INFER_META_IRI}> <{P_RUN_ID}> \"{}\" .\n",
             escape_literal(&run_id)
+        ));
+        body.push_str(&format!(
+            "<{INFER_META_IRI}> <{P_CLOSURE_DIGEST}> \"{digest}\" .\n"
         ));
         body.push_str(&format!(
             "<{INFER_META_IRI}> <{P_PROV_GENERATED_BY}> <{run_iri}> .\n"
@@ -3741,6 +3800,50 @@ mod tests {
             crate::provenance_emitter::count_provenance_triples(repo.store()).unwrap() >= 5,
             "reified activity writes 5+ provenance triples"
         );
+    }
+
+    /// A run that infers what is stored keeps the stored run; a changed closure, another reasoner
+    /// or a cleared graph is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unchanged_closure_is_not_rewritten() {
+        let repo = in_memory_repo();
+        let run = |axioms: Vec<OwlAxiom>, version: &str| {
+            let mut results = inference_results_with(axioms);
+            results.reasoner_version = version.to_string();
+            results
+        };
+        let (ab, bc) = (
+            make_axiom("urn:test:A", "urn:test:B"),
+            make_axiom("urn:test:B", "urn:test:C"),
+        );
+        let mut seen = Vec::new();
+        for results in [
+            run(vec![ab.clone(), bc.clone()], "1"),
+            run(vec![bc.clone(), ab.clone()], "1"),
+            run(vec![ab.clone()], "1"),
+            run(vec![ab.clone()], "2"),
+        ] {
+            repo.store_inference_results(&results).await.unwrap();
+            seen.push(repo.inference_run_id_stored().await.unwrap().unwrap());
+        }
+        assert_eq!(seen[0], seen[1], "same closure in another order");
+        assert_ne!(seen[1], seen[2], "an axiom went");
+        assert_ne!(seen[2], seen[3], "another reasoner");
+        assert_eq!(
+            repo.get_inference_results()
+                .await
+                .unwrap()
+                .unwrap()
+                .inferred_axioms
+                .len(),
+            1
+        );
+
+        repo.clear_inferred_graph().await.unwrap();
+        repo.store_inference_results(&run(vec![ab], "2"))
+            .await
+            .unwrap();
+        assert!(graph_len(&repo, GRAPH_ONTOLOGY_INFERRED) > 0);
     }
 
     /// ADR-099 D2: an EquivalentClass inference materialises owl:equivalentClass

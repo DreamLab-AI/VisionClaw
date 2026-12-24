@@ -1,0 +1,75 @@
+---
+id: ADR-2252
+title: The layout survives a restart
+date: 2026-12-24
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+amends: [ADR-2241]
+verified_commit:
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
+owner: jjohare
+review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
+repo: visionclaw
+domain: DATA-authority-erasure
+evidence_class: source+test
+acceptance_boundary: unit and GPU tests, and restarts of a debug server with the 9,909-node corpus on a real GPU; not deployed, and no browser or headset has shown a restart
+---
+
+# ADR-2252 — The layout survives a restart
+
+## Context
+
+Node positions lived only in the engine. Every restart, and every corpus sync while physics ran, put
+the graph back on stored seed positions and laid it out again, somewhere else. On the 9,909-node graph
+with physics off, half the nodes had moved more than 46 units after a restart, and an arrangement made
+by hand was lost. People find things in the graph by where they are.
+
+The first restart after a sync took 31 to 60 s to answer, because the graph store replayed the whole of
+that sync from its log. Every later one spent another 8 to 10 s reading the whole graph twice to log a
+node count.
+
+## Decision
+
+1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
+   display projection, by `metadata_id`. The numeric ids are renumbered at each load.
+2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
+   half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+   The file is replaced by a rename, so a crash leaves the old layout or the new one.
+3. **The first graph after a start takes those places.** With physics on it runs on from there. With
+   physics off it is laid out already if the saved layout was frozen; an unfinished one carries on.
+   This replaces "a restarted GPU actor lays the graph out again" in ADR-2241 item 2.
+4. **Every later graph keeps the places of the nodes it shares** with the one before, whether physics
+   is on or off. A few new nodes start beside their neighbours.
+5. **A graph that is mostly new is laid out**, also when the layout was frozen. This replaces "if it
+   keeps none" in ADR-2241 item 6: one kept page no longer leaves a large import on its seeds.
+6. **A layout reset removes the file.** A change of forces does not.
+7. **The file is a cache.** One that is missing, damaged, from another version or out of range is
+   ignored, and the graph is laid out as before. It is not backed up.
+8. **The graph store is flushed after each sync**, a failed one included. RocksDB keeps a log until
+   every table that wrote to it is flushed, and the small tables never filled a buffer.
+9. **Start-up does not read the whole graph** to count it or to see whether it is empty.
+10. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
+    position stream stop asking once it does (ADR-2251).
+
+## Consequences
+
+- The file names every page, private ones included, as the graph store beside it does. It has the same
+  protection, no route serves it, and no log line names a node. A page that leaves the corpus leaves the
+  file at the next save.
+- A crash loses at most 30 s of movement.
+- To get a fresh arrangement, reset the layout. A restart no longer gives one.
+
+## Verification
+
+On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A6000:
+
+- Physics off, restarted four times: every node back in its place (largest movement 0.00), settled at once.
+- Physics on, restarted: the graph goes on from the saved places, with no jump beyond ordinary movement.
+- Physics stored off with no saved file: one initial layout of 2,400 steps, then frozen.
+- First answer after a restart: 1 to 2 s, where the same build answered in 18 to 23 s before.
+- `a_sync_leaves_nothing_that_only_the_log_holds` copies the store without its log and compares: all
+  there with the flush, 0 of 804 quads without it.
+- `a_restart_keeps_the_layout` and `a_graph_change_leaves_a_frozen_layout_in_place` run on the GPU.

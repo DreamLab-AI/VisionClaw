@@ -122,7 +122,7 @@ pub struct PhysicsSupervisor {
 
 impl PhysicsSupervisor {
     pub fn new() -> Self {
-        Self::with_force_compute_factory(ForceComputeActor::new)
+        Self::with_force_compute_factory(ForceComputeActor::with_saved_layout)
     }
 
     /// A supervisor that builds its ForceComputeActor with `factory`.
