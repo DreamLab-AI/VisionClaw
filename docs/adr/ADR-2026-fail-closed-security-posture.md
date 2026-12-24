@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: c21bd6c743a08479456a9518c3f6c73f1165bdb6
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -393,3 +393,9 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
+**The decision holds.**

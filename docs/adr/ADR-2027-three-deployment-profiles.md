@@ -609,4 +609,8 @@ Main merged; the cited code is unchanged in substance.
 
 Point 13 narrowed; the cited code holds.
 
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
 **The decision holds.**
