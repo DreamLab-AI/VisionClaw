@@ -358,6 +358,10 @@ fn main() {
         obj_files.push(obj_output);
     }
 
+    // `ar r` keeps members it is not given, so an incremental build would carry objects
+    // this script no longer compiles, or link old kernels beside the stubs below.
+    let _ = std::fs::remove_file(PathBuf::from(&out_dir).join("libthrust_wrapper.a"));
+
     if !obj_files.is_empty() {
         let dlink_output = PathBuf::from(&out_dir).join("cuda_dlink.o");
         let dlink_gencode = format!(
@@ -379,9 +383,6 @@ fn main() {
         }
 
         let lib_output = PathBuf::from(&out_dir).join("libthrust_wrapper.a");
-        // `ar r` keeps members it is not given, so an incremental build would
-        // carry objects this script no longer compiles.
-        let _ = std::fs::remove_file(&lib_output);
         let mut ar_args = vec!["rcs".to_string(), lib_output.to_str().unwrap().to_string()];
         for obj in &obj_files {
             ar_args.push(obj.to_str().unwrap().to_string());
