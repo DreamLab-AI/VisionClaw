@@ -127,6 +127,8 @@ struct Target {
     node: u32,
     /// Its page.
     page: String,
+    /// It is hidden from the caller, who may only end the pin they set themselves.
+    hidden: bool,
 }
 
 /// The page a message names beside the number. A number can go to another page when the graph is
@@ -151,6 +153,7 @@ fn drag_under_way(
             asked,
             node,
             page: held.page.clone(),
+            hidden: false,
         })
 }
 
@@ -178,6 +181,7 @@ fn node_meant(
             asked,
             node: node.id,
             page: node.metadata_id.clone(),
+            hidden: false,
         })
 }
 
@@ -430,8 +434,9 @@ pub(crate) fn handle_layout_write(
     }));
 }
 
-/// The page a caller pinned and does not see any more. Its number is one that nothing has if the
-/// page is gone: the pin ended with it then, and the caller is not told the difference.
+/// The page a caller pinned and that is not where they say. If they do not see it any more, its
+/// number is one that nothing has when the page is gone: the pin ended with it then, and the
+/// caller is not told the difference.
 fn own_pin(
     act: &SocketFlowServer,
     graph: &GraphData,
@@ -439,11 +444,16 @@ fn own_pin(
     page: Option<&str>,
 ) -> Option<Target> {
     let page = act.app_state.own_pins.meant(&person(act), asked, page)?;
+    let pubkey = act.pubkey.as_deref();
+    if let Some(seen) = node_meant(graph, asked, Some(&page), pubkey, filter_enabled()) {
+        return Some(seen);
+    }
     let there = graph.nodes.iter().find(|node| node.metadata_id == page);
     Some(Target {
         asked,
         node: there.map_or(u32::MAX, |node| node.id),
         page,
+        hidden: there.is_some(),
     })
 }
 
@@ -544,6 +554,7 @@ fn handle_node_drag_start(
         asked,
         node: node_id,
         page,
+        ..
     }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
@@ -612,6 +623,7 @@ fn handle_node_drag_update(
         asked,
         node: node_id,
         page,
+        ..
     }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
@@ -713,6 +725,7 @@ fn handle_node_drag_end(
         asked,
         node: node_id,
         page,
+        ..
     }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
@@ -761,6 +774,7 @@ fn handle_node_pin(
         asked,
         node: node_id,
         page,
+        ..
     }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
@@ -799,7 +813,8 @@ fn handle_node_pin(
 }
 
 /// Handle `nodeUnpin` from client: clear the explicit pin on a node. A node still held by a hand
-/// stays held until the hand lets go; otherwise it rejoins the simulation and settles.
+/// stays held until the hand lets go; otherwise it rejoins the simulation and settles. It also
+/// stays while somebody else has pinned a page that the caller does not see; they are not told.
 ///
 /// Expected message shape:
 /// ```json
@@ -811,14 +826,19 @@ fn handle_node_unpin(
         asked,
         node: node_id,
         page,
+        hidden,
     }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
     info!("[Unpin] nodeUnpin: node_id={}", asked);
-    act.app_state.own_pins.unpinned(&page);
+    let own_pins = &act.app_state.own_pins;
+    let free = own_pins.unpinned(&person(act), &page, hidden);
 
     let app_state = act.app_state.clone();
     let fut = async move {
+        if !free {
+            return;
+        }
         use crate::actors::messages::PinNodePositions;
         if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
             gpu_addr.do_send(PinNodePositions {
