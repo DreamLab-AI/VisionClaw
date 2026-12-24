@@ -394,7 +394,10 @@ shapes:
   Three.js internals.
 - **Node panel.** `NodeDetailPanel.tsx` shows a node's definition, type, source
   and last change, its page quality, and its connections grouped by relation and
-  direction, each marked asserted, inferred, derived or not recorded. It is built
+  direction, each marked asserted, inferred, derived or not recorded (said once when
+  no link has an origin). What agents did to the node since the page was opened is
+  listed too. Distance, paths and pins fold into one line above the connections, and
+  open by themselves when a path or a distance is shown. The panel is built
   from the loaded graph and contacts no other site; "Open full page" is a click.
   Choosing a neighbour re-fires the focus event, so the panel doubles as a navigator.
   `visionclaw:node-selected` (a node was chosen, or chosen again) opens the drawer's Node tab;

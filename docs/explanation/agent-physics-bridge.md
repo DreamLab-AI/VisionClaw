@@ -31,6 +31,10 @@ one agent passes one strictly-increasing timestamp guard.
   registered agent per frame: beside its target node, or on the centre ring when it has none. The
   marker map is the only agent position path: markers, nameplate, trail, collaboration edges, payment
   labels and the beam source read it. Agents are not in the drawn-positions array.
+  A marker is never drawn smaller than 5 px in radius, and up to eight agents keep their names at any
+  distance, raised where two would cover each other, so agents at work can be found from the overview.
+  The activity record (`agentActivityStore`) is shown in Agent Ops, where a repeated action is one line
+  with a count, and per node in the node panel (`activityRuns.ts`).
 - **Headset.** `RenderStore`'s agent registry and `agent_choreography.gd` embody the agent. The beam
   starts at the embodiment anchor and nowhere else; an agent without an anchor has no beam.
 
