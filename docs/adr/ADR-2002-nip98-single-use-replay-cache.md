@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: be4e7904da0b82e2f0aa82925836e4be4cf7080d
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -414,3 +414,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `docs/SECURITY-profiles.md` now says that once `VISIONCLAW_PUBLIC_ORIGINS` lists addresses, only those count for a presence room. Replay is unchanged. Held speech's line, from main, does not touch it either.
 
 **The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.
+
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
+**The decision holds.**
