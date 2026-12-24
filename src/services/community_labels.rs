@@ -552,6 +552,8 @@ impl StableRegistry {
             .into_iter()
             .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
+        // Equal matches go to the first, so to the lowest id, not to whichever the map gave first.
+        self.prev.sort_unstable_by_key(|(id, _)| *id);
         self.by_community = by_community;
         self.generation += 1;
         for (id, _) in &self.prev {
@@ -1010,5 +1012,23 @@ mod tests {
             .collect();
         assert_eq!(build_labels(&members, &[], &tiny()).len(), NODES as usize);
         assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+    }
+
+    /// Two equal communities merge, or one parts into equal halves: the same history always gives
+    /// the same ids, the lowest first.
+    #[test]
+    fn equal_claims_on_an_id_are_settled_the_same_way_every_time() {
+        let halves: Vec<(u32, u32)> = (0..20).map(|n| (n, 1 + n / 10)).collect();
+        let whole: Vec<(u32, u32)> = (0..20).map(|n| (n, 1)).collect();
+        for _ in 0..100 {
+            let mut r = StableRegistry::new();
+            r.observe(&halves);
+            r.observe(&whole);
+            assert_eq!(r.stable_ids(), HashMap::from([(1, 1)]), "merged");
+            r.observe(&halves);
+            let split = r.stable_ids();
+            assert_eq!(split[&1], 1, "the first half keeps the id");
+            assert_eq!(split[&2], 3, "2 rests");
+        }
     }
 }
