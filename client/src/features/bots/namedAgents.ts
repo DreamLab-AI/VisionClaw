@@ -1,7 +1,8 @@
 /**
  * Which agents keep their name at any distance. A few names can be read from the overview, fifty cannot, so
  * past `NAMEPLATE_DENSITY_LIMIT` the places go to the selected agent, then the blocked, then those that acted last. An agent
- * keeps its place while it is in the same standing as its rivals, so names do not come and go with each action.
+ * at work keeps its place for two minutes after its last action, whoever acts meanwhile, so that names do not
+ * come and go in a crowd where everyone acts every minute or two.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
@@ -11,8 +12,10 @@ import { NAMEPLATE_DENSITY_LIMIT } from './nameplateTier';
 import { useSelectedAgent } from './selectedAgentStore';
 import type { BotsAgent } from './types/BotsTypes';
 
-/** An action this recent holds a place. */
+/** An action this recent earns a place. */
 export const RECENT_ACTION_MS = 60_000;
+/** One this recent keeps it, also for an agent the server has begun to call quiet. */
+export const HOLD_MS = 120_000;
 const RECHECK_MS = 1000;
 
 export interface NamingInput {
@@ -32,8 +35,10 @@ export function chooseNamedAgents(input: NamingInput, held: ReadonlySet<number>,
     const state = agentState(agents.get(id), records.get(id));
     if (state === BLOCKED) return 1;
     if (isFinishedState(state)) return 5;
+    const since = now - (actedAt.get(id) ?? -Infinity);
+    if (held.has(id) && since < HOLD_MS) return 2;
     if (!isActiveState(state)) return 4;
-    return now - (actedAt.get(id) ?? -Infinity) < RECENT_ACTION_MS ? 2 : 3;
+    return since < RECENT_ACTION_MS ? 2 : 3;
   };
   const ranked = ids.map(id => ({ id, standing: standing(id), held: held.has(id), acted: actedAt.get(id) ?? 0 }));
   ranked.sort((a, b) => a.standing - b.standing || Number(b.held) - Number(a.held) || b.acted - a.acted || a.id - b.id);

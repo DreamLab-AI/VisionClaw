@@ -33,8 +33,9 @@ one agent passes one strictly-increasing timestamp guard.
   labels and the beam source read it. Agents are not in the drawn-positions array.
   A marker is never drawn smaller than 5 px in radius, and eight agents keep their names at any
   distance, raised where one would cover another or a label, so agents at work can be found from the
-  overview. With more than eight, the selected agent and those that acted last have the places
-  (`namedAgents.ts`) and the Agents button says how many have none. A name is cut at 160 px; the list
+  overview. With more than eight, the selected agent, the blocked and those that acted last have the
+  places, each kept for two minutes after an action (`namedAgents.ts`), and the Agents button says how
+  many have none. A name is cut at 160 px; the list
   and the card have it in full, and a demo agent carries its mark wherever it is named.
   A keep-alive with `quiet_s` (ADR-2266: no action for a minute or more) shows the agent as "no word
   for 12 min" in place of its task: slate marker, no beam, not counted as at work, still at its node.
