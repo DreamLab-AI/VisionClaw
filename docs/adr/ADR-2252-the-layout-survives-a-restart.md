@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
+verified_commit: c3b1e7c09ae018a7992b50a82469d948d4433bfa
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -102,5 +102,11 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
 
 **The decision holds.**
