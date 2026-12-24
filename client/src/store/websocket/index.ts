@@ -55,6 +55,7 @@ import {
 
 import { serverReachable } from './serverReachable';
 import { heldTopologyRevision, resetTopologyRevision } from './topologyRevision';
+import { connectionLost, connectionOpened, resetGraphReload } from './graphReload';
 import {
   setupFilterSubscription,
   cleanupFilterSubscriptions,
@@ -188,6 +189,7 @@ export const useWebSocketStore = create<WebSocketState>()(
 
           if (!signedUpgrade) sendAuthOnConnect(socket, state.url);
 
+          connectionOpened();
           // The server keeps the node filter per connection: establish it
           // once here (forced, de-duplicated thereafter by filterSync).
           syncFilterToServer(get, { force: true });
@@ -222,6 +224,7 @@ export const useWebSocketStore = create<WebSocketState>()(
           // close() has already updated the state.
           if (closedByUs.has(socket)) return;
 
+          if (get().isConnected) connectionLost();
           set({ isConnected: false, isServerReady: false });
           stopHeartbeat();
           webSocketRegistry.unregister('graph');
@@ -293,6 +296,7 @@ export const useWebSocketStore = create<WebSocketState>()(
         const state = get();
         if (state.socket) {
           closedByUs.add(state.socket);
+          if (state.isConnected) connectionLost();
           stopHeartbeat();
           webSocketRegistry.unregister('graph');
           cleanupFilterSubscriptions();
@@ -503,6 +507,7 @@ export const useWebSocketStore = create<WebSocketState>()(
         resetBinaryState();
         resetFilterState();
         resetTopologyRevision();
+        resetGraphReload();
 
         set(createResetPatch());
       },

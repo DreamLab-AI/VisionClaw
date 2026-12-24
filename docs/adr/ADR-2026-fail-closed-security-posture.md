@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c21bd6c743a08479456a9518c3f6c73f1165bdb6
+verified_commit: b4b11d80805ed489cfc1771ba9521152649342a2
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -397,5 +397,21 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
 
 Point 2 amended; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
+
+The cited code holds.
 
 **The decision holds.**

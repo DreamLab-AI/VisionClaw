@@ -24,6 +24,7 @@ vi.mock('../../../../services/nostrAuthService', () => ({
   nostrAuth: { isAuthenticated: () => signer.signedIn, mayPromptToSign: () => signer.prompts },
 }));
 
+import { useSession } from '../../../../services/session';
 import { graphDataManager } from '../graphDataManager';
 import { FOLLOW_DELAYS_MS, LAYOUT_PLACED_EVENT } from '../dataManager/layoutFollow';
 
@@ -42,6 +43,7 @@ describe('the layout is followed over REST while there is no stream', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     live = false;
+    useSession.setState({ refused: null });
     rest.mockReset();
     placeNodes.mockReset().mockResolvedValue(undefined);
     graphDataManager.setWebSocketService({ isReady: () => live, send: vi.fn() } as never);

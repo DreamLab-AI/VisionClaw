@@ -2,6 +2,11 @@
 const LONGEST_REQUEST_MS = 120_000;
 
 let last: Promise<unknown> = Promise.resolve();
+/** Rises when the person changes: what they queued is not sent, nor its outcome noted, for the next one. */
+let writer = 0;
+
+export const currentWriter = () => writer;
+export const dropQueuedWrites = () => { writer++; };
 
 /**
  * Run one settings write after every write before it has ended. Two at once can arrive in the other
@@ -9,7 +14,11 @@ let last: Promise<unknown> = Promise.resolve();
  * Every request inside must be `limited`, or one that never ends stops all settings.
  */
 export function inOrder<T>(write: () => Promise<T>): Promise<T> {
-  const run = last.then(write);
+  const mine = writer;
+  const run = last.then(() => {
+    if (mine !== writer) throw new Error('Not sent: the person has changed');
+    return write();
+  });
   last = run.catch(() => undefined);
   return run;
 }

@@ -4,6 +4,7 @@ import { clockTime } from '../utils/clockTime';
 import { webSocketService } from '../store/websocketStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { nostrAuth } from '../services/nostrAuthService';
+import { useSession } from '../services/session';
 import { WifiOff, RefreshCw } from 'lucide-react';
 
 const logger = createLogger('ConnectionWarning');
@@ -25,6 +26,7 @@ type Notice = 'quiet' | 'banner' | 'folded' | 'opened';
 
 export const ConnectionWarning: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
+  const refused = useSession((s) => s.refused !== null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [notice, setNotice] = useState<Notice>('quiet');
   const announced = useRef(false);
@@ -111,7 +113,8 @@ export const ConnectionWarning: React.FC = () => {
   };
 
 
-  if (isConnected) {
+  // Refused: the page has hung up itself, and GraphLoadOverlay says why.
+  if (isConnected || refused) {
     return null;
   }
 

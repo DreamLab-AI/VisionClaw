@@ -7,8 +7,9 @@
 
 use std::collections::HashMap;
 use std::ops::Deref;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use super::community_labels::{registry, StableRegistry};
 use crate::utils::binary_protocol::NodeAnalytics;
 
 pub type SharedNodeAnalytics = Arc<RwLock<NodeAnalyticsTable>>;
@@ -76,13 +77,17 @@ pub fn publish<T>(
 
 /// Let the values and the communities in the registry follow their pages. Those of removed pages go.
 pub fn renumber(table: &SharedNodeAnalytics, now: &Renumbering) {
+    renumber_both(table, registry(), now);
+}
+
+fn renumber_both(table: &SharedNodeAnalytics, registry: &Mutex<StableRegistry>, now: &Renumbering) {
     let mut table = table.write().unwrap_or_else(PoisonError::into_inner);
     table.numbering = now.numbering;
     table.of = std::mem::take(&mut table.of)
         .into_iter()
         .filter_map(|(number, values)| Some((*now.moved.get(&number)?, values)))
         .collect();
-    super::community_labels::registry()
+    registry
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .renumber(&now.moved);
@@ -117,5 +122,23 @@ mod tests {
         assert_eq!(**table.read().unwrap(), expected);
         publish(&table, 1, |of| of.clear()).expect("the numbers of now");
         assert!(table.read().unwrap().is_empty());
+    }
+
+    /// The next community search starts from the registry's members, so they move too.
+    #[test]
+    fn the_last_communities_follow_their_pages() {
+        let mut communities = StableRegistry::new();
+        let members = [(0, 1), (1, 1), (2, 2)];
+        communities.publish(&members, HashMap::from([(1, 1), (2, 2)]));
+        // Not the registry of the process: other tests renumber that one.
+        let communities = Mutex::new(communities);
+        // Page 1 is gone and page 2 took its number.
+        let now = Renumbering {
+            numbering: 1,
+            moved: HashMap::from([(0, 0), (2, 1)]),
+        };
+        renumber_both(&SharedNodeAnalytics::default(), &communities, &now);
+        let groups = communities.lock().unwrap().last_groups_of(&[0, 1, 2]);
+        assert_eq!(groups, [1, 2, -1]);
     }
 }
