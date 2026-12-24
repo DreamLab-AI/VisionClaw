@@ -145,6 +145,7 @@ impl KnowledgeGraphParser {
             edges: wikilink_edges,
             metadata,
             id_to_metadata,
+            numbering: 0,
         }
     }
 

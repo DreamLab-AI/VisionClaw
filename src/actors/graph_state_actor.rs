@@ -51,6 +51,7 @@
 
 use crate::actors::graph_readiness::GraphLoad;
 use crate::actors::node_numbers::{self, NodeNumbers};
+use crate::services::node_analytics::{self, SharedNodeAnalytics};
 use actix::prelude::*;
 use log::{debug, error, info, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -91,6 +92,8 @@ pub struct GraphStateActor {
     compact_to_persistent: Vec<u32>,
     /// The nodes' numbers, shared with whoever has to number the same graph.
     numbers: NodeNumbers,
+    /// The nodes' analytics, which follow them when they get other numbers.
+    analytics: SharedNodeAnalytics,
 
     /// Boot gate released when the first loaded graph has the engine's positions, or none came.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
@@ -110,6 +113,12 @@ impl GraphStateActor {
         readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
     ) -> Self {
         self.readiness = readiness;
+        self
+    }
+
+    /// Share the analytics owned by `AppState`, so that they follow the nodes.
+    pub fn with_analytics(mut self, analytics: SharedNodeAnalytics) -> Self {
+        self.analytics = analytics;
         self
     }
 
@@ -134,6 +143,7 @@ impl GraphStateActor {
             agent_node_ids: HashSet::new(),
             compact_to_persistent: Vec::new(),
             numbers: NodeNumbers::default(),
+            analytics: Default::default(),
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
             awaits_first_frame: false,
         }
@@ -181,7 +191,11 @@ impl GraphStateActor {
     fn remap_to_compact_ids(&mut self, before: &GraphData) {
         let graph_data = Arc::make_mut(&mut self.graph_data);
         self.compact_to_persistent = remap_graph_to_compact(graph_data, &self.numbers.current());
-        self.numbers.record(&self.compact_to_persistent);
+        let (numbering, changed) = self.numbers.record(&self.compact_to_persistent);
+        graph_data.numbering = numbering;
+        if let Some(changed) = changed {
+            node_analytics::renumber(&self.analytics, &changed);
+        }
         keep_places(before, graph_data);
 
         // Rebuild node_map with compact IDs
@@ -1492,6 +1506,66 @@ mod boot_gate_tests {
             .map(|n| (n.id, n.metadata_id.as_str(), n.data.x))
             .collect();
         assert_eq!(served, [(0, "a", 100.0), (1, "b", 200.0), (2, "new", 1.0)]);
+    }
+
+    /// A page that takes the number of a removed one does not take its community, and results read
+    /// from the graph before are refused.
+    #[actix_rt::test]
+    async fn analytics_follow_their_pages_through_a_reload() {
+        use crate::utils::binary_protocol::NodeAnalytics;
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let page = |id: u32| {
+            let mut node = Node::new_with_id(format!("n{id}"), None);
+            node.id = id;
+            node
+        };
+        let save = |ids: &[u32]| {
+            let (repo, nodes) = (repo.clone(), ids.iter().map(|&id| page(id)).collect());
+            async move {
+                let graph = GraphData {
+                    nodes,
+                    ..GraphData::default()
+                };
+                repo.save_graph(&graph).await.unwrap();
+            }
+        };
+        let analytics = SharedNodeAnalytics::default();
+        let addr = GraphStateActor::new(repo.clone())
+            .with_analytics(analytics.clone())
+            .start();
+        save(&[20, 30, 40]).await;
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let community = |community_id| NodeAnalytics {
+            community_id,
+            ..Default::default()
+        };
+        node_analytics::publish(&analytics, 0, |of| {
+            of.extend((0..3).map(|number| (number, community(number + 1))))
+        })
+        .unwrap();
+
+        // 30 goes: 40, now past the end, moves into its place. Then 50 gets the number 40 had.
+        repo.batch_remove_nodes(vec![30]).await.unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        save(&[20, 40, 50]).await;
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let graph = addr.send(GetGraphData).await.unwrap().unwrap();
+        let shown: Vec<_> = graph
+            .nodes
+            .iter()
+            .map(|n| {
+                let of = analytics.read().unwrap();
+                (n.metadata_id.clone(), of.get(&n.id).map(|a| a.community_id))
+            })
+            .collect();
+        let expected = [("n20", Some(1)), ("n40", Some(3)), ("n50", None)];
+        assert_eq!(shown, expected.map(|(name, c)| (name.to_string(), c)));
+        assert_eq!(graph.numbering, 1);
+        assert!(node_analytics::publish(&analytics, 0, |_| ()).is_err());
+        assert!(node_analytics::publish(&analytics, graph.numbering, |_| ()).is_ok());
     }
 }
 

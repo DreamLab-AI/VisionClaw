@@ -157,4 +157,8 @@ Main with #120 and #121, and #122, are in. What this record describes has not ch
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
 **The decision holds.**

@@ -1311,6 +1311,7 @@ impl GitHubSyncService {
             edges: onto_edges,
             metadata: Default::default(),
             id_to_metadata: std::collections::HashMap::new(),
+            numbering: 0,
         }))
     }
 
