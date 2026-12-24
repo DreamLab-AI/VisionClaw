@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
+verified_commit: cb026c9caf56eb8171ee33b852f7efe47fe3cc09
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -168,3 +168,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 `graph_scene.gd`: it asks for a server when there is none, changes server on request, waits for the wearer over a certificate, and turns and teleports with a right thumbstick. `hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. `xr_prefs.gd`: one key, `passthrough`, off by default. The splat and merged spaces are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Re-verified 2026-12-24 (`cb026c9ca`, review of ADR-2246)
+
+`graph_scene.gd`: the right stick no longer acts while pointing at the panel or menu, Reconnect puts a dismissed certificate question again, and a refused room is retried once a minute.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
