@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 
 use visionclaw_xr_gdext::runtime::runtime;
 use visionclaw_xr_gdext::secure::Dialler;
@@ -25,6 +26,26 @@ struct Got {
     said: Vec<String>,
     audio_bytes: usize,
     audio_frames: usize,
+}
+
+/// Lets the headset in, noting how it asked.
+async fn greet(sock: TcpStream, note: Arc<Mutex<Got>>) -> WebSocketStream<TcpStream> {
+    #[allow(clippy::result_large_err)]
+    let upgrade = move |req: &Request, mut resp: Response| {
+        let mut got = note.lock().unwrap();
+        got.path = req.uri().path().to_string();
+        let protocol = &req.headers()["Sec-WebSocket-Protocol"];
+        got.protocol = protocol.to_str().unwrap().to_string();
+        assert!(req.headers().contains_key("Origin"));
+        resp.headers_mut().insert(
+            "Sec-WebSocket-Protocol",
+            HeaderValue::from_static("visionclaw"),
+        );
+        Ok(resp)
+    };
+    tokio_tungstenite::accept_hdr_async(sock, upgrade)
+        .await
+        .unwrap()
 }
 
 /// Answers as the server does. `closes_on` ends the connection at that message.
@@ -45,23 +66,7 @@ fn slow_server(closes_on: &'static str, flows: bool) -> (String, Arc<Mutex<Got>>
     let url = format!("ws://{}/ws/speech", listener.local_addr().unwrap());
     runtime().spawn(async move {
         let (sock, _) = listener.accept().await.unwrap();
-        let note = seen.clone();
-        #[allow(clippy::result_large_err)]
-        let upgrade = move |req: &Request, mut resp: Response| {
-            let mut got = note.lock().unwrap();
-            got.path = req.uri().path().to_string();
-            let protocol = &req.headers()["Sec-WebSocket-Protocol"];
-            got.protocol = protocol.to_str().unwrap().to_string();
-            assert!(req.headers().contains_key("Origin"));
-            resp.headers_mut().insert(
-                "Sec-WebSocket-Protocol",
-                HeaderValue::from_static("visionclaw"),
-            );
-            Ok(resp)
-        };
-        let mut ws = tokio_tungstenite::accept_hdr_async(sock, upgrade)
-            .await
-            .unwrap();
+        let mut ws = greet(sock, seen.clone()).await;
         while let Some(Ok(message)) = ws.next().await {
             let (note, answer) = match message {
                 Message::Binary(b) => {
@@ -296,6 +301,67 @@ fn a_cancel_that_is_never_answered_counts_as_sending_until_the_connection_closes
     let next = Link::open(Dialler::shared().clone(), url, KEY.into());
     drop(std::mem::replace(&mut link, next));
     assert!(!link.sending());
+}
+
+/// The server is there, pings, and says so again and again, but not what became of the words.
+#[test]
+fn pings_and_status_are_no_answer_to_what_was_said() {
+    let listener = runtime()
+        .block_on(TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let url = format!("ws://{}/ws/speech", listener.local_addr().unwrap());
+    let server = runtime().spawn(async move {
+        let (sock, _) = listener.accept().await.unwrap();
+        let mut ws = greet(sock, Arc::default()).await;
+        let mut said = Vec::new();
+        let mut beat = tokio::time::interval(Duration::from_millis(5));
+        loop {
+            tokio::select! {
+                _ = beat.tick() => {
+                    let status = r#"{"type":"utterance_status","configured":true}"#;
+                    let sent = ws.send(Message::Ping(Vec::new())).await.is_ok()
+                        && ws.send(Message::Text(status.into())).await.is_ok();
+                    if !sent {
+                        return said;
+                    }
+                }
+                message = ws.next() => match message {
+                    Some(Ok(Message::Text(t))) => {
+                        let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                        said.push(v["type"].as_str().unwrap().to_string());
+                    }
+                    Some(Ok(_)) => {}
+                    _ => return said,
+                },
+            }
+        }
+    });
+    let mut link = dial(&url);
+    link.start(24_000);
+    link.push(&[0.1; 24_000]);
+    let hears_status = |link: &mut Link| {
+        for _ in 0..50 {
+            let seen = until(link, |e| *e == LinkEvent::Ready { configured: true });
+            assert!(!seen.contains(&LinkEvent::Closed));
+            assert!(link.sending());
+        }
+    };
+    link.finish();
+    hears_status(&mut link);
+    link.cancel();
+    hears_status(&mut link);
+    // What voice_control.gd does when its patience is at an end. The server sees it go.
+    drop(link);
+    let said = runtime().block_on(server).unwrap();
+    assert_eq!(
+        said,
+        [
+            "utterance_status",
+            "utterance_start",
+            "utterance_end",
+            "utterance_cancel"
+        ]
+    );
 }
 
 #[test]

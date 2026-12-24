@@ -460,6 +460,61 @@ func test_every_way_out_of_a_drag_sends_exactly_one_end() -> void:
 			XRServer.add_tracker(_trackers[RIGHT])
 
 
+# The voice connection to a server that goes on saying it is there, and never what became of
+# the words it was sent.
+class MuteServer:
+	extends RefCounted
+	var log: Array[String] = []
+
+	func poll() -> Array[Dictionary]: return [{"kind": "ready", "configured": true}]
+	func sending() -> bool: return not "close" in log
+	func open(_url: String, _secret: String) -> bool:
+		log.append("open")
+		return true
+	func close() -> void: log.append("close")
+	func cancel() -> void: log.append("cancel")
+
+
+class RoomLink:
+	extends RefCounted
+	var log: Array[String] = []
+
+	func close() -> void: log.append("close")
+	func join(_url: String, _room: String, _name: String, _secret: String) -> void: log.append("join")
+
+
+func test_giving_up_on_the_voice_connection_leaves_graph_room_and_hand_alone() -> void:
+	var scene: Node3D = await _make_scene()
+	var spy: DragSpy = _hold(scene)
+	var room := RoomLink.new()
+	scene._presence_client = room
+	scene._vc_conn._connected = true
+	scene._on_participants_changed(JSON.stringify([{"did": "did:nostr:aa", "name": "Ada", "surface": "desk", "selected": 7}]))
+	var voice: Node = scene._voice
+	voice.set_physics_process(false)
+	var server := MuteServer.new()
+	voice.link = server
+	voice.state = voice.State.RECOGNISING
+	var before: Array = scene._conns.values().map(func(c: Node) -> Array: return [c.generation, c._open, c.is_connected_now()])
+	for tenth: int in int((voice.ANSWER_MAX_SEC + voice.CANCEL_MAX_SEC) * 10.0) + 5:
+		voice.step(0.1, false)
+		_tick(scene)
+	assert_eq(server.log.slice(0, 2), ["cancel", "close"], "its word that it is there is no answer")
+	assert_eq(scene._conns.values().map(func(c: Node) -> Array: return [c.generation, c._open, c.is_connected_now()]), before)
+	assert_eq(room.log, [], "the room is not left")
+	assert_eq(scene._room_marks.marks.size(), 1, "and who is there stays on show")
+	assert_eq(scene._grab_id[RIGHT], 5)
+	assert_false("end" in spy.kinds(), "the node is still in the hand")
+	spy.calls.clear()
+	_aim(scene, RIGHT, Vector3(0.0, 1.0, 0.5), Vector3(0.5, 1.5, -2.0))
+	_tick(scene, 10)
+	assert_true("update" in spy.kinds(), "and still follows it")
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq(spy.kinds().back(), "end")
+	await _free(scene)
+
+
 func test_two_hands_on_two_nodes_each_end_their_own() -> void:
 	var scene: Node3D = await _make_scene()
 	for h: int in 2:
