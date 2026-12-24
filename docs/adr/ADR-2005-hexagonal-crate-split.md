@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4b0d4a351f6596f575b99086e4a39323b99f1720
+verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -862,5 +862,11 @@ Communities are contracted on the host in node order, and two clustering kernels
 ## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
 **The decision holds.**
