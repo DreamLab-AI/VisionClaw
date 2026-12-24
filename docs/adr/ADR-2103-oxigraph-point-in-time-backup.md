@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f7f9ba680fc91eea735d31d426d563483928093a
+verified_commit: 73cf094e59b87325d51b1ab5ab453a9f28f89cb9
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -302,3 +302,9 @@ Only the operators' guide has changed since the last verification.
 Only the operators' guide has changed since the last verification.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
+
+`docs/how-to/store-backup-restore.md`: one line now says the asserted graph is rebuilt from the corpus, where it said GitHub. The restore policy is unchanged.
+
+**The decision holds.** Checked by reading the diff.
