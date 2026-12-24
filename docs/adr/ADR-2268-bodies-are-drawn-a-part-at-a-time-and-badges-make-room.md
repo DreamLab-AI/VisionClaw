@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
+verified_commit: aa042c04b77c8f5b27a6c934673c4e0a0dc8e612
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -64,5 +64,11 @@ The changes are the ones decisions 5, 7, 10 and 11 describe.
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 The changes are the ones decisions 10, 12 and 13 describe.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
+
+`perf/shipping_scene.gd` waits, 25 s at most, for hulls that a tighter view before had cut (decision 13), and fails when fewer are drawn than there is room for.
 
 **The decision holds.** Checked by reading the diff.
