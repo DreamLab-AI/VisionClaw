@@ -48,6 +48,9 @@ const FOV_DEG := 96.0
 const SETTLE_FRAMES := 80
 const SETTLE_STEPS := 4
 const MEASURE_FRAMES := 20
+## The longest to wait after that for hulls that a tighter view before this one had cut. They come
+## back when there has been room for 8 s, or 16 (MORE_AFTER_SEC in graph_parity.gd).
+const HULLS_WAIT_SEC := 25.0
 const KNOWLEDGE_FLAG := 0x40000000
 const ONTOLOGY_FLAG := 0x04000000
 const AGENT_FLAG := 0x80000000
@@ -130,8 +133,13 @@ func _measure_views(prefix: String, people: int, agents: int, views: Dictionary)
 		await _step(1)                   # a selection needs the volumes where they now are
 		_use(view)
 		await _step(SETTLE_FRAMES, SETTLE_STEPS)
+		var waited: float = 0.0
+		while int(opts["in_use"]) != 0 and not _hulls_as_there_is_room() and waited < HULLS_WAIT_SEC:
+			await _step(1, SETTLE_STEPS)
+			waited += root.get_process_delta_time()
 		var key: String = prefix + view
 		views[key] = await _measure()
+		views[key]["waited_for_hulls_s"] = snappedf(waited, 0.1)
 		if String(opts["shots"]) != "":
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % key))
@@ -217,7 +225,7 @@ func _in_use() -> Dictionary:
 	return {"menu": scene._radial.visible, "left hand": scene._hands.hand_shown(0), "right hand": scene._hands.hand_shown(1),
 		"ray": scene._hands.ray_shown(1), "selected name": scene._selection_label.visible,
 		"selection marks": scene._highlight_marks.multimesh.visible_instance_count > 1,
-		"hulls": scene._parity.hull_count > 0 or int(scene._budget.caps["max_hulls"]) == 0, "palm hint": _seen.has("palm hint"),
+		"hulls": _hulls_as_there_is_room(), "palm hint": _seen.has("palm hint"),
 		"hover ring": _seen.has("hover ring"), "line in the view": _seen.has("line in the view")}
 
 
@@ -238,6 +246,12 @@ func _look_at_in_use() -> void:
 			["hover ring", scene.get_node("SpatialEnvironment/GraphFocusRing")]]:
 		if one[1] != null and (one[1] as Node3D).is_visible_in_tree():
 			_seen[one[0]] = true
+
+
+# All the hulls there are, or as many as the budget has room for now.
+func _hulls_as_there_is_room() -> bool:
+	var parity: Node = scene._parity
+	return parity._clusters > 0 and parity.hull_count == mini(parity._clusters, int(scene._budget.caps["max_hulls"]))
 
 
 # Whether the engine holds for every body what crowd_view.gd set, which only a renderer can say:

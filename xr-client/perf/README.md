@@ -137,7 +137,7 @@ It needs a window and any GL, a software one included (Xvfb and llvmpipe). It co
 nothing outside this machine, fills the scene as it is in use (both bare hands, one
 pointing and one with an open palm and its hint, a selected node, the ring at the node pointed at,
 two people at desks, the menu open, a line in the view, hulls), measures five views with the panel redrawing
-every frame, then all five again with a crowd of five people and ten agents, prints
+every frame (after waiting, 25 s at most, for hulls that the view before had no room for), then all five again with a crowd of five people and ten agents, prints
 `[XR_SHIPPING_RESULT]={...}` with the cost of each part, and exits 1 above 46 draw calls (four
 of the 50 stay free) or 100 000 triangles, when the scene's own allocator says it is over its
 budget (from 95 000 triangles), or when a part of the scene did not appear. Options are at the top of the file.
