@@ -391,6 +391,8 @@ export interface NodeDragStartMessage extends BaseWebSocketMessage {
   type: 'nodeDragStart';
   data: {
     nodeId: number;
+    /** The page meant; it wins over the number. */
+    metadataId?: string;
     position: { x: number; y: number; z: number };
   };
 }
@@ -399,6 +401,8 @@ export interface NodeDragUpdateMessage extends BaseWebSocketMessage {
   type: 'nodeDragUpdate';
   data: {
     nodeId: number;
+    /** The page meant; it wins over the number. */
+    metadataId?: string;
     position: { x: number; y: number; z: number };
     timestamp: number;
   };
@@ -408,6 +412,8 @@ export interface NodeDragEndMessage extends BaseWebSocketMessage {
   type: 'nodeDragEnd';
   data: {
     nodeId: number;
+    /** The page meant; it wins over the number. */
+    metadataId?: string;
   };
 }
 
@@ -432,7 +438,7 @@ export interface LayoutWriteRefusedMessage extends BaseWebSocketMessage {
     action: 'nodeDragStart' | 'nodeDragUpdate' | 'nodeDragEnd' | 'nodePin' | 'nodeUnpin';
     nodeId: number | null;
     role: 'none' | 'viewer' | 'editor' | 'admin';
-    requires: 'editor' | 'writable_server';
+    requires: 'editor' | 'writable_server' | 'page_in_graph';
     /** The reason, written for the user. */
     message: string;
   };
@@ -696,4 +702,6 @@ export interface WebSocketStatistics {
   messagesByType: Record<string, number>;
   errors: number;
   lastActivity: number;
+  /** Wall-clock ms of the last message from the server; null before the first. */
+  lastReceived: number | null;
 }

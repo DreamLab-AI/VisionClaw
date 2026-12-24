@@ -45,16 +45,16 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
                 className="inline-block h-2 w-2 flex-shrink-0 rounded-full"
                 style={{ background: stateColour(row.state) }}
               />
-              <span className="truncate font-medium">{row.name}</span>
+              <span className="min-w-0 break-words font-medium">{row.name}</span>
               {row.demo && <DemoBadge />}
-              <span className="ml-auto flex-shrink-0 text-muted-foreground">{row.state}</span>
+              <span className="ml-auto flex-shrink-0 text-muted-foreground">{row.stateText}</span>
             </button>
             {(record || !row.live) && (
               <div className="flex gap-2 pl-3.5 text-[10px] text-muted-foreground">
                 {record && <span>{record.type}</span>}
                 {record?.health !== undefined && <span>health {record.health.toFixed(0)}%</span>}
                 {record?.workload !== undefined && <span>workload {Math.round(record.workload * 100)}%</span>}
-                {!row.live && <span title="No activity or state frame in the last 30 seconds, so no marker is drawn">no live signal</span>}
+                {!row.live && <span title="No activity or state frame in the last minute, so no marker is drawn">no live signal</span>}
               </div>
             )}
             {row.intent && (

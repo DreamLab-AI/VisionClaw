@@ -326,7 +326,9 @@ impl FileService {
             );
             return Ok(LocalStorageSync::SkippedLocalCorpus);
         }
-        let _filling = crate::services::markdown_mirror::MIRROR_IN_USE.lock().await;
+        let _filling = crate::services::markdown_mirror::MIRROR_BEING_FILLED
+            .write()
+            .await;
 
         let github_config =
             GitHubConfig::from_env().map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;

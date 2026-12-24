@@ -382,14 +382,13 @@ pub struct AppState {
     /// Also held by `GraphServiceSupervisor`, which reports a child that has stopped.
     pub degraded_reason: DegradedReason,
 
+    /// Who pinned which page over `/wss`.
+    pub own_pins: Arc<crate::handlers::socket_flow_handler::OwnPins>,
+
     /// Shared per-node analytics data populated by GPU analytics actors.
     /// Maps node_id -> NodeAnalytics{cluster_id, community_id, anomaly, centrality}.
     /// Read by the binary broadcast path to fill V3 analytics fields.
-    pub node_analytics: Arc<
-        std::sync::RwLock<
-            std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
-        >,
-    >,
+    pub node_analytics: crate::services::node_analytics::SharedNodeAnalytics,
 }
 
 impl AppState {
@@ -707,11 +706,7 @@ impl AppState {
         info!("[AppState::new] GitHub sync running in background with enhanced monitoring, proceeding with actor initialization");
 
         // Create shared node analytics map early so it can be shared with ClientCoordinatorActor
-        let node_analytics: Arc<
-            std::sync::RwLock<
-                std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
-            >,
-        > = Arc::new(std::sync::RwLock::new(std::collections::HashMap::new()));
+        let node_analytics = crate::services::node_analytics::SharedNodeAnalytics::default();
 
         info!("[AppState::new] Starting ClientCoordinatorActor");
         let mut client_coordinator = ClientCoordinatorActor::new();
@@ -864,6 +859,7 @@ impl AppState {
         )
         .with_readiness(graph_readiness.clone())
         .with_numbers(node_numbers.clone())
+        .with_analytics(node_analytics.clone())
         .with_degraded_reason(degraded_reason.clone())
         .start();
 
@@ -1402,6 +1398,7 @@ impl AppState {
             client_message_tx,
             client_message_rx: Arc::new(tokio::sync::Mutex::new(client_message_rx)),
             degraded_reason,
+            own_pins: Default::default(),
             node_analytics,
         };
 

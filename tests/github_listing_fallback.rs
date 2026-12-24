@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use visionclaw_server::config::AppFullSettings;
-use visionclaw_server::services::corpus_source::GitHubSource;
 use visionclaw_server::services::corpus_source::CorpusSource;
+use visionclaw_server::services::corpus_source::GitHubSource;
 use visionclaw_server::services::github::content_enhanced::EnhancedContentAPI;
 use visionclaw_server::services::github::{GitHubClient, GitHubConfig};
 

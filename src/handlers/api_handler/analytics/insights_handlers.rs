@@ -30,6 +30,22 @@ fn insight_scope(
     }
 }
 
+/// Why there are no clusters although a run has found some.
+pub(super) const CLUSTERS_ARE_OUTDATED: &str =
+    "The graph has changed since the last clustering run; run it again to see clusters";
+
+/// The clusters of the last completed run. `None` without one, and [`CLUSTERS_ARE_OUTDATED`] if
+/// they name their pages by other numbers than those of now.
+pub(super) fn latest_clusters_in<'a>(
+    tasks: impl Iterator<Item = &'a super::ClusteringTask>,
+    numbering: u64,
+) -> Option<Result<&'a [super::Cluster], &'static str>> {
+    let latest = tasks
+        .filter(|t| t.status == "completed")
+        .max_by_key(|t| (t.numbering, t.started_at))?;
+    Some(latest.clusters_in(numbering).ok_or(CLUSTERS_ARE_OUTDATED))
+}
+
 /// What can be said from the caller's part of the graph, the latest clusters and the agent-health
 /// anomalies: `(insights, patterns, recommendations)`. Every sentence states a figure that was
 /// computed; with nothing computed there is nothing to say.
@@ -153,22 +169,23 @@ pub async fn get_ai_insights(
 
     let clustering_tasks = CLUSTERING_TASKS.lock().await;
     let anomaly_state = ANOMALY_STATE.lock().await;
-    let latest = clustering_tasks
-        .values()
-        .filter(|t| t.status == "completed")
-        .max_by_key(|t| t.started_at)
-        .and_then(|t| t.clusters.as_deref());
+    let latest = graph
+        .as_ref()
+        .and_then(|graph| latest_clusters_in(clustering_tasks.values(), graph.numbering));
     let (graph_data, latest_clusters) = if graph.is_some() {
-        insight_scope(graph.as_ref(), latest, gate.as_ref())
+        insight_scope(graph.as_ref(), latest.and_then(Result::ok), gate.as_ref())
     } else {
         (None, None)
     };
 
-    let (insights, patterns, recommendations) = compose_insights(
+    let (mut insights, patterns, recommendations) = compose_insights(
         graph_data.as_deref(),
         latest_clusters.as_deref(),
         &anomaly_state,
     );
+    if let Some(Err(outdated)) = latest {
+        insights.insert(0, outdated.to_string());
+    }
 
     ok_json!(InsightsResponse {
         success: true,
@@ -425,6 +442,29 @@ mod tests {
             compose_insights(None, None, &Default::default());
         assert!(insights.is_empty(), "{insights:?}");
         assert!(patterns.is_empty() && recommendations.is_empty());
+    }
+
+    #[test]
+    fn clusters_from_before_a_renumbering_are_not_the_latest() {
+        let task = |numbering, started_at, clusters: usize| super::super::ClusteringTask {
+            task_id: String::new(),
+            method: "dbscan".into(),
+            status: "completed".into(),
+            progress: 1.0,
+            started_at,
+            numbering,
+            clusters: Some(vec![cluster("a", vec![1]); clusters]),
+            error: None,
+        };
+        let found = |tasks: &[_], numbering| {
+            latest_clusters_in(tasks.iter(), numbering).map(|found| found.map(<[_]>::len))
+        };
+        let mut tasks = vec![task(0, 5, 1), task(0, 6, 2)];
+        assert_eq!(found(&[], 0), None, "no run, no reason");
+        assert_eq!(found(&tasks, 0), Some(Ok(2)));
+        assert_eq!(found(&tasks, 1), Some(Err(CLUSTERS_ARE_OUTDATED)));
+        tasks.push(task(1, 6, 3));
+        assert_eq!(found(&tasks, 1), Some(Ok(3)));
     }
 
     #[test]

@@ -4,17 +4,17 @@
  * No agent is a graph node. Every agent, demo or real, reaches the desktop as `0x23` frames, is a
  * registry entry (`agentTargetStore`) and is drawn as one marker hovering beside its target; the marker
  * pass (`agentMarkerPass.ts`) is the only writer of that position, which is also the beam source. Presence
- * follows the evidence: an agent stays while its frames keep arriving and fades 30 s after the last one
- * (the headset registry's TTL), unless a `retired` state frame removes it at once.
+ * follows the evidence: an agent stays while its frames keep arriving and leaves 60 s after the last one
+ * (as in the headset), unless a `retired` state frame removes it at once.
  *
  * The six shared-demo agents keep their reserved ids (agent flag | 0xD001..0xD006) and their role colours;
  * real agents live in 0x8200_0000..=0x83FF_FFFF. Nothing else distinguishes them.
  */
 import { generateAgentTypeColor } from './components/BotsShared';
 
-/** Evidence time-to-live, matching the XR agent registry. Longer than the server keep-alive (5 s)
- *  and the longest rest between jobs (26 s), so a resting agent stays on screen. */
-export const VIRTUAL_AGENT_TTL_MS = 30_000;
+/** How long an agent stays without a frame, as in the headset (ADR-2266). A resting demo agent is silent
+ *  for up to 31 s (a rest of 26 s, begun up to 5 s after its last frame); the remainder bears lost frames. */
+export const VIRTUAL_AGENT_TTL_MS = 60_000;
 
 const AGENT_NODE_FLAG = 0x80000000;
 const NODE_ID_MASK = 0x03ffffff;
@@ -92,6 +92,21 @@ export const VIRTUAL_HOVER_LIFT = 8;
 
 /** Radius of a marker's sphere, in world units. */
 export const AGENT_MARKER_RADIUS = 2.2;
+/** Least radius of a marker on screen, in CSS px: from the overview a world-sized one is under a pixel. */
+export const AGENT_MARKER_MIN_PX = 5;
+
+/**
+ * The radius to draw a marker at, in world units: its own, or whatever keeps it AGENT_MARKER_MIN_PX on screen.
+ * `worldPerPx` is the height of one pixel at unit distance (`worldPerPxAtUnit`).
+ */
+export function agentMarkerRadius(distance: number, worldPerPx: number, radius: number = AGENT_MARKER_RADIUS): number {
+  return Math.max(radius, distance * worldPerPx * AGENT_MARKER_MIN_PX);
+}
+
+/** World units per CSS px at unit distance, for a perspective camera; 0 when it cannot be told. */
+export function worldPerPxAtUnit(fovDeg: number | undefined, viewHeightPx: number): number {
+  return fovDeg && viewHeightPx > 0 ? (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewHeightPx : 0;
+}
 
 const FALLBACK_COLOURS = ['#4fc3f7', '#ffd54f', '#81c784', '#ba68c8', '#ff8a65', '#4db6ac', '#f06292', '#9575cd'];
 

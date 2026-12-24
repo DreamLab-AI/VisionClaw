@@ -66,21 +66,22 @@ const MainLayout: React.FC = () => {
         <PeopleAndRoles />
       </div>
 
-      {/* Right: status (outermost), then KPIs, then who shares the room. */}
+      {/* Right: who shares the room, then KPIs, then status (outermost). In the order
+          they are seen, so that Tab goes from left to right. */}
       <div className="cc-corner cc-corner--right" data-testid="corner-right">
-        {/* Unified system-status surface: connection telemetry, agent summary,
-            the SpacePilot connect + secure-context guidance, the layout mode and
-            an honest layout-motion readout. */}
-        <aside aria-label="System status">
-          <StatusSurface />
-        </aside>
+        <RoomStrip />
 
         {/* REC-4 (PRD-023 WP-8, ADR-043 resurrection): four-KPI dashboard —
             Augmentation Ratio + Trust Variance computed live; Mesh Velocity +
             HITL Precision render "awaiting data source". */}
         <KpiPanel />
 
-        <RoomStrip />
+        {/* Unified system-status surface: connection telemetry, agent summary,
+            the SpacePilot connect + secure-context guidance, the layout mode and
+            an honest layout-motion readout. */}
+        <aside aria-label="System status">
+          <StatusSurface />
+        </aside>
       </div>
 
       {/* OntologyPanel is accessed via the control panel's ontology tab, not rendered as overlay */}

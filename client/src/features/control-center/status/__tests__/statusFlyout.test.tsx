@@ -37,7 +37,7 @@ vi.mock('../../../ontology/store/useInferredEdgesStore', () => ({
     sel({ report: { count: 0 }, refresh: () => Promise.resolve() }),
 }));
 vi.mock('../../../graph/managers/graphDataManager', () => ({
-  graphDataManager: { getLastGraphData: () => null, onGraphDataChange: () => () => {} },
+  graphDataManager: { getLastGraphData: () => graph, onGraphDataChange: () => () => {} },
 }));
 vi.mock('../../agents/AgentOpsSurface', () => ({
   OPEN_AGENT_OPS_EVENT: 'visionclaw:open-agent-ops',
@@ -47,16 +47,19 @@ const physicsState = vi.hoisted(() => ({
     | { isSettled: boolean; stableFrameCount: number; kineticEnergy: number; telemetryLive: boolean; physicsRunning: boolean }
     | null,
 }));
+const person = vi.hoisted(() => ({ current: {} as { authenticated?: boolean; user?: { isPowerUser: boolean; pubkey: string } } }));
+const graph = vi.hoisted(() => ({ nodes: [] as object[] }));
 vi.mock('../usePhysicsState', () => ({ usePhysicsState: () => physicsState.current }));
 vi.mock('../useConnectionTelemetry', () => ({
   useLayoutMotion: () => ({ motion: 'settled', ratePerSec: 0, feedFresh: true }),
 }));
 vi.mock('../../../../store/settingsStore', () => ({
   useSettingsStore: (sel: (s: unknown) => unknown) =>
-    sel({ settingsSyncEnabled: true, setSettingsSyncEnabled: () => {} }),
+    sel({ settingsSyncEnabled: true, setSettingsSyncEnabled: () => {}, ...person.current }),
 }));
 
 import { StatusFlyout } from '../StatusFlyout';
+import { useOwnRole } from '../../../../services/powerUserStatus';
 import type { SpacePilotState } from '../useSpacePilot';
 
 const makeSpacePilot = (o: Partial<SpacePilotState> = {}): SpacePilotState => ({
@@ -102,6 +105,35 @@ describe('StatusFlyout', () => {
     physicsState.current = null;
     rerender(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot({})} onClose={() => {}} />);
     expect(screen.getByTestId('status-physics')).toHaveTextContent('Unavailable');
+  });
+
+  it('counts agents apart from the nodes of the graph', () => {
+    graph.nodes = [{ metadata: { type: 'page' } }, { metadata: { type: 'page' } }, { metadata: { type: 'owl_class' } }];
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByText('3 total')).toBeInTheDocument();
+    expect(screen.queryByText('Agent nodes')).toBeNull();
+    expect(screen.getByTestId('status-agents')).toHaveTextContent('Agents3');
+    graph.nodes = [];
+  });
+
+  it('says settings go to the server only to a person whose settings it takes', () => {
+    const KEY = 'ab'.repeat(32);
+    const show = (who: typeof person.current, role: string | null) => {
+      person.current = who;
+      useOwnRole.setState(role ? { pubkey: KEY, role } : null, true);
+      render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+      const sent = screen.queryByText('Settings are sent to the server') !== null;
+      const said = screen.queryByTestId('status-sync-readonly')?.textContent ?? null;
+      cleanup();
+      return [sent, said];
+    };
+    const user = { isPowerUser: false, pubkey: KEY };
+    expect(show({ authenticated: false }, null)).toEqual([false, 'Settings you change stay in this browser: you are not signed in.']);
+    expect(show({ authenticated: true, user }, 'viewer')).toEqual([false, 'Settings you change stay in this browser: the viewer role cannot save them on the server.']);
+    expect(show({ authenticated: true, user }, 'admin')).toEqual([true, null]);
+    expect(show({ authenticated: true, user: { ...user, isPowerUser: true } }, 'viewer')).toEqual([true, null]);
+    expect(show({ authenticated: true, user }, null)).toEqual([true, null]);
+    person.current = {};
   });
 
   it('fires the SpacePilot connect callback when a device can be connected', () => {
@@ -170,5 +202,13 @@ describe('StatusFlyout with demo agents and an empty roster (agents-4)', () => {
     expect(screen.getByTestId('status-agents')).toHaveTextContent('1 of these are demo agents');
     expect(screen.getByTestId('status-agents-initialize')).toBeInTheDocument();
     useAgentTargetStore.getState().clear();
+  });
+
+  it('names what is connected in words, for the eye and for a screen reader', () => {
+    render(<StatusFlyout websocketStatus="disconnected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-ws')).toHaveTextContent('Live updates' + 'disconnected');
+    expect(screen.getByTestId('status-meta')).toHaveTextContent('Graph data' + 'loading');
+    expect(screen.getByTestId('status-mcp')).toHaveTextContent('Agent server' + 'connected');
+    expect(screen.queryByText(/^(WS|Meta|MCP|Know|Onto)$/)).toBeNull();
   });
 });

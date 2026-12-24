@@ -38,6 +38,7 @@ import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { graphDataManager, type GraphData } from '../../graph/managers/graphDataManager';
+import { useOwnRole } from '../../../services/powerUserStatus';
 import { OPEN_AGENT_OPS_EVENT } from '../agents/AgentOpsSurface';
 import { useLayoutMotion, type WebSocketStatus } from './useConnectionTelemetry';
 import { usePhysicsState } from './usePhysicsState';
@@ -67,6 +68,9 @@ function statusColor(v: Health): string {
   return '#ef4444';
 }
 
+/** The state in words, for whoever cannot see the glyph or its colour. */
+const stateWord = (v: Health): string => (v === true ? 'connected' : v === false ? 'not connected' : v);
+
 function StatusIcon({ v }: { v: Health }) {
   if (v === true || v === 'connected' || v === 'loaded') return <Check size={10} />;
   if (v === 'connecting' || v === 'loading') return <Loader size={10} className="animate-spin" />;
@@ -80,8 +84,9 @@ const StateTile: React.FC<{ icon: React.ReactNode; label: string; state: Health;
   <div className="flex items-center gap-1.5 rounded bg-foreground/5 px-2 py-1" data-testid={testid}>
     <span style={{ color: statusColor(state) }} className="flex items-center">{icon}</span>
     <span className="cc-helper-text">{label}</span>
-    <span className="ml-auto flex items-center" style={{ color: statusColor(state) }}>
+    <span className="ml-auto flex items-center" style={{ color: statusColor(state) }} title={stateWord(state)}>
       <StatusIcon v={state} />
+      <span className="sr-only">{stateWord(state)}</span>
     </span>
   </div>
 );
@@ -93,7 +98,7 @@ const MetricTile: React.FC<{ icon: React.ReactNode; label: string; value: number
   <div className="flex items-center gap-1.5 rounded bg-foreground/5 px-2 py-1">
     <span style={{ color }} className="flex items-center">{icon}</span>
     <span className="cc-helper-text">{label}</span>
-    <span className="ml-auto font-semibold tabular-nums" style={{ color }}>
+    <span className="ml-auto text-xs font-semibold tabular-nums" style={{ color }}>
       {typeof value === 'number' ? value.toLocaleString() : value}
     </span>
   </div>
@@ -145,10 +150,8 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const metadataStatus = nodeCount > 0 ? 'loaded' : 'loading';
   const mcpStatus = botsData?.mcpConnected ? 'connected' : 'disconnected';
 
-  const typeCounts = useMemo<GraphTypeCounts>(() => {
-    const bucketed = bucketNodeTypes(graphData?.nodes);
-    return { ...bucketed, agent: botsData ? agentTotal : agentTotal || bucketed.agent };
-  }, [graphData, botsData, agentTotal]);
+  // Agents are not graph nodes (ADR-2142): they have their own section. A graph may still hold agent nodes.
+  const typeCounts = useMemo<GraphTypeCounts>(() => bucketNodeTypes(graphData?.nodes), [graphData]);
 
   const totalNodes = typeCounts.knowledge + typeCounts.ontology + typeCounts.agent;
   const showOntology = typeCounts.ontology > 0 || constraintStats.axiomsProcessed > 0 || inferredCount > 0;
@@ -191,12 +194,12 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       {/* (a) Connection telemetry */}
       <section data-testid="status-connection" className="mb-2">
         <div className="grid grid-cols-2 gap-1">
-          <StateTile icon={<Wifi size={11} />} label="WS" state={websocketStatus} testid="status-ws" />
-          <StateTile icon={<Database size={11} />} label="Meta" state={metadataStatus} testid="status-meta" />
-          <StateTile icon={<Server size={11} />} label="MCP" state={mcpStatus} testid="status-mcp" />
+          <StateTile icon={<Wifi size={11} />} label="Live updates" state={websocketStatus} testid="status-ws" />
+          <StateTile icon={<Database size={11} />} label="Graph data" state={metadataStatus} testid="status-meta" />
+          <StateTile icon={<Server size={11} />} label="Agent server" state={mcpStatus} testid="status-mcp" />
           <div className="flex items-center gap-1.5 rounded bg-foreground/5 px-2 py-1">
             <Activity size={11} style={{ color: feedFresh ? '#22c55e' : '#ef4444' }} />
-            <span className="cc-helper-text">Rate</span>
+            <span className="cc-helper-text">Position frames</span>
             <span className="ml-auto tabular-nums cc-value-readout">{ratePerSec.toFixed(0)}/s</span>
           </div>
         </div>
@@ -205,13 +208,13 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       {/* Graph-type populations */}
       <div className="mb-1 flex items-center gap-1.5">
         <Network size={10} className="text-muted-foreground" />
-        <span className="cc-subgroup-label">Graphs</span>
+        <span className="cc-subgroup-label">Nodes</span>
         <span className="ml-auto cc-helper-text">{totalNodes.toLocaleString()} total</span>
       </div>
-      <div className="mb-2 grid grid-cols-3 gap-1">
-        <MetricTile icon={<Boxes size={10} />} label="Know" value={typeCounts.knowledge} color="#66BB6A" />
-        <MetricTile icon={<GitBranch size={10} />} label="Onto" value={typeCounts.ontology} color="#F2C14E" />
-        <MetricTile icon={<Bot size={10} />} label="Agent" value={typeCounts.agent} color="#4FC3F7" />
+      <div className="mb-2 grid gap-1">
+        <MetricTile icon={<Boxes size={10} />} label="Knowledge" value={typeCounts.knowledge} color="#66BB6A" />
+        <MetricTile icon={<GitBranch size={10} />} label="Ontology" value={typeCounts.ontology} color="#F2C14E" />
+        {typeCounts.agent > 0 && <MetricTile icon={<Bot size={10} />} label="Agent nodes" value={typeCounts.agent} color="#4FC3F7" />}
       </div>
 
       {/* Ontology rigour — only once there is ontology data to report */}
@@ -238,7 +241,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
               icon={<Zap size={9} />}
               label="Forces"
               value={constraintStats.activeConstraints}
-              color={constraintStats.activeConstraints > 0 ? '#22c55e' : '#ef4444'}
+              color={constraintStats.activeConstraints > 0 ? '#22c55e' : '#9ca3af'}
             />
           </div>
         </>
@@ -253,9 +256,11 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
         title={physics.detail}
       >
         <Zap size={12} style={{ color: physicsColor[physics.tone] }} />
-        <span className="cc-helper-text">Physics</span>
-        <span className="cc-helper-text ml-1 truncate">{physics.detail}</span>
-        <span className="ml-auto font-semibold" style={{ color: physicsColor[physics.tone] }}>{physics.label}</span>
+        <span className="min-w-0">
+          <span className="cc-helper-text block">Physics</span>
+          <span className="cc-helper-text block">{physics.detail}</span>
+        </span>
+        <span className="ml-auto flex-shrink-0 text-xs font-semibold" style={{ color: physicsColor[physics.tone] }}>{physics.label}</span>
       </div>
 
       {/* (d) Layout motion — inferred from real inbound position-frame throughput, so it
@@ -270,7 +275,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
         <span className="cc-helper-text">Layout</span>
         {/* ADR-2189 §4: the layout mode lives here (it used to float over the dock). */}
         <span data-testid="status-layout-mode" className="cc-helper-text ml-1 truncate">{layoutModeLabel(layoutMode)}</span>
-        <span className="ml-auto font-semibold" style={{ color: motionColor }}>{motionLabel}</span>
+        <span className="ml-auto text-xs font-semibold" style={{ color: motionColor }}>{motionLabel}</span>
       </div>
 
 
@@ -385,6 +390,20 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
 const SettingsSyncToggle: React.FC = () => {
   const syncEnabled = useSettingsStore((s) => s.settingsSyncEnabled);
   const setSyncEnabled = useSettingsStore((s) => s.setSettingsSyncEnabled);
+  const signedIn = useSettingsStore((s) => s.authenticated);
+  const user = useSettingsStore((s) => s.user);
+  const own = useOwnRole();
+  // The server takes settings from owners, admins and power users only.
+  const mayNot = !signedIn ? 'you are not signed in'
+    : user && !user.isPowerUser && own?.pubkey === user.pubkey.toLowerCase() && (own.role === 'viewer' || own.role === 'editor')
+      ? `the ${own.role} role cannot save them on the server` : null;
+  if (mayNot) {
+    return (
+      <p data-testid="status-sync-readonly" className="cc-helper-text rounded bg-foreground/5 px-2 py-1">
+        Settings you change stay in this browser: {mayNot}.
+      </p>
+    );
+  }
   return (
     <button
       type="button"
@@ -404,7 +423,7 @@ const SettingsSyncToggle: React.FC = () => {
         ? <Link size={11} style={{ color: '#22c55e' }} />
         : <Unlink size={11} style={{ color: '#ef4444' }} />}
       <span style={{ color: syncEnabled ? '#22c55e' : '#ef4444' }} className="text-[10px] font-medium">
-        {syncEnabled ? 'Sync' : 'Local'}
+        {syncEnabled ? 'Settings are sent to the server' : 'Settings stay in this browser'}
       </span>
       <span
         className="ml-auto inline-block h-1.5 w-1.5 rounded-full"

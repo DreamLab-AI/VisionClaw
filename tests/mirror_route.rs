@@ -62,9 +62,15 @@ async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    for var in ["ORCHESTRATOR_WS_URL", "CORPUS_SOURCE", "VAULT_ROOT"] {
+    for var in ["ORCHESTRATOR_WS_URL", "VAULT_BASE_PATHS"] {
         std::env::remove_var(var);
     }
+    // The state starts a sync of its own, of this vault.
+    let vault = data.path().join("vault");
+    std::fs::create_dir_all(vault.join("knowledge/pages")).unwrap();
+    std::fs::write(vault.join("knowledge/pages/Start.md"), PUBLIC).unwrap();
+    std::env::set_var("CORPUS_SOURCE", "local");
+    std::env::set_var("VAULT_ROOT", &vault);
     let shared = Arc::new(tokio::sync::RwLock::new(AppFullSettings::default()));
     let github = Arc::new(
         GitHubClient::new(GitHubConfig::disabled(), shared)
@@ -95,8 +101,8 @@ async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
         bases: vec!["knowledge".into()],
         text: Mutex::new(PUBLIC.into()),
     });
-    // The state starts a sync of its own. Once that one has its turn, those below
-    // wait for it.
+    // Once the state's own sync has its turn, which shows in the source it names,
+    // those below wait for it.
     let settings = state.sqlite_settings_repository.clone();
     while settings
         .get_sync_config("corpus_source_identity")
@@ -124,7 +130,6 @@ async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
         service!(for_server).mirror_pages(),
         Some(std::path::Path::new(MARKDOWN_DIR))
     );
-    std::env::remove_var("CORPUS_SOURCE");
     let service = Arc::new(service!(new).with_mirror(Some(mirror)));
     let graph = state.graph_service_addr.clone();
     let app = test::init_service(
