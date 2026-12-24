@@ -522,3 +522,27 @@ func test_the_card_lies_behind_all_of_its_text() -> void:
 			assert_gt(on.size.y, 0.0)
 			assert_true(back.position.x <= on.position.x and back.end.x >= on.end.x, "wide enough: %s" % text)
 			assert_true(back.position.y <= on.position.y and back.end.y >= on.end.y, "high enough: %s" % text)
+
+
+# --- attacks on where the audio goes --------------------------------------------------------
+
+func test_a_permission_answered_after_a_move_to_an_open_server_dials_nothing() -> void:
+	_mic.allowed = false
+	_voice.set_on(true)
+	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_voice.server_changed()
+	_mic.answered.emit(true)
+	_voice.step(DT, false)
+	assert_eq(_link.opened, 0, "nothing is dialled in the clear")
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+
+
+func test_an_address_that_cannot_be_judged_is_not_trusted() -> void:
+	for base: String in ["ws://someone@192.0.2.7:3001", "ws://192.0.2.7:3001/a%20b", "192.0.2.7:3001x"]:
+		_voice.turn_off("")
+		_scene._vc_conn.ws_base = base
+		_voice.set_on(true)
+		_voice.step(DT, false)
+		assert_false(_voice.is_on(), base)
+		assert_eq(_link.opened, 0, base)

@@ -95,7 +95,7 @@ func set_on(on: bool) -> void:
 		return
 	if not _scene._nostr_secret_present:
 		_show_state("This headset has no key of its own, so the server cannot know who speaks.")
-	elif NetTrust.is_exposed(_scene._vc_conn.ws_base):
+	elif not _is_private():
 		_show_state("Not on this connection: it is not encrypted, so others could listen.")
 	elif not mic.granted():
 		state = State.ASKING
@@ -129,15 +129,26 @@ func turn_off(why: String) -> void:
 func server_changed() -> void:
 	if state in [State.OFF, State.ASKING]:
 		return
+	# The numbers on offer are this server's.
+	if not _choices.is_empty():
+		_forget_choices()
+		card_away()
 	interrupt("The connection to the server was lost.")
 	link.close()
-	if NetTrust.is_exposed(_scene._vc_conn.ws_base):
-		turn_off("Off: this connection is not encrypted, so others could listen.")
-		return
 	_begin_connecting()
 
 
+# Encrypted, or to this device. An address that cannot be read is neither.
+func _is_private() -> bool:
+	var address: Dictionary = ServerTrust.read_address(_scene._vc_conn.ws_base)
+	return address.has("base") and (bool(address["secure"]) or bool(address["loopback"]))
+
+
+# Every way on leads through here, a permission answered after the server changed included.
 func _begin_connecting() -> void:
+	if not _is_private():
+		turn_off("Off: this connection is not encrypted, so others could listen.")
+		return
 	state = State.CONNECTING
 	_retry = RETRY_MIN_SEC
 	_dial_in = 0.0
