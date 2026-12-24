@@ -85,6 +85,11 @@ func stand_on(panel: Node3D, tall: float) -> void:
 	global_transform = panel.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, tall * 0.5 + ABOVE_PANEL_M + _height_m, 0.0))
 
 
+## How far a card on a panel reaches above the panel's edge.
+func tall() -> float:
+	return ABOVE_PANEL_M + _height_m + MARGIN_M
+
+
 ## Low in the view, or high if one of `rays` (pointing along −Z) passes through it there.
 func stand_low(rays: Array[Transform3D]) -> void:
 	# A long one starts higher, to end within the view.

@@ -3936,7 +3936,7 @@ func _cue_hud(text: String) -> void:
 
 
 # A line in the view until it ages out: low down, going once the panel is seen, or, for one
-# that must be read with the panel open, clear above where a summoned panel sits.
+# that must be read with the panel open, high up and over the panel's upper edge.
 func _say_in_view(text: String, until_seen: bool = false) -> void:
 	var cam: XRCamera3D = _find_xr_camera()
 	if cam == null:
@@ -3952,10 +3952,22 @@ func _say_in_view(text: String, until_seen: bool = false) -> void:
 		_hud_cue.outline_render_priority = 20
 		cam.add_child(_hud_cue)
 	_hud_cue.text = text
-	_hud_cue.position = Vector3(0.0, -0.3 if until_seen else 0.5, -1.2)
 	_hud_cue.visible = true
 	_hud_cue_left = HUD_CUE_SEC
 	_hud_cue_until_seen = until_seen
+	_place_hud_cue()
+
+
+# Never over the panel, nor over the voice card that stands on it.
+func _place_hud_cue() -> void:
+	if _hud_cue_until_seen or not _hud_in_view():
+		_hud_cue.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, -0.3 if _hud_cue_until_seen else 0.5, -1.2))
+		return
+	var up: float = HUD_QUAD_H * 0.5 + 0.07
+	if _voice != null and _voice.card_visible():
+		up += _voice.card.tall()
+	_hud_cue.global_transform = (hud.get_node("HudPanel") as Node3D).global_transform \
+			* Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.8), Vector3(0.0, up, 0.0))
 
 
 func _update_hud_cue(delta: float) -> void:
@@ -3964,6 +3976,8 @@ func _update_hud_cue(delta: float) -> void:
 	_hud_cue_left -= delta
 	if _hud_cue_left <= 0.0 or (_hud_cue_until_seen and _hud_in_view()):
 		_hud_cue.visible = false
+	else:
+		_place_hud_cue()
 
 
 # Opens an approval case on the panel and says so.
