@@ -2072,7 +2072,10 @@ pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
         }));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (acc, graph.nodes.len(), graph.edges.len()).hash(&mut h);
+    // The engine must hear of every renumbering, one that was taken back included: it says which
+    // numbering its results are for.
+    let size = (graph.nodes.len(), graph.edges.len());
+    (acc, size, graph.numbering).hash(&mut h);
     h.finish()
 }
 
@@ -2128,6 +2131,14 @@ mod graph_fingerprint_tests {
             graph_fingerprint(&g(&[0, 1, 2], &[])),
             graph_fingerprint(&g(&[0, 1, 3], &[]))
         );
+    }
+
+    #[test]
+    fn the_same_graph_after_a_renumbering_differs() {
+        let before = g(&[0, 1, 2], &[]);
+        let mut after = g(&[0, 1, 2], &[]);
+        after.numbering += 2;
+        assert_ne!(graph_fingerprint(&before), graph_fingerprint(&after));
     }
 
     #[test]

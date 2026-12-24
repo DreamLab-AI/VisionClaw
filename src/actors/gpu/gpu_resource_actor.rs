@@ -350,6 +350,7 @@ impl GPUResourceActor {
 
         graph_data.nodes.len().hash(&mut hasher);
         graph_data.edges.len().hash(&mut hasher);
+        graph_data.numbering.hash(&mut hasher);
 
         for edge in &graph_data.edges {
             edge.source.hash(&mut hasher);
