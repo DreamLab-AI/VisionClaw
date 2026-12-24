@@ -29,7 +29,7 @@
 //! Louvain path's host loops, so NO new CUDA kernels are required.
 
 use super::clustering::safe_download;
-use super::community::{modularity_at_resolution, modularity_csr};
+use super::community::{community_weights, modularity_at_resolution, modularity_csr};
 use super::construction::UnifiedGPUCompute;
 use super::types::GpuCommunityOutput;
 use anyhow::{anyhow, Result};
@@ -277,15 +277,11 @@ impl UnifiedGPUCompute {
 
             // --- Phase 1: local move, seeded. Community weights derived from seed. ---
             let mut comm_host = seed_comm.clone();
-            let mut cw_host = vec![0f32; cur_n];
-            for i in 0..cur_n {
-                cw_host[seed_comm[i] as usize] += nw[i];
-            }
 
             let d_comm = DeviceBuffer::from_slice(&comm_host)?;
             let mut d_comm_in = DeviceBuffer::from_slice(&comm_host)?;
-            let mut d_cw_snapshot = DeviceBuffer::from_slice(&cw_host)?;
-            let mut d_cw_next = DeviceBuffer::from_slice(&cw_host)?;
+            let mut d_community_weights =
+                DeviceBuffer::from_slice(&community_weights(&comm_host, &nw))?;
             let mut d_improve = DeviceBuffer::from_slice(&[false])?;
             // SAFETY: scratch. The kernel writes each entry before it reads it.
             let (d_slot_community, d_slot_weight) = unsafe {
@@ -299,12 +295,6 @@ impl UnifiedGPUCompute {
             let mut quiet = 0u32;
             for iteration in 0..max_iterations {
                 total_iterations += 1;
-                // Freeze the start-of-pass partition so every thread's gain reads a
-                // consistent assignment (the D1 race fix from the Louvain path).
-                comm_host = safe_download(&d_comm, cur_n)?;
-                d_comm_in.copy_from(&comm_host)?;
-                d_cw_snapshot.copy_from(&cw_host)?;
-                d_cw_next.copy_from(&cw_host)?;
                 d_improve.copy_from(&[false])?;
 
                 unsafe {
@@ -316,8 +306,7 @@ impl UnifiedGPUCompute {
                             d_comm_in.as_device_ptr(),
                             d_comm.as_device_ptr(),
                             cur_node_weights.as_device_ptr(),
-                            d_cw_snapshot.as_device_ptr(),
-                            d_cw_next.as_device_ptr(),
+                            d_community_weights.as_device_ptr(),
                             d_improve.as_device_ptr(),
                             d_slot_community.as_device_ptr(),
                             d_slot_weight.as_device_ptr(),
@@ -330,11 +319,14 @@ impl UnifiedGPUCompute {
                 }
                 self.stream.synchronize()?;
 
-                cw_host = safe_download(&d_cw_next, cur_n)?;
                 let mut improved = vec![false];
                 d_improve.copy_to(&mut improved)?;
                 if improved[0] {
                     quiet = 0;
+                    // The next pass starts from the partition this one left.
+                    comm_host = safe_download(&d_comm, cur_n)?;
+                    d_comm_in.copy_from(&comm_host)?;
+                    d_community_weights.copy_from(&community_weights(&comm_host, &nw))?;
                 } else {
                     quiet += 1;
                     if quiet >= 2 {
@@ -345,8 +337,7 @@ impl UnifiedGPUCompute {
             }
 
             // Dense community partition P over the current-level super-nodes.
-            let raw = safe_download(&d_comm, cur_n)?;
-            let (p_dense, num_comm) = compact(&raw);
+            let (p_dense, num_comm) = compact(&comm_host);
 
             // Candidate final labels = P community of every original node.
             let composed: Vec<i32> = orig_to_super.iter().map(|&s| p_dense[s as usize]).collect();

@@ -764,7 +764,6 @@ fn louvain_pass_at(
     let d_in = DeviceBuffer::from_slice(communities).unwrap();
     let d_out = DeviceBuffer::from_slice(communities).unwrap();
     let d_snap = DeviceBuffer::from_slice(community_weights).unwrap();
-    let d_next = DeviceBuffer::from_slice(community_weights).unwrap();
     let d_flag = DeviceBuffer::<u8>::zeroed(1).unwrap();
     // What the scratch holds before a pass must not matter.
     let d_slot_community = DeviceBuffer::from_slice(&vec![7i32; 2 * lg.indices.len()]).unwrap();
@@ -787,7 +786,6 @@ fn louvain_pass_at(
             d_out.as_device_ptr(),
             d_nw.as_device_ptr(),
             d_snap.as_device_ptr(),
-            d_next.as_device_ptr(),
             d_flag.as_device_ptr(),
             d_slot_community.as_device_ptr(),
             d_slot_weight.as_device_ptr(),
@@ -799,9 +797,15 @@ fn louvain_pass_at(
         .unwrap();
     }
     gpu.stream.synchronize().unwrap();
+    let after = download(&d_out, n);
+    // As the callers do between passes: added up again, in the order of the nodes.
+    let mut next = vec![0f32; n];
+    for (&community, &weight) in after.iter().zip(&lg.node_weights) {
+        next[community as usize] += weight;
+    }
     (
-        download(&d_out, n),
-        download(&d_next, n),
+        after,
+        next,
         download(&d_flag, 1)[0] != 0,
         download(&d_slot_community, 2 * lg.indices.len()),
     )
@@ -901,9 +905,8 @@ fn adr_2061_a_louvain_pass_takes_the_best_neighbouring_community() {
     let (graph, before, weights, total) = hubs_in_communities();
     let m = total as f64;
     for iteration in 0..2 {
-        let (after, next, moved) = louvain_pass(&gpu, &graph, &before, &weights, total, iteration);
+        let (after, _, moved) = louvain_pass(&gpu, &graph, &before, &weights, total, iteration);
         assert!(moved);
-        let mut expected_weights: Vec<f64> = weights.iter().map(|&w| w as f64).collect();
         let mut movers = 0;
         for node in 0..graph.n {
             let own = before[node];
@@ -938,17 +941,9 @@ fn adr_2061_a_louvain_pass_takes_the_best_neighbouring_community() {
                 let got = gain(after[node]);
                 assert!(got > best - slack, "node {node} took {got:e}, not {best:e}");
                 assert_eq!(after[node] < own, iteration == 0, "node {node}: direction");
-                expected_weights[own as usize] -= k;
-                expected_weights[after[node] as usize] += k;
             }
         }
         assert!(movers > graph.n / 4, "only {movers} nodes moved");
-        for (c, (&got, want)) in next.iter().zip(expected_weights).enumerate() {
-            assert!(
-                (got as f64 - want).abs() < 0.05,
-                "community {c}: {got}, not {want}"
-            );
-        }
     }
 }
 

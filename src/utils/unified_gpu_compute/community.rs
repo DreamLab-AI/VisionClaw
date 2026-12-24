@@ -94,6 +94,16 @@ pub(super) fn modularity_at_resolution(
     q as f32
 }
 
+/// The summed node weight of every community, added up in the order of the nodes: the same input
+/// gives the same bits every time.
+pub(super) fn community_weights(communities: &[i32], node_weights: &[f32]) -> Vec<f32> {
+    let mut sums = vec![0f32; node_weights.len()];
+    for (&community, &weight) in communities.iter().zip(node_weights) {
+        sums[community as usize] += weight;
+    }
+    sums
+}
+
 impl UnifiedGPUCompute {
     pub fn run_community_detection(
         &mut self,
@@ -446,9 +456,8 @@ impl UnifiedGPUCompute {
             // d_comm -> d_comm_in before each pass so every thread's gain sees the
             // same consistent partition (the D1 race fix).
             let mut d_comm_in = DeviceBuffer::from_slice(&comm_host)?;
-            let mut cw_host = safe_download(&cur_node_weights, cur_n)?;
-            let mut d_cw_snapshot = DeviceBuffer::from_slice(&cw_host)?;
-            let mut d_cw_next = DeviceBuffer::from_slice(&cw_host)?;
+            let node_weights = safe_download(&cur_node_weights, cur_n)?;
+            let mut d_community_weights = DeviceBuffer::from_slice(&node_weights)?;
             let mut d_improve = DeviceBuffer::from_slice(&[false])?;
             // SAFETY: scratch. The kernel writes each entry before it reads it.
             let (d_slot_community, d_slot_weight) = unsafe {
@@ -465,22 +474,12 @@ impl UnifiedGPUCompute {
             let mut quiet = 0u32;
             for iteration in 0..max_iterations {
                 total_iterations += 1;
-                // Freeze the start-of-pass partition: snapshot d_comm -> d_comm_in
-                // so the kernel's gain reads a consistent partition even as other
-                // threads write their moves into d_comm during this pass.
-                comm_host = safe_download(&d_comm, cur_n)?;
-                d_comm_in.copy_from(&comm_host)?;
-                // Double-buffer sigma_tot: snapshot is read-only this pass, next
-                // accumulates deltas. Both seed = current aggregate (cw_host).
-                d_cw_snapshot.copy_from(&cw_host)?;
-                d_cw_next.copy_from(&cw_host)?;
                 d_improve.copy_from(&[false])?;
 
                 // SAFETY: arg order matches louvain_local_pass_kernel:
                 // (edge_weights, edge_indices, edge_offsets, node_communities_in,
                 //  node_communities_out, node_weights, community_weights_snapshot,
-                //  community_weights_next, improvement_flag, slot_community,
-                //  slot_weight, num_nodes,
+                //  improvement_flag, slot_community, slot_weight, num_nodes,
                 //  total_weight, resolution, iteration).
                 unsafe {
                     launch!(
@@ -491,8 +490,7 @@ impl UnifiedGPUCompute {
                             d_comm_in.as_device_ptr(),
                             d_comm.as_device_ptr(),
                             cur_node_weights.as_device_ptr(),
-                            d_cw_snapshot.as_device_ptr(),
-                            d_cw_next.as_device_ptr(),
+                            d_community_weights.as_device_ptr(),
                             d_improve.as_device_ptr(),
                             d_slot_community.as_device_ptr(),
                             d_slot_weight.as_device_ptr(),
@@ -505,13 +503,14 @@ impl UnifiedGPUCompute {
                 }
                 self.stream.synchronize()?;
 
-                // d_cw_next now holds the updated aggregate for the next pass.
-                cw_host = safe_download(&d_cw_next, cur_n)?;
-
                 let mut improved = vec![false];
                 d_improve.copy_to(&mut improved)?;
                 if improved[0] {
                     quiet = 0;
+                    // The next pass starts from the partition this one left.
+                    comm_host = safe_download(&d_comm, cur_n)?;
+                    d_comm_in.copy_from(&comm_host)?;
+                    d_community_weights.copy_from(&community_weights(&comm_host, &node_weights))?;
                 } else {
                     quiet += 1;
                     if quiet >= 2 {
@@ -522,7 +521,7 @@ impl UnifiedGPUCompute {
             }
 
             // Compact this level's raw community ids -> dense [0, num_comm).
-            let raw = safe_download(&d_comm, cur_n)?;
+            let raw = comm_host;
             let mut remap: std::collections::HashMap<i32, i32> = std::collections::HashMap::new();
             let mut dense_of_level_node = vec![0i32; cur_n];
             for (i, &c) in raw.iter().enumerate() {

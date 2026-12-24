@@ -411,10 +411,11 @@ __device__ __forceinline__ unsigned int community_slot(
 //     snapshot for sigma_tot, a state mismatch that drove the partition to
 //     modularity ~0.07 (a correct Louvain reaches ~0.48 on the same graph).
 //   * `community_weights_snapshot` is the matching frozen sigma_tot aggregate.
-//   * accepted moves are written to a SEPARATE `node_communities_out` buffer
-//     and their weight deltas accumulate into `community_weights_next` via
-//     atomicAdd. The host seeds out==in and next==snapshot before launch and
-//     copies out->in / next->snapshot between passes.
+//   * accepted moves are written to a SEPARATE `node_communities_out` buffer.
+//     Between passes the host copies out->in and adds up the community weights
+//     again, in the order of the nodes. Threads adding their own deltas did it
+//     in any order, so the rounding, and with it equal gains, differed from run
+//     to run: the same graph got other communities.
 //
 // `slot_community` and `slot_weight` are scratch, two entries per edge each; what they hold before or
 // after a pass means nothing. They make a node's cost linear in its edges. Reading all its edges again
@@ -427,7 +428,6 @@ __global__ void louvain_local_pass_kernel(
     int* __restrict__ node_communities_out,                // WRITE target
     const float* __restrict__ node_weights,
     const float* __restrict__ community_weights_snapshot,  // READ-ONLY this pass
-    float* __restrict__ community_weights_next,            // delta accumulator
     bool* __restrict__ improvement_flag,
     int* __restrict__ slot_community,                      // scratch, 2 per edge
     float* __restrict__ slot_weight,                       // scratch, 2 per edge
@@ -503,15 +503,9 @@ __global__ void louvain_local_pass_kernel(
     }
 
     // Write the (possibly unchanged) assignment to the OUT buffer. Movers also
-    // accumulate their weight delta into the NEXT-pass aggregate, never the
-    // snapshot, and raise the improvement flag.
+    // raise the improvement flag.
     if (best_community != current_community && best_gain > 1e-6f) {
         node_communities_out[node] = best_community;
-
-        float node_weight = node_weights[node];
-        atomicAdd(&community_weights_next[best_community], node_weight);
-        atomicAdd(&community_weights_next[current_community], -node_weight);
-
         *improvement_flag = true;
     } else {
         node_communities_out[node] = current_community;
