@@ -1,13 +1,11 @@
 //! Integration tests for the Ontology Agent pipeline.
 //!
-//! Tests the OntologyQueryService and OntologyMutationService using mock
-//! repositories and a real WhelkInferenceEngine to verify:
+//! Tests the OntologyQueryService using mock repositories and a real
+//! WhelkInferenceEngine to verify:
 //!   - Semantic discovery with keyword matching and Whelk expansion
 //!   - Enriched note reading with axioms and related notes
 //!   - Cypher query validation against OWL schema
-//!   - Proposal creation with Whelk consistency checks
-//!   - Vault markdown generation with YAML frontmatter (ADR-2040 §V5)
-//!   - Amendment workflow for existing notes
+//!   - Open-world, tri-valued answers (ADR-2127)
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,11 +19,8 @@ use visionclaw_domain::ports::ontology_repository::{
 use visionclaw_server::actors::graph_service_supervisor::GraphServiceSupervisor;
 use visionclaw_server::adapters::oxigraph_graph_repository::OxigraphGraphRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
-use visionclaw_server::services::github_pr_service::GitHubPRService;
-use visionclaw_server::services::ontology_mutation_service::OntologyMutationService;
 use visionclaw_server::services::ontology_query_service::OntologyQueryService;
 use visionclaw_server::services::ontology_visibility::HiddenClasses;
-use visionclaw_server::services::proposal_spine::{InMemoryIdempotencyStore, InMemoryIntentLog};
 use visionclaw_server::services::schema_service::SchemaService;
 use visionclaw_server::test_helpers::create_test_ontology_repo;
 use visionclaw_server::types::ontology_tools::*;
@@ -48,53 +43,6 @@ fn build_query_service() -> OntologyQueryService {
     let whelk = Arc::new(RwLock::new(WhelkInferenceEngine::new()));
     let schema_service = Arc::new(SchemaService::new());
     OntologyQueryService::new(repo, whelk, schema_service)
-}
-
-fn build_mutation_service() -> OntologyMutationService {
-    let repo = create_test_ontology_repo();
-    let github_pr = Arc::new(GitHubPRService::new());
-    OntologyMutationService::new(
-        repo,
-        github_pr,
-        Arc::new(InMemoryIdempotencyStore::new()),
-        Arc::new(InMemoryIntentLog::new()),
-    )
-}
-
-fn build_mutation_service_with_markdown() -> OntologyMutationService {
-    let repo = create_test_ontology_repo();
-    {
-        let mut classes = repo
-            .classes
-            .try_write()
-            .expect("lock available in test setup");
-        if let Some(person) = classes.get_mut("mv:Person") {
-            person.markdown_content = Some(
-                "- Person\n  - ### OntologyBlock\n    - ontology:: true\n    - definition:: A human being\n"
-                    .to_string(),
-            );
-            person.source_domain = Some("mv".to_string());
-            person.term_id = Some("MV-0001".to_string());
-        }
-    }
-    let github_pr = Arc::new(GitHubPRService::new());
-    OntologyMutationService::new(
-        repo,
-        github_pr,
-        Arc::new(InMemoryIdempotencyStore::new()),
-        Arc::new(InMemoryIntentLog::new()),
-    )
-}
-
-fn test_agent_context() -> AgentContext {
-    AgentContext {
-        agent_id: "test-agent-001".to_string(),
-        agent_type: "researcher".to_string(),
-        task_description: "Integration test task".to_string(),
-        session_id: Some("test-session".to_string()),
-        confidence: Some(0.85),
-        user_id: "test-user".to_string(),
-    }
 }
 
 // ---------- Discovery Tests ----------
@@ -214,195 +162,6 @@ async fn test_validate_cypher_builtin_labels_pass() {
     assert!(
         result.valid,
         "OwlClass is a built-in label — should validate"
-    );
-}
-
-// ---------- Proposal Tests ----------
-
-#[tokio::test]
-async fn test_propose_create_generates_valid_result() {
-    let mutation_service = build_mutation_service();
-    let proposal = NoteProposal {
-        preferred_term: "Quantum Computing".to_string(),
-        definition: "A type of computation using quantum mechanics".to_string(),
-        owl_class: "mv:QuantumComputing".to_string(),
-        physicality: "non-physical".to_string(),
-        role: "concept".to_string(),
-        domain: "tc".to_string(),
-        is_subclass_of: vec!["mv:Technology".to_string()],
-        relationships: HashMap::new(),
-        alt_terms: vec!["QC".to_string()],
-        owner_user_id: Some("test-user".to_string()),
-    };
-
-    let result = mutation_service
-        .propose_create(proposal, test_agent_context(), None, None)
-        .await
-        .unwrap();
-
-    assert_eq!(result.action, "create");
-    assert!(
-        result.consistency.consistent,
-        "Should pass Whelk consistency"
-    );
-    assert!(
-        result.quality_score > 0.5,
-        "Fully-specified proposal should score well"
-    );
-    assert!(!result.proposal_id.is_empty());
-    assert!(!result.markdown_preview.is_empty());
-    assert!(
-        result.pr_url.is_none(),
-        "PR should not be created without PRIVATE_REPO_GITHUB_PAT"
-    );
-    match result.status {
-        ProposalStatus::Staged => {}
-        _ => panic!(
-            "Expected Staged status without PRIVATE_REPO_GITHUB_PAT, got: {:?}",
-            result.status
-        ),
-    }
-}
-
-#[tokio::test]
-async fn test_propose_create_markdown_has_v2_frontmatter() {
-    let mutation_service = build_mutation_service();
-    let proposal = NoteProposal {
-        preferred_term: "Neural Network".to_string(),
-        definition: "A computational model inspired by biological neural networks".to_string(),
-        owl_class: "ai:NeuralNetwork".to_string(),
-        physicality: "non-physical".to_string(),
-        role: "concept".to_string(),
-        domain: "ai".to_string(),
-        is_subclass_of: vec!["ai:MachineLearning".to_string()],
-        relationships: {
-            let mut r = HashMap::new();
-            r.insert("requires".to_string(), vec!["ai:TrainingData".to_string()]);
-            r
-        },
-        alt_terms: vec!["ANN".to_string(), "NN".to_string()],
-        owner_user_id: Some("test-user".to_string()),
-    };
-
-    let result = mutation_service
-        .propose_create(proposal, test_agent_context(), None, None)
-        .await
-        .unwrap();
-
-    // ADR-2040 §V5: `generate_vault_markdown` no longer emits an indented
-    // `- ### OntologyBlock` of Logseq `key:: value` lines — Obsidian rendered
-    // those as plain text, so the pages were invisible to the owner's editor
-    // and to the §V4 gate. It now emits a §V2 YAML frontmatter block. These
-    // assertions track that contract; see
-    // src/services/ontology_mutation_service.rs:42-51.
-    let preview = &result.markdown_preview;
-    assert!(
-        preview.starts_with("---\n"),
-        "Should open with a §V2 YAML frontmatter fence, got: {preview}"
-    );
-    assert!(
-        preview.contains("ontology: 'true'"),
-        "Should carry the ontology marker (serde_yaml quotes the string \"true\"), got: {preview}"
-    );
-    assert!(
-        preview.contains("Neural Network"),
-        "Should contain preferred term"
-    );
-    assert!(
-        preview.contains("owl-class: ai:NeuralNetwork"),
-        "Should contain OWL class under the §V2 `owl-class` key, got: {preview}"
-    );
-    assert!(
-        preview.contains("status: agent-proposed"),
-        "Should be agent-proposed"
-    );
-}
-
-#[tokio::test]
-async fn test_propose_amend_existing_class() {
-    let mutation_service = build_mutation_service_with_markdown();
-    let amendment = NoteAmendment {
-        add_relationships: {
-            let mut r = HashMap::new();
-            r.insert("has-part".to_string(), vec!["mv:Brain".to_string()]);
-            r
-        },
-        remove_relationships: HashMap::new(),
-        update_definition: Some("A human being or sentient entity".to_string()),
-        update_quality_score: Some(0.8),
-        add_alt_terms: vec![],
-        custom_fields: HashMap::new(),
-    };
-
-    let result = mutation_service
-        .propose_amend("mv:Person", amendment, test_agent_context(), None, None)
-        .await
-        .unwrap();
-
-    assert_eq!(result.action, "amend");
-    assert!(result.consistency.consistent);
-    assert!(result.markdown_preview.contains("sentient entity"));
-}
-
-// ---------- Quality Score Tests ----------
-
-#[tokio::test]
-async fn test_quality_score_fully_specified() {
-    let mutation_service = build_mutation_service();
-    let proposal = NoteProposal {
-        preferred_term: "Test Concept".to_string(),
-        definition: "A well-defined concept for testing".to_string(),
-        owl_class: "mv:TestConcept".to_string(),
-        physicality: "non-physical".to_string(),
-        role: "concept".to_string(),
-        domain: "mv".to_string(),
-        is_subclass_of: vec!["mv:Thing".to_string()],
-        relationships: {
-            let mut r = HashMap::new();
-            r.insert("related-to".to_string(), vec!["mv:Person".to_string()]);
-            r
-        },
-        alt_terms: vec!["TC".to_string()],
-        owner_user_id: Some("test-user".to_string()),
-    };
-
-    let result = mutation_service
-        .propose_create(proposal, test_agent_context(), None, None)
-        .await
-        .unwrap();
-
-    assert!(
-        result.quality_score >= 0.8,
-        "Fully specified proposal should have high quality score, got: {}",
-        result.quality_score
-    );
-}
-
-#[tokio::test]
-async fn test_quality_score_minimal() {
-    let mutation_service = build_mutation_service();
-    let proposal = NoteProposal {
-        preferred_term: "Bare".to_string(),
-        definition: "".to_string(),
-        owl_class: "mv:Bare".to_string(),
-        physicality: "".to_string(),
-        role: "".to_string(),
-        domain: "mv".to_string(),
-        is_subclass_of: vec![],
-        relationships: HashMap::new(),
-        alt_terms: vec![],
-        owner_user_id: None,
-    };
-
-    let result = mutation_service
-        .propose_create(proposal, test_agent_context(), None, None)
-        .await
-        .unwrap();
-
-    assert!(
-        result.quality_score < 0.8,
-        "Minimal proposal should have lower quality score, got: {}",
-        result.quality_score
     );
 }
 

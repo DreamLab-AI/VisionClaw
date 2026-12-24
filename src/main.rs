@@ -544,12 +544,10 @@ async fn main() -> std::io::Result<()> {
     let pathfinding_service = Arc::new(visionclaw_server::services::semantic_pathfinding_service::SemanticPathfindingService::default());
     info!("[main] Semantic Pathfinding Service initialized");
 
-    // Initialize Ontology Agent Services (query + mutation + GitHub PR)
+    // Initialize Ontology Agent Services (query + decision records)
     info!("[main] Initializing Ontology Agent Services...");
     // The engine the background sync loads at startup and after every sync.
     let whelk_engine = app_state.ontology_inference_engine.clone();
-    let github_pr_service =
-        Arc::new(visionclaw_server::services::github_pr_service::GitHubPRService::new());
     let ontology_query_service = Arc::new(
         visionclaw_server::services::ontology_query_service::OntologyQueryService::new(
             app_state.ontology_repository.clone(),
@@ -558,25 +556,6 @@ async fn main() -> std::io::Result<()> {
         )
         .with_view_reasoner(app_state.ontology_view_reasoner.clone()),
     );
-    // W-E transaction spine (ADR-049): idempotency store + write-ahead intent log.
-    // In-memory by default (real, thread-safe); a durable SQLite-backed impl can
-    // drop in behind the same traits without touching the propose pipeline.
-    let proposal_idempotency =
-        Arc::new(visionclaw_server::services::proposal_spine::InMemoryIdempotencyStore::new());
-    let proposal_intents =
-        Arc::new(visionclaw_server::services::proposal_spine::InMemoryIntentLog::new());
-    let ontology_mutation_service = Arc::new(
-        visionclaw_server::services::ontology_mutation_service::OntologyMutationService::new(
-            app_state.ontology_repository.clone(),
-            github_pr_service.clone(),
-            proposal_idempotency,
-            proposal_intents,
-        )
-        // PRD-022 WS-2: share the Oxigraph store so committed proposals reify
-        // queryable PROV-O provenance (single-writer, ADR-11 §D1).
-        .with_provenance_store(app_state.ontology_repository.store().clone()),
-    );
-
     // W-B (PRD-022 / ADR-048/049): governed decision write door. Shares the same
     // Oxigraph store as the ontology adapter (single-writer, ADR-11 §D1) and its
     // own spine idempotency + intent log; decision writes ride the spine's single
@@ -1061,7 +1040,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(splat_store.clone())
             .app_data(web::Data::new(github_sync_service.clone()))
             .app_data(web::Data::new(ontology_query_service.clone()))
-            .app_data(web::Data::new(ontology_mutation_service.clone()))
             .app_data(web::Data::new(decision_service.clone()))
             .app_data(settings_repo_data.clone())
             .app_data(validation_service.clone())

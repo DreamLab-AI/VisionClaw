@@ -35,6 +35,16 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// Error-string sentinel prefix: a blocking conflict-integrity report. The
+/// handler maps this to HTTP 409 and returns the serialised `ConflictReport`.
+pub const CONFLICT_BLOCKED_PREFIX: &str = "CONFLICT_BLOCKED:";
+/// Error-string sentinel prefix: an idempotency-key replay with a divergent
+/// payload. The handler maps this to HTTP 409.
+pub const IDEMPOTENCY_CONFLICT_PREFIX: &str = "IDEMPOTENCY_CONFLICT:";
+/// Error-string sentinel prefix: the signature-envelope precondition rejected
+/// the write before any mutation (fail-closed). Handler maps to HTTP 403.
+pub const ENVELOPE_REJECTED_PREFIX: &str = "ENVELOPE_REJECTED:";
+
 // ---------------------------------------------------------------------------
 // Canonicalisation + hashing
 // ---------------------------------------------------------------------------
