@@ -27,7 +27,7 @@ import { useNodeFilterCountStore } from '../features/graph/explore/nodeFilterCou
 import { graphDataManager } from '../features/graph/managers/graphDataManager';
 import { groupNames } from '../features/graph/overview/groupNames';
 import { usePathStore } from '../features/graph/paths/pathStore';
-import { ACK_TIMEOUT_MS, usePinStore } from '../features/graph/pins/pinStore';
+import { forgetPins } from '../features/graph/pins/pinStore';
 import { highlightMask } from '../features/graph/state/highlightMask';
 import { releaseView, trackSelection } from '../features/graph/state/heldView';
 import { useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
@@ -36,23 +36,6 @@ import { useInferredEdgesStore } from '../features/ontology/store/useInferredEdg
 import { useOntologyStore } from '../features/ontology/store/useOntologyStore';
 import { usePopulationStore } from '../features/ontology/store/usePopulationStore';
 import { useMemoryCloudStore } from '../features/visualisation/memoryCloud/memoryCloudInstance';
-
-/** The server keeps a pin with its page; what goes here is this page's record of who pinned what. */
-function forgetPins(): void {
-  const { pending } = usePinStore.getState();
-  usePinStore.setState({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() });
-  // A request still waiting names its page as unanswered when its time is up, unless the next person
-  // has asked for the same page by then.
-  const waiting = new Set(pending.keys());
-  if (waiting.size === 0) return;
-  const off = usePinStore.subscribe((s) => {
-    for (const page of s.pending.keys()) waiting.delete(page);
-    if ([...waiting].some((page) => s.problems.has(page))) {
-      usePinStore.setState({ problems: new Map([...s.problems].filter(([page]) => !waiting.has(page))) });
-    }
-  });
-  setTimeout(off, ACK_TIMEOUT_MS + 1000);
-}
 
 function forgetAll(): void {
   // What still brings something comes first.

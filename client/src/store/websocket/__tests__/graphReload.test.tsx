@@ -25,7 +25,8 @@ import { GraphStaleNotice } from '../../../components/GraphStaleNotice';
 import { useAgentActivityStore } from '../../../features/bots/agentActivityStore';
 import { useAgentRows } from '../../../features/bots/hooks/useAgentRows';
 import { useForgetPages } from '../../../features/bots/useForgetPages';
-import { unpinAll, usePinStore } from '../../../features/graph/pins/pinStore';
+import { setSharedNodeIdToIndexMap, setSharedNodePositions } from '../../../features/graph/contexts/NodePositionContext';
+import { pinNode, unpinAll, usePinStore } from '../../../features/graph/pins/pinStore';
 import { graphDataManager } from '../../../features/graph/managers/graphDataManager';
 import { usePopulationStore } from '../../../features/ontology/store/usePopulationStore';
 import { useAgentTargetStore } from '../../agentTargetStore';
@@ -228,8 +229,21 @@ describe('graph reload', () => {
       useWebSocketStore.setState({ isServerReady: true });
       act(() => unpinAll());
       const sent = StubSocket.last.send.mock.calls.filter(([f]) => f !== 'ping').map(([f]) => JSON.parse(f)).filter((f) => f.type === 'nodeUnpin');
-      // c is number 1 now. Whether a, which is missing, is named too is the pin store's matter.
-      expect(sent.map((f) => f.data.nodeId)).toContain(1);
+      // c is number 1 now; a is missing, so only its name tells the server which pin is meant.
+      expect(sent.map((f) => f.data).sort((x, y) => x.nodeId - y.nodeId))
+        .toEqual([{ nodeId: 1, metadataId: 'c' }, { nodeId: 0xffff_ffff, metadataId: 'a' }]);
+    });
+
+    it('names the page of a pin made before the graph is in again, when its number may be old', async () => {
+      setSharedNodeIdToIndexMap(new Map([['3', 0]]));
+      setSharedNodePositions(new Float32Array([1, 2, 3]));
+      await drop();
+      await open();
+      useWebSocketStore.setState({ isServerReady: true });
+      expect(graphInDoubt()).toBe(true);
+      act(() => pinNode('3'));
+      const sent = StubSocket.last.send.mock.calls.filter(([f]) => f !== 'ping').map(([f]) => JSON.parse(f)).filter((f) => f.type === 'nodePin');
+      expect(sent.map((f) => f.data)).toEqual([{ nodeId: 3, metadataId: 'c', position: { x: 1, y: 2, z: 3 } }]);
     });
 
     it('drops the words when the server names another graph than before, as if it had signalled', async () => {
