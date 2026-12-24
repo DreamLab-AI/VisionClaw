@@ -75,6 +75,6 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
-`room_marks.gd`: the names over its marks are drawn by the text batch, still over everything; two comments follow. What a mark says and who sees it are untouched.
+`room_marks.gd`: the names over its marks are drawn by the text batch, still over everything. Only a comment changed in this file. What a mark says and who sees it are untouched.
 
 **The decision holds.** Checked by reading the diff.
