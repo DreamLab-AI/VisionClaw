@@ -26,9 +26,6 @@ interface FollowDeps {
   place: (nodes: Node[]) => Promise<void>;
 }
 
-/** Nobody sees a hidden tab's picture, and an offline one cannot ask. */
-const able = () => !document.hidden && navigator.onLine !== false;
-
 /** Without physics telemetry the server may also say "settled", with nothing measured. */
 const measured = (s: Settlement | undefined): s is Settlement =>
   s !== undefined && (s.stableFrameCount > 0 || s.kineticEnergy > 0);
@@ -86,20 +83,18 @@ export class LayoutFollow {
     if (this.due && this.timer === null && !this.unwait) this.next(this.run, this.due.step, this.due.last);
   }
 
-  /** Look once the tab is shown and the network is there; the look is not used up meanwhile. */
-  private lookWhenAble(run: number, step: number, last: FetchedGraph): void {
+  /** Look when `event` next says it is worth it; the look is not used up meanwhile. */
+  private lookOn(target: Document | Window, event: string, run: number, step: number, last: FetchedGraph): void {
     const wake = () => {
-      if (!able()) return;
+      if (document.hidden) return;
       this.unwait?.();
       void this.look(run, step, last);
     };
     this.unwait = () => {
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('online', wake);
+      target.removeEventListener(event, wake);
       this.unwait = null;
     };
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('online', wake);
+    target.addEventListener(event, wake);
   }
 
   private next(run: number, step: number, last: FetchedGraph): void {
@@ -112,7 +107,8 @@ export class LayoutFollow {
 
   private async look(run: number, step: number, last: FetchedGraph): Promise<void> {
     if (this.deps.streamLive() || !this.deps.mayAsk()) { this.due = null; return; }
-    if (!able()) { this.lookWhenAble(run, step, last); return; }
+    // Nobody sees a hidden tab's picture.
+    if (document.hidden) { this.lookOn(document, 'visibilitychange', run, step, last); return; }
     let latest = last;
     try {
       const answer = await this.deps.ask();
@@ -129,7 +125,12 @@ export class LayoutFollow {
       // Refused: the answer to the next ask would be the same.
       const status = (error as { status?: number }).status;
       if (status === 401 || status === 403) { this.due = null; return; }
-      if (!able()) { this.lookWhenAble(run, step, last); return; }
+      // Wait out a lost network. `onLine` is only trusted after a failure: Chrome can report
+      // offline on a machine that reaches its server.
+      if (status === undefined && navigator.onLine === false) {
+        this.lookOn(window, 'online', run, step, last);
+        return;
+      }
     }
     this.next(run, step + 1, latest);
   }

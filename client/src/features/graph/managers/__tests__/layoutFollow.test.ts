@@ -161,13 +161,23 @@ describe('the layout is followed over REST while there is no stream', () => {
 
   it('does not spend its looks while offline', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue(answer(50, atRest));
     await graphDataManager.fetchInitialData();
     await vi.advanceTimersByTimeAsync(all * 3);
-    expect(rest).toHaveBeenCalledTimes(1);
+    expect(rest).toHaveBeenCalledTimes(2);
     online.mockReturnValue(true);
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
+    expect(placeNodes).toHaveBeenCalledTimes(1);
+    online.mockRestore();
+  });
+
+  // Chrome can report offline while the server answers: a machine it sees no network on.
+  it('still asks when the browser only calls itself offline', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
     expect(placeNodes).toHaveBeenCalledTimes(1);
     online.mockRestore();
   });
