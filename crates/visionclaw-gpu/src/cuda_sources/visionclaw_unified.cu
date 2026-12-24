@@ -1375,44 +1375,7 @@ __global__ void compact_frontier_kernel(
 } // extern "C"
 
 // =============================================================================
-// GPU Memory Management with RAII-style cleanup (C++ template outside extern "C")
-// =============================================================================
-
-// RAII wrapper for GPU memory to prevent leaks
-template<typename T>
-class GPUMemoryRAII {
-private:
-    T* ptr;
-    size_t size;
-
-public:
-    GPUMemoryRAII(size_t count) : ptr(nullptr), size(count * sizeof(T)) {
-        cudaError_t err = cudaMalloc(&ptr, size);
-        if (err != cudaSuccess) {
-            printf("GPU allocation failed: %s\n", cudaGetErrorString(err));
-            throw std::runtime_error("GPU allocation failed");
-        }
-    }
-
-    ~GPUMemoryRAII() {
-        if (ptr) {
-            cudaFree(ptr);
-            ptr = nullptr;
-        }
-    }
-
-    T* get() { return ptr; }
-    const T* get() const { return ptr; }
-
-    size_t byte_size() const { return size; }
-
-    // Disable copy constructor and assignment
-    GPUMemoryRAII(const GPUMemoryRAII&) = delete;
-    GPUMemoryRAII& operator=(const GPUMemoryRAII&) = delete;
-};
-
-// =============================================================================
-// Thrust Wrapper Functions for Sorting and Scanning
+// Thrust Wrapper Function for Sorting
 // =============================================================================
 
 extern "C" {
@@ -1445,28 +1408,6 @@ void thrust_sort_key_value(
     thrust::stable_sort_by_key(thrust::cuda::par.on(stream),
                        keys, keys + num_items, vals);
 }
-
-// Wrapper for thrust exclusive_scan operation  
-void thrust_exclusive_scan(
-    void* d_in,
-    void* d_out,
-    int num_items,
-    cudaStream_t stream
-) {
-    thrust::device_ptr<int> in_ptr(static_cast<int*>(d_in));
-    thrust::device_ptr<int> out_ptr(static_cast<int*>(d_out));
-    thrust::exclusive_scan(thrust::cuda::par.on(stream),
-                          in_ptr, in_ptr + num_items, 
-                          out_ptr, 0); // 0 = initial value
-}
-
-// =============================================================================
-// K-means Clustering Kernels
-// =============================================================================
-
-// =============================================================================
-// Anomaly Detection Kernels
-// =============================================================================
 
 // =============================================================================
 // Community Detection Kernels (Label Propagation Algorithm)

@@ -8,7 +8,6 @@
 // --- visionclaw_unified.cu (thrust_wrapper) ---
 void thrust_sort_key_value(const void *k_in, void *k_out, const void *v_in, void *v_out,
                            int n, int key_size, int val_size, void *stream) {}
-void thrust_exclusive_scan(const void *in, void *out, int n, void *stream) {}
 
 // --- pagerank.cu ---
 void pagerank_init(float *pr, int n, void *stream) {}
