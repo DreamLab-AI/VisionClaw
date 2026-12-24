@@ -3,15 +3,33 @@ use log::{debug, error, info, warn};
 
 use crate::actors::gpu::force_compute_actor::PhysicsStats;
 use crate::actors::messages::{GetGPUStatus, GetPhysicsStats};
+use crate::handlers::graph_access::{caller_pubkey, node_gate_for_graph};
 use crate::AppState;
 use crate::{ok_json, service_unavailable};
 
+use super::caller::Caller;
+use super::pathfinding::no_graph;
 use super::types::{GPUPhysicsStats, StatsResponse, StressMajorizationStats, SystemMetrics};
 
 /// Edges in the layout. The force actor counts entries of its adjacency, which holds every edge
 /// from both ends.
 fn edge_count(stats: &PhysicsStats) -> u32 {
     stats.edges_count / 2
+}
+
+/// `stats` with the sizes the caller may know. The engine lays out the whole graph, so its counts
+/// minus what somebody sees would be the number of pages hidden from them (ADR-060).
+pub(super) async fn stats_for(
+    caller: &Caller,
+    mut stats: PhysicsStats,
+) -> std::result::Result<PhysicsStats, String> {
+    if let Some(view) = caller.partial_view().await? {
+        stats.nodes_count = view.nodes.len() as u32;
+        // Adjacency entries, as the engine counts.
+        stats.edges_count = 2 * view.edges.len() as u32;
+        stats.num_edges = stats.edges_count;
+    }
+    Ok(stats)
 }
 
 /// The physics part of the stats reply: what the force actor measured, and by name what it did
@@ -102,13 +120,21 @@ pub(crate) async fn calculate_network_metrics(
     )
 }
 
-pub async fn get_performance_stats(app_state: web::Data<AppState>) -> Result<HttpResponse> {
+pub async fn get_performance_stats(
+    app_state: web::Data<AppState>,
+    caller: crate::settings::OptionalAuth,
+) -> Result<HttpResponse> {
     info!("Getting performance statistics");
+    let caller = Caller::of(&app_state, caller_pubkey(&caller), node_gate_for_graph);
 
     let physics_stats: Option<GPUPhysicsStats> =
         if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
             match gpu_addr.send(GetPhysicsStats).await {
                 Ok(Ok(stats)) => {
+                    let stats = match stats_for(&caller, stats).await {
+                        Ok(stats) => stats,
+                        Err(e) => return no_graph(e),
+                    };
                     let initialised = gpu_addr
                         .send(GetGPUStatus)
                         .await
@@ -215,8 +241,12 @@ pub async fn get_gpu_metrics(
     }
 }
 
-pub async fn get_gpu_status(app_state: web::Data<AppState>) -> Result<HttpResponse> {
+pub async fn get_gpu_status(
+    app_state: web::Data<AppState>,
+    caller: crate::settings::OptionalAuth,
+) -> Result<HttpResponse> {
     info!("Control center requesting comprehensive GPU status");
+    let caller = Caller::of(&app_state, caller_pubkey(&caller), node_gate_for_graph);
 
     let gpu_status = if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
         match gpu_addr
@@ -224,6 +254,10 @@ pub async fn get_gpu_status(app_state: web::Data<AppState>) -> Result<HttpRespon
             .await
         {
             Ok(Ok(stats)) => {
+                let stats = match stats_for(&caller, stats).await {
+                    Ok(stats) => stats,
+                    Err(e) => return no_graph(e),
+                };
                 let clustering_tasks = super::state::CLUSTERING_TASKS.lock().await;
                 let anomaly_state = super::state::ANOMALY_STATE.lock().await;
 
@@ -383,30 +417,32 @@ pub async fn get_gpu_features(app_state: web::Data<AppState>) -> Result<HttpResp
     ok_json!(features)
 }
 
+/// What an engine with `nodes` nodes and `entries` adjacency entries reports.
+#[cfg(test)]
+pub(super) fn physics_stats_fixture(nodes: u32, entries: u32) -> PhysicsStats {
+    PhysicsStats {
+        iteration_count: 412,
+        gpu_failure_count: 1,
+        current_params: Default::default(),
+        compute_mode: crate::utils::unified_gpu_compute::ComputeMode::Basic,
+        nodes_count: nodes,
+        edges_count: entries,
+        average_velocity: 3.0,
+        kinetic_energy: 9.0,
+        total_forces: 5.0,
+        last_step_duration_ms: 0.0,
+        fps: 0.0,
+        num_edges: entries,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn stats_carry_the_measured_counts_and_name_what_was_not_measured() {
-        let stats = physics_stats_from(
-            &PhysicsStats {
-                iteration_count: 412,
-                gpu_failure_count: 1,
-                current_params: Default::default(),
-                compute_mode: crate::utils::unified_gpu_compute::ComputeMode::Basic,
-                nodes_count: 100,
-                edges_count: 1_462,
-                average_velocity: 3.0,
-                kinetic_energy: 9.0,
-                total_forces: 5.0,
-                last_step_duration_ms: 0.0,
-                fps: 0.0,
-                num_edges: 1_462,
-                total_force_calculations: 0,
-            },
-            true,
-        );
+        let stats = physics_stats_from(&physics_stats_fixture(100, 1_462), true);
         let json = serde_json::to_value(&stats).unwrap();
         // The adjacency holds 1,462 entries; two edges per node was the invented figure.
         assert_eq!(json["edges_count"], 731);

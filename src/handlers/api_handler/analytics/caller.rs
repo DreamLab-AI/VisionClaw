@@ -45,10 +45,21 @@ impl Caller {
         (self.graph)().await
     }
 
+    /// What this caller sees now, if that is not everything.
+    ///
+    /// The supervisor answers with an empty graph when it cannot reach the graph actor, so an empty
+    /// graph never counts as everything.
+    pub async fn partial_view(&self) -> Result<Option<Arc<GraphData>>, String> {
+        let graph = self.graph().await?;
+        Ok(match (self.gate)(&graph, self.pubkey.as_deref()) {
+            Some(gate) => Some(gate.view().clone()),
+            None => graph.nodes.is_empty().then_some(graph),
+        })
+    }
+
     /// Whether nothing is hidden from this caller now.
     pub async fn sees_everything(&self) -> Result<bool, String> {
-        let graph = self.graph().await?;
-        Ok((self.gate)(&graph, self.pubkey.as_deref()).is_none())
+        Ok(self.partial_view().await?.is_none())
     }
 
     /// [`whole_or_view`] for this caller.
@@ -71,6 +82,7 @@ mod tests {
     use actix::Actor;
     use actix_web::HttpResponse;
     use serde_json::json;
+    use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::node::Node;
 
     use super::*;
@@ -86,6 +98,7 @@ mod tests {
     };
     use crate::handlers::api_handler::analytics::{
         answer_communities, pagerank_handlers as pagerank, pathfinding as path,
+        performance_handlers as perf,
     };
     use crate::handlers::graph_access::node_gate_for_graph_with;
 
@@ -266,6 +279,51 @@ mod tests {
         assert_eq!(response.expect("a reply").status(), 503);
     }
 
+    /// An anonymous caller of a server with this graph.
+    fn anyone_on(graph: Arc<GraphData>) -> Caller {
+        Caller {
+            graph: Box::new(move || Box::pin(std::future::ready(Ok(graph.clone())))),
+            pubkey: None,
+            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+        }
+    }
+
+    /// The engine lays out the whole graph. Its size minus what one sees is the number of hidden
+    /// pages.
+    #[actix_rt::test]
+    async fn the_size_of_the_layout_is_that_of_what_the_caller_sees() {
+        let edges = |graph: Arc<GraphData>| {
+            let mut graph = Arc::unwrap_or_clone(graph);
+            graph.nodes.push(graph.nodes[0].clone());
+            graph.nodes[2].id = 2;
+            graph.edges = vec![Edge::new(0, 1, 1.0), Edge::new(0, 2, 1.0)];
+            Arc::new(graph)
+        };
+        for (graph, nodes, entries) in [
+            (edges(two(1, false)), 3, 4),
+            (edges(two(1, true)), 2, 2),
+            (Arc::default(), 0, 0),
+        ] {
+            let engine = perf::physics_stats_fixture(3, 4);
+            let told = perf::stats_for(&anyone_on(graph), engine).await.unwrap();
+            assert_eq!(
+                (told.nodes_count, told.edges_count, told.num_edges),
+                (nodes, entries, entries)
+            );
+            assert_eq!(told.iteration_count, 412, "not a size: as the engine says");
+        }
+    }
+
+    #[actix_rt::test]
+    async fn without_a_graph_no_size_is_told() {
+        let caller = Caller {
+            graph: Box::new(|| Box::pin(std::future::ready(Err("no graph".to_string())))),
+            ..anyone_on(Arc::default())
+        };
+        let engine = perf::physics_stats_fixture(3, 4);
+        assert!(perf::stats_for(&caller, engine).await.is_err());
+    }
+
     #[actix_rt::test]
     async fn the_number_of_components_is_for_those_who_see_everything() {
         let stats = ConnectedComponentsStats {
@@ -274,12 +332,13 @@ mod tests {
             avg_num_components: 4.0,
             last_num_components: 5,
         };
-        for hidden in [false, true] {
-            let caller = Caller {
-                graph: Box::new(move || Box::pin(std::future::ready(Ok(two(1, hidden))))),
-                pubkey: None,
-                gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
-            };
+        for (graph, hidden) in [
+            (two(1, false), false),
+            (two(1, true), true),
+            // The graph actor could not be reached.
+            (Arc::default(), true),
+        ] {
+            let caller = anyone_on(graph);
             let told = path::components_stats_for(&caller, &stats).await.unwrap();
             assert_eq!(told["total_computations"], 3);
             for key in ["avg_num_components", "last_num_components"] {

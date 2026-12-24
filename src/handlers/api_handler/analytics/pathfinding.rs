@@ -482,7 +482,7 @@ async fn answer(
         .unwrap_or_else(no_graph)
 }
 
-fn no_graph(e: String) -> Result<HttpResponse> {
+pub(super) fn no_graph(e: String) -> Result<HttpResponse> {
     error!("analytics: no graph for the visibility gate: {e}");
     Ok(
         HttpResponse::ServiceUnavailable()

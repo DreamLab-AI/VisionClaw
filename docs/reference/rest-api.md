@@ -951,6 +951,10 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | GET | `/api/analytics/pagerank/result` | No | Last PageRank result |
 | GET | `/api/analytics/ws` (upgrade) | Yes | GPU analytics WebSocket |
 
+Where `/stats`, `/gpu-status` or the socket tells the number of nodes or edges, a caller from whom a page is hidden gets that
+of the nodes and edges they see, not that of the layout. The socket's `clustersFound` is then `null`. Without a readable graph
+`/stats` and `/gpu-status` answer 503.
+
 ### POST /api/analytics/pathfinding/path
 
 Find the shortest path between two nodes. **Note:** this is a POST with a JSON body — there is no `GET /api/analytics/pathfinding/:source/:target` route.

@@ -111,7 +111,6 @@ pub struct PhysicsStats {
     pub fps: f32,
 
     pub num_edges: u32,
-    pub total_force_calculations: u32,
 }
 
 pub struct ForceComputeActor {
@@ -2060,7 +2059,6 @@ impl ForceComputeActor {
             fps,
 
             num_edges: self.gpu_state.num_edges,
-            total_force_calculations: self.gpu_state.iteration_count * self.gpu_state.num_nodes,
         }
     }
 
