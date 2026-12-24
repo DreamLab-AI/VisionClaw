@@ -6,6 +6,7 @@ import { AgentOpsSurface } from '../features/control-center/agents/AgentOpsSurfa
 import { AcspCaseQueue } from '../features/control-center/governance/AcspCaseQueue';
 import { HeadsetSignerPairing } from '../features/control-center/governance/HeadsetSignerPairing';
 import { KpiPanel } from '../features/control-center/kpi/KpiPanel';
+import { PeopleAndRoles } from '../features/people-and-roles/PeopleAndRoles';
 
 /**
  * Places the canvas and the surfaces over it. It subscribes to nothing, so a slider
@@ -59,6 +60,9 @@ const MainLayout: React.FC = () => {
 
         {/* Pair the human's own NIP-46 signer so a headset can ask it to sign decisions. */}
         <HeadsetSignerPairing />
+
+        {/* Owners and admins only: who has a role, and so who may enter shared rooms. */}
+        <PeopleAndRoles />
       </div>
 
       {/* Right: status (outermost), then KPIs. */}
