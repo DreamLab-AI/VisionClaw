@@ -36,6 +36,9 @@ vi.mock('../../../../rendering/renderFaults', async (orig) => ({
   ...(await orig<typeof import('../../../../rendering/renderFaults')>()), onRenderFault: () => {}, onPipelineError: () => {},
 }));
 
+const reserved = vi.hoisted(() => ({ box: null as null | { left: number; right: number; top: number; bottom: number } }));
+vi.mock('../../../bots/nameplateTier', () => ({ reserveFocusLabel: (b: typeof reserved.box) => { reserved.box = b; } }));
+
 import { InstancedLabels, buildLabelLines, titleColor } from '../InstancedLabels';
 import { groupNames } from '../../overview/groupNames';
 import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
@@ -105,6 +108,24 @@ describe('InstancedLabels', () => {
     const n = drawn().indexOf('Title', 1) > 0 ? drawn().indexOf('Title', 1) : g.instanceCount;
     const bottoms = Array.from({ length: n }, (_, i) => g.getAttribute('aLabelPos').getY(i) + g.getAttribute('aLocalOffset').getY(i));
     expect(Math.min(...bottoms)).toBeGreaterThan(nodeY);
+  });
+
+  it('reserves the space of the selected node\'s block, also while the camera moves', async () => {
+    await mount();
+    expect(reserved.box).toBeNull();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const still = { ...reserved.box! };
+    expect((still.left + still.right) / 2).toBeCloseTo(800);
+    expect(still.bottom).toBeLessThan(450); // the node stands at 800, 450
+    expect(still.bottom - still.top).toBeGreaterThan(20);
+    camera.position.set(30, 0, 100); camera.updateMatrixWorld();
+    tick(16); // no new layout yet
+    expect((reserved.box!.left + reserved.box!.right) / 2).toBeLessThan(700);
+    expect(reserved.box!.bottom - reserved.box!.top).toBeCloseTo((still.bottom - still.top) * 200 / Math.hypot(30, 100), -1);
+    highlightMask.clearAll();
+    tick(); tick();
+    expect(reserved.box).toBeNull();
   });
 
   it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {

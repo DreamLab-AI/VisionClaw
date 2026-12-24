@@ -426,6 +426,9 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     return () => { onRenderFault(mesh, null); onPipelineError(material, null); };
   }, [material]);
 
+  /** The selected node's block, in world units: where no agent's name may stand. */
+  const focusBlockRef = useRef<{ at: THREE.Vector3; physicsIndex: number; offsetY: number; half: number; up: number; down: number } | null>(null);
+
   // Priority 0 (default): runs after GraphManager (-2) and GemNodes (-1),
   // ensuring nodePositionsRef.current is populated for this frame.
   useFrame(() => {
@@ -512,6 +515,20 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       }
     }
 
+    // The text follows its node and the camera between layouts, so the space it takes does too.
+    const reserveFocusBlock = (): void => {
+      const b = focusBlockRef.current;
+      if (!b) { reserveFocusLabel(null); return; }
+      const i = b.physicsIndex * 3;
+      if (rawPositions && i >= 0 && i + 2 < rawPositions.length) b.at.set(rawPositions[i], rawPositions[i + 1] + b.offsetY, rawPositions[i + 2]);
+      const unit = 1 / worldPerPx(camera, b.at.distanceTo(camera.position), size.height);
+      _tempVec3.copy(b.at).project(camera);
+      if (_tempVec3.z >= 1) { reserveFocusLabel(null); return; }
+      const x = (_tempVec3.x + 1) * 0.5 * size.width, y = (1 - _tempVec3.y) * 0.5 * size.height;
+      reserveFocusLabel({ left: x - b.half * unit, right: x + b.half * unit, top: y - b.up * unit, bottom: y + b.down * unit });
+    };
+    reserveFocusBlock();
+
     // ADR-2186 D5: the layout runs with the label selection (LABEL_REFRESH_MS,
     // ≈4 Hz, and on camera stop); between refreshes only positions are patched.
     if (!labelDue) return;
@@ -528,6 +545,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     if (allNodes.length === 0 || (!nodesOn && names.length === 0)) {
       geometry.instanceCount = 0;
       nodeGlyphMapRef.current = [];
+      focusBlockRef.current = null;
       reserveFocusLabel(null);
       return;
     }
@@ -627,7 +645,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
       occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
     const mask = highlightMask.getMask();
-    let focusBox: Parameters<typeof reserveFocusLabel>[0] = null;
+    focusBlockRef.current = null;
 
     for (let k = 0; k < sel.count; k++) {
       const nodeIdx = sel.nodes[k];
@@ -672,12 +690,11 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       visibleNodeCount++;
 
       if (bits & HIGHLIGHT_SELECTED) {
-        const at = _tempVec3.set(px, py + labelOffsetY, pz).project(camera);
-        const x = (at.x + 1) * 0.5 * size.width, y = (1 - at.y) * 0.5 * size.height, px1 = budgets.fontPx / fontSize;
-        const half = Math.max(...lines.map((l) => Math.min(maxEm * fontSize, measureEm(l.text, atlas) * l.fontSize))) * px1 / 2;
-        focusBox = {
-          left: x - half, right: x + half, top: y - atlas.lineHeight * budgets.fontPx,
-          bottom: y + lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, 0) * px1,
+        focusBlockRef.current = {
+          at: new THREE.Vector3(px, py + labelOffsetY, pz), physicsIndex: originalIndex, offsetY: labelOffsetY,
+          half: Math.max(...lines.map((l) => Math.min(maxEm * fontSize, measureEm(l.text, atlas) * l.fontSize))) / 2,
+          up: atlas.lineHeight * fontSize,
+          down: lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, 0),
         };
       }
 
@@ -729,7 +746,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     });
 
     nodeGlyphMapRef.current = newNodeMap;
-    reserveFocusLabel(focusBox);
+    reserveFocusBlock();
 
     // Diagnostic log (rate-limited to 1 Hz to track declutter effectiveness)
     const _now = performance.now();
