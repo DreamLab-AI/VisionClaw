@@ -19,6 +19,10 @@ const HULL_SHADER := preload("res://materials/cluster_hull.gdshader")
 const HULL_REBUILD_SEC: float = 0.5
 const HULL_PADDING: float = 0.15        # desktop clusterHulls.padding
 const HULL_MAX: int = 32                # desktop maxHulls; Rust ceiling is also 32
+## How long the budget must have had no room before the wearer is told: it answers a new wish
+## within half a second, and lets go of a peak after two.
+const NO_ROOM_SEC: float = 3.0
+const NO_ROOM := "No room for hulls with so many people and things in view. They come back by themselves."
 const HULL_OPACITY: float = 0.08        # desktop clusterHulls.opacity
 const PHYSICS_PATH := "/api/settings/physics"
 const HANDLED_TYPES: Array[String] = ["settingsUpdated", "filter_update_success", "graphUpdated"]
@@ -40,6 +44,8 @@ var hull_count: int = 0
 var hull_triangles: int = 0
 ## Triangles of the last hulls that were drawn, kept while the budget has no room for any.
 var _hulls_took: int = 0
+var _no_room_sec: float = 0.0
+var _no_room_said: bool = false     # since hulls were switched on
 var last_event: Dictionary = {}     # last handle_settings_text result (debug/tests)
 var physics_refetches: int = 0      # GETs dispatched (debug/tests)
 
@@ -157,6 +163,7 @@ func handle_control(action: String) -> bool:
 			_hull_accum = HULL_REBUILD_SEC   # rebuild on the next frame
 			if hull_source == 0:
 				_clear_hulls()
+				_no_room_said = false
 			_refresh_hud()
 			return true
 	if action.begins_with("forces_step:"):
@@ -199,6 +206,7 @@ func _process(delta: float) -> void:
 	_maybe_fetch_physics()
 	_poll_settlement(delta)
 	_poll_demo(delta)
+	_say_no_room(delta)
 	if hull_source == 0 or _client == null or not _client.has_method("build_hull_mesh"):
 		return
 	_hull_accum += delta
@@ -245,6 +253,16 @@ func hull_demand() -> Vector2i:
 	if hull_source != 0 and hull_count == 0:
 		return Vector2i(HULL_MAX, _hulls_took)
 	return Vector2i(hull_count, hull_triangles)
+
+
+# Tells the wearer once why hulls that are switched on do not show: on the panel, where the switch
+# is, so it waits until the panel is open.
+func _say_no_room(delta: float) -> void:
+	_no_room_sec = _no_room_sec + delta if hull_source != 0 and max_hulls == 0 else 0.0
+	if _no_room_sec < NO_ROOM_SEC or _no_room_said or _hud == null or not _hud.is_visible_in_tree():
+		return
+	_no_room_said = true
+	_hud.flash_notice(NO_ROOM)
 
 
 func _clear_hulls() -> void:
