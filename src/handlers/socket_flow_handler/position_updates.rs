@@ -1,5 +1,6 @@
 use actix::prelude::*;
 use log::{debug, info, warn};
+use std::collections::HashMap;
 use std::time::Instant;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -88,24 +89,63 @@ pub(crate) fn handle_request_initial_data(
 // a separate, explicit act: `nodePin` / `nodeUnpin`. Two clients, or two hands, may hold at once.
 
 /// True when this connection may start holding `node`: it already holds it, or has a free hand.
-pub(crate) fn may_hold(dragged: &std::collections::HashSet<u32>, node: u32) -> bool {
-    dragged.contains(&node) || dragged.len() < MAX_DRAGGED_NODES_PER_CLIENT
+pub(crate) fn may_hold(dragged: &HashMap<u32, Dragged>, node: u32) -> bool {
+    dragged.contains_key(&node) || dragged.len() < MAX_DRAGGED_NODES_PER_CLIENT
 }
 
 /// How long a message waits for the graph. The connection handles nothing else meanwhile.
 const GRAPH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// How often the page of a drag under way is looked up again, in case it was hidden or removed.
+const DRAG_RECHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What a client drags, by the number the drag began with.
+#[derive(Debug, Clone)]
+pub(crate) struct Dragged {
+    page: String,
+    /// When the client was last known to see the page.
+    checked: Instant,
+}
+
+impl Dragged {
+    fn new(page: String) -> Self {
+        let checked = Instant::now();
+        Self { page, checked }
+    }
+}
+
 /// The node a message is about. Every answer names it by the number the client used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     asked: u32,
     node: u32,
+    /// Its page.
+    page: String,
 }
 
 /// The page a message names beside the number. A number can go to another page when the graph is
 /// loaded again, and a client that has not read the new graph still uses the old one.
 fn parse_page(msg: &serde_json::Value) -> Option<&str> {
     msg.get("data")?.get("metadataId")?.as_str()
+}
+
+/// The drag under way that a message goes on with, as the number and page it began with. The page
+/// was looked up then, and the physics actor follows it through every renumbering since, so the
+/// number of the beginning is the one to use.
+fn drag_under_way(
+    dragged: &HashMap<u32, Dragged>,
+    asked: u32,
+    page: Option<&str>,
+) -> Option<Target> {
+    dragged
+        .get_key_value(&asked)
+        .filter(|(_, held)| page.is_none_or(|page| held.page == page))
+        .or_else(|| page.and_then(|page| dragged.iter().find(|(_, held)| held.page == page)))
+        .map(|(&node, held)| Target {
+            asked,
+            node,
+            page: held.page.clone(),
+        })
 }
 
 /// The node a message means, if the caller may see it: the one that is `page` now, or without a
@@ -117,7 +157,7 @@ fn node_meant(
     page: Option<&str>,
     pubkey: Option<&str>,
     filter_on: bool,
-) -> Option<u32> {
+) -> Option<Target> {
     let meant = |node: &&Node| {
         page.map_or(node.id == asked, |page| node.metadata_id == page)
             && (!filter_on || node_is_visible(node, pubkey))
@@ -128,19 +168,11 @@ fn node_meant(
         .filter(|node| node.id == asked)
         .filter(meant)
         .or_else(|| graph.nodes.iter().find(meant))
-        .map(|node| node.id)
-}
-
-/// A drag whose page has another number now goes on under that one, and one whose page is gone ends.
-fn let_go_of_old_number(act: &mut SocketFlowServer, asked: u32, node: Option<u32>) {
-    if node.is_some_and(|node| node == asked || act.dragged_nodes.contains(&node)) {
-        return;
-    }
-    if act.dragged_nodes.remove(&asked) {
-        act.drag_last_update.remove(&asked);
-        act.drag_pending.remove(&asked);
-        release_holds(&act.app_state, act.hold_id, vec![asked], false);
-    }
+        .map(|node| Target {
+            asked,
+            node: node.id,
+            page: node.metadata_id.clone(),
+        })
 }
 
 /// Read `data.nodeId` (must fit a u32; VULN-03).
@@ -295,22 +327,17 @@ pub(crate) fn handle_layout_write(
     // The development token grants Admin to a key the role store may not know.
     let granted = act.dev_asserted.then(|| act.access.clone());
     let nostr = act.app_state.nostr_service.clone();
-    let graph = act.app_state.graph_service_addr.send(GetGraphData);
-    let role_and_graph = async move {
-        let role = match (granted, pubkey, nostr) {
+    let role = async move {
+        match (granted, pubkey, nostr) {
             (Some(access), _, _) => access,
             (None, Some(pubkey), Some(nostr)) => {
                 crate::utils::auth::effective_access_level(&pubkey, &nostr).await
             }
             _ => crate::utils::auth::AccessLevel::ReadOnly,
-        };
-        let graph = graph.timeout(GRAPH_WAIT).await.ok().and_then(Result::ok);
-        // The supervisor answers with an empty graph when it cannot reach the real one.
-        let graph = graph.filter(|graph| !graph.nodes.is_empty());
-        (role, graph)
+        }
     };
-    let role_and_graph = actix::fut::wrap_future::<_, SocketFlowServer>(role_and_graph);
-    ctx.wait(role_and_graph.map(move |(access, graph), act, ctx| {
+    let role = actix::fut::wrap_future::<_, SocketFlowServer>(role);
+    ctx.wait(role.then(move |access, act, ctx| {
         act.access = access;
         if let Some(refusal) = super::ws_auth::layout_refusal(
             act.pubkey.as_deref(),
@@ -319,34 +346,88 @@ pub(crate) fn handle_layout_write(
             crate::middleware::public_demo::public_demo_read_only(),
         ) {
             refuse_layout_write(act, write, &msg, refusal, ctx);
-            return;
+            return actix::fut::ready(()).boxed_local();
         }
         let Some(asked) = msg.get("data").and_then(parse_node_id) else {
-            return;
+            return actix::fut::ready(()).boxed_local();
         };
-        let Some(graph) = graph else {
-            let refusal = super::ws_auth::graph_not_readable(&act.access);
-            refuse_layout_write(act, write, &msg, refusal, ctx);
-            return;
-        };
-        let (page, pubkey) = (parse_page(&msg), act.pubkey.as_deref());
-        let node = node_meant(&graph, asked, page, pubkey, filter_enabled());
-        let_go_of_old_number(act, asked, node);
-        let Some(node) = node else {
-            let refusal = super::ws_auth::page_not_in_graph(&act.access);
-            refuse_layout_write(act, write, &msg, refusal, ctx);
-            return;
-        };
-        let target = Target { asked, node };
-        act.layout_refusal_told = false;
-        match write {
-            LayoutWrite::DragStart => handle_node_drag_start(act, target, &msg, ctx),
-            LayoutWrite::DragUpdate => handle_node_drag_update(act, target, &msg, ctx),
-            LayoutWrite::DragEnd => handle_node_drag_end(act, target, ctx),
-            LayoutWrite::Pin => handle_node_pin(act, target, &msg, ctx),
-            LayoutWrite::Unpin => handle_node_unpin(act, target, ctx),
+        let going_on = write
+            .continues_a_drag()
+            .then(|| drag_under_way(&act.dragged_nodes, asked, parse_page(&msg)))
+            .flatten();
+        if let Some(target) = &going_on {
+            let held = act.dragged_nodes.get(&target.node);
+            let recent = held.is_some_and(|held| held.checked.elapsed() < DRAG_RECHECK);
+            if recent || write == LayoutWrite::DragEnd {
+                apply_layout_write(act, write, target.clone(), &msg, ctx);
+                return actix::fut::ready(()).boxed_local();
+            }
         }
+        // Asked for only now: while anyone has the graph, a write to it copies the whole.
+        let graph = act.app_state.graph_service_addr.send(GetGraphData);
+        let graph = actix::fut::wrap_future::<_, SocketFlowServer>(graph.timeout(GRAPH_WAIT));
+        let done = graph.map(move |graph, act, ctx| {
+            // The supervisor answers with an empty graph when it cannot reach the real one.
+            let graph = graph.ok().and_then(Result::ok);
+            let graph = graph.filter(|graph| !graph.nodes.is_empty());
+            let find = |graph: &GraphData, asked, page: Option<&str>| {
+                node_meant(graph, asked, page, act.pubkey.as_deref(), filter_enabled())
+            };
+            let found = match (graph, going_on) {
+                (Some(graph), Some(target)) => {
+                    let page = Some(target.page.as_str());
+                    Some(find(&graph, target.node, page).map(|_| target))
+                }
+                (Some(graph), None) => Some(find(&graph, asked, parse_page(&msg))),
+                (None, Some(target)) => Some(Some(target)),
+                (None, None) => None,
+            };
+            let refusal = match found {
+                Some(Some(target)) => {
+                    if let Some(held) = act.dragged_nodes.get_mut(&target.node) {
+                        held.checked = Instant::now();
+                    }
+                    return apply_layout_write(act, write, target, &msg, ctx);
+                }
+                Some(None) => {
+                    let page = parse_page(&msg);
+                    if let Some(lost) = drag_under_way(&act.dragged_nodes, asked, page) {
+                        let_go(act, lost.node);
+                    }
+                    super::ws_auth::page_not_in_graph(&act.access)
+                }
+                None => super::ws_auth::graph_not_readable(&act.access),
+            };
+            refuse_layout_write(act, write, &msg, refusal, ctx);
+        });
+        done.boxed_local()
     }));
+}
+
+/// End the drag of a page the client may no longer hold.
+fn let_go(act: &mut SocketFlowServer, node: u32) {
+    act.dragged_nodes.remove(&node);
+    act.drag_last_update.remove(&node);
+    act.drag_pending.remove(&node);
+    release_holds(&act.app_state, act.hold_id, vec![node], false);
+}
+
+/// Do what an allowed message asks.
+fn apply_layout_write(
+    act: &mut SocketFlowServer,
+    write: LayoutWrite,
+    target: Target,
+    msg: &serde_json::Value,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    act.layout_refusal_told = false;
+    match write {
+        LayoutWrite::DragStart => handle_node_drag_start(act, target, msg, ctx),
+        LayoutWrite::DragUpdate => handle_node_drag_update(act, target, msg, ctx),
+        LayoutWrite::DragEnd => handle_node_drag_end(act, target, ctx),
+        LayoutWrite::Pin => handle_node_pin(act, target, msg, ctx),
+        LayoutWrite::Unpin => handle_node_unpin(act, target, ctx),
+    }
 }
 
 /// Let go of whatever the caller may no longer hold, and say why. The rest of a
@@ -361,7 +442,7 @@ fn refuse_layout_write(
     if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access)
         && !act.dragged_nodes.is_empty()
     {
-        let held = act.dragged_nodes.drain().collect();
+        let held = act.dragged_nodes.drain().map(|(node, _)| node).collect();
         act.drag_last_update.clear();
         act.drag_pending.clear();
         release_holds(&act.app_state, act.hold_id, held, false);
@@ -411,6 +492,7 @@ fn handle_node_drag_start(
     Target {
         asked,
         node: node_id,
+        page,
     }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
@@ -437,7 +519,7 @@ fn handle_node_drag_start(
         node_id, act.hold_id, pos[0], pos[1], pos[2]
     );
 
-    act.dragged_nodes.insert(node_id);
+    act.dragged_nodes.insert(node_id, Dragged::new(page));
     act.drag_last_update.insert(node_id, Instant::now());
     act.drag_pending.remove(&node_id);
 
@@ -474,7 +556,11 @@ fn handle_node_drag_start(
 /// ```
 fn handle_node_drag_update(
     act: &mut SocketFlowServer,
-    Target { node: node_id, .. }: Target,
+    Target {
+        node: node_id,
+        page,
+        ..
+    }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
@@ -486,7 +572,7 @@ fn handle_node_drag_update(
     };
 
     // An update for a node we have no start for is an implicit start (a lost nodeDragStart).
-    let implicit_start = !act.dragged_nodes.contains(&node_id);
+    let implicit_start = !act.dragged_nodes.contains_key(&node_id);
     if implicit_start {
         debug!(
             "[Drag] dragUpdate for non-held node {}, treating as implicit drag start",
@@ -499,7 +585,7 @@ fn handle_node_drag_update(
             );
             return;
         }
-        act.dragged_nodes.insert(node_id);
+        act.dragged_nodes.insert(node_id, Dragged::new(page));
         let timeout_ms = act.drag_timeout_ms;
         ctx.run_later(
             std::time::Duration::from_millis(timeout_ms + 100),
@@ -547,7 +633,7 @@ fn flush_pending_drag(
     node_id: u32,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    if !act.dragged_nodes.contains(&node_id) {
+    if !act.dragged_nodes.contains_key(&node_id) {
         act.drag_pending.remove(&node_id);
         return;
     }
@@ -574,6 +660,7 @@ fn handle_node_drag_end(
     Target {
         asked,
         node: node_id,
+        ..
     }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
@@ -620,6 +707,7 @@ fn handle_node_pin(
     Target {
         asked,
         node: node_id,
+        ..
     }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
@@ -668,6 +756,7 @@ fn handle_node_unpin(
     Target {
         asked,
         node: node_id,
+        ..
     }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
@@ -704,7 +793,7 @@ fn check_drag_timeout(
     node_id: u32,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    if !act.dragged_nodes.contains(&node_id) {
+    if !act.dragged_nodes.contains_key(&node_id) {
         return;
     }
 
@@ -720,10 +809,7 @@ fn check_drag_timeout(
             "[Drag] Timeout: releasing node {} (no update for >{}ms)",
             node_id, act.drag_timeout_ms
         );
-        act.dragged_nodes.remove(&node_id);
-        act.drag_last_update.remove(&node_id);
-        act.drag_pending.remove(&node_id);
-        release_holds(&act.app_state, act.hold_id, vec![node_id], false);
+        let_go(act, node_id);
     } else {
         let timeout_ms = act.drag_timeout_ms;
         ctx.run_later(
@@ -738,15 +824,15 @@ fn check_drag_timeout(
 #[cfg(test)]
 mod drag_tests {
     use super::*;
-    use std::collections::HashSet;
+    use crate::actors::gpu::hold_registry::HoldRegistry;
 
     #[test]
     fn a_connection_may_hold_two_nodes_and_not_a_third() {
-        let mut held = HashSet::new();
+        let mut held = HashMap::new();
         assert!(may_hold(&held, 1));
-        held.insert(1);
+        held.insert(1, Dragged::new("a".into()));
         assert!(may_hold(&held, 2), "the second hand");
-        held.insert(2);
+        held.insert(2, Dragged::new("b".into()));
         assert!(!may_hold(&held, 3), "no third hand");
         assert!(
             may_hold(&held, 2),
@@ -782,11 +868,72 @@ mod drag_tests {
         }
     }
 
+    fn number(
+        graph: &GraphData,
+        asked: u32,
+        page: Option<&str>,
+        pubkey: Option<&str>,
+        filter_on: bool,
+    ) -> Option<u32> {
+        node_meant(graph, asked, page, pubkey, filter_on).map(|target| target.node)
+    }
+
+    /// The hand holds page "a" as 40 and the other one page "b" as 7. Then the graph is loaded again.
+    fn two_hands(new_number: &[(u32, u32)]) -> (HashMap<u32, Dragged>, HoldRegistry) {
+        let mut engine = HoldRegistry::new();
+        engine.hold(1, 40, [0.0; 3], Instant::now());
+        engine.hold(1, 7, [0.0; 3], Instant::now());
+        engine.renumber(&new_number.iter().copied().collect(), Instant::now());
+        (
+            HashMap::from([(40, "a"), (7, "b")].map(|(n, p)| (n, Dragged::new(p.into())))),
+            engine,
+        )
+    }
+
+    /// Moves the drag that the message goes on with, and gives the node that moved.
+    fn moved(
+        (dragged, engine): &mut (HashMap<u32, Dragged>, HoldRegistry),
+        asked: u32,
+        page: Option<&str>,
+    ) -> Option<u32> {
+        let node = drag_under_way(dragged, asked, page)?.node;
+        engine.hold(1, node, [5.0; 3], Instant::now());
+        let at = |(_, at): &(&u32, &glam::Vec3)| at.x == 5.0;
+        engine.positions().iter().find(at).map(|(&node, _)| node)
+    }
+
+    #[test]
+    fn a_drag_goes_on_with_its_page_when_the_graph_shrinks_or_numbers_swap() {
+        for new_number in [[(40, 3), (7, 2)], [(40, 7), (7, 40)]] {
+            for (asked, page) in [(40, None), (40, Some("a")), (new_number[0].1, Some("a"))] {
+                let node = moved(&mut two_hands(&new_number), asked, page);
+                assert_eq!(node, Some(new_number[0].1), "{asked} {page:?}");
+            }
+        }
+    }
+
+    /// Whatever has the old number now, private or not, stays where it is.
+    #[test]
+    fn a_drag_whose_page_is_gone_or_private_now_moves_nothing() {
+        for page in [None, Some("a")] {
+            let mut hands = two_hands(&[(7, 40)]);
+            assert_eq!(moved(&mut hands, 40, page), None);
+            assert_eq!(hands.1.held_count(), 1, "the other hand keeps its page");
+        }
+    }
+
+    #[test]
+    fn a_message_for_a_page_not_in_hand_goes_on_with_no_drag() {
+        let (dragged, _) = two_hands(&[]);
+        assert_eq!(drag_under_way(&dragged, 40, Some("c")), None);
+        assert_eq!(drag_under_way(&dragged, 41, None), None);
+    }
+
     #[test]
     fn a_page_is_found_whatever_number_the_client_has_for_it() {
         let graph = three_pages();
         for asked in [0, 1, 2, 7, u32::MAX] {
-            assert_eq!(node_meant(&graph, asked, Some("c"), None, true), Some(2));
+            assert_eq!(number(&graph, asked, Some("c"), None, true), Some(2));
         }
     }
 
@@ -795,17 +942,14 @@ mod drag_tests {
         let graph = three_pages();
         for asked in [0, 1, 2, 7] {
             for page in ["b", "gone"] {
-                assert_eq!(node_meant(&graph, asked, Some(page), None, true), None);
-                assert_eq!(
-                    node_meant(&graph, asked, Some(page), Some("me"), true),
-                    None
-                );
+                assert_eq!(number(&graph, asked, Some(page), None, true), None);
+                assert_eq!(number(&graph, asked, Some(page), Some("me"), true), None);
             }
             assert_eq!(
-                node_meant(&graph, asked, Some("b"), Some("someone"), true),
+                number(&graph, asked, Some("b"), Some("someone"), true),
                 Some(1)
             );
-            assert_eq!(node_meant(&graph, asked, Some("b"), None, false), Some(1));
+            assert_eq!(number(&graph, asked, Some("b"), None, false), Some(1));
         }
     }
 
@@ -814,12 +958,12 @@ mod drag_tests {
     fn a_hidden_number_is_as_unknown_as_one_that_is_not_there() {
         let graph = three_pages();
         for asked in [1, 7] {
-            assert_eq!(node_meant(&graph, asked, None, None, true), None);
-            assert_eq!(node_meant(&graph, asked, None, Some("me"), true), None);
+            assert_eq!(number(&graph, asked, None, None, true), None);
+            assert_eq!(number(&graph, asked, None, Some("me"), true), None);
         }
-        assert_eq!(node_meant(&graph, 2, None, None, true), Some(2));
-        assert_eq!(node_meant(&graph, 1, None, Some("someone"), true), Some(1));
-        assert_eq!(node_meant(&graph, 1, None, None, false), Some(1));
+        assert_eq!(number(&graph, 2, None, None, true), Some(2));
+        assert_eq!(number(&graph, 1, None, Some("someone"), true), Some(1));
+        assert_eq!(number(&graph, 1, None, None, false), Some(1));
     }
 
     #[test]

@@ -81,9 +81,9 @@ pub struct SocketFlowServer {
     // Server-side drag handling state
     /// The client has been told that its present drag is refused.
     pub(crate) layout_refusal_told: bool,
-    /// Set of node IDs currently being dragged by this client.
+    /// Nodes being dragged by this client: the number and page each drag began with.
     /// Nodes are pinned on the server when added and unpinned when removed.
-    pub(crate) dragged_nodes: HashSet<u32>,
+    pub(crate) dragged_nodes: HashMap<u32, super::position_updates::Dragged>,
     /// Last time a drag position update was received per node (for timeout-based unpin).
     pub(crate) drag_last_update: HashMap<u32, Instant>,
     /// Latest position of a node whose `nodeDragUpdate` arrived inside the rate-limit interval.
@@ -153,7 +153,7 @@ impl SocketFlowServer {
             desk: Default::default(),
             relay_unauth_reported: false,
             layout_refusal_told: false,
-            dragged_nodes: HashSet::new(),
+            dragged_nodes: HashMap::new(),
             drag_last_update: HashMap::new(),
             drag_pending: HashMap::new(),
             hold_id: next_hold_id(),
@@ -490,7 +490,7 @@ impl Actor for SocketFlowServer {
         // Always release by holder, not by the list this connection believes it still holds: a
         // hold update can reach the physics actor after the release that was meant to end it, and
         // `dragged_nodes` is already empty by then.
-        let node_ids: Vec<u32> = self.dragged_nodes.drain().collect();
+        let node_ids: Vec<u32> = self.dragged_nodes.drain().map(|(node, _)| node).collect();
         if !node_ids.is_empty() {
             warn!(
                 "[Drag] Client disconnected with {} nodes still dragged, sending release",
