@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7daef001aee5760fb973e464039e43729485bc1
+verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -282,5 +282,11 @@ Communities are contracted on the host in node order, and two clustering kernels
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**

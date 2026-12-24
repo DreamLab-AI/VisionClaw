@@ -8,6 +8,7 @@ use std::sync::Arc;
 use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPath};
 use super::shared::SharedGPUContext;
 use crate::actors::messages::*;
+use crate::services::node_analytics::{self, SharedNodeAnalytics};
 use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,17 +22,12 @@ pub struct AnomalyNode {
     pub features: Vec<String>,
 }
 
-/// Type alias for the shared node analytics map: node_id -> NodeAnalytics
-type NodeAnalyticsMap = Arc<
-    std::sync::RwLock<std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>>,
->;
-
 pub struct AnomalyDetectionActor {
     shared_context: Option<Arc<SharedGPUContext>>,
 
     /// Shared analytics store — populated after anomaly detection so the binary broadcast
     /// path can embed real anomaly_score values in V3 wire format (ADR-014 DL4 fix).
-    node_analytics: Option<NodeAnalyticsMap>,
+    node_analytics: Option<SharedNodeAnalytics>,
 }
 
 impl AnomalyDetectionActor {
@@ -51,6 +47,8 @@ struct Detection {
     densities: Option<Vec<f32>>,
     /// Masked to the 26-bit space the V3 encoder looks node analytics up by.
     node_ids: Vec<u32>,
+    /// `GraphData::numbering` of the graph these ids belong to.
+    numbering: u64,
 }
 
 impl Detection {
@@ -72,6 +70,7 @@ impl Detection {
             .into_iter()
             .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
             .collect();
+        let numbering = uc.numbering;
 
         match params.method {
             AnomalyMethod::LocalOutlierFactor => {
@@ -84,6 +83,7 @@ impl Detection {
                     scores: run.scores,
                     densities: Some(run.densities),
                     node_ids,
+                    numbering,
                 })
             }
             AnomalyMethod::ZScore => {
@@ -101,6 +101,7 @@ impl Detection {
                         .map_err(|e| format!("GPU Z-Score detection failed: {e}"))?,
                     densities: None,
                     node_ids,
+                    numbering,
                 })
             }
         }
@@ -255,8 +256,10 @@ impl Handler<RunAnomalyDetection> for AnomalyDetectionActor {
 
             // ADR-014 DL4 / ADR-031 D3-D4: this actor is the single writer of
             // node_analytics.anomaly.
-            if let Some(mut map) = node_analytics.as_ref().and_then(|map| map.write().ok()) {
-                detection.publish(&mut map, threshold);
+            if let Some(ref table) = node_analytics {
+                node_analytics::publish(table, detection.numbering, |map| {
+                    detection.publish(map, threshold)
+                })?;
             }
             let result = detection.into_result(threshold, started.elapsed().as_millis() as u64);
             info!(
@@ -343,6 +346,7 @@ mod graph_id_tests {
             scores: scores.to_vec(),
             densities: None,
             node_ids: vec![10, 11, 20, 21],
+            numbering: 0,
         }
     }
 

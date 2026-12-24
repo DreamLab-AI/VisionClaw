@@ -34,12 +34,13 @@
 use actix::prelude::*;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPath};
 use super::shared::{GPUState, SharedGPUContext};
 use crate::actors::messages::*;
+use crate::services::node_analytics::{self, SharedNodeAnalytics};
 
 /// PageRank computation parameters
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,11 +118,6 @@ pub struct PageRankStats {
     pub iterations: u32,
 }
 
-/// Type alias for the shared node analytics map: node_id -> NodeAnalytics
-type NodeAnalyticsMap = Arc<
-    std::sync::RwLock<std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>>,
->;
-
 /// PageRank Actor for GPU-accelerated centrality computation
 pub struct PageRankActor {
     /// GPU state and resource management
@@ -131,17 +127,13 @@ pub struct PageRankActor {
     shared_context: Option<Arc<SharedGPUContext>>,
 
     /// Last computed PageRank results (cached)
-    last_result: Option<PageRankResult>,
-
-    /// Maps GPU buffer index -> actual graph node ID.
-    /// Populated lazily from the GPU `node_graph_id` buffer before publishing.
-    /// When empty, raw buffer indices are used as-is (backward compat).
-    node_id_map: Vec<u32>,
+    /// With the `GraphData::numbering` of the graph it is for.
+    last_result: Option<(PageRankResult, u64)>,
 
     /// Shared analytics store — populated after PageRank so the binary broadcast
     /// path can embed real centrality@48 values in V3 wire format (ADR-031 D3:
     /// PageRank is the single writer of `centrality`).
-    node_analytics: Option<NodeAnalyticsMap>,
+    node_analytics: Option<SharedNodeAnalytics>,
 }
 
 impl PageRankActor {
@@ -150,51 +142,7 @@ impl PageRankActor {
             gpu_state: GPUState::default(),
             shared_context: None,
             last_result: None,
-            node_id_map: Vec::new(),
             node_analytics: None,
-        }
-    }
-
-    /// Download the buffer_index -> graph_node_id mapping from the GPU
-    /// `node_graph_id` DeviceBuffer. Caches the result in `self.node_id_map`.
-    fn ensure_node_id_map(&mut self) {
-        if !self.node_id_map.is_empty() {
-            return;
-        }
-        if let Some(ref ctx) = self.shared_context {
-            if let Ok(uc) = ctx.unified_compute.lock() {
-                let n = uc.num_nodes;
-                if n > 0 {
-                    let alloc_n = uc.node_graph_id.len();
-                    let mut ids = vec![0i32; alloc_n];
-                    use cust::memory::CopyDestination;
-                    if uc.node_graph_id.copy_to(&mut ids).is_ok() {
-                        ids.truncate(n);
-                        let has_real_ids = ids.iter().any(|&id| id != 0);
-                        if has_real_ids {
-                            self.node_id_map = ids.iter().map(|&id| id as u32).collect();
-                            info!(
-                                "PageRankActor: Downloaded node_id_map ({} entries) from GPU",
-                                self.node_id_map.len()
-                            );
-                        }
-                    }
-                }
-                if self.gpu_state.num_nodes == 0 && n > 0 {
-                    self.gpu_state.num_nodes = n as u32;
-                }
-            }
-        }
-    }
-
-    /// Translate a GPU buffer index to the actual graph node ID.
-    /// Falls back to the raw index if no mapping is available.
-    #[inline]
-    fn translate_gpu_index(&self, gpu_index: usize) -> u32 {
-        if gpu_index < self.node_id_map.len() {
-            self.node_id_map[gpu_index]
-        } else {
-            gpu_index as u32
         }
     }
 
@@ -204,41 +152,33 @@ impl PageRankActor {
     /// client ramp (GemNodes) divides by its own observed max, leaving the ramp
     /// unchanged. Entries are reset to 0 first so nodes absent from this run do
     /// not retain a stale centrality.
-    fn publish_centrality(&mut self, pagerank_values: &[f32]) {
-        self.ensure_node_id_map();
-        let analytics_map = match &self.node_analytics {
-            Some(m) => m.clone(),
-            None => return,
+    /// `node_ids[i]` is the node of `pagerank_values[i]`, in a graph of this `numbering`.
+    fn publish_centrality(
+        &self,
+        pagerank_values: &[f32],
+        node_ids: &[u32],
+        numbering: u64,
+    ) -> Result<(), String> {
+        let Some(ref table) = self.node_analytics else {
+            return Ok(());
         };
         let max_pr = pagerank_values.iter().cloned().fold(0.0f32, f32::max);
         let inv_max = if max_pr > 0.0 { 1.0 / max_pr } else { 0.0 };
-
-        // Resolve (masked node_id, normalised centrality) pairs before taking the
-        // write lock — translate_gpu_index borrows &self, kept out of the guard scope.
-        let updates: Vec<(u32, f32)> = pagerank_values
-            .iter()
-            .enumerate()
-            .map(|(gpu_idx, &pr)| {
-                let node_id =
-                    self.translate_gpu_index(gpu_idx) & crate::utils::binary_protocol::NODE_ID_MASK;
-                (node_id, (pr * inv_max).clamp(0.0, 1.0))
-            })
-            .collect();
-
-        let Ok(mut map) = analytics_map.write() else {
-            return;
-        };
-        for entry in map.values_mut() {
-            entry.centrality = 0.0;
-        }
-        for (node_id, normalized) in &updates {
-            map.entry(*node_id).or_default().centrality = *normalized;
-        }
+        node_analytics::publish(table, numbering, |map| {
+            for entry in map.values_mut() {
+                entry.centrality = 0.0;
+            }
+            for (&id, &pr) in node_ids.iter().zip(pagerank_values) {
+                let id = id & crate::utils::binary_protocol::NODE_ID_MASK;
+                map.entry(id).or_default().centrality = (pr * inv_max).clamp(0.0, 1.0);
+            }
+        })?;
         info!(
             "PageRankActor: Populated node_analytics with centrality for {} nodes (max_pr {:.6})",
-            updates.len(),
+            pagerank_values.len(),
             max_pr
         );
+        Ok(())
     }
 
     /// Calculate statistics from PageRank values
@@ -341,9 +281,14 @@ impl PageRankActor {
             .collect()
     }
 
-    /// Get cached PageRank results
+    /// The kept result, unless its numbers belong to other pages by now.
     fn get_cached_result(&self) -> Option<PageRankResult> {
-        self.last_result.clone()
+        let (result, numbering) = self.last_result.as_ref()?;
+        let current = self.node_analytics.as_ref().is_none_or(|table| {
+            let table = table.read().unwrap_or_else(PoisonError::into_inner);
+            table.is_numbered(*numbering)
+        });
+        current.then(|| result.clone())
     }
 
     /// Clear cached results
@@ -434,9 +379,13 @@ impl Handler<ComputePageRank> for PageRankActor {
                 // Unpack GPU result and convert iterations to u32 for PageRankResult
                 let (pagerank_values, iterations, converged, convergence_value) = gpu_result;
                 let iterations = iterations as u32;
+                let node_ids = unified_compute
+                    .slot_node_ids()
+                    .map_err(|e| format!("Failed to read the node id map: {e}"))?;
 
                 Ok((
                     pagerank_values,
+                    (node_ids, unified_compute.numbering),
                     iterations,
                     converged,
                     convergence_value,
@@ -457,6 +406,7 @@ impl Handler<ComputePageRank> for PageRankActor {
             match result {
                 Ok((
                     pagerank_values,
+                    (node_ids, numbering),
                     iterations,
                     converged,
                     convergence_value,
@@ -482,12 +432,13 @@ impl Handler<ComputePageRank> for PageRankActor {
                         stats,
                     };
 
-                    // Cache the result
-                    actor.last_result = Some(result.clone());
-                    actor.gpu_state.record_utilization(0.8);
+                    // ADR-031 D3: PageRank is the single writer of centrality@48. Before the result
+                    // is kept: one that is refused names nodes of an older graph.
+                    actor.publish_centrality(&result.pagerank_values, &node_ids, numbering)?;
 
-                    // ADR-031 D3: PageRank is the single writer of centrality@48.
-                    actor.publish_centrality(&result.pagerank_values);
+                    // Cache the result
+                    actor.last_result = Some((result.clone(), numbering));
+                    actor.gpu_state.record_utilization(0.8);
 
                     Ok(result)
                 }
@@ -589,6 +540,37 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_result_is_gone_once_its_numbers_are_other_pages() {
+        let mut actor = PageRankActor::new();
+        let values = vec![0.5, 0.5];
+        let stats = actor.calculate_statistics(&values, 1, true, 1);
+        let top_nodes = actor.extract_top_nodes(&values, 1);
+        let table = node_analytics::SharedNodeAnalytics::default();
+        actor.node_analytics = Some(table.clone());
+        actor.last_result = Some((
+            PageRankResult {
+                pagerank_values: values,
+                iterations: 1,
+                converged: true,
+                convergence_value: 0.0,
+                top_nodes,
+                stats,
+            },
+            0,
+        ));
+        assert!(actor.get_cached_result().is_some());
+        let moved = std::collections::HashMap::from([(0, 1), (1, 0)]);
+        node_analytics::renumber(
+            &table,
+            &node_analytics::Renumbering {
+                numbering: 1,
+                moved,
+            },
+        );
+        assert!(actor.get_cached_result().is_none());
+    }
+
+    #[test]
     fn test_publish_centrality_normalises_and_resets_stale() {
         use crate::utils::binary_protocol::NodeAnalytics;
         use std::collections::HashMap;
@@ -613,12 +595,13 @@ mod tests {
                 ..Default::default()
             },
         );
-        let shared = Arc::new(RwLock::new(seed));
+        let shared = Arc::new(RwLock::new(seed.into()));
         actor.node_analytics = Some(shared.clone());
 
-        // shared_context is None -> ensure_node_id_map no-ops -> raw indices used as
-        // node_ids. Per-run max is 0.4, so values normalise by /0.4.
-        actor.publish_centrality(&[0.1, 0.4, 0.2]);
+        // Per-run max is 0.4, so values normalise by /0.4.
+        actor
+            .publish_centrality(&[0.1, 0.4, 0.2], &[0, 1, 2], 0)
+            .unwrap();
 
         let map = shared.read().unwrap();
         assert!((map[&0].centrality - 0.25).abs() < 1e-6, "node 0 = 0.1/0.4");
@@ -642,11 +625,11 @@ mod tests {
                 ..Default::default()
             },
         );
-        let shared = Arc::new(RwLock::new(seed));
+        let shared = Arc::new(RwLock::new(seed.into()));
         actor.node_analytics = Some(shared.clone());
 
         // max_pr == 0 -> inv_max == 0 -> every node normalises to 0 (no div-by-zero).
-        actor.publish_centrality(&[0.0, 0.0]);
+        actor.publish_centrality(&[0.0, 0.0], &[0, 1], 0).unwrap();
 
         let map = shared.read().unwrap();
         assert_eq!(map[&0].centrality, 0.0);

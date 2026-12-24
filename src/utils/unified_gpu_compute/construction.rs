@@ -224,6 +224,9 @@ pub struct UnifiedGPUCompute {
     pub(crate) community_search_failed: bool,
     /// Counts the graphs: an answer worked out beside the engine holds for the epoch it was read in.
     pub(crate) graph_epoch: u64,
+    /// `GraphData::numbering` of the resident graph, set by whoever uploads one: which pages the
+    /// slots' node ids mean.
+    pub(crate) numbering: u64,
 
     pub lof_scores: DeviceBuffer<f32>,
     pub local_densities: DeviceBuffer<f32>,
@@ -572,6 +575,7 @@ impl UnifiedGPUCompute {
             community_search: Default::default(),
             community_search_failed: false,
             graph_epoch: 0,
+            numbering: 0,
 
             lof_scores,
             local_densities,
