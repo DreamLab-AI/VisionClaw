@@ -217,7 +217,7 @@ class GraphDataManager {
 
   public async fetchInitialData(): Promise<GraphData> {
     this.restLoadsInFlight++;
-    this.layoutFollow.stop();
+    this.layoutFollow.pause();
     this.stopServerLoadingPoll();
     if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
     let failure: { error: unknown } | null = null;
@@ -231,6 +231,8 @@ class GraphDataManager {
       if (this.restLoadsInFlight === 0) {
         await this.resolveHeldServerLoad(failure === null);
         this.settleLoadStatus(failure);
+        // The graph on screen is the one from before: go on following it.
+        if (failure) this.layoutFollow.resume();
       }
     }
   }

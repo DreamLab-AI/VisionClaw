@@ -7,7 +7,7 @@ const logger = createLogger('GraphDataManager.layoutFollow');
 /**
  * Waits between the answers of one load. A recorded 9,909-node layout took about 750 physics steps
  * (13 seconds at 60 a second) to gather into one body; the later looks are for slower cards and
- * larger graphs. Each look is a whole `GET /graph/data`, which is why there are few.
+ * larger graphs. Each look reads every node's position, which is why there are few.
  */
 export const FOLLOW_DELAYS_MS = [5_000, 15_000, 40_000, 100_000];
 
@@ -56,6 +56,8 @@ export class LayoutFollow {
   private run = 0;
   /** Stops waiting for the tab to be shown or the network to return. */
   private unwait: (() => void) | null = null;
+  /** The look still to come, kept across a pause. */
+  private due: { step: number; last: FetchedGraph } | null = null;
 
   constructor(private readonly deps: FollowDeps) {}
 
@@ -65,10 +67,20 @@ export class LayoutFollow {
   }
 
   stop(): void {
+    this.pause();
+    this.due = null;
+  }
+
+  /** Stop looking while another load is under way; `resume` if it brings nothing. */
+  pause(): void {
     this.run++;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.unwait?.();
+  }
+
+  resume(): void {
+    if (this.due && this.timer === null && !this.unwait) this.next(this.run, this.due.step, this.due.last);
   }
 
   /** Look once the tab is shown and the network is there; the look is not used up meanwhile. */
@@ -88,28 +100,32 @@ export class LayoutFollow {
   }
 
   private next(run: number, step: number, last: FetchedGraph): void {
+    this.timer = null;
+    this.due = null;
     if (step >= FOLLOW_DELAYS_MS.length || (measured(last.settlement) && last.settlement.isSettled)) return;
+    this.due = { step, last };
     this.timer = setTimeout(() => { void this.look(run, step, last); }, FOLLOW_DELAYS_MS[step]);
   }
 
   private async look(run: number, step: number, last: FetchedGraph): Promise<void> {
-    if (this.deps.streamLive() || !this.deps.mayAsk()) return;
+    if (this.deps.streamLive() || !this.deps.mayAsk()) { this.due = null; return; }
     if (!able()) { this.lookWhenAble(run, step, last); return; }
     let latest = last;
     try {
       const answer = await this.deps.ask();
       // An answer older than the stream's own positions must not undo them.
-      if (run !== this.run || this.deps.streamLive()) return;
+      if (run !== this.run) return;
+      if (this.deps.streamLive()) { this.due = null; return; }
       await this.deps.place(answer.nodes);
       if (run !== this.run) return;
-      if (measured(answer.settlement) && allButStill(last.nodes, answer.nodes)) return;
+      if (measured(answer.settlement) && allButStill(last.nodes, answer.nodes)) { this.due = null; return; }
       latest = answer;
     } catch (error) {
       logger.warn('Asking for the layout again failed:', createErrorMetadata(error));
       if (run !== this.run) return;
       // Refused: the answer to the next ask would be the same.
       const status = (error as { status?: number }).status;
-      if (status === 401 || status === 403) return;
+      if (status === 401 || status === 403) { this.due = null; return; }
       if (!able()) { this.lookWhenAble(run, step, last); return; }
     }
     this.next(run, step + 1, latest);

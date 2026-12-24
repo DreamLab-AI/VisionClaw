@@ -193,4 +193,12 @@ describe('the layout is followed over REST while there is no stream', () => {
     expect(rest).toHaveBeenCalledTimes(1);
     Object.assign(signer, { signedIn: false, prompts: false });
   });
+
+  it('goes on following when a later load fails and leaves the old graph', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValueOnce(new Error('503')).mockResolvedValue(answer(50, atRest));
+    await graphDataManager.fetchInitialData();
+    await expect(graphDataManager.fetchInitialData()).rejects.toThrow('503');
+    await vi.advanceTimersByTimeAsync(all);
+    expect(placeNodes).toHaveBeenCalledTimes(1);
+  });
 });
