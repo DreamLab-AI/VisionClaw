@@ -17,6 +17,7 @@ async fn kept_answers_are_not_given_for_other_numbers() {
     use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
     use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 
+    visionclaw_gpu::test_device::hide_unless_asked_for("analytics_renumbering_routes");
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
