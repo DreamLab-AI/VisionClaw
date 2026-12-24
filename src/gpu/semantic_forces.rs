@@ -7,7 +7,7 @@
 //! kernels (which mutated `GraphData` positions behind a `gpu_available()` check) are gone:
 //! a force either runs on the GPU from the stored settings or does not run.
 
-use crate::services::semantic_type_registry::{RelationshipForceConfig, SemanticTypeRegistry};
+use crate::services::semantic_type_registry::SemanticTypeRegistry;
 use log::{debug, info};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,11 +60,6 @@ impl SemanticForcesEngine {
     /// Get a reference to the semantic type registry
     pub fn registry(&self) -> &SemanticTypeRegistry {
         &self.registry
-    }
-
-    /// Build GPU buffer of relationship force configurations
-    pub fn build_relationship_gpu_buffer(&self) -> Vec<RelationshipForceConfig> {
-        self.registry.build_gpu_buffer()
     }
 
     /// Derive every metadata array from `graph`. Everything is derived regardless of which

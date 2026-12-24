@@ -1212,13 +1212,6 @@ impl UnifiedGPUCompute {
         self.hold_overlay.snapshot_count()
     }
 
-    pub fn execute_physics_step(
-        &mut self,
-        params: &crate::models::simulation_params::SimulationParams,
-    ) -> Result<()> {
-        self.execute_physics_step_with_bypass(params, false)
-    }
-
     pub fn execute_physics_step_with_bypass(
         &mut self,
         params: &crate::models::simulation_params::SimulationParams,
@@ -1270,7 +1263,7 @@ impl UnifiedGPUCompute {
         // Log GPU params on first iteration to confirm forces are enabled
         if self.iteration == 0 {
             info!(
-                "GPU execute_physics_step: FIRST iter — feature_flags=0b{:b} (repel={}, spring={}, center={}), dt={}, repel_k={}, spring_k={}, damping={}, stability_bypass={}",
+                "GPU physics step: FIRST iter — feature_flags=0b{:b} (repel={}, spring={}, center={}), dt={}, repel_k={}, spring_k={}, damping={}, stability_bypass={}",
                 feature_flags,
                 feature_flags & 1 != 0,
                 feature_flags & 2 != 0,
@@ -1388,7 +1381,7 @@ mod peripheral_shell_tests {
                 damping: 0.9,
                 max_force: 150.0,
                 max_velocity: 100.0,
-                // Hard-coded in `execute_physics_step` alongside the kernel launch.
+                // Hard-coded in `execute_physics_step_with_bypass` alongside the kernel launch.
                 isolated_spring_k: 0.01,
             }
         }
