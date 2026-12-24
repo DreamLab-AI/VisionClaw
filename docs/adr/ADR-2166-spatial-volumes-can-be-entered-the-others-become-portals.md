@@ -280,3 +280,15 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. E
 `graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. The volumes and portals are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`graph_scene.gd`, `hud.gd`: a held node is let go before Reset Layout or a box ease, and bring-to-front is instant under Reduce motion (ADR-2263). Enter, Leave, the ring and the portals are unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`graph_scene.gd`, `hud.gd`: in an entered room its own nodes are picked before those of a portal, as they are for dragging, and no decision counts while a room is changing. Entering, leaving, the ring and the membrane are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

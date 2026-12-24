@@ -295,3 +295,15 @@ The merge joins two sides that were each verified above. The only file outside t
 `render_store.rs`: the name search's test for what is on screen is now a method of its own. The cycle overlay is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`hud.gd`: Reset Layout and Unpin All take a second press (ADR-2263). The Shapes tab and the cycle overlay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`: when a second press and a decision count. The Shapes tab and the cycle overlay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

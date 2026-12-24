@@ -136,6 +136,9 @@ func test_control_button_emits_named_action() -> void:
 	assert_not_null(reset, "Reset Layout button exists on the Layout page")
 	if reset != null:
 		reset.pressed.emit()
+		assert_signal_not_emitted(hud, "control_pressed", "it asks first")
+		hud._shared_armed_ms -= 1000  # past the bounce of one trigger pull
+		reset.pressed.emit()
 		assert_signal_emitted_with_parameters(hud, "control_pressed", ["reset_layout"])
 	hud.queue_free()
 	await get_tree().process_frame

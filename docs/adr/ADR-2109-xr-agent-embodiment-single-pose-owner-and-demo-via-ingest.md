@@ -387,3 +387,15 @@ Bare hands (ADR-2242), the shared room (ADR-2237) and the new avatars meet in `g
 `graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. `render_store.rs` and `binary_protocol.rs` gain that same on-screen question. Agents' bodies, their pose writer and the demo producer are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`graph_scene.gd`: the changes are to presses, holds and the node menu (ADR-2263). Agent poses, choreography and the layer toggle are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`graph_scene.gd`: which node a press takes, when a hold ends, when a decision counts, and the draw order of the aim rays. Agent bodies, their one pose owner and their beats are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

@@ -739,3 +739,15 @@ The headset's server panel and certificate checks (ADR-2246) meet main's access 
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. The approval path and the signer are untouched, and no spoken command reaches them.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`hud.gd`: only the Reset Layout and Unpin All buttons changed; the approval card is now drawn over every node (ADR-2263). Approving and signing logic is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`: Approve and Deny still take two presses, now 0.6 s apart; none counts until the card has been up for 0.8 s, nor while it is out of view or covered; and reasoning written for one case is no longer sent with another. What is sent, pairing and the signer states are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

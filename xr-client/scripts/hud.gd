@@ -120,7 +120,9 @@ const DECIDE_TIMEOUT_SEC: float = 10.0
 ## trigger is pulled (ADR-2033) and a slipped ray cannot slide off to cancel. The
 ## second press counts from CONFIRM_MIN_GAP_MS (sooner is one trigger bouncing)
 ## until CONFIRM_SECONDS after the first.
-const CONFIRM_MIN_GAP_MS: int = 400
+## A press sooner than that starts the wait again, so no run of quick presses adds up.
+## Longer than a double-click may take (graph_scene.gd DOUBLE_CLICK_SEC).
+const CONFIRM_MIN_GAP_MS: int = 600
 const CONFIRM_SECONDS: float = 6.0
 
 var _avatar_count: int = 0
@@ -144,6 +146,17 @@ var _signer_request_id: String = ""
 var _confirm_outcome: String = ""
 var _confirm_armed_ms: int = 0
 var _confirm_timer: Timer = null
+# The card can open under a ray that is busy with something else: a key, a button, a double-click.
+const CARD_SETTLE_MS: int = 800
+var _card_shown_ms: int = 0
+var _card_covered: bool = false
+## Why no decision may be made just now, or "". GraphScene knows what the wearer can see.
+var decision_blocked: Callable = Callable()
+# Likewise for the buttons that change the graph for everyone and cannot be undone.
+var _shared_armed: Button = null
+var _shared_armed_text: String = ""
+var _shared_armed_ms: int = 0
+var _shared_timer: Timer = null
 var _open_case_count: int = 0
 var _pulse_time: float = 0.0
 
@@ -420,7 +433,7 @@ var _room_toggle: CheckButton = null
 func _ready() -> void:
 	# Bind after attachment: nested PackedScene textures have no viewport yet.
 	($HudPanel.material_override as StandardMaterial3D).albedo_texture = $HudViewport.get_texture()
-	($HudPanel.material_override as StandardMaterial3D).render_priority = OVERLAY_RENDER_PRIORITY
+	XRTheme.lay_over($HudPanel.material_override as StandardMaterial3D, OVERLAY_RENDER_PRIORITY)
 	_build_ui()
 	# Batch the canvas (boxes as atlas nine-patches under the text), then render
 	# the panel only when a control redraws (perf: was every frame, 59+ calls).
@@ -433,6 +446,10 @@ func _ready() -> void:
 	_confirm_timer.one_shot = true
 	_confirm_timer.timeout.connect(_disarm_confirmation)
 	add_child(_confirm_timer)
+	_shared_timer = Timer.new()
+	_shared_timer.one_shot = true
+	_shared_timer.timeout.connect(_disarm_shared)
+	add_child(_shared_timer)
 	if decide_http != null:
 		decide_http.request_completed.connect(_on_decide_completed)
 		# Bound every decide POST: without a finite timeout a stalled connection
@@ -973,7 +990,8 @@ func _build_layout_page() -> VBoxContainer:
 	page.add_child(row)
 	page.add_child(_group_header("Forces"))
 	var g1 := _grid(3)
-	g1.add_child(_action_btn("Reset Layout", "reset_layout", "Volumes back to the ring and default size; re-randomise positions & reset physics"))
+	g1.add_child(_action_btn("Reset Layout", "reset_layout", "Volumes back to the ring and default size; re-randomise positions & reset physics, for everyone (press twice)",
+			"Press again to reset"))
 	g1.add_child(_action_btn("Spread +", "spread_plus", "Push nodes apart (increase repulsion)"))
 	g1.add_child(_action_btn("Spread -", "spread_minus", "Pull nodes together (decrease repulsion)"))
 	page.add_child(g1)
@@ -1476,7 +1494,8 @@ func _build_pins_page() -> VBoxContainer:
 	page.add_child(_group_header("Pinned Nodes"))
 	_pins_count_label = _mk_label("0 pinned", "Nodes you have pinned this session")
 	page.add_child(_pins_count_label)
-	_unpin_all_button = _action_btn("Unpin All", "unpin_all", "Release every node you pinned (hands them back to physics)")
+	_unpin_all_button = _action_btn("Unpin All", "unpin_all", "Release every node you pinned (hands them back to physics; press twice)",
+			"Press again to unpin")
 	page.add_child(_unpin_all_button)
 	var region := _scroll_region(360)
 	_pins_list = VBoxContainer.new()
@@ -1996,19 +2015,46 @@ func _grid(cols: int) -> GridContainer:
 
 # A button that re-broadcasts a named control_pressed intent (GraphScene owns the
 # effect). Carries a hover hint and a ≥56px hit target.
-func _action_btn(text: String, action: String, hint: String) -> Button:
+# With `again`, the first press only relabels the button `again`; a second one does it.
+func _action_btn(text: String, action: String, hint: String, again: String = "") -> Button:
 	var b := _press_fire(Button.new()) as Button
 	b.text = text
 	b.custom_minimum_size = Vector2(0, BTN_H)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.set_meta(HINT_META, hint)
 	b.set_meta(HINT_BASE_META, hint)
-	b.pressed.connect(func() -> void: emit_signal("control_pressed", action))
+	b.pressed.connect(func() -> void:
+		if again.is_empty() or _second_press(b, again):
+			emit_signal("control_pressed", action))
 	if not _action_buttons.has(action):
 		_action_buttons[action] = []
 	(_action_buttons[action] as Array).append(b)
 	_apply_cap_to_button(b, action)
 	return b
+
+
+func _second_press(b: Button, again: String) -> bool:
+	if _shared_armed == b:
+		if Time.get_ticks_msec() - _shared_armed_ms < CONFIRM_MIN_GAP_MS:
+			_shared_armed_ms = Time.get_ticks_msec()
+			return false
+		_disarm_shared()
+		return true
+	_disarm_shared()
+	_shared_armed = b
+	_shared_armed_text = b.text
+	_shared_armed_ms = Time.get_ticks_msec()
+	b.text = again
+	_shared_timer.start(CONFIRM_SECONDS)
+	return false
+
+
+func _disarm_shared() -> void:
+	if _shared_timer != null:
+		_shared_timer.stop()
+	if _shared_armed != null:
+		_shared_armed.text = _shared_armed_text
+	_shared_armed = null
 
 
 # Grey a control whose backend lacks the route, swapping its hint for the
@@ -2149,6 +2195,7 @@ func _execute_enabled() -> bool:
 func _show_tab(id: String) -> void:
 	if not _pages.has(id):
 		return
+	_disarm_shared()
 	_active_tab = id
 	var sid: String = HudIa.section_of_page(id)
 	if sid != "":
@@ -2221,9 +2268,14 @@ func active_page() -> String:
 func _refresh_overlay_shield() -> void:
 	if _root == null:
 		return
-	var overlay_up := (document_panel != null and document_panel.visible) \
-		or (intervention_panel != null and intervention_panel.visible) \
+	var covered := (document_panel != null and document_panel.visible) \
 		or _overlays.any(func(o: Control) -> bool: return o.visible)
+	if _card_covered and not covered:
+		_card_shown_ms = Time.get_ticks_msec()  # an approval card under it is now in reach
+	_card_covered = covered
+	var overlay_up := covered or (intervention_panel != null and intervention_panel.visible)
+	if overlay_up:
+		_disarm_shared()
 	_root.visible = not overlay_up
 
 
@@ -2391,7 +2443,11 @@ func set_control_states(hierarchy_on: bool, is_flat: bool, pinned_count: int, pl
 		_flat_toggle_button.text = "View: Flat" if is_flat else "View: 3D"
 		_flat_toggle_button.add_theme_color_override("font_color", ACCENT if is_flat else IDLE)
 	if _unpin_all_button != null:
-		_unpin_all_button.text = "Unpin All (%d)" % pinned_count if pinned_count > 0 else "Unpin All"
+		var face: String = "Unpin All (%d)" % pinned_count if pinned_count > 0 else "Unpin All"
+		if _unpin_all_button == _shared_armed:
+			_shared_armed_text = face
+		else:
+			_unpin_all_button.text = face
 	if _pins_count_label != null:
 		_pins_count_label.text = "%d pinned" % pinned_count
 
@@ -2687,6 +2743,11 @@ func _process(delta: float) -> void:
 			else:
 				_hint_bar.remove_theme_font_size_override("font_size")
 		_hint_bar.text = ("⚠ " + _notice_text) if notice else (_credits_line if credits else "ⓘ " + hint)
+	# The hint strip is hidden with the pages while a case is open, so its card says it.
+	if attribution_notice != null and intervention_panel.visible:
+		var line: String = "⚠ " + _notice_text if _notice_active() else HEADSET_DECISION_NOTICE
+		if attribution_notice.text != line:
+			attribution_notice.text = line
 	# Ambient ACSP glow: pulse amber while cases are open, transparent when clear.
 	if acsp_glow != null:
 		if _open_case_count > 0:
@@ -2858,6 +2919,10 @@ func show_case(case_id: String, summary: String) -> void:
 	# A first press answers what was on the panel then, nothing shown since.
 	if case_id != _current_case_id or (case_summary != null and case_summary.text != summary):
 		_disarm_confirmation()
+		_card_shown_ms = Time.get_ticks_msec()
+	if case_id != _current_case_id:
+		_close_reasoning_keyboard()
+		set_decision_reasoning("")  # it was written about the other case
 	_current_case_id = case_id
 	if case_title != null:
 		case_title.text = "Awaiting approval — %s" % case_id
@@ -2904,8 +2969,16 @@ func _on_deny_pressed() -> void:
 # The first press of a decision button arms it; the second, on the same button
 # and for the same case, submits.
 func _press_decision(outcome: String) -> void:
+	if Time.get_ticks_msec() - _card_shown_ms < CARD_SETTLE_MS:
+		return
+	var why: String = str(decision_blocked.call()) if decision_blocked.is_valid() else ""
+	if why != "":
+		_disarm_confirmation()
+		flash_notice(why, 4.0)
+		return
 	if _confirm_outcome == outcome:
 		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
+			_confirm_armed_ms = Time.get_ticks_msec()
 			return
 		_disarm_confirmation()
 		_submit_decision(outcome)
@@ -3035,6 +3108,7 @@ func _close_reasoning_keyboard() -> void:
 	if _reasoning_keyboard_box == null:
 		return
 	_set_reasoning_typing(false)
+	_card_shown_ms = Time.get_ticks_msec()  # Approve and Deny come back where the keys were
 
 
 func _set_reasoning_typing(typing: bool) -> void:

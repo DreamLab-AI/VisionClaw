@@ -1,0 +1,50 @@
+---
+id: ADR-2263
+title: A headset gesture changes the shared graph only when the wearer meant it
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+amends: [ADR-2033, ADR-2172]
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
+verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
+repo: visionclaw
+domain: XR-client
+depends_on: [ADR-2169, ADR-2172, ADR-2260]
+relates: [ADR-2242]
+evidence_class: source+test
+acceptance_boundary: headless GUT drives the real scene with scripted controller trackers; it establishes what is and is not sent, which holds end and when a decision counts, not how 0.3 s, 5 cm, 2 degrees or the second press feel, nor how a Quest reports a controller it has lost
+---
+
+# ADR-2263 — A headset gesture changes the shared graph only when the wearer meant it
+
+## Context
+- Every trigger click on a node sent `nodeDragStart`: it pinned the node, applied the hold forces (ADR-2169) and moved it with the jitter of the hand, for everyone.
+- Godot keeps `XRController3D.get_is_active` true after the pose is invalidated, so a lost controller went on pressing and holding at its last ray.
+- A held node was carried across the graph when the boxes were refitted, reset or eased under the hand.
+- A second person could take a node out of another's hand; one press on Reset Layout re-randomised everyone's graph.
+
+## Decision
+1. A controller without tracking data presses, grips, holds and points at nothing.
+2. A press selects. The drag is sent after 0.3 s with the trigger in, or once the node has been carried 5 cm, or 2 degrees of the hand where that is more (beyond about 1.4 m): a trembling hand moves a far node further.
+3. The headset does not take up a node the room says another person holds. It says who holds it. The wearer's own session at a desk is not another person.
+4. A hold ends before anything but the hand moves or hides its node, and when the headset is taken off or the app pauses; node travel is refused while holding. Tracking may be lost for 0.15 s without ending it.
+5. A control that changes the graph for everyone and cannot be undone takes two presses, 0.6 s to 6 s apart. That is longer than a double-click, and every early press starts the 0.6 s again, so no run of quick presses passes. Leaving the page, or a card opening over it, forgets the first.
+6. Nothing in the graph covers what is to be read or pressed: the panel (and so the approval card), the node menu and the hand hint skip the depth test and draw over every node. They then write their own depth, and the wearer's hands and aim rays draw after them with the depth test on: a hand in front of the panel is seen in front of it.
+7. Approve and Deny count only from a wearer who can read the card: 0.8 s after it opens, is uncovered or comes back from the reasoning keys; with the panel facing them within 45 degrees of where they look; with no node menu open and no room change running. The card says why a press did not count. A panel takes no press from behind. Reasoning belongs to the case it was written for.
+8. Hovering, selecting, the node menu and dragging use one rule for the node under the ray (`reach` in `interaction.rs`): the one nearest the ray, within its own radius plus 2 cm, or 1.5 degrees where that is more.
+
+## Consequences
+- A panel drawn over a node that is physically nearer may be uncomfortable to fuse in stereo; only a headset can say. The panel also covers another person's avatar that passes in front of it: nobody can hide an approval card by standing before it.
+- The panel and the node menu each cost two more draw calls, for the depth they write. The cost on a Quest is not measured.
+- A click is now free of effect on the shared graph. A drag begins a fraction later, and a node on a moving graph may step back to the hand when it does.
+- Item 3 is a courtesy of this client, not a lock: the server still takes the last write (ADR-2169), and the room's news lags by up to about a quarter of a second.
+- A tracking dropout longer than 0.15 s drops the node; it stays where it was.
+- Other shared controls (spread, hierarchy, flat, layout mode, forces, fold) still act on one press: they can be undone by pressing back.
+
+## Verification
+`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. A second review drove `test_decisions.gd`, `test_one_aim.gd` and `test_panel_order.gd` too and planted 30 more: 23 were caught, and the seven that were not have tests now that catch them. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.

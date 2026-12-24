@@ -273,3 +273,19 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. H
 `graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. `render_store.rs` and `binary_protocol.rs` gain that same on-screen question. The grab path is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Note — 2026-12-24: when a grab reaches the server (ADR-2263)
+
+A trigger press still selects and takes up a node at once, but the drag is sent only after 0.3 s or 5 cm of movement, and not at all for a node another person holds. Items 4 and 7 gain more releases: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does a controller losing tracking.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`graph_scene.gd`: the drag is deferred and more events end a hold, as the note above records (ADR-2263). Routing, one node per hand and release are otherwise unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`graph_scene.gd`: item 3's grab tube and the cone of the press are one rule now, the node's radius plus 2 cm or 1.5 degrees where that is more, so the drag takes the node the press selected. A hold also ends when the headset is taken off, and outlives 0.15 s of lost tracking. Which volumes serve a drag, one node per hand, and what is sent for a drag are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

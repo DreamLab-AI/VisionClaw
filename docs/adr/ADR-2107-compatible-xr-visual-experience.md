@@ -271,3 +271,15 @@ Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`:
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. They use the panel's own styles; the voice card is a small dark plate without glow.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`hud.gd`, `HUD.tscn`, `radial_menu.gd`: two buttons take a second press, and the panel and node menu skip the depth test so no node covers them (ADR-2263). Palette, typography and surfaces are unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`, `radial_menu.gd`, `xr_theme.gd`: the panel and node menu write their own depth after they are drawn, and the wearer's hands and aim rays draw after them. The order in the note on held rays is now route 10, selection marks 15, panel and node menu 20, hands and rays 25. The panel and the menu each cost two more draw calls; there is still no screen-space pass. Two presses on a shared button are 0.6 s apart. Palette and typography are unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
