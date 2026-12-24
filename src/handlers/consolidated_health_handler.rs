@@ -101,7 +101,7 @@ async fn get_physics_diagnostics(
             .await
         {
             Ok(Ok(gpu_status)) => {
-                diagnostics.push(format!("GPU compute: available, status: {:?}", gpu_status));
+                diagnostics.push(gpu_line(&gpu_status));
             }
             Ok(Err(e)) => {
                 diagnostics.push(format!("GPU compute error: {}", e));
@@ -125,6 +125,15 @@ async fn get_physics_diagnostics(
 
     let full_diagnostics = diagnostics.join("; ");
     Ok((status, full_diagnostics))
+}
+
+/// The engine's node count is left out: it is that of the whole graph, whoever asks (ADR-060).
+#[cfg(feature = "gpu")]
+fn gpu_line(status: &crate::actors::messages::GPUStatus) -> String {
+    format!(
+        "GPU compute: available, initialised: {}, failures: {}, iterations: {}",
+        status.is_initialized, status.failure_count, status.iteration_count
+    )
 }
 
 async fn check_physics_parameters(app_state: &web::Data<AppState>) -> String {
@@ -251,6 +260,19 @@ mod caller_count_tests {
             caller_graph_counts(&with, store_rows(&with), None, true),
             caller_graph_counts(&without, store_rows(&without), None, true),
         );
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_engine_line_does_not_tell_how_many_nodes_it_lays_out() {
+        let line = super::gpu_line(&crate::actors::messages::GPUStatus {
+            is_initialized: true,
+            failure_count: 2,
+            iteration_count: 412,
+            num_nodes: 987_654,
+        });
+        assert!(line.contains("failures: 2, iterations: 412"), "{line}");
+        assert!(!line.contains("987654"), "{line}");
     }
 
     #[test]
