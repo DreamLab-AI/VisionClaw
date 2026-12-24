@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cb026c9caf56eb8171ee33b852f7efe47fe3cc09
+verified_commit: ab4896b97d5a69427471ef7243d78b99d3f65c88
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
