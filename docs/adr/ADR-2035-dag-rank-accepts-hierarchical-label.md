@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -625,3 +625,9 @@ Analytics are kept with the numbering they belong to and move with their pages.
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Edges and their labels are made as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.

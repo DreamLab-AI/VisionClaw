@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -457,3 +457,9 @@ Analytics are kept with the numbering they belong to and move with their pages.
 `src/app_state.rs` builds the sync service through `GitHubSyncService::for_server`. The stores are opened, shared and closed as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.
