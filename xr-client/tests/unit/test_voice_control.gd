@@ -661,3 +661,53 @@ func test_a_name_on_offer_that_has_since_been_hidden_is_not_gone_to() -> void:
 	_hear("one")
 	assert_eq(_scene._sel_node, -1)
 	assert_string_contains(_card(), "no longer there")
+
+
+# --- faults that had passed -------------------------------------------------------------------
+
+func test_the_late_answer_to_one_press_is_not_taken_for_the_next() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	var first: int = _link.id
+	_hold(5)
+	_voice.step(DT, false)
+	_link.events = [{"kind": "utterance", "id": first, "state": "heard", "text": "go to harbour"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+	assert_eq(_voice.state, State.RECOGNISING)
+
+
+func test_giving_up_and_switching_off_tell_the_server() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_link.log.clear()
+	for i: int in 145:
+		_voice.step(DT, false)
+	assert_has(_link.log, "cancel", "the server need not go on working it out")
+	_link.log.clear()
+	_voice.set_on(false)
+	assert_has(_link.log, "close")
+
+
+func test_leaving_for_another_server_stops_a_press() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.log.clear()
+	_scene.use_server()
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	assert_has(_link.log, "close")
+
+
+func test_a_move_to_an_open_server_turns_voice_off_even_while_offline() -> void:
+	_ready_to_hear()
+	var before: String = OS.get_environment("XR_BACKEND_WS")
+	OS.set_environment("XR_BACKEND_WS", "ws://192.0.2.7:3001")
+	_scene._vc_conn._connected = false  # so nothing but the move itself can say so
+	_scene.use_server()
+	OS.set_environment("XR_BACKEND_WS", before)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
