@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: 6249f865393037e3cfb953151e12ce4395b1fd34
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -493,3 +493,9 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 `docs/PROTOCOL-registry.md` carries the initial-layout entry as 0.1.32 and presence as 0.1.33. The Codescape rows and the frozen wire are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
+
+`docs/PROTOCOL-registry.md` gains the text frames of a seat in a room. The Codescape section and the shared position wire are unchanged. Codescape sends no `participants`, so a headset in one of its rooms sends no `participant_state` there.
+
+**The decision holds.** Checked by reading the diff.
