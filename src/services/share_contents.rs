@@ -800,4 +800,76 @@ mod tests {
             assert!(seen.is_err(), "{format}");
         }
     }
+
+    /// The definition of the one node that stays, after the other page has gone.
+    fn definition_after(definition: &str, gone: Node) -> String {
+        let mut stays = page(0, "Stays");
+        stays
+            .metadata
+            .insert("definition".into(), definition.into());
+        let file = stored(
+            &graph(vec![stays, gone], &[(0, 1)]),
+            ExportFormat::Json,
+            false,
+        );
+        let seen = open(
+            &file,
+            ExportFormat::Json,
+            &graph(vec![page(0, "Stays")], &[]),
+        );
+        json(&seen)["nodes"][0]["metadata"]["definition"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn a_link_by_the_file_name_of_a_gone_page_with_a_title_goes() {
+        let mut gone = page(1, "Projects/Secret Plan");
+        gone.label = "Operation Gull".into();
+        let left = definition_after("A [[Secret Plan]] and [[secret plan|the plan]].", gone);
+        assert!(!left.to_lowercase().contains("secret plan"), "{left}");
+    }
+
+    #[test]
+    fn a_markdown_link_written_with_an_encoded_space_or_brackets_goes() {
+        for link in [
+            "[p](Secret%20Plan.md)",
+            "[p](<Secret Plan.md>)",
+            "[p](secret%20plan)",
+        ] {
+            let left = definition_after(&format!("See {link}."), page(1, "Secret Plan"));
+            assert!(!left.to_lowercase().contains("secret"), "{link}: {left}");
+        }
+    }
+
+    #[test]
+    fn a_namesake_does_not_keep_the_links_of_a_gone_page() {
+        let mut gone = page(1, "Old");
+        gone.label = "Notes".into();
+        let made = graph(vec![page(0, "Payroll"), gone], &[(1, 0)]);
+        let mut other = page(3, "New");
+        other.label = "Notes".into();
+        let today = graph(vec![page(0, "Payroll"), other], &[]);
+        for (format, link) in [
+            (ExportFormat::Gexf, "source=\"1\""),
+            (ExportFormat::Dot, "1 -- 0"),
+        ] {
+            let file = stored(&made, format.clone(), false);
+            let text = String::from_utf8(open(&file, format, &today).bytes).unwrap();
+            assert!(!text.contains(link), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_edge_numbers_do_not_say_how_many_links_were_taken_out() {
+        let made = graph(
+            vec![page(0, "A"), page(1, "Gone"), page(2, "B")],
+            &[(0, 1), (0, 2)],
+        );
+        let file = stored(&made, ExportFormat::Gexf, false);
+        let today = graph(vec![page(0, "A"), page(2, "B")], &[]);
+        let text = String::from_utf8(open(&file, ExportFormat::Gexf, &today).bytes).unwrap();
+        assert!(text.contains("edge id=\"0\""), "{text}");
+    }
 }
