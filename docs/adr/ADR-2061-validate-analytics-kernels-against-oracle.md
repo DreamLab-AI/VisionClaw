@@ -382,10 +382,17 @@ Two things made the communities of an unchanged graph differ from run to run:
   adds them up between passes now, in the order of the nodes (`community_weights`). On made-up graphs of
   10,000 nodes that takes 3.1 to 4.3 ms per pass, where it took 3.4 to 4.8 ms, since two copies fall away.
 
-`leiden_finds_the_same_communities_every_time` and `a_weighted_graph_has_the_same_communities_every_time`
-check it, the second with equal and with uneven weights, 20 runs each. One sum still depends on the order of
-the threads: the links between two communities when a level is contracted. Equal weights add up the same in
-any order at the first level; for later levels and uneven weights the same result is observed, not guaranteed.
+- The threads added up the links between two communities in any order when a level was contracted. On a
+  sparse graph of 3,000 nodes with all links at 0.1, up to 2,738 nodes changed community (RTX 6000 Ada). The
+  host contracts now, in the order of the nodes (`contract`). It needs no matrix of all pairs of
+  communities, so the limit of 512 MB, at which a large graph stopped early, is gone too.
+  `louvain_relabel_nodes_kernel` and `louvain_aggregate_edges_kernel` are removed (ADR-2238).
+
+`leiden_finds_the_same_communities_every_time`, `a_weighted_graph_has_the_same_communities_every_time` and
+`a_sparse_weighted_graph_has_the_same_communities_every_time` check all three, 20 runs per case.
+
+**Open:** a community that Leiden returns can consist of parts that no link joins. The labels come from the
+last local move, not from the refinement, so what the module's name promises holds only between levels.
 
 On 40
 unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29

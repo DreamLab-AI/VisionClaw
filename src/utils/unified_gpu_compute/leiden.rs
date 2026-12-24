@@ -1,10 +1,9 @@
 //! GPU Leiden community detection (Traag–Waltman–van Eck, 2019).
 //!
-//! Strict upgrade over the Louvain path (`community.rs`). It reuses the SAME GPU
-//! kernels — `louvain_local_pass_kernel` for the local-move phase and
-//! `louvain_aggregate_edges_kernel` for contraction — and inserts the defining
-//! Leiden step Louvain lacks: a REFINEMENT phase between local-move and
-//! aggregation.
+//! Strict upgrade over the Louvain path (`community.rs`). It reuses the same
+//! GPU kernel, `louvain_local_pass_kernel`, for the local-move phase and the same
+//! contraction, and inserts the defining Leiden step Louvain lacks: a REFINEMENT
+//! phase between local-move and aggregation.
 //!
 //! Per level:
 //!   1. Local move (seeded). Identical kernel to Louvain. Level 0 seeds singletons;
@@ -25,11 +24,17 @@
 //!   3. Aggregate on the REFINED sub-communities (each becomes one super-node);
 //!      the next level's local move is seeded from the unrefined communities.
 //!
-//! Refinement and dense aggregation run on the host, mirroring the existing
-//! Louvain path's host loops, so NO new CUDA kernels are required.
+//! Refinement and contraction run on the host.
+//!
+//! NOT YET: the labels returned are those of the last local move, not of the
+//! refinement, so a returned community can still consist of parts that no link
+//! joins (ADR-2061, amendment of 2026-12-24). Only the sub-communities that the
+//! next level works on are connected.
 
 use super::clustering::safe_download;
-use super::community::{community_weights, modularity_at_resolution, modularity_csr};
+use super::community::{
+    community_weights, contract, modularity_at_resolution, modularity_csr, Contracted,
+};
 use super::construction::UnifiedGPUCompute;
 use super::types::GpuCommunityOutput;
 use anyhow::{anyhow, Result};
@@ -213,7 +218,6 @@ impl UnifiedGPUCompute {
             .as_ref()
             .ok_or(anyhow!("Clustering PTX module not loaded"))?;
         let louvain_kernel = clust_mod.get_function("louvain_local_pass_kernel")?;
-        let aggregate_kernel = clust_mod.get_function("louvain_aggregate_edges_kernel")?;
         let compute_degrees_kernel = self._module.get_function("compute_node_degrees_kernel")?;
 
         // Weighted node degrees (k_i) of the ORIGINAL graph; total_weight (m) is
@@ -270,7 +274,6 @@ impl UnifiedGPUCompute {
         let mut any_converged = false;
 
         const MAX_LEVELS: usize = 20;
-        const MAX_AGG_BYTES: u64 = 512 * 1024 * 1024;
 
         for level in 0..MAX_LEVELS {
             let grid = (cur_n as u32).div_ceil(block_size);
@@ -390,56 +393,13 @@ impl UnifiedGPUCompute {
                 break;
             }
 
-            // NFR-7: bound the transient dense (num_refined x num_refined) buffer.
-            let agg_bytes = (num_refined as u64) * (num_refined as u64) * 4;
-            if agg_bytes > MAX_AGG_BYTES {
-                log::warn!(
-                    "Leiden: level {} has {} refined communities ({} MB dense agg) — stopping (NFR-7 cap)",
-                    level,
-                    num_refined,
-                    agg_bytes / (1024 * 1024)
-                );
-                break;
-            }
-
-            // --- Phase 3: aggregate on the REFINED sub-communities. ---
-            let d_node_dense = DeviceBuffer::from_slice(&refined_dense)?;
-            let agg_len = num_refined * num_refined;
-            let d_agg: DeviceBuffer<f32> = DeviceBuffer::zeroed(agg_len)?;
-            unsafe {
-                launch!(
-                    aggregate_kernel<<<grid, block_size, 0, stream>>>(
-                        cur_weights.as_device_ptr(),
-                        cur_indices.as_device_ptr(),
-                        cur_offsets.as_device_ptr(),
-                        d_node_dense.as_device_ptr(),
-                        d_agg.as_device_ptr(),
-                        cur_n as i32,
-                        num_refined as i32
-                    )
-                )?;
-            }
-            self.stream.synchronize()?;
-            let agg_host = safe_download(&d_agg, agg_len)?;
-
-            // Dense -> CSR (drop zero entries); new node weights = row sums.
-            let mut new_off = vec![0i32; num_refined + 1];
-            let mut new_idx: Vec<i32> = Vec::new();
-            let mut new_wt: Vec<f32> = Vec::new();
-            let mut new_nw = vec![0f32; num_refined];
-            for r in 0..num_refined {
-                let mut row_sum = 0.0f32;
-                for c in 0..num_refined {
-                    let w = agg_host[r * num_refined + c];
-                    if w != 0.0 {
-                        new_idx.push(c as i32);
-                        new_wt.push(w);
-                        row_sum += w;
-                    }
-                }
-                new_nw[r] = row_sum;
-                new_off[r + 1] = new_idx.len() as i32;
-            }
+            // --- Phase 3: contract the REFINED sub-communities. ---
+            let Contracted {
+                offsets: new_off,
+                indices: new_idx,
+                weights: new_wt,
+                node_weights: new_nw,
+            } = contract(&refined_dense, num_refined, &off, &idx, &wt);
 
             // Advance the level: super-nodes are the refined sub-communities,
             // seeded by their unrefined community (Leiden seeding).

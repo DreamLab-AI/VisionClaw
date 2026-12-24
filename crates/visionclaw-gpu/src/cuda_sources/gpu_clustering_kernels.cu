@@ -512,61 +512,9 @@ __global__ void louvain_local_pass_kernel(
     }
 }
 
-// =============================================================================
-// Louvain graph aggregation / contraction (D1 part b)
-//
-// After a level's local-move passes converge, contract every community into a
-// single super-node. The contracted graph's edge between super-communities C
-// and D carries the summed weight of all original edges between members of C
-// and D (self-loops carry intra-community weight). Running local-move again on
-// the contracted graph lets Louvain escape the first local optimum — the step
-// the single-pass kernel was missing, which is why modularity sat near zero.
-//
-// These kernels build the contracted adjacency as a dense num_comm x num_comm
-// accumulator the host then compacts to CSR for the next level. num_communities
-// at a level is <= num_nodes and shrinks every level, so the dense buffer is
-// bounded and transient (host frees it between levels).
-// =============================================================================
-
-// Relabel raw community ids to a contiguous [0, num_communities) range.
-// `remap` maps old community id -> dense id (host-built); writes the dense id.
-__global__ void louvain_relabel_nodes_kernel(
-    const int* __restrict__ node_communities,   // raw community id per node
-    const int* __restrict__ remap,               // [num_nodes] old id -> dense id
-    int* __restrict__ node_dense_community,      // out: dense id per node
-    const int num_nodes)
-{
-    const int node = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node >= num_nodes) return;
-    node_dense_community[node] = remap[node_communities[node]];
-}
-
-// Accumulate the contracted (community x community) weighted adjacency.
-// One thread per ORIGINAL node scatters that node's incident edge weights into
-// agg[c_src * num_comm + c_dst]. Edges internal to a community land on the
-// diagonal (self-loop weight). The host reads `agg` and compacts to CSR.
-__global__ void louvain_aggregate_edges_kernel(
-    const float* __restrict__ edge_weights,
-    const int* __restrict__ edge_indices,
-    const int* __restrict__ edge_offsets,
-    const int* __restrict__ node_dense_community,
-    float* __restrict__ agg,            // [num_comm * num_comm] zeroed by host
-    const int num_nodes,
-    const int num_comm)
-{
-    const int node = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node >= num_nodes) return;
-
-    const int c_src = node_dense_community[node];
-    const int start = edge_offsets[node];
-    const int end = edge_offsets[node + 1];
-
-    for (int e = start; e < end; e++) {
-        const int nbr = edge_indices[e];
-        const int c_dst = node_dense_community[nbr];
-        atomicAdd(&agg[(long)c_src * num_comm + c_dst], edge_weights[e]);
-    }
-}
+// Between levels the host contracts every community to one node and starts again on that graph,
+// which is what lets Louvain leave its first local optimum (`contract` in community.rs). It adds in
+// the order of the nodes; threads adding into shared cells made the result depend on their order.
 
 // =============================================================================
 // DBSCAN Clustering Kernels

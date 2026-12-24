@@ -129,6 +129,7 @@ caller.
 | Connected-components PTX and `PTXModule::GpuConnectedComponents` | `build.rs`, `crates/visionclaw-gpu/src/ptx_loader.rs` | the linked function in the same `.cu` |
 | Shared-memory PageRank iteration (`pagerank_iteration_optimized_kernel`, `pagerank_iterate_optimized`) | `cuda/pagerank.cu` | `pagerank_iteration_kernel`, which gave the same bits in less time; `useOptimized` is accepted and ignored |
 | Second bounding-box kernel (`compute_connected_aabb_reduction_kernel`) | `cuda/visionclaw_unified.cu` | `compute_aabb_reduction_kernel` with a degree-weight buffer |
+| Contraction of Louvain communities on the GPU (`louvain_relabel_nodes_kernel`, `louvain_aggregate_edges_kernel`) | `cuda/gpu_clustering_kernels.cu` | `contract` in `ugc/community.rs`: the threads' order changed the result (ADR-2061) |
 | PTX smoke test, diagnostic report, metrics report, environment fix-up | `src/utils/gpu_diagnostics.rs` | PTX validation and launch checks in the same file |
 | Kernel-timing store and its statistics, memory-usage fields, `GPUPerformanceMetrics`, `update_memory_usage`, `log_gpu_error` method | `ugc/metrics.rs`, `ugc/types.rs` | the PageRank log line, unchanged |
 | `execute_physics_step`, `download_csr`, `set_mode`, `build_relationship_gpu_buffer` | `ugc/execution.rs`, `ugc/memory.rs`, `src/gpu/semantic_forces.rs` | `execute_physics_step_with_bypass` |

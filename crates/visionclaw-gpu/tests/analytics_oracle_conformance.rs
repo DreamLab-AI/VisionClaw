@@ -947,91 +947,32 @@ fn adr_2061_a_louvain_pass_takes_the_best_neighbouring_community() {
     }
 }
 
-/// Contract a level: renumber communities densely, then build the next level's
-/// weighted graph with `louvain_relabel_nodes_kernel` +
-/// `louvain_aggregate_edges_kernel`.
+/// Contract a level as the server does, on the host: renumber the communities from 0, then add up
+/// the links between every two of them.
 ///
 /// Returns `(dense community per node, next LevelGraph)`, or `None` when the
 /// level did not merge anything (a fixpoint of the whole algorithm).
-fn louvain_contract(gpu: &Gpu, lg: &LevelGraph, raw: &[i32]) -> Option<(Vec<usize>, LevelGraph)> {
+fn louvain_contract(lg: &LevelGraph, raw: &[i32]) -> Option<(Vec<usize>, LevelGraph)> {
     use std::collections::HashMap;
-    let n = lg.n;
-
-    // Dense renumbering, host-side: the aggregation kernel indexes a
-    // `num_comm x num_comm` matrix, so ids must be contiguous from 0.
-    let mut dense: HashMap<i32, i32> = HashMap::new();
-    let mut remap = vec![0i32; n];
-    for &c in raw.iter() {
-        let next = dense.len() as i32;
-        dense.entry(c).or_insert(next);
-    }
-    // `remap` is indexed by RAW community id. A node starts in the community with its
-    // own index, so raw ids stay inside [0, n).
-    for (&raw_id, &dense_id) in dense.iter() {
-        remap[raw_id as usize] = dense_id;
-    }
+    let mut dense: HashMap<i32, usize> = HashMap::new();
+    let dense_per_node: Vec<usize> = raw
+        .iter()
+        .map(|&c| {
+            let next = dense.len();
+            *dense.entry(c).or_insert(next)
+        })
+        .collect();
     let nc = dense.len();
-    if nc == n || nc <= 1 {
-        // Nothing merged (or everything did) — contracting again is a no-op.
+    if nc == lg.n || nc <= 1 {
+        // Nothing merged (or everything did): contracting again is a no-op.
         return None;
     }
-    // The dense adjacency is nc^2 floats. Every fixture here contracts hard on
-    // the first level, but refuse rather than thrash if a future one does not.
-    if nc.saturating_mul(nc).saturating_mul(4) > 2 << 30 {
-        eprintln!(
-            "  louvain: refusing {nc}^2 aggregation buffer (> 2 GiB); stopping at this level"
-        );
-        return None;
+    let mut agg = vec![0.0f32; nc * nc];
+    for (node, &c) in dense_per_node.iter().enumerate() {
+        for e in lg.offsets[node] as usize..lg.offsets[node + 1] as usize {
+            agg[c * nc + dense_per_node[lg.indices[e] as usize]] += lg.weights[e];
+        }
     }
-
-    let block = 256u32;
-    let grid = grid_for(n, block);
-    let stream = &gpu.stream;
-
-    let d_off = DeviceBuffer::from_slice(&lg.offsets).unwrap();
-    let d_idx = DeviceBuffer::from_slice(&lg.indices).unwrap();
-    let d_w = DeviceBuffer::from_slice(&lg.weights).unwrap();
-    let d_raw = DeviceBuffer::from_slice(raw).unwrap();
-    let d_remap = DeviceBuffer::from_slice(&remap).unwrap();
-    let d_densec = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let d_agg = DeviceBuffer::<f32>::zeroed(nc * nc).unwrap();
-
-    let k_relabel = gpu
-        .kernel("louvain_relabel_nodes_kernel")
-        .expect("louvain_relabel_nodes_kernel");
-    let k_agg = gpu
-        .kernel("louvain_aggregate_edges_kernel")
-        .expect("louvain_aggregate_edges_kernel");
-
-    // SAFETY: `d_raw`, `d_remap` and `d_densec` are length `n` and indexed by a
-    // bounds-checked thread id; every value in `d_raw` is a valid index into
-    // `d_remap` because raw community ids are seeded from node indices. `d_agg`
-    // is exactly `nc * nc` and the kernel's only write is
-    // `agg[c_src * num_comm + c_dst]` with both ids `< nc` by construction of
-    // the dense remap. Zeroed by `DeviceBuffer::zeroed`, as the kernel requires.
-    unsafe {
-        launch!(k_relabel<<<grid, block, 0, stream>>>(
-            d_raw.as_device_ptr(),
-            d_remap.as_device_ptr(),
-            d_densec.as_device_ptr(),
-            n as i32
-        ))
-        .unwrap();
-        launch!(k_agg<<<grid, block, 0, stream>>>(
-            d_w.as_device_ptr(),
-            d_idx.as_device_ptr(),
-            d_off.as_device_ptr(),
-            d_densec.as_device_ptr(),
-            d_agg.as_device_ptr(),
-            n as i32,
-            nc as i32
-        ))
-        .unwrap();
-    }
-    gpu.stream.synchronize().unwrap();
-
-    let dense_per_node: Vec<usize> = download(&d_densec, n).iter().map(|&c| c as usize).collect();
-    let agg = download(&d_agg, nc * nc);
 
     // Compact the dense matrix to CSR. Both directions of every inter-community
     // edge are present (the source CSR carries both), and the diagonal holds
@@ -1090,7 +1031,7 @@ fn gpu_louvain(gpu: &Gpu, g: &oracle::GraphFixture, max_levels: usize) -> (Vec<u
     for _ in 0..max_levels {
         let raw = louvain_local_move(gpu, &lg, total_weight, 256);
         levels += 1;
-        let Some((dense_per_node, next)) = louvain_contract(gpu, &lg, &raw) else {
+        let Some((dense_per_node, next)) = louvain_contract(&lg, &raw) else {
             // No further merging: fold this level's raw ids through and stop.
             let mut dense = std::collections::HashMap::new();
             let folded: Vec<u32> = mapping
