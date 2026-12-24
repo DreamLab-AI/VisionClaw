@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: be4e7904da0b82e2f0aa82925836e4be4cf7080d
+verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -426,6 +426,12 @@ A release build is started with each development setting and refuses.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 
