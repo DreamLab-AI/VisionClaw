@@ -15,6 +15,7 @@ import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { reserveFocusLabel } from '../../bots/nameplateTier';
 import { occluderRects } from '../utils/sceneOccluders';
 import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
@@ -527,6 +528,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     if (allNodes.length === 0 || (!nodesOn && names.length === 0)) {
       geometry.instanceCount = 0;
       nodeGlyphMapRef.current = [];
+      reserveFocusLabel(null);
       return;
     }
 
@@ -625,6 +627,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
       occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
     const mask = highlightMask.getMask();
+    let focusBox: Parameters<typeof reserveFocusLabel>[0] = null;
 
     for (let k = 0; k < sel.count; k++) {
       const nodeIdx = sel.nodes[k];
@@ -667,6 +670,16 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       if (glyphCount === 0) continue;
       glyphIdx += glyphCount;
       visibleNodeCount++;
+
+      if (bits & HIGHLIGHT_SELECTED) {
+        const at = _tempVec3.set(px, py + labelOffsetY, pz).project(camera);
+        const x = (at.x + 1) * 0.5 * size.width, y = (1 - at.y) * 0.5 * size.height, px1 = budgets.fontPx / fontSize;
+        const half = Math.max(...lines.map((l) => Math.min(maxEm * fontSize, measureEm(l.text, atlas) * l.fontSize))) * px1 / 2;
+        focusBox = {
+          left: x - half, right: x + half, top: y - atlas.lineHeight * budgets.fontPx,
+          bottom: y + lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, 0) * px1,
+        };
+      }
 
       // Record this node's glyph range for fast per-frame position patching
       newNodeMap.push({
@@ -716,6 +729,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     });
 
     nodeGlyphMapRef.current = newNodeMap;
+    reserveFocusLabel(focusBox);
 
     // Diagnostic log (rate-limited to 1 Hz to track declutter effectiveness)
     const _now = performance.now();

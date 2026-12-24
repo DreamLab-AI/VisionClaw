@@ -19,7 +19,7 @@ import { agentState } from '../agentState';
 import { agentMarkerRadius, worldPerPxAtUnit } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
-  computeNameplateTier, tickNameplateDensity, tickNameplateStack, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
+  computeNameplateTier, tickNameplateDensity, tickNameplateStack, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_GAP_PX, NAMEPLATE_HYSTERESIS,
   NAMEPLATE_NAME_DISTANCE_FACTOR, type NameplateTier,
 } from '../nameplateTier';
 import { useOverlayPortal } from '../../graph/utils/overlayHost';
@@ -90,7 +90,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
     <group ref={ref} visible={false}>
       {tier !== 'hidden' && (
         // drei's `center` is itself a transform, which this one would replace: centre here.
-        <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translate(-50%, calc(-100% - 6px))' }}>
+        <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: `translate(-50%, calc(-100% - ${NAMEPLATE_GAP_PX}px))` }}>
           <div ref={plateRef} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', border: `1px solid ${color}`, borderLeftWidth: '4px', background: 'rgba(0, 0, 20, 0.92)' }}>
             <div>{text}</div>
             {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}

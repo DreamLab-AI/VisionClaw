@@ -100,6 +100,12 @@ export function tickNameplateDensity(frameTime: number, withinFull: boolean): nu
 /** A nameplate on screen: the point it stands on and its text width, in CSS px. */
 export interface NameplateBox { id: number; x: number; y: number; width: number }
 
+/** The space the selected node's name and its lines take on screen, in CSS px of the canvas. */
+export interface FocusLabelBox { left: number; right: number; top: number; bottom: number }
+let focusLabel: FocusLabelBox | null = null;
+/** The labels say where the selected node's block stands (null: it has none), so that no agent's name covers it. */
+export function reserveFocusLabel(box: FocusLabelBox | null): void { focusLabel = box; }
+
 /** Every nameplate reports where it stands; the first of a frame stacks what the last frame reported. */
 const plates = { frameTime: -1, boxes: new Map<number, NameplateBox>(), lift: new Map<number, number>() };
 
@@ -107,7 +113,7 @@ const plates = { frameTime: -1, boxes: new Map<number, NameplateBox>(), lift: ne
 export function tickNameplateStack(frameTime: number, id: number, box: NameplateBox | null): number {
   if (frameTime !== plates.frameTime) {
     plates.frameTime = frameTime;
-    plates.lift = stackNameplates([...plates.boxes.values()]);
+    plates.lift = stackNameplates([...plates.boxes.values()], focusLabel);
     plates.boxes.clear();
   }
   if (box) plates.boxes.set(id, box);
@@ -116,17 +122,22 @@ export function tickNameplateStack(frameTime: number, id: number, box: Nameplate
 
 /** Height of one name line with its padding, in CSS px. */
 export const NAMEPLATE_LINE_PX = 18;
+/** Clear space between the marker's top and its nameplate, in CSS px. */
+export const NAMEPLATE_GAP_PX = 6;
 
 /**
  * How far to raise each nameplate so that no two cover each other, in CSS px.
  * From the overview, agents on neighbouring nodes share a few pixels. Lower ones
  * keep their place and the ones above move up, so a stack reads from its marker.
+ * None covers `focus`, the selected node's block: an agent at work on it stands beside it.
  */
-export function stackNameplates(boxes: readonly NameplateBox[]): Map<number, number> {
+export function stackNameplates(boxes: readonly NameplateBox[], focus: FocusLabelBox | null = null): Map<number, number> {
   const placed: Array<NameplateBox & { top: number }> = [];
   const lift = new Map<number, number>();
   for (const b of [...boxes].sort((p, q) => q.y - p.y || p.id - q.id)) {
     let y = b.y;
+    if (focus && b.x + b.width / 2 > focus.left && b.x - b.width / 2 < focus.right
+      && y - NAMEPLATE_GAP_PX > focus.top && y - NAMEPLATE_GAP_PX - NAMEPLATE_LINE_PX < focus.bottom) y = focus.top + NAMEPLATE_GAP_PX;
     // Each pass clears one nameplate for good, so as many passes as there are placed ones suffice.
     for (let moved = true; moved;) {
       moved = false;

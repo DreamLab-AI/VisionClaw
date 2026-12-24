@@ -5,7 +5,7 @@
 // isolation — no R3F canvas is mounted.
 
 import { describe, it, expect } from 'vitest';
-import { computeNameplateTier, stackNameplates, NAMEPLATE_LINE_PX, type NameplateTierOpts, type NameplateTier } from '../../nameplateTier';
+import { computeNameplateTier, stackNameplates, NAMEPLATE_GAP_PX, NAMEPLATE_LINE_PX, type NameplateTierOpts, type NameplateTier } from '../../nameplateTier';
 
 // Defaults mirror AgentNameplate: D1 = 40, D2 = 40 × 2.25 = 90, h = 0.1.
 // ⇒ D1 band [36, 44), name band [44, 81), D2 band [81, 99).
@@ -116,6 +116,17 @@ describe('stackNameplates', () => {
     const ys = [90 - lift.get(1)!, 100, 95 - lift.get(3)!].sort((a, b) => a - b);
     expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(NAMEPLATE_LINE_PX);
     expect(ys[2] - ys[1]).toBeGreaterThanOrEqual(NAMEPLATE_LINE_PX);
+  });
+  it('keeps every name off the selected node\'s block, whether below, inside or beside it', () => {
+    const focus = { left: 0, right: 200, top: 40, bottom: 110 };
+    const at = (x: number, y: number) => y - stackNameplates([box(1, x, y)], focus).get(1)!;
+    expect(at(100, 112) - NAMEPLATE_GAP_PX).toBe(focus.top);
+    expect(at(100, 140)).toBe(140);
+    expect(at(100, 40)).toBe(40);
+    expect(at(-40, 80)).toBe(80);
+    const two = stackNameplates([box(1, 90, 100), box(2, 110, 90)], focus);
+    expect(Math.abs((100 - two.get(1)!) - (90 - two.get(2)!))).toBeGreaterThanOrEqual(NAMEPLATE_LINE_PX);
+    expect(Math.max(100 - two.get(1)!, 90 - two.get(2)!) - NAMEPLATE_GAP_PX).toBe(focus.top);
   });
   it('separates names that stand on the very same point', () => {
     const lift = stackNameplates([box(1, 5, 5), box(2, 5, 5), box(3, 5, 5)]);
