@@ -59,6 +59,7 @@ var _tap_was_down: bool = false
 var _mic_player: AudioStreamPlayer = null
 var _mic_capture: AudioEffectCapture = null
 var _mic_on: bool = false
+var _yielded: bool = false  # hold to talk has the microphone
 var _tap_total: int = 0
 var _rows_pushed: bool = false
 
@@ -198,7 +199,7 @@ func set_mic_enabled(on: bool) -> void:
 			_refresh_hud()
 			return
 	_mic_on = on
-	if on:
+	if on and not _yielded:
 		_start_mic()
 	else:
 		_stop_mic()
@@ -235,6 +236,18 @@ func _stop_mic() -> void:
 		_mic_capture.clear_buffer()
 
 
+## Hold to talk needs the microphone for a moment (ADR-2262). There is one device, and
+## stopping it for one stops it for both, so the beat lets go and takes it up again.
+func yield_mic(on: bool) -> void:
+	_yielded = on
+	if not _mic_on:
+		return
+	if on:
+		_stop_mic()
+	else:
+		_start_mic()
+
+
 func _process(delta: float) -> void:
 	_poll_tap_input()
 	if _bp != null:
@@ -243,7 +256,9 @@ func _process(delta: float) -> void:
 			_ping_t = 0.0
 			if _client != null and _client.has_method("send_text"):
 				_client.send_text(_bp.make_ping())
-		if _mic_on and _mic_capture != null:
+		if _mic_on and not _yielded and _mic_capture != null:
+			# Hold to talk switches the device off when it lets go.
+			AudioServer.set_input_device_active(true)
 			var n: int = _mic_capture.get_frames_available()
 			if n > 0:
 				_bp.push_mic_frames(_mic_capture.get_buffer(n), AudioServer.get_mix_rate())

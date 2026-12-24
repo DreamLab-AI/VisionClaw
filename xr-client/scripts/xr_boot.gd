@@ -29,14 +29,6 @@ func _probe_capabilities(xr_interface: XRInterface) -> void:
 	if not xr_interface.is_passthrough_supported():
 		_warnings.append("Passthrough unsupported -- proceeding without passthrough overlay.")
 
-	var hand_tracking_available: bool = false
-	if xr_interface.has_method("get_capabilities"):
-		var caps: int = xr_interface.get_capabilities()
-		# XRInterface.XR_HAND_TRACKING = 16 (bit 4)
-		hand_tracking_available = (caps & 16) != 0
-	if not hand_tracking_available:
-		_warnings.append("Hand tracking not available -- falling back to controller input.")
-
 	# Eye-gaze policy (copresence brief; godot #113717 hazard). We only QUERY
 	# support here, after OpenXR init -- we never enable the
 	# XR_EXT_eye_gaze_interaction action-map binding blindly, which is the bug

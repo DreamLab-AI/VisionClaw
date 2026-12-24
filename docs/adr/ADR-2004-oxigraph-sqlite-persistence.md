@@ -409,3 +409,9 @@ Start-up no longer reads the whole graph twice to log a node count, and the stor
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`Cargo.toml` gains `rmp-serde`, for the speech recogniser's wire. No store or its dependencies change.
+
+**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.

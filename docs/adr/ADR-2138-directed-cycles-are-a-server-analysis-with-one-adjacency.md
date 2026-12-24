@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -283,3 +283,33 @@ The client fixes meet main. The governed statements of this record are untouched
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
 **The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. `render_store.rs` gains a search by name. Neither touches the cycle overlay.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`render_store.rs`: the name search's test for what is on screen is now a method of its own. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
+
+`hud.gd`: Reset Layout and Unpin All take a second press (ADR-2263). The Shapes tab and the cycle overlay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`: when a second press and a decision count. The Shapes tab and the cycle overlay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

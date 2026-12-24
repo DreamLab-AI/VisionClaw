@@ -622,7 +622,7 @@ graph TB
 4. Request stream handle from `GPUResourceActor`
 5. Signal `PhysicsOrchestratorActor` readiness via `GpuInitComplete`
 
-On CUDA OOM mid-simulation, `ForceComputeActor` emits `ctx.stop()`. The `PhysicsSupervisor` AllForOne strategy restarts all five physics actors, which re-executes the self-init sequence and re-uploads the current constraint set from `OntologyConstraintActor`.
+On CUDA OOM mid-simulation, `ForceComputeActor` emits `ctx.stop()`. The `PhysicsSupervisor` AllForOne strategy restarts all five physics actors, which hands the GPU context to the new actors and re-uploads the current constraint set from `OntologyConstraintActor`.
 
 ### Kernel Inventory
 

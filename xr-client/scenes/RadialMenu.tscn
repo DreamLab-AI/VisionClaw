@@ -9,6 +9,8 @@ size = Vector2(0.6, 0.6)
 resource_local_to_scene = true
 transparency = 1
 shading_mode = 0
+no_depth_test = true
+render_priority = 20
 
 [node name="RadialMenu" type="Node3D"]
 script = ExtResource("1_radial")

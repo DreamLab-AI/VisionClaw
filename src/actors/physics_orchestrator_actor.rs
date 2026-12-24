@@ -61,6 +61,10 @@ pub struct PhysicsOrchestratorActor {
     force_resume_timer: Option<Instant>,
 
     last_node_count: usize,
+    /// Where the engine publishes positions. The supervisor's engine brings it along; one that the
+    /// physics actor has to build itself has only this.
+    graph_service_addr: Option<Addr<crate::actors::GraphServiceSupervisor>>,
+
     /// Content fingerprint of the last graph seen by `update_graph_data`; the GPU
     /// re-upload gate (a count-only gate missed swaps and edge-only changes).
     last_graph_fingerprint: u64,
@@ -197,6 +201,11 @@ impl PhysicsOrchestratorActor {
         self.settle_rest_run >= Self::SETTLE_REST_FRAMES
     }
 
+    pub fn with_graph_service(mut self, addr: Addr<crate::actors::GraphServiceSupervisor>) -> Self {
+        self.graph_service_addr = Some(addr);
+        self
+    }
+
     pub fn new(
         simulation_params: SimulationParams,
         gpu_compute_addr: Option<Addr<ForceComputeActor>>,
@@ -223,6 +232,7 @@ impl PhysicsOrchestratorActor {
             auto_balance_last_check: None,
             force_resume_timer: None,
             last_node_count: 0,
+            graph_service_addr: None,
             last_graph_fingerprint: 0,
             current_iteration: 0,
             performance_metrics: PhysicsPerformanceMetrics::default(),
@@ -526,7 +536,7 @@ impl PhysicsOrchestratorActor {
 
                 gpu_addr.do_send(InitializeGPU {
                     graph: Arc::clone(graph_data),
-                    graph_service_addr: None,
+                    graph_service_addr: self.graph_service_addr.clone(),
                     physics_orchestrator_addr: Some(ctx.address()),
                     gpu_manager_addr: None,
                     correlation_id: Some(msg_id),

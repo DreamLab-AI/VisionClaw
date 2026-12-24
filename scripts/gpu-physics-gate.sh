@@ -7,7 +7,7 @@
 #      and the hermetic integration-test targets)
 #   3. visionclaw-server: the full lib test suite, the buffer-registry tests, and the GPU
 #      buffer-lifecycle / SSSP tests under compute-sanitizer memcheck (0 errors required)
-#   4. the force-kernel golden harness (crates/visionclaw-gpu/tests/force_kernel_baseline)
+#   4. the first engine of a process, and the force-kernel golden harness (crates/visionclaw-gpu/tests/force_kernel_baseline)
 #   5. clippy on visionclaw-server, failing if the warning count rises above main's
 #   6. the ADR index check, failing on any error except the records already stale on main
 #
@@ -99,6 +99,12 @@ compute-sanitizer --tool memcheck --error-exitcode 1 \
 grep -q 'ERROR SUMMARY: 0 errors' "$lifecycle_log" || die "memcheck did not report 0 errors"
 require_executed "lifecycle tests" "$LIFECYCLE_MIN_TESTS" "$lifecycle_log"
 rm -f "$lifecycle_log"
+
+step "first engine of a process (each test in its own, so that none starts CUDA for another)"
+cargo test --test gpu_first_start_test -- --ignored
+for smoke in ptx_module_loads_and_kernels_present unified_gpu_compute_new_smoke; do
+  RUN_GPU_SMOKE=1 cargo test --test ptx_smoke_test -- --exact "$smoke"
+done
 
 step "force-kernel golden harness (40 tests; the five intended_law_* are expected failures)"
 harness_log=$(mktemp)

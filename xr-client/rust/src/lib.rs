@@ -18,6 +18,8 @@
 //! - desktop semantic encoding, attention heat and beat clock ports
 //!   (`semantic`, `attention`, `beat`) and their Godot glue (`pulse`)
 //! - spatial voice routing surface (`webrtc_audio`)
+//! - hold to talk (ADR-2262): what may be said and which node a spoken name means
+//!   (`voice_command`), and the socket that carries held speech (`voice_link`)
 //! - Gaussian splat scenes (ADR-2170): the tier governor (`splat_governor`), the
 //!   verified loader and data-texture packer (`splat_loader`) and the CPU depth
 //!   sort (`splat_sort`); the splat account itself lives in `frame_budget`
@@ -68,6 +70,8 @@ pub mod splat_loader;
 pub mod splat_sort;
 pub mod thread_cpu;
 pub mod transport;
+pub mod voice_command;
+pub mod voice_link;
 pub mod webrtc_audio;
 
 #[cfg(not(test))]

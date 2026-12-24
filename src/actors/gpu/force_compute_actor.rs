@@ -88,6 +88,12 @@ const LAYOUT_SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 #[cfg(test)]
 const LAYOUT_SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// How long a graph waits for the supervisor's engine before this actor builds one itself.
+#[cfg(not(test))]
+const ENGINE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(test)]
+const ENGINE_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicsStats {
     pub iteration_count: u32,
@@ -217,6 +223,12 @@ pub struct ForceComputeActor {
     /// an independent timer.
     physics_orchestrator_addr:
         Option<Addr<crate::actors::physics_orchestrator_actor::PhysicsOrchestratorActor>>,
+
+    /// The community detector's settings, for each engine that arrives: at start they come first.
+    clustering: Option<UpdateClusteringParams>,
+
+    /// Since when a graph has been waiting without an engine, as the check of it saw it.
+    waiting_for_engine: Option<Instant>,
 
     /// Number of GPU self-initialization attempts made so far.
     gpu_self_init_attempts: u32,
@@ -355,6 +367,8 @@ impl ForceComputeActor {
             pinned_mask_dirty: false,
             pending_graph_data: None,
             physics_orchestrator_addr: None,
+            clustering: None,
+            waiting_for_engine: None,
             gpu_self_init_attempts: 0,
             gpu_self_init_max_retries: 3,
             gpu_self_init_last_attempt: None,
@@ -1054,11 +1068,39 @@ impl ForceComputeActor {
         }
     }
 
+    /// Give the engine the stored clustering settings, or leave them for the one that comes.
+    fn apply_clustering(&self) -> Result<(), String> {
+        let (Some(ctx), Some(set)) = (&self.shared_context, &self.clustering) else {
+            return Ok(());
+        };
+        let mut compute = ctx
+            .unified_compute
+            .lock()
+            .map_err(|e| format!("GPU lock poisoned: {}", e))?;
+        compute.set_community_detector(&set.algorithm, set.resolution, set.iterations);
+        Ok(())
+    }
+
+    /// The fallback of ADR-2053: if a graph has waited [`ENGINE_WAIT`] and no engine came from the
+    /// supervisor, build one here. Called ten times in that span.
+    fn stop_waiting_for_engine(&mut self) {
+        if self.shared_context.is_some() || self.pending_graph_data.is_none() {
+            self.waiting_for_engine = None;
+            return;
+        }
+        let since = *self.waiting_for_engine.get_or_insert_with(Instant::now);
+        if since.elapsed() < ENGINE_WAIT {
+            return;
+        }
+        self.initialize_own_gpu_context();
+        self.try_upload_pending_graph_data();
+    }
+
     /// Self-initialize the GPU context by creating a CUDA device, loading PTX modules,
-    /// and building a SharedGPUContext directly. This eliminates the dependency on the
-    /// supervisor chain (GPUResourceActor -> GPUManagerActor -> ResourceSupervisor ->
-    /// PhysicsSupervisor -> ForceComputeActor) which is prone to race conditions
-    /// and message delivery failures.
+    /// and building a SharedGPUContext directly, outside the supervisor chain
+    /// (GPUResourceActor -> GPUManagerActor -> ResourceSupervisor -> PhysicsSupervisor ->
+    /// ForceComputeActor). Only for when that chain delivers none: its engine is the one the
+    /// analytics share.
     ///
     /// If a SharedGPUContext was already set (e.g., via SetSharedGPUContext from the
     /// supervisor chain), this method is a no-op.
@@ -1191,6 +1233,9 @@ impl ForceComputeActor {
         });
 
         self.shared_context = Some(shared_context);
+        if let Err(e) = self.apply_clustering() {
+            warn!("ForceComputeActor: clustering settings not applied: {e}");
+        }
         self.constraints_dirty = true; // a new engine holds no constraints
         self.gpu_state.is_initialized = true;
         info!("ForceComputeActor: GPU context self-initialized successfully — GPU physics enabled");
@@ -2362,9 +2407,9 @@ impl Actor for ForceComputeActor {
     type Context = Context<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        info!("ForceComputeActor: Started — initializing GPU context");
+        info!("ForceComputeActor: Started — waiting for the supervisor's GPU context");
 
-        self.initialize_own_gpu_context();
+        ctx.run_interval(ENGINE_WAIT / 10, |actor, _| actor.stop_waiting_for_engine());
         ctx.run_interval(LAYOUT_SAVE_INTERVAL, |actor, _| actor.save_layout());
     }
 
@@ -2450,17 +2495,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
             return Box::pin(futures::future::ready(Ok(())).into_actor(self));
         }
 
-        // Check for shared context; attempt self-init if missing
-        if self.shared_context.is_none() {
-            self.initialize_own_gpu_context();
-        }
         let shared_context = match &self.shared_context {
             Some(ctx) => ctx.clone(),
             None => {
-                // GPU init failed — this is a hard error, not transient
                 if self.skipped_frames.is_multiple_of(300) {
                     error!(
-                        "ForceComputeActor: GPU context unavailable after init attempt (frame {})",
+                        "ForceComputeActor: step asked for without a GPU context (frame {})",
                         self.skipped_frames
                     );
                 }
@@ -3536,15 +3576,8 @@ impl Handler<UpdateClusteringParams> for ForceComputeActor {
     type Result = Result<(), String>;
 
     fn handle(&mut self, msg: UpdateClusteringParams, _ctx: &mut Self::Context) -> Self::Result {
-        let Some(ctx) = &self.shared_context else {
-            return Err("GPU context not initialized".to_string());
-        };
-        let mut compute = ctx
-            .unified_compute
-            .lock()
-            .map_err(|e| format!("GPU lock poisoned: {}", e))?;
-        compute.set_community_detector(&msg.algorithm, msg.resolution, msg.iterations);
-        Ok(())
+        self.clustering = Some(msg);
+        self.apply_clustering()
     }
 }
 
@@ -3843,10 +3876,6 @@ impl Handler<InitializeGPU> for ForceComputeActor {
         // Store graph data for GPU upload
         self.pending_graph_data = Some(msg.graph);
 
-        // Ensure GPU context is available before attempting upload
-        if self.shared_context.is_none() {
-            self.initialize_own_gpu_context();
-        }
         self.try_upload_pending_graph_data();
 
         // Send GPUInitialized confirmation ONLY if graph data was successfully uploaded
@@ -3911,9 +3940,6 @@ impl Handler<UpdateGPUGraphData> for ForceComputeActor {
 
         // Store graph data and attempt upload (num_nodes set only after successful upload)
         self.pending_graph_data = Some(msg.graph);
-        if self.shared_context.is_none() {
-            self.initialize_own_gpu_context();
-        }
         self.try_upload_pending_graph_data();
 
         // H4: acknowledge to the orchestrator, whose MessageTracker otherwise
@@ -4260,11 +4286,16 @@ impl Handler<SetSharedGPUContext> for ForceComputeActor {
     type Result = Result<(), String>;
 
     fn handle(&mut self, msg: SetSharedGPUContext, _ctx: &mut Self::Context) -> Self::Result {
-        let had_context = self.shared_context.is_some();
-        if had_context {
-            info!("ForceComputeActor: Received SharedGPUContext from supervisor chain (replacing self-initialized context)");
-        } else {
-            info!("ForceComputeActor: Received SharedGPUContext from supervisor chain");
+        // The supervisor may deliver the same context more than once.
+        let replaced = self
+            .shared_context
+            .as_ref()
+            .is_some_and(|old| !Arc::ptr_eq(old, &msg.context));
+        info!("ForceComputeActor: Received SharedGPUContext from supervisor chain (replaces another engine: {replaced})");
+        if replaced && self.pending_graph_data.is_none() {
+            // The new engine holds no graph, or one on its seeds. It gets the resident graph, whose
+            // nodes keep the places they have now.
+            self.pending_graph_data = self.semantic_graph.clone();
         }
 
         // Accept the externally-provided context. This replaces any self-created
@@ -4272,6 +4303,9 @@ impl Handler<SetSharedGPUContext> for ForceComputeActor {
         // which is important for clustering and analytics actors that also need
         // the same SharedGPUContext.
         self.shared_context = Some(msg.context);
+        if let Err(e) = self.apply_clustering() {
+            warn!("ForceComputeActor: clustering settings not applied: {e}");
+        }
         self.constraints_dirty = true; // a new engine holds no constraints
 
         if let Some(addr) = msg.graph_service_addr {
@@ -7014,6 +7048,93 @@ mod freeze_tests {
         assert!(boot(false, &["a", "b", "alone"]).is_arranging());
         std::fs::write(&file, "damaged").unwrap();
         assert!(boot(false, &["a", "b", "alone"]).is_arranging());
+    }
+
+    /// An engine that replaces another takes the graph over where it stands: a frozen layout stays,
+    /// and nothing of it is written from the seeds the new engine may have been given.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_replaced_engine_hands_its_layout_on() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let names = ["a", "b", "c"];
+        let places: Vec<Vec3> = (0..3)
+            .map(|i| Vec3::new(100.0 * i as f32, 5.0, 5.0))
+            .collect();
+        let saved = SavedLayout::capture(&named(&names).nodes, &places, true).unwrap();
+        saved_layout::write(&file, &saved).unwrap();
+        let engine = || {
+            let mut maker = ForceComputeActor::new();
+            maker.initialize_own_gpu_context();
+            maker.shared_context.expect("an engine")
+        };
+
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file.clone());
+        actor.simulation_params.enabled = false;
+        for context in [engine(), engine()] {
+            actor.pending_graph_data = actor.semantic_graph.is_none().then(|| named(&names));
+            let given = SetSharedGPUContext {
+                context,
+                graph_service_addr: None,
+                correlation_id: None,
+            };
+            Handler::handle(&mut actor, given, &mut Context::new()).unwrap();
+            let resident = actor.read_resident_positions().unwrap();
+            assert_eq!(resident.iter().map(|p| p.1).collect::<Vec<_>>(), places);
+            assert!(actor.is_frozen());
+            actor.save_layout();
+            assert_eq!(saved_layout::read(&file).unwrap().as_ref(), Some(&saved));
+        }
+    }
+
+    /// No engine is built while the supervisor's may still come; without one the graph gets its own.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn an_engine_is_built_here_only_if_none_comes() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut actor = ForceComputeActor::new();
+        // At start the stored settings come before any engine.
+        let set = UpdateClusteringParams {
+            algorithm: "louvain".into(),
+            resolution: 2.5,
+            iterations: 7,
+        };
+        Handler::handle(&mut actor, set, &mut Context::new()).unwrap();
+        actor.stop_waiting_for_engine();
+        actor.pending_graph_data = Some(named(&["a", "b"]));
+        actor.stop_waiting_for_engine();
+        assert!(actor.shared_context.is_none(), "it has only begun to wait");
+        actix::clock::sleep(2 * ENGINE_WAIT).await;
+        actor.stop_waiting_for_engine();
+        assert!(actor.pending_graph_data.is_none(), "uploaded");
+        let engine = actor.shared_context.as_ref().expect("an engine");
+        let compute = engine.unified_compute.lock().unwrap();
+        assert_eq!(
+            (
+                compute.clustering_algorithm.as_str(),
+                compute.clustering_resolution,
+                compute.clustering_iterations
+            ),
+            ("louvain", 2.5, 7)
+        );
+        drop(compute);
+
+        // The running actor asks by itself.
+        let running = ForceComputeActor::new().start();
+        let graph = UpdateGPUGraphData {
+            graph: named(&["a", "b"]),
+            correlation_id: None,
+        };
+        running.send(graph).await.unwrap().unwrap();
+        for _ in 0..200 {
+            if running.send(GetGPUStatus).await.unwrap().is_initialized {
+                return;
+            }
+            actix::clock::sleep(ENGINE_WAIT).await;
+        }
+        panic!("no engine");
     }
 
     /// The first graph after a start may be only a part of the whole, and the stored settings may

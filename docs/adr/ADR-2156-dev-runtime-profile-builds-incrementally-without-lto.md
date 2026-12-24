@@ -154,3 +154,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`Cargo.toml` gains `rmp-serde`. `[profile.dev-runtime]` and `[profile.release]` are unchanged.
+
+**The decision holds.** Checked by reading the diff; no build was timed.

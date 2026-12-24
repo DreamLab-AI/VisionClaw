@@ -1,10 +1,13 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.44
+version: 0.1.47
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.47 (2026-12-24): hold to talk (ADR-2262, proposed): a fixed set of spoken navigation commands, recognised by the operator's own service through `/ws/speech`. Invariant 10 now names two uses of the microphone. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.46 (2026-12-24): review of the guards (ADR-2263, proposed): hands and rays show in front of the panel; hover, select, node menu and drag pick one node; a decision needs a card in view and settled; quick presses never make the second press; taking the headset off lets go. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses; no node covers the panel, the node menu or the hand hint. Invariants untouched. Headless GUT only, no headset."
   - "0.1.44 (2026-12-24): people at desks (ADR-2260, proposed): what the others hold or have selected is marked in the graph, the Session page names who is at a desk, and the headset tells the room what its user points at. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.43 (2026-12-23, amended after review): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
@@ -316,6 +319,17 @@ Two overflow lessons are baked in as INVARIANTS:
   is also marked consumed in the agent arbiter (`consume_press`, `selection.rs`). A
   trigger still held after a tracking dropout is not a new press. Headless GUT with
   scripted trackers (`tests/unit/test_press_ownership.gd`); no headset run.
+- **Guards (ADR-2263, `tests/unit/test_hand_safety.gd`; no headset run).**
+  - *Tracking.* `get_is_active` stays true for a controller whose pose is invalid, so every reader asks `_hand_tracked`, which also needs `get_has_tracking_data`. Without it there is no ray, press, grip, hold, two-hand gesture or node menu, and others are not sent the hand. Sticks still fly.
+  - *A click is not a move.* A press on a node selects it. `nodeDragStart` goes only once the trigger has been in for 0.3 s or the hand has carried the node 5 cm (2 degrees beyond about 1.4 m). Every start is followed by exactly one `nodeDragEnd`.
+  - *Another's hold.* A node the room says somebody else holds (ADR-2260) can be selected, not carried; a line in view names them. The room is told four or five times a second, so two near-simultaneous grabs still end as last write wins (ADR-2169). The wearer's own desk session does not count as somebody else, and a mark goes when its holder leaves or the room is lost.
+  - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. It ends, and the room is told, when the headset is taken off or the app pauses; and when tracking is lost for more than 0.15 s. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
+  - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). From behind, where it is not drawn, a panel or menu takes no ray. The node menu closes on a new topology.
+  - *Nothing covers a panel.* The panel, the node menu and the hand hint skip the depth test and draw at render priority 20 or above, so a nearer node does not cover them and a node halo behind them does not show through. They stamp their own depth (`XRTheme.lay_over`), and the wearer's hands and aim rays (`HAND_PRIORITY` 25) draw after them with the depth test on, so a hand in front of a panel is seen there and one behind it is not. The node menu draws over the panel. Another person's avatar is painted over. Anything added for the wearer to read at arm's length needs the same. The Compatibility renderer is the only one the project uses; checked in software GL, not in stereo.
+  - *Shared and irreversible buttons.* Reset Layout and Unpin All arm on the first press and act on a second, 0.6 s to 6 s later. An early press starts the 0.6 s again. Leaving the page, or a card or page opening over it, forgets the first press.
+  - *Decisions.* Approve and Deny take the same two presses, and none counts until 0.8 s after the card opens or is uncovered, nor while the panel is outside 45 degrees of the view or turned away, the node menu is open or a room is changing (`_decision_blocked`). The card says why (`tests/unit/test_decisions.gd`).
+  - *One aim.* Hover, select, node menu and drag pick the same node (`reach`, `interaction.rs`; `tests/unit/test_one_aim.gd`).
+  - *Reduce motion.* Bring-to-front (link follow, HUD Front) changes the boxes at once.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
 GraphScene owns every effect (`hud.gd:76-88`). Overlay panels (intervention,
 document card) raise an overlay shield that hides the tab root so a stray ray
@@ -346,7 +360,8 @@ gives the same certificate to Godot's HTTP requests, which follow no redirect. `
 before; to another host it works and is marked "not encrypted". There is no way to skip
 the check. `connection_guide.gd` runs the panel (System › Connection › Server…), and
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
-(401, 403, room close code 4403) is retried once a minute. Voice opens no connection yet.
+(401, 403, room close code 4403) is retried once a minute. Hold to talk opens
+`/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
 The presence challenge does not name the server, so it can be relayed (ADR-2246).
 
 ### Deploy ceremony (desktop OpenXR)
@@ -419,6 +434,27 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
   put out; every other loss is retried.
+
+### Hold to talk (ADR-2262, proposed)
+Off at every start; System › Headset › Voice turns it on for the session. The wearer then holds
+the right stick or trackpad click, or the **Hold to talk** button on that page (a bare hand pinches it), speaks and
+lets go. A card in front of them says that it is listening, then what was heard and what was done, or why nothing was.
+
+| Say | Effect |
+|---|---|
+| "go to …", "find …" | Finds a node by name in the VisionClaw volumes on show, selects it and goes to it. Several matches are offered, at most five |
+| "one" to "five" | Takes one of the names on offer |
+| "open document" | Opens the selected node's page |
+| "clear selection", "reset view" | As the HUD's controls |
+| "show labels", "hide labels" | For this session; the stored setting is not changed |
+| "next volume", "switch to …" | Changes the volume in use |
+| "help" | Lists these |
+
+- **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
+- **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
+- **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
+- **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
+- **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
 ### People at desks (ADR-2260, proposed)
 - **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a shell round each node somebody
@@ -518,9 +554,8 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   once). Pressing a sampled hit
   replays the guide cue towards that point (`ActiveRoute::focus_row`; the
   answer ring is not highlighted while the cue points elsewhere); an unsampled
-  hit flashes a notice instead. Running a query turns the cloud on. There is
-  no voice entry: the headset's only microphone path is the beat analyser,
-  whose audio never leaves the device (Invariant 10). Drift:
+  hit flashes a notice instead. Running a query turns the cloud on. A query
+  cannot be spoken: hold to talk (ADR-2262) finds nodes by name only. Drift:
   `rust/tests/fixtures/memory_query_response.json` is parsed by the headset
   (`tests/memory_query_parity.rs`) and round-tripped by the server's
   `MemoryCloudQueryResponse` (`crates/visionclaw-memory-cloud/src/wire.rs`);
@@ -626,16 +661,15 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   after edges 0 and halos/beams 1), so the opaque glass nodes cannot hide the
   route; the HUD panel, the radial menu and the hover label sit above it at 20
   (`OVERLAY_RENDER_PRIORITY`, pinned in `hud.gd` and `radial_menu.gd` by a Rust
-  test). What the user holds sits between them: the wand aim rays
-  (`graph_scene.make_aim_ray`) draw at `HELD_RENDER_PRIORITY` 15, because the
+  test). The wand aim rays (`graph_scene.make_aim_ray`) and the drawn hands come
+  after all of them, at `XRTheme.HAND_PRIORITY` 25 (ADR-2263), because the
   route painted over the user's own ray is a conflicting depth cue. They are
   alpha-transparent at alpha 1 so the priority applies (it only orders the
   transparent pass, which runs after the opaque one), and they keep their depth
   test: the route writes no depth (`depth_draw_never`), so order alone puts the
   ray over it, while the far end of the 5 m beam stays hidden by nodes in front
-  of it. This client draws no controller models or hand meshes for the local
-  user; avatar hands are remote peers' and stay ordinary world geometry. GUT
-  asserts the 10 < 15 < 20 ordering on the built materials. Depth test and
+  of it. This client draws no controller models, and joints for a bare hand; avatar hands are remote peers' and stay ordinary world geometry. GUT
+  asserts the 10 < 20 < 25 ordering on the built materials. Depth test and
   order are pipeline state of the one multiview draw, so both eyes agree; no
   call or triangle is added.
 - **Route framing cue.** The desktop flies the camera to a new route; the
@@ -985,7 +1019,7 @@ new MultiMesh was added and the draw-call count is unchanged.
   box, `0.13 × shortest side × n^(-1/3)`, between 4 mm and the former fixed 3 cm
   (`ConnectionVolumeSource.radius_for`), times the HUD Node ± factor: 84 nodes in a 1 m
   box keep about 3 cm, 9,604 get 6 mm. It moves only when the target is more than 10 %
-  away, so the pack plan holds. The pick test, the grab tube (radius + 2 cm), the focus
+  away, so the pack plan holds. The pick (radius + 2 cm, or 1.5 degrees if more), the focus
   ring, the selection marks and the labels read the same value. Links end at node
   centres and use no radius.
 - **Label budget (D5).** Labels are chosen by priority, not proximity
@@ -1140,7 +1174,7 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   The 90 fps figure (13,164 nodes / 145,692 edges) was validated only on VIVE Pro
   + dual-RTX-6000 desktop OpenXR (README line 226). No Quest performance number
   exists. Legacy PRD-008 treats Quest as the primary; that is aspirational.
-- **LiveKit / spatial voice incomplete.** `SpatialVoiceRouter`
+- **LiveKit / spatial voice incomplete.** (Calls between people. Hold to talk, ADR-2262, is separate and carries no voice to another person.) `SpatialVoiceRouter`
   (`webrtc_audio.rs`) owns only the routing maths and per-avatar position map;
   the livekit-android AAR media transport (PRD-008 §5.5) that would consume it is
   not wired on any built target (`webrtc_audio.rs:1-5`). Voice is design-complete,
@@ -1300,27 +1334,27 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 
   | Input | Target | Effect | Code |
   |---|---|---|---|
-  | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
+  | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | refused while a node is held; a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
   | Menu or A/X held 0.6 s | anywhere | brings the HUD 1 m in front of the eyes, upright; the panel never moves by itself. An approval or a page that opens while it is out of view ticks both hands and shows a line in the lower view for up to 8 s | `graph_scene.gd` `summon_hud`, `_cue_hud` |
   | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
   | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
   | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:530` `apply_trigger` |
   | Trigger | node in any visible, online box | select it (in the knowledge box the node the Rust drag holds is the selection), focus its box, highlight it, its links and their counterparts; label from that box's own connection on the HUD status line and above the node | `graph_scene.gd:552` `select_volume_node` |
-  | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and the node drag also runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
-  | Trigger | box frame, no node under the ray | focus the box (same as HUD `volume_focus:<id>`); in a VisionClaw box the Rust drag may still catch a node within its 5 cm tube | `graph_scene.gd` `trigger_pick` |
+  | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and after 0.3 s or 5 cm (2 degrees when far) of movement (ADR-2263) the node drag runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
+  | Trigger | box frame, no node under the ray | focus the box (same as HUD `volume_focus:<id>`) | `graph_scene.gd` `trigger_pick` |
   | Grip squeezed near the HUD panel | HUD | carry the HUD (wins first). A hand already closed when it arrives does not, nor does any hand while a box grip is pending or held | `_update_hud_grab` |
   | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:751` `begin_box_grip` |
   | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:788` `drive_box_grip` |
   | Both grips | anywhere in the ring view; refused inside an entered or changing room | move, turn and scale the whole arrangement; a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
-  | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s; the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
-  | HUD Graph **Reset Layout** | all boxes | ring slots and default bounds restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
+  | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s (at once with Reduce motion on); the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
+  | HUD Graph **Reset Layout** | all boxes | pressed twice (ADR-2263): any hold ends, ring slots and default bounds are restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
   | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
 
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**
   - **Same nodes.** Knowledge and ontology are two filtered views of one `visionclaw` connection and one render store: a node has one wire id, sits in exactly one volume (class mask `0b0001` or `0b0010`), and is simulated once by the server. A drag therefore maps to the server exactly as before: `nodeDragStart/Update/End` for that id, on the volume's own connection. The server's drag handler takes only the id and a position, with no volume or class parameter.
   - **Per hand.** Each hand holds at most one node (`_grab_id`, `_grab_vol`, `_grab_dist`, `_grab_target`, index 0 left and 1 right); releasing one leaves the other held. One node cannot be held by both hands. The Rust `hunt_grabs` pins every held node to its hand each frame (optimistic echo); the single-node `hunt` is a wrapper over it.
-  - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press lets the Rust tube catch a node in any draggable volume of the ring (or only the entered volume inside a room). Either way the catch happens on the press's first frame or not at all. Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.
+  - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press may catch one in any draggable volume of the ring (or only the entered volume inside a room), by the same rule the press was picked with. Either way the catch happens on the press's first frame or not at all. Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.
   - **Refusals.** A link or HUD press, Codescape (no `DRAG`, E9) and a portal never grab (`grab_volume_allowed`: the entered volume, or any volume when none is entered). No grab starts during a room transition, and entering, swapping or leaving a space releases every held node (the Content transform snaps).
   - **Unchanged.** Double-click opens the node's document, the HUD and radial pointers do not grab, haptics are as before, and the two-hand graph gesture (both grips) still engages only on its own binding and never while a node is held, so two trigger grabs never start it.
   - **Overlays.** Labels are placed through the Content transform of each node's own volume. The focus and hover marker is placed through `focus_frame_for`: the Content transform of the volume holding the node, or the one the ray last targeted it in.
@@ -1380,10 +1414,12 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 9. The demo enters only through the real registry door (`ingest`, from the server's `0x23`
    frames) and leaves through `retire_agents`; no scene-side demo rendering branch, no synthetic
    position frames, no client-side producer (ADR-2109, ADR-2142).
-10. Microphone capture is opt-in per session (HUD Mic toggle, off by default),
-    shows the `● MIC` header badge while active, and its audio is only analysed
-    in memory: never recorded, stored or transmitted (ADR-2134,
-    `permissions-required.md`).
+10. Microphone capture is opt-in per session, off by default, shows the `● MIC` header
+    badge while active, and is never stored or logged (`permissions-required.md`). It has
+    two uses. Beat sync (Mic toggle) analyses in memory and transmits nothing (ADR-2134).
+    Hold to talk (Voice toggle) captures only while its control is held, at most ten
+    seconds, and sends the audio only to the server the graph comes from (ADR-2262).
+    The two never capture at once.
 11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
     A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
     role or by list, unless its operator has opened it (ADR-2236, ADR-2237).
