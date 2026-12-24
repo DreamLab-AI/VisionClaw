@@ -16,3 +16,11 @@ describe('control centre under prefers-reduced-motion', () => {
     expect(css).toMatch(/\.cc-dock-frame \{[^}]*transform: translateX\(-50%\)/);
   });
 });
+
+describe('the right-hand chips', () => {
+  // row-reverse made Tab run from right to left across them.
+  it('are not reordered against the document by the stylesheet', () => {
+    const rule = css.slice(css.indexOf('.cc-corner--right {'));
+    expect(rule.slice(0, rule.indexOf('}'))).not.toMatch(/reverse/);
+  });
+});

@@ -126,7 +126,10 @@ describe.each([['plain', false], ['StrictMode', true]])('GemNodes when the GPU t
     expect(before.elements.slice(12, 15), 'placed by matrix at first').toEqual([19, 20, 21]);
 
     await act(async () => { for (const answer of transform.waiting.splice(0)) answer(); });
+    const uploaded = mesh.instanceMatrix.version;
     tick();
+    // The identity matrices reach the GPU only if the attribute is flagged for upload.
+    expect(mesh.instanceMatrix.version).toBeGreaterThan(uploaded);
 
     const after = new THREE.Matrix4();
     for (let i = 0; i < n; i++) {
