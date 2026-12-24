@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: a37812d8212f158ab9b303f3f0d8011c2f69f08a
+verified_commit: 489ad61d2bbdedac20252cb18f1e674278790f7f
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -267,5 +267,11 @@ Community searches start from the previous groups, one at a time, and a communit
 ## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
 
 Only tests changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
+
+Only a test changed. What this record describes is as it was.
 
 **The decision holds.**

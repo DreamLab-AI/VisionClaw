@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a37812d8212f158ab9b303f3f0d8011c2f69f08a
+verified_commit: 489ad61d2bbdedac20252cb18f1e674278790f7f
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -162,5 +162,11 @@ Community searches start from the previous groups, one at a time, and a communit
 ## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
 
 Only tests changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
+
+Only a test changed. What this record describes is as it was.
 
 **The decision holds.**
