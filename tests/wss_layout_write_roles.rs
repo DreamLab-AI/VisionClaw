@@ -25,6 +25,8 @@ use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 
+mod small_graph;
+
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -140,6 +142,90 @@ fn assert_done(said: &[Value], ack: &str) {
     assert_eq!(said[0]["type"], ack);
 }
 
+fn message(kind: &str, node: u32, page: Option<&str>) -> M {
+    let mut data = json!({"nodeId": node, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
+    if let Some(page) = page {
+        data["metadataId"] = page.into();
+    }
+    M::Text(json!({"type": kind, "data": data}).to_string())
+}
+
+/// What an Editor can and cannot do with pages that are hidden or gone (ADR-2169 item 13).
+async fn only_pages_in_sight(state: &AppState, ws: &mut Ws) {
+    use small_graph::{replace, HIDDEN, HIDDEN_PAGE};
+    let mut ask = async |kind: &str, node: u32, page: Option<&str>| {
+        ws.send(message(kind, node, page)).await.unwrap();
+        answers(ws).await
+    };
+    let refused = |said: Vec<Value>| {
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0]["type"], "layoutWriteRefused");
+        assert_eq!(said[0]["data"]["requires"], "page_in_graph");
+        said[0]["data"]["message"].clone()
+    };
+
+    // A hidden page is refused by number and by name, in the words for one that is not there.
+    for kind in ["nodeDragStart", "nodePin", "nodeUnpin"] {
+        let missing = refused(ask(kind, 99, None).await);
+        for (node, page) in [
+            (HIDDEN, None),
+            (HIDDEN, Some(HIDDEN_PAGE)),
+            (0, Some(HIDDEN_PAGE)),
+        ] {
+            assert_eq!(refused(ask(kind, node, page).await), missing);
+        }
+    }
+
+    // One hand is refused and the other holds a page: one answer for the refused grab.
+    assert_done(&ask("nodeDragStart", 3, None).await, "nodeDragStartAck");
+    refused(ask("nodeDragUpdate", HIDDEN, None).await);
+    for _ in 0..5 {
+        for node in [3, HIDDEN] {
+            assert!(ask("nodeDragUpdate", node, None).await.is_empty());
+        }
+    }
+
+    // The page in the hand (number 3, "page-4") goes, and another one gets its number.
+    let numbers = replace(state, &[4, HIDDEN + 1], &[]).await;
+    assert!(numbers.contains(&3), "{numbers:?}");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    refused(ask("nodeDragUpdate", 3, None).await);
+    // The hand is still closed. Were the other page dragged now, its end would be acknowledged.
+    for kind in ["nodeDragUpdate", "nodeDragUpdate", "nodeDragEnd"] {
+        assert!(ask(kind, 3, None).await.is_empty(), "{kind}");
+    }
+    assert_done(&ask("nodeDragStart", 3, None).await, "nodeDragStartAck");
+    assert_done(&ask("nodeDragEnd", 3, None).await, "nodeDragEndAck");
+
+    // A hand that kept still so long that the server let go takes up the same page at its next
+    // movement. It sends the number it grabbed, 3, which is "page-11" by now.
+    replace(state, &[], &[HIDDEN + 1]).await;
+    let grabbed = ask("nodeDragStart", 3, Some("page-4")).await;
+    assert_done(&grabbed, "nodeDragStartAck");
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert!(ask("nodeDragUpdate", 3, None).await.is_empty());
+    // With the other hand full too, only a page that is held can be grabbed.
+    assert_done(&ask("nodeDragStart", 7, None).await, "nodeDragStartAck");
+    assert!(ask("nodeDragStart", 3, Some("page-11")).await.is_empty());
+    let held = ask("nodeDragStart", 3, Some("page-4")).await;
+    assert_done(&held, "nodeDragStartAck");
+    for node in [3, 7] {
+        assert_done(&ask("nodeDragEnd", node, None).await, "nodeDragEndAck");
+    }
+
+    // One's own pin comes off, whether its page was hidden or removed meanwhile, and only once.
+    for (gone, hidden) in [(vec![], vec![6, HIDDEN + 1]), (vec![6], vec![HIDDEN + 1])] {
+        replace(state, &[], &[HIDDEN + 1]).await;
+        assert_done(&ask("nodePin", 0, Some("page-6")).await, "nodePinAck");
+        replace(state, &gone, &hidden).await;
+        let page = Some("page-6");
+        refused(ask("nodePin", 99, page).await);
+        assert_done(&ask("nodeUnpin", 99, page).await, "nodeUnpinAck");
+        refused(ask("nodeUnpin", 99, page).await);
+    }
+    replace(state, &[], &[HIDDEN + 1]).await;
+}
+
 #[actix_web::test]
 async fn layout_writes_follow_the_callers_present_role() {
     let _ = env_logger::builder().is_test(true).try_init();
@@ -170,6 +256,7 @@ async fn layout_writes_follow_the_callers_present_role() {
     )
     .await
     .expect("application state");
+    small_graph::load(&state).await;
     let [editor, viewer, unlisted, power] = [(); 4].map(|()| Keys::generate());
     std::env::set_var("POWER_USER_PUBKEYS", hex(&power));
     state.nostr_service = Some(web::Data::new(NostrService::new()));
@@ -185,6 +272,7 @@ async fn layout_writes_follow_the_callers_present_role() {
     }
 
     let state = web::Data::new(state);
+    let graph = state.clone();
     let server = HttpServer::new(move || {
         App::new()
             .app_data(state.clone())
@@ -282,6 +370,13 @@ async fn layout_writes_follow_the_callers_present_role() {
         .unwrap();
     let said = ask(&mut ws, "nodePin", 9).await;
     assert_refused(&said, "nodePin", 9, "viewer", "editor");
+
+    // ---- which pages an Editor may move ---------------------------------------------
+    roles
+        .set(&hex(&editor), UserRole::Editor, None)
+        .await
+        .unwrap();
+    only_pages_in_sight(&graph, &mut dial(port, &editor).await).await;
 
     // ---- a Viewer, and a signer nobody has given a role -------------------------
     for keys in [&viewer, &unlisted] {

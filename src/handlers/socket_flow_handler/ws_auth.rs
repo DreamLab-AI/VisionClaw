@@ -273,9 +273,35 @@ pub(crate) fn frame_credential(msg: &serde_json::Value) -> Option<(WsCarrier, Ws
 pub(crate) struct LayoutRefusal {
     /// `none` (not signed in), `viewer`, `editor` or `admin`.
     pub role: &'static str,
-    /// `editor`, or `writable_server` on a read-only public demo, where no role is enough.
+    /// `editor`; `writable_server` on a read-only public demo, where no role is enough; or
+    /// `page_in_graph` when the page the message names is not there for the caller, or cannot be
+    /// looked up just now.
     pub requires: &'static str,
     pub message: String,
+}
+
+/// The refusal of a write to a page that is not in the graph, or that the caller may not see: the
+/// two are not told apart.
+pub(crate) fn page_not_in_graph(access: &AccessLevel) -> LayoutRefusal {
+    let message = "This page is no longer in the graph. Reload to see the current one.";
+    page_refusal(access, message)
+}
+
+/// The refusal of a write that names a page while the graph cannot be read, as during a long load.
+pub(crate) fn graph_not_readable(access: &AccessLevel) -> LayoutRefusal {
+    page_refusal(
+        access,
+        "The server is busy with the graph. Try again in a moment.",
+    )
+}
+
+fn page_refusal(access: &AccessLevel, message: &str) -> LayoutRefusal {
+    let admin = access.has_permission(&AccessLevel::PowerUser);
+    LayoutRefusal {
+        role: if admin { "admin" } else { "editor" },
+        requires: "page_in_graph",
+        message: message.to_string(),
+    }
 }
 
 /// The refusal due to a caller who may not move nodes, or, when `pin`, may not
