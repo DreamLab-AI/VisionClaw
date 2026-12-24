@@ -558,9 +558,14 @@ func apply_trigger(kind: String, node: Dictionary, link: Dictionary, frame: Dict
 			# Never while a node is in hand: the ease moves the held node's volume under
 			# it and the node slides across server space (ADR-2172 F8).
 			if _arrangement != null and _any_grab_id() == -1:
-				_arrangement.bring_to_front(StringName(far["volume"]))
+				_bring_to_front(StringName(far["volume"]))
 		"frame":
 			_focus_volume(StringName(frame["volume"]))
+
+
+# With Reduce motion on, the boxes change places at once instead of sweeping past.
+func _bring_to_front(vid: StringName) -> void:
+	_arrangement.bring_to_front(vid, 0.0 if _reduced_motion else VolumeArrangementScript.FRONT_EASE_SEC)
 
 
 ## Selects wire id `node_id` of connection `conn_id` in volume `vid`: focuses
@@ -745,7 +750,8 @@ func _update_box_grip(delta: float) -> void:
 		return
 	for hand: int in 2:
 		var controller: XRController3D = _ctrl_at(hand)
-		if controller == null or not _grip[hand].edge:
+		# A squeeze pointed at a panel was not for the box behind it.
+		if controller == null or not _grip[hand].edge or _ray_on_panel(controller):
 			continue
 		var hit: Dictionary = _pick_frame(controller.global_position, -controller.global_transform.basis.z)
 		var kind: String = resolve_grip(false, hit, false)
@@ -2600,7 +2606,7 @@ func _on_volume_action(action: String) -> void:
 		if _arrangement != null and _volumes.has(front) and _any_grab_id() == -1:
 			if _box_grab_vid == front:
 				_end_box_grip()
-			_arrangement.bring_to_front(front)
+			_bring_to_front(front)
 	_sync_hud_backend()
 	_refresh_controls_status()
 
@@ -5408,6 +5414,9 @@ func _on_conn_connected_changed(conn_id: StringName, connected: bool) -> void:
 
 func _on_conn_topology_changed(conn_id: StringName, _generation: int) -> void:
 	# Wire ids are scoped to a topology generation, including active hand holds.
+	# The menu's items carry wire ids, which mean nothing in a new generation.
+	if _radial != null and conn_id == &"visionclaw":
+		_radial.close()
 	# A new topology resets the store's highlight mask: re-send from scratch.
 	_hl_writer.forget(conn_id)
 	if _hover_hl_conn == conn_id:
@@ -5938,7 +5947,8 @@ func _update_radial_menu(delta: float = 0.0) -> void:
 # Open the radial on the node the given controller's ray is aimed at. No-op when
 # the ray isn't on a node.
 func _open_radial_on_target(controller: XRController3D) -> void:
-	if controller == null or _binary_client == null:
+	# Pointed at the panel, Menu is not about the node behind it.
+	if not _hand_tracked(controller) or _binary_client == null or _ray_on_panel(controller):
 		return
 	var hit: Dictionary = _pick_volume_node(controller.global_position, -controller.global_transform.basis.z)
 	if hit.is_empty():
