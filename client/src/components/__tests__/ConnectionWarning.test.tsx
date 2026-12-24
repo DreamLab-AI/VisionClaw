@@ -47,6 +47,9 @@ describe('ConnectionWarning', () => {
     expect(screen.getByText('You are signed out')).toBeTruthy();
     expect(screen.queryByText('Connection to Backend Failed')).toBeNull();
     expect(screen.queryByText('Retry')).toBeNull();
+    // the banner knows only that nobody is signed in: not whether this server shows them a graph
+    expect(screen.queryByText(/graph still loads/)).toBeNull();
+    expect(screen.getByText(/reload the page to see later changes/)).toBeTruthy();
     act(() => auth.notify({ authenticated: true }));
     expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
   });
