@@ -9,6 +9,7 @@ import { createLogger } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteraction';
 import { startDragHeartbeat } from './dragHeartbeat';
+import { useRoomStore } from '../../room-presence/roomStore';
 
 const logger = createLogger('useGraphEventHandlers');
 
@@ -161,6 +162,7 @@ export const useGraphEventHandlers = (
           } catch (e) {
             logger.warn('nodeDragStart send failed:', e);
           }
+          useRoomStore.getState().setHeld(numericId);
           stopHeartbeat();
           stopHeartbeatRef.current = startDragHeartbeat(() => {
             try {
@@ -278,6 +280,7 @@ export const useGraphEventHandlers = (
     }
 
     stopHeartbeat();
+    useRoomStore.getState().setHeld(null);
     endInteraction(drag.nodeId);
 
     // CRITICAL: Re-enable OrbitControls by signaling drag is complete
