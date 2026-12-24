@@ -21,6 +21,13 @@ pub struct NodeAnalyticsTable {
     of: HashMap<u32, NodeAnalytics>,
 }
 
+impl NodeAnalyticsTable {
+    /// Whether results for a graph of this `GraphData::numbering` name the right pages now.
+    pub fn is_numbered(&self, numbering: u64) -> bool {
+        self.numbering == numbering
+    }
+}
+
 impl Deref for NodeAnalyticsTable {
     type Target = HashMap<u32, NodeAnalytics>;
 
@@ -52,7 +59,7 @@ pub fn publish<T>(
     write: impl FnOnce(&mut HashMap<u32, NodeAnalytics>) -> T,
 ) -> Result<T, String> {
     let mut table = table.write().unwrap_or_else(PoisonError::into_inner);
-    if table.numbering != numbering {
+    if !table.is_numbered(numbering) {
         return Err(
             "The graph changed during the run, so its result was dropped. The previous values \
              are unchanged; try again in a moment"

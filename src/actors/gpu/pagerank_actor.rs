@@ -34,7 +34,7 @@
 use actix::prelude::*;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPath};
@@ -127,7 +127,8 @@ pub struct PageRankActor {
     shared_context: Option<Arc<SharedGPUContext>>,
 
     /// Last computed PageRank results (cached)
-    last_result: Option<PageRankResult>,
+    /// With the `GraphData::numbering` of the graph it is for.
+    last_result: Option<(PageRankResult, u64)>,
 
     /// Shared analytics store — populated after PageRank so the binary broadcast
     /// path can embed real centrality@48 values in V3 wire format (ADR-031 D3:
@@ -280,9 +281,14 @@ impl PageRankActor {
             .collect()
     }
 
-    /// Get cached PageRank results
+    /// The kept result, unless its numbers belong to other pages by now.
     fn get_cached_result(&self) -> Option<PageRankResult> {
-        self.last_result.clone()
+        let (result, numbering) = self.last_result.as_ref()?;
+        let current = self.node_analytics.as_ref().is_none_or(|table| {
+            let table = table.read().unwrap_or_else(PoisonError::into_inner);
+            table.is_numbered(*numbering)
+        });
+        current.then(|| result.clone())
     }
 
     /// Clear cached results
@@ -431,7 +437,7 @@ impl Handler<ComputePageRank> for PageRankActor {
                     actor.publish_centrality(&result.pagerank_values, &node_ids, numbering)?;
 
                     // Cache the result
-                    actor.last_result = Some(result.clone());
+                    actor.last_result = Some((result.clone(), numbering));
                     actor.gpu_state.record_utilization(0.8);
 
                     Ok(result)
@@ -531,6 +537,37 @@ mod tests {
         assert_eq!(stats.median_pagerank, 0.3);
         assert!(stats.converged);
         assert_eq!(stats.iterations, 10);
+    }
+
+    #[test]
+    fn a_kept_result_is_gone_once_its_numbers_are_other_pages() {
+        let mut actor = PageRankActor::new();
+        let values = vec![0.5, 0.5];
+        let stats = actor.calculate_statistics(&values, 1, true, 1);
+        let top_nodes = actor.extract_top_nodes(&values, 1);
+        let table = node_analytics::SharedNodeAnalytics::default();
+        actor.node_analytics = Some(table.clone());
+        actor.last_result = Some((
+            PageRankResult {
+                pagerank_values: values,
+                iterations: 1,
+                converged: true,
+                convergence_value: 0.0,
+                top_nodes,
+                stats,
+            },
+            0,
+        ));
+        assert!(actor.get_cached_result().is_some());
+        let moved = std::collections::HashMap::from([(0, 1), (1, 0)]);
+        node_analytics::renumber(
+            &table,
+            &node_analytics::Renumbering {
+                numbering: 1,
+                moved,
+            },
+        );
+        assert!(actor.get_cached_result().is_none());
     }
 
     #[test]

@@ -99,6 +99,9 @@ node count.
     and a result is written only while it is still the number of now, checked under the same lock. A run that is
     overtaken says "The graph changed during the run" and changes nothing. A load that only adds pages does not
     count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
+    A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
+    kept PageRank result is not given out after such a load. Not yet covered: the clusters and anomalies kept for
+    the insights and for "focus on cluster" still name pages by the numbers of their run.
 
 ## Consequences
 
