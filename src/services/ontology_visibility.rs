@@ -189,6 +189,7 @@ impl HiddenClasses {
             edges,
             metadata,
             id_to_metadata,
+            numbering: graph.numbering,
         }
     }
 
