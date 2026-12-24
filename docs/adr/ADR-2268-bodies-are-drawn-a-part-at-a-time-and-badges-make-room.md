@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aa042c04b77c8f5b27a6c934673c4e0a0dc8e612
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -72,3 +72,9 @@ The changes are the ones decisions 10, 12 and 13 describe.
 `perf/shipping_scene.gd` waits, 25 s at most, for hulls that a tighter view before had cut (decision 13), and fails when fewer are drawn than there is room for.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+`shipping_scene.gd`: a comment gives the calls of the dearest views, now 44 with the menus of ADR-2270. The Agents list puts a blocked agent first by its own ranking, so the scene no longer sorts for it. All agents leave when the connection is lost. Bodies, badges and hulls are drawn as decided.
+
+**The decision holds.** Checked by reading the diff; the shipping check passes, with a crowd too, in software GL.

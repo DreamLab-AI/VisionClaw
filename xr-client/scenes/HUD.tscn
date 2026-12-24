@@ -30,43 +30,23 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
-[node name="AcspIndicator" type="Panel" parent="HudViewport/HudControl"]
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -280.0
-offset_top = 24.0
-offset_right = -24.0
-offset_bottom = 84.0
-
-[node name="AcspGlow" type="ColorRect" parent="HudViewport/HudControl/AcspIndicator"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-color = Color(1, 0.62, 0.12, 0)
-
-[node name="AcspLabel" type="Label" parent="HudViewport/HudControl/AcspIndicator"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-horizontal_alignment = 1
-vertical_alignment = 1
-text = "ACSP: 0 open"
-
 [node name="InterventionPanel" type="PanelContainer" parent="HudViewport/HudControl"]
 visible = false
-anchor_left = 0.18
-anchor_top = 0.6
-anchor_right = 0.82
-anchor_bottom = 0.94
+anchor_left = 0.14
+anchor_top = 0.3
+anchor_right = 0.86
+anchor_bottom = 0.7
+grow_vertical = 2
 offset_left = 0.0
 offset_top = 0.0
 offset_right = 0.0
 offset_bottom = 0.0
 
 [node name="IVBox" type="VBoxContainer" parent="HudViewport/HudControl/InterventionPanel"]
+theme_override_constants/separation = 14
 
 [node name="CaseTitle" type="Label" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
-text = "Awaiting approval"
+text = "Waits for your decision"
 
 [node name="CaseSummary" type="Label" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
 autowrap_mode = 2
@@ -78,16 +58,17 @@ autowrap_mode = 2
 text = "-"
 
 [node name="Buttons" type="HBoxContainer" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
+theme_override_constants/separation = 24
 alignment = 1
 
 [node name="ApproveButton" type="Button" parent="HudViewport/HudControl/InterventionPanel/IVBox/Buttons"]
 action_mode = 0
-custom_minimum_size = Vector2(160, 56)
+custom_minimum_size = Vector2(160, 64)
 text = "Approve"
 
 [node name="DenyButton" type="Button" parent="HudViewport/HudControl/InterventionPanel/IVBox/Buttons"]
 action_mode = 0
-custom_minimum_size = Vector2(160, 56)
+custom_minimum_size = Vector2(160, 64)
 text = "Deny"
 
 [node name="DwellReticle" type="Control" parent="HudViewport/HudControl"]
@@ -123,7 +104,7 @@ text = "Document"
 
 [node name="CloseDocButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DHeader"]
 action_mode = 0
-custom_minimum_size = Vector2(140, 56)
+custom_minimum_size = Vector2(140, 64)
 text = "Close"
 
 [node name="DocScroll" type="ScrollContainer" parent="HudViewport/HudControl/DocumentPanel/DVBox"]
@@ -143,12 +124,12 @@ alignment = 1
 
 [node name="ScrollUpButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DScroll"]
 action_mode = 0
-custom_minimum_size = Vector2(120, 56)
+custom_minimum_size = Vector2(120, 64)
 text = "▲"
 
 [node name="ScrollDownButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DScroll"]
 action_mode = 0
-custom_minimum_size = Vector2(120, 56)
+custom_minimum_size = Vector2(120, 64)
 text = "▼"
 
 [node name="HudPanel" type="MeshInstance3D" parent="."]

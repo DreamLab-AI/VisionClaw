@@ -78,3 +78,7 @@ The review of this record's first implementation: decisions 2 and 3 above now st
 `hand_input.gd`: both hands and both aim rays are drawn by one MultiMesh (`held_view.gd`). The cost given above, two draw calls for the hands, is now one for hands and rays together, 3 456 triangles. How a hand becomes a controller is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Note — 2026-12-24: the panel comes to 0.46 m (ADR-2270, proposed)
+
+An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta puts what is touched at 42 to 46 cm and advises against 0.5 to 0.8 m. A fist takes it within 8 cm of its face, not 10. Not tried on a person.

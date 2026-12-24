@@ -115,13 +115,13 @@ func test_hits_list_and_sidecar_route_from_the_response() -> void:
 	s.run_preset(0)
 	s.on_query_completed(OK_RESULT, 200, PackedStringArray(), _fixture_text().to_utf8_buffer())
 	# the HUD list
-	var rows: Array = hud._memory_hit_buttons
+	var rows: Array = hud.find_pages.memory_hits
 	assert_eq(rows.size(), 6, "one row per hit (≤ 8)")
 	assert_eq((rows[0] as Button).text, "1. adr-2135-separated-layout · project-state · 0.81 ●")
 	assert_eq((rows[1] as Button).text, "2. xr-hud-532px-host · patterns · 0.77 ☐", "unsampled hit, drawn from its own position")
-	assert_true(hud._memory_search_status.text.contains("4 of 6 in the sample"), hud._memory_search_status.text)
-	assert_true(hud._memory_search_status.text.contains("query point → sidecar top-k (5 drawn, 4 in sample"), "honest about what the route is")
-	assert_true(hud._memory_search_status.text.contains("not a search path"))
+	assert_true(hud.find_pages.memory_status.text.contains("4 of 6 in the sample"), hud.find_pages.memory_status.text)
+	assert_true(hud.find_pages.memory_status.text.contains("query point → sidecar top-k (5 drawn, 4 in sample"), "honest about what the route is")
+	assert_true(hud.find_pages.memory_status.text.contains("not a search path"))
 	# the route: real gate, real geometry, from the query point (ADR-2136)
 	assert_true(layer.route_active(), "route drawn")
 	assert_eq(layer.route_source(), "sidecar_top_k")
@@ -179,13 +179,13 @@ func test_failures_are_explained_and_release_the_gate() -> void:
 	for c in [[401, "power-user"], [403, "power-user"], [429, "budget"], [503, "unavailable"], [400, "rejected"]]:
 		assert_true(s.run_preset(0), "gate open for %d" % c[0])
 		s.on_query_completed(OK_RESULT, int(c[0]), PackedStringArray(), "{\"error\":\"nope\"}".to_utf8_buffer())
-		assert_true(hud._memory_search_status.text.to_lower().contains(str(c[1])), "%d: %s" % [c[0], hud._memory_search_status.text])
+		assert_true(hud.find_pages.memory_status.text.to_lower().contains(str(c[1])), "%d: %s" % [c[0], hud.find_pages.memory_status.text])
 	assert_true(s.run_preset(0))
 	s.on_query_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
-	assert_true(hud._memory_search_status.text.to_lower().contains("unreachable"))
+	assert_true(hud.find_pages.memory_status.text.to_lower().contains("unreachable"))
 	assert_true(s.run_preset(0))
 	s.on_query_completed(OK_RESULT, 200, PackedStringArray(), "{not json".to_utf8_buffer())
-	assert_true(hud._memory_search_status.text.to_lower().contains("could not be read"))
+	assert_true(hud.find_pages.memory_status.text.to_lower().contains("could not be read"))
 	assert_false(layer.route_active(), "no route from a failure")
 	s.queue_free()
 	layer.queue_free()
@@ -193,23 +193,12 @@ func test_failures_are_explained_and_release_the_gate() -> void:
 	await get_tree().process_frame
 
 
-# --- the Query page -----------------------------------------------------------
+# --- the page -----------------------------------------------------------
 
-func test_query_page_has_graph_and_memory_modes_inside_532px() -> void:
+func test_the_memory_page_holds_full_lists_inside_532px() -> void:
 	var hud: Node3D = await _make_hud()
-	hud._show_tab("query")
-	var page: Control = hud.get_node("%s/QueryPage" % TABS)
-	for b: Button in [hud._query_mode_graph_button, hud._query_mode_memory_button]:
-		assert_true(page.is_ancestor_of(b))
-		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire (Invariant 4)")
-	assert_true(hud._query_graph_box.visible, "graph query by default")
-	assert_false(hud._query_memory_box.visible)
-	await get_tree().process_frame
-	assert_lte(page.get_combined_minimum_size().y, 532.0, "graph mode fits")
-	hud._query_mode_memory_button.pressed.emit()
-	await get_tree().process_frame
-	assert_false(hud._query_graph_box.visible)
-	assert_true(hud._query_memory_box.visible, "memory search shown")
+	hud.show_page("memory")
+	var page: Control = hud.get_node("%s/MemoryPage" % TABS)
 	# fill both lists past what they show at once
 	var labels: Array = []
 	for i in 14:
@@ -221,19 +210,17 @@ func test_query_page_has_graph_and_memory_modes_inside_532px() -> void:
 	hud.set_memory_hits("8 hits · hnsw 9 ms · 8 of 8 in the sample · route: sidecar top-k in rank order (not a search path)", hits)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	assert_lte(page.get_combined_minimum_size().y, 532.0, "memory mode fits with full lists (Invariant 5)")
+	assert_lte(page.get_combined_minimum_size().y, 532.0, "it fits with full lists (Invariant 5)")
 	var host: Control = hud.get_node(TABS)
 	assert_lte(page.get_combined_minimum_size().y, host.size.y + 1.0)
 	watch_signals(hud)
-	for b: Button in hud._memory_preset_buttons + hud._memory_hit_buttons:
+	for b: Button in hud.find_pages.memory_presets + hud.find_pages.memory_hits:
 		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire: %s" % b.text)
 		assert_true(b.has_meta(hud.HINT_META), "hint: %s" % b.text)
-	(hud._memory_preset_buttons[3] as Button).pressed.emit()
+	(hud.find_pages.memory_presets[3] as Button).pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["memory_preset:3"])
-	(hud._memory_hit_buttons[5] as Button).pressed.emit()
+	(hud.find_pages.memory_hits[5] as Button).pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["memory_hit:5"])
-	hud._query_mode_graph_button.pressed.emit()
-	assert_true(hud._query_graph_box.visible, "back to the graph query")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -242,43 +229,43 @@ func test_query_page_has_graph_and_memory_modes_inside_532px() -> void:
 
 func test_the_keyboard_opens_in_place_types_and_submits_inside_532px() -> void:
 	var hud: Node3D = await _make_hud()
-	hud._show_tab("query")
-	hud._query_mode_memory_button.pressed.emit()
-	var page: Control = hud.get_node("%s/QueryPage" % TABS)
-	assert_true(page.is_ancestor_of(hud._memory_type_button))
-	assert_eq(hud._memory_type_button.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire (Invariant 4)")
-	assert_false(hud._memory_keyboard_box.visible, "closed until asked")
-	hud._memory_type_button.pressed.emit()
+	hud.show_page("memory")
+	var page: Control = hud.get_node("%s/MemoryPage" % TABS)
+	assert_true(page.is_ancestor_of(hud.find_pages.memory_type))
+	assert_eq(hud.find_pages.memory_type.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire (Invariant 4)")
+	assert_false(hud.find_pages.memory_keyboard.visible, "closed until asked")
+	hud.find_pages.memory_type.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	assert_true(hud._memory_keyboard_box.visible, "the keyboard opens")
-	assert_false(hud._query_memory_box.visible, "in place of the lists")
+	assert_true(hud.find_pages.memory_keyboard.visible, "the keyboard opens")
+	assert_false(hud.find_pages._memory_box.visible, "in place of the lists")
 	assert_lte(page.get_combined_minimum_size().y, 532.0, "keyboard page fits (Invariant 5)")
+	var keys: Dictionary = hud.find_pages.memory_keyboard.keys
 	# QWERTY, digits, space, backspace, enter; every key press-fire with a hint
 	for k in ["q", "w", "e", "r", "t", "y", "a", "z", "m", "1", "0", "-", "space", "backspace", "enter", "cancel", "scope"]:
-		var b: Button = hud._keyboard_buttons.get(k)
+		var b: Button = keys[k] if k != "scope" else hud.find_pages.scope_key
 		assert_not_null(b, "key %s" % k)
 		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire: %s" % k)
 		assert_true(b.has_meta(hud.HINT_META), "hint: %s" % k)
 		assert_gte(b.size.x, 56.0, "wand-sized key: %s (%.0f px)" % [k, b.size.x])
 	watch_signals(hud)
 	for k in ["h", "u", "d", "space", "x", "backspace", "l", "a", "y", "o", "u", "t"]:
-		(hud._keyboard_buttons[k] as Button).pressed.emit()
-	assert_string_contains(hud._memory_keyboard_entry.text, "hud layout")
-	(hud._keyboard_buttons["enter"] as Button).pressed.emit()
+		(hud.find_pages.memory_keyboard.keys[k] as Button).pressed.emit()
+	assert_string_contains(hud.find_pages.memory_keyboard.entry.text, "hud layout")
+	(hud.find_pages.memory_keyboard.keys["enter"] as Button).pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["memory_typed:|hud layout"])  # no scopes set: all of memory
-	assert_false(hud._memory_keyboard_box.visible, "closes on search")
-	assert_true(hud._query_memory_box.visible, "back to the results")
+	assert_false(hud.find_pages.memory_keyboard.visible, "closes on search")
+	assert_true(hud.find_pages._memory_box.visible, "back to the results")
 	# cancel closes without searching
-	hud.open_memory_keyboard()
-	(hud._keyboard_buttons["q"] as Button).pressed.emit()
-	(hud._keyboard_buttons["cancel"] as Button).pressed.emit()
-	assert_false(hud._memory_keyboard_box.visible)
+	hud.find_pages.open_memory_keyboard()
+	(hud.find_pages.memory_keyboard.keys["q"] as Button).pressed.emit()
+	(hud.find_pages.memory_keyboard.keys["cancel"] as Button).pressed.emit()
+	assert_false(hud.find_pages.memory_keyboard.visible)
 	assert_eq(get_signal_emit_count(hud, "control_pressed"), 1, "cancel sends nothing")
-	# leaving memory mode closes it too
-	hud.open_memory_keyboard()
-	hud._query_mode_graph_button.pressed.emit()
-	assert_false(hud._memory_keyboard_box.visible)
+	# leaving the page closes it too
+	hud.find_pages.open_memory_keyboard()
+	hud.show_page("query")
+	assert_false(hud.find_pages.memory_keyboard.visible)
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -289,8 +276,8 @@ func test_the_scope_key_cycles_namespaces_and_scopes_the_typed_query() -> void:
 	# live 2026-10-08: global 0 of 50 in the sample, patterns 14 of 50).
 	var hud: Node3D = await _make_hud()
 	hud.set_memory_scopes(["", "project-state", "patterns"], 1)
-	hud.open_memory_keyboard()
-	var scope: Button = hud._keyboard_buttons["scope"]
+	hud.find_pages.open_memory_keyboard()
+	var scope: Button = hud.find_pages.scope_key
 	assert_eq(scope.text, "In: project-state", "the default scope is shown")
 	scope.pressed.emit()
 	assert_eq(scope.text, "In: patterns")
@@ -300,8 +287,8 @@ func test_the_scope_key_cycles_namespaces_and_scopes_the_typed_query() -> void:
 	assert_eq(scope.text, "In: project-state")
 	watch_signals(hud)
 	for k in ["b", "u", "g", "s"]:
-		(hud._keyboard_buttons[k] as Button).pressed.emit()
-	(hud._keyboard_buttons["enter"] as Button).pressed.emit()
+		(hud.find_pages.memory_keyboard.keys[k] as Button).pressed.emit()
+	(hud.find_pages.memory_keyboard.keys["enter"] as Button).pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["memory_typed:project-state|bugs"])
 	hud.queue_free()
 	await get_tree().process_frame
@@ -316,7 +303,7 @@ func test_the_search_offers_scopes_with_project_state_first_choice() -> void:
 	assert_eq(scopes.slice(1, 3), ["project-state", "patterns"], "estate namespaces first: %s" % str(scopes))
 	assert_true(scopes.has("dream-cycle"), "then the most-sampled others")
 	assert_lte(scopes.size(), 1 + s.SCOPE_NAMESPACES)
-	assert_eq(str(hud._memory_scopes[hud._memory_scope_index]), "project-state", "default scope")
+	assert_eq(str(hud.find_pages.scopes[hud.find_pages.scope_index]), "project-state", "default scope")
 	s.queue_free()
 	layer.queue_free()
 	hud.queue_free()

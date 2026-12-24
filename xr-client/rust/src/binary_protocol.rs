@@ -441,12 +441,20 @@ pub fn parse_agent_identities(text: &str) -> Vec<(u32, String)> {
     out
 }
 
-/// Build the outbound `nodeUnpin` text envelope for `node_id`. Pure (no Godot
-/// deps) so the wire shape is unit-tested directly. Server contract:
-/// `{"type":"nodeUnpin","data":{"nodeId":<id>}}` — the explicit release for a node
-/// pinned on purpose. A drag leaves nothing pinned (ADR-2169).
-pub fn build_node_unpin_msg(node_id: u32) -> String {
-    serde_json::json!({ "type": "nodeUnpin", "data": { "nodeId": node_id } }).to_string()
+/// Build the text envelope that pins `node_id` at `position` for everyone, or without a
+/// position hands it back to physics. Pure (no Godot deps) so the wire shape is unit-tested.
+/// Server contract: `{"type":"nodePin","data":{"nodeId":<id>,"position":{x,y,z}}}` and
+/// `{"type":"nodeUnpin","data":{"nodeId":<id>}}`, answered by `nodePinAck` / `nodeUnpinAck`,
+/// or `layoutWriteRefused`. A drag leaves nothing pinned (ADR-2169).
+pub fn build_node_pin_msg(node_id: u32, position: Option<[f32; 3]>) -> String {
+    match position {
+        Some([x, y, z]) => serde_json::json!({
+            "type": "nodePin",
+            "data": { "nodeId": node_id, "position": { "x": x, "y": y, "z": z } }
+        }),
+        None => serde_json::json!({ "type": "nodeUnpin", "data": { "nodeId": node_id } }),
+    }
+    .to_string()
 }
 
 /// Server drag/pin routing literals. The server (`src/handlers/socket_flow_handler/
@@ -1462,6 +1470,7 @@ impl BinaryProtocolClient {
                     self.code_refs = code_refs_from_metas(&metas);
                     // Feed node label metadata + file_size into the render store for
                     // the proximity-label overlay and the metadata size formula.
+                    self.store.keep_meta(&metas.iter().map(|m| m.id).collect());
                     for m in metas {
                         // set_meta replaces the whole entry, so set_file_size AFTER
                         // it (merges into the just-inserted entry).
@@ -1548,17 +1557,19 @@ impl BinaryProtocolClient {
         self.send_drag(DRAG_END_TYPE, node_id, None);
     }
 
-    /// Hand a pinned node back to physics. Sends `{"type":"nodeUnpin","data":{"nodeId":<id>}}` over the same
-    /// outbound graph-socket channel `send_drag_*` uses. Requires the
-    /// NIP-98-authenticated connection (`nostr_secret_hex` in `connect_to_url`).
+    /// Pin a node where it is now, for everyone, or hand it back to physics. The one sender of
+    /// both; it rides the outbound graph socket as `send_drag_*` does. Returns whether there was
+    /// a socket to send on: the pin counts only when the server acknowledges it.
     #[func]
-    fn send_node_unpin(&mut self, node_id: u32) {
+    fn send_node_pin(&mut self, node_id: u32, pinned: bool) -> bool {
         let Some(tx) = self.outbound.as_ref() else {
-            return;
+            return false;
         };
-        let _ = tx.send(crate::transport::Outbound::Text(build_node_unpin_msg(
-            node_id,
-        )));
+        let position = pinned.then(|| self.store.position_of(node_id));
+        tx.send(crate::transport::Outbound::Text(build_node_pin_msg(
+            node_id, position,
+        )))
+        .is_ok()
     }
 
     // --- WP1 colour mode -------------------------------------------------------
@@ -1842,7 +1853,7 @@ impl BinaryProtocolClient {
         self.store.agent_count() as i64
     }
 
-    /// Sorted live agent ids — roster order for the Swarm tab (P5) and a probe
+    /// Sorted live agent ids — roster order for the Agents place (P5) and a probe
     /// for diagnostics.
     /// ADR-2135: a `memory_flash` credits the memory vertex of the separated
     /// layout to agent `agent_id` (a wire id; `< 0` = unnamed, shared by every
@@ -3872,13 +3883,19 @@ mod tests {
     }
 
     #[test]
-    fn build_node_unpin_wire_shape() {
-        let msg = build_node_unpin_msg(42);
-        let v: serde_json::Value = serde_json::from_str(&msg).unwrap();
-        assert_eq!(v["type"], "nodeUnpin");
-        assert_eq!(v["data"]["nodeId"], 42);
-        // exactly the two documented keys under data
-        assert_eq!(v["data"].as_object().unwrap().len(), 1);
+    fn build_node_pin_wire_shape() {
+        let v: serde_json::Value =
+            serde_json::from_str(&build_node_pin_msg(42, Some([1.0, -2.0, 0.5]))).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"type": "nodePin",
+                "data": {"nodeId": 42, "position": {"x": 1.0, "y": -2.0, "z": 0.5}}})
+        );
+        let v: serde_json::Value = serde_json::from_str(&build_node_pin_msg(42, None)).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"type": "nodeUnpin", "data": {"nodeId": 42}})
+        );
     }
 
     #[test]

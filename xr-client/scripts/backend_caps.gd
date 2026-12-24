@@ -11,7 +11,7 @@ extends RefCounted
 ## the physics PUT) to the rest, by design: it is a code-work tool with no
 ## knowledge corpus (codescape-server/src/routes/mod.rs, http.rs). Rather than
 ## let every button fire a request the server refuses, GraphScene asks this
-## table before issuing one and the HUD hides or greys the controls up front.
+## table before issuing one and the HUD greys the controls up front.
 ##
 ## Pure data, no I/O, so it is unit-testable without a scene.
 
@@ -59,7 +59,6 @@ const ACTION_CAPS: Dictionary = {
 	"radial_off": PHYSICS_WRITE,
 	"flat_toggle": PHYSICS_WRITE,
 	"forces_toggle": PHYSICS_WRITE,
-	"unpin_all": PIN,
 	"radial_dag": RADIAL,
 	"radial_type": RADIAL,
 	"radial_ego": RADIAL,
@@ -81,17 +80,9 @@ const ACTION_PREFIX_CAPS: Dictionary = {
 	"memory_typed:": MEMORY_CLOUD,
 }
 
-## HUD tab → the capability every control on it needs. A tab whose only live
-## controls are server-bound is hidden rather than shown full of grey buttons;
-## tabs with a mix (graph, layout, shapes, query) stay and grey per control.
-const TAB_CAPS: Dictionary = {
-	"forces": PHYSICS_WRITE,
-	"swarm": DEMO,
-	"pins": PIN,
-}
-
-## Hint shown on a greyed control, naming the backend that has the feature.
-const UNSUPPORTED_HINT := "VisionClaw only: Codescape does not serve this route"
+## What a greyed control says on itself, and in its hint.
+const UNSUPPORTED_SHORT := "not for Codescape"
+const UNSUPPORTED_HINT := "The Codescape server does not offer this. Focus Knowledge or Ontology first (Show › Boxes)"
 
 
 ## Capability flags for a backend mode: every key in ALL_KEYS → bool.
@@ -109,15 +100,6 @@ static func for_mode(mode: String) -> Dictionary:
 ## partial dictionary (tests, future servers) never hides a control by accident.
 static func supports(caps: Dictionary, key: String) -> bool:
 	return bool(caps.get(key, true))
-
-
-## Tab ids the HUD should hide under `caps`, in TAB_CAPS order.
-static func hidden_tabs(caps: Dictionary) -> Array[String]:
-	var out: Array[String] = []
-	for tab: String in TAB_CAPS:
-		if not supports(caps, TAB_CAPS[tab]):
-			out.append(tab)
-	return out
 
 
 ## Control action strings the HUD should grey under `caps`, in ACTION_CAPS order.
