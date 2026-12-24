@@ -790,8 +790,7 @@ impl GitHubSyncService {
         // see the clean current classes rather than the stale historical load.
         // The CLEAR+INSERT is a full corpus replace, so it runs only on an operator-driven full
         // sync; the CLEAR-vs-decision-provenance tradeoff is documented on `rebuild_assert_graph`.
-        // A store that never got the corpus classes (a new install, whose first sync is an
-        // ordinary one) has the missing ones added once, and loses nothing.
+        // An ordinary sync adds the corpus classes the store was never given, and removes nothing.
         if force_full_sync {
             match self.rebuild_assert_graph(&mut stats).await {
                 Ok(n) => info!("Rebuilt assert graph from {} ontology class nodes", n),
@@ -800,9 +799,9 @@ impl GitHubSyncService {
                     stats.errors.push(format!("assert_rebuild: {}", e));
                 }
             }
-        } else if let Err(e) = self.add_corpus_classes_once(&mut stats).await {
+        } else if let Err(e) = self.add_new_corpus_classes(&mut stats).await {
             warn!("Adding the corpus classes failed (non-fatal): {}", e);
-            stats.errors.push(format!("assert_first_classes: {}", e));
+            stats.errors.push(format!("assert_new_classes: {}", e));
         }
 
         // Post-sync: run Whelk EL++ reasoning over the full ontology graph.
@@ -1148,7 +1147,7 @@ impl GitHubSyncService {
     /// GATING: the caller invokes this on `force_full_sync` only. The CLEAR is a
     /// full corpus replace — correct as a full rebuild, but deliberately scoped
     /// to the operator-driven full-sync path. An ordinary sync uses
-    /// [`Self::add_corpus_classes_once`], which removes nothing.
+    /// [`Self::add_new_corpus_classes`], which removes nothing.
     ///
     /// CLEAR-vs-decision-provenance tradeoff: `save_ontology_graph`'s CLEAR wipes
     /// the ENTIRE assert graph, including any OWL classes/axioms added at runtime
@@ -1184,10 +1183,11 @@ impl GitHubSyncService {
             .save_ontology_graph(&ontology_graph)
             .await
             .map_err(|e| format!("save_ontology_graph: {}", e))?;
-        self.onto_repo
-            .mark_corpus_classes_written()
-            .await
-            .map_err(|e| format!("corpus classes marker: {}", e))?;
+        // Without the record the next ordinary sync makes it; nothing else depends on it here.
+        if let Err(e) = self.onto_repo.record_corpus_rebuild(&ontology_graph).await {
+            warn!("The corpus classes were not recorded (non-fatal): {e}");
+            stats.errors.push(format!("assert_record: {e}"));
+        }
 
         // Honest reporting: count of ontology class nodes written to the assert
         // graph (was initialised 0 and never incremented before this fix).
@@ -1270,37 +1270,34 @@ impl GitHubSyncService {
         }))
     }
 
-    /// Give a store that never had them the classes of the corpus, once. Classes, properties and
-    /// axioms added at runtime stay, and a class someone removes later is not brought back. The
-    /// corpus history is not recorded here: it describes a full replace.
-    async fn add_corpus_classes_once(&self, stats: &mut SyncStatistics) -> Result<(), String> {
-        let stored = |e| format!("corpus classes: {}", e);
-        if self
-            .onto_repo
-            .corpus_classes_written()
-            .await
-            .map_err(stored)?
-        {
-            return Ok(());
-        }
+    /// Give the store the corpus classes it was never given: all of them on a new install, later
+    /// those of new pages and of pages an earlier sync could not read. Classes, properties and
+    /// axioms added at runtime stay, and a class someone deleted is not brought back. The corpus
+    /// history is not recorded here: it describes a full replace.
+    async fn add_new_corpus_classes(&self, stats: &mut SyncStatistics) -> Result<(), String> {
         let Some(ontology_graph) = self.corpus_ontology_graph().await? else {
             return Ok(());
         };
         let added = self
             .onto_repo
-            .add_missing_ontology_classes(&ontology_graph)
+            .add_new_corpus_classes(&ontology_graph)
             .await
-            .map_err(stored)?;
-        info!(
-            "Added {} of the {} corpus classes to the assert graph",
-            added,
-            ontology_graph.nodes.len()
-        );
-        stats.ontology_files_processed += added;
-        match self.rematerialise_decisions().await {
-            Ok(n) => stats.ontology_files_processed += n,
-            Err(e) => {
-                warn!("[DecisionElevation] read-half re-materialise failed (non-fatal): {e}")
+            .map_err(|e| format!("corpus classes: {}", e))?;
+        if added.classes > 0 {
+            info!(
+                "Added {} of the {} corpus classes to the assert graph",
+                added.classes,
+                ontology_graph.nodes.len()
+            );
+        }
+        stats.ontology_files_processed += added.classes;
+        // A new install lacks the decision records of the corpus too.
+        if added.first {
+            match self.rematerialise_decisions().await {
+                Ok(n) => stats.ontology_files_processed += n,
+                Err(e) => {
+                    warn!("[DecisionElevation] read-half re-materialise failed (non-fatal): {e}")
+                }
             }
         }
         Ok(())

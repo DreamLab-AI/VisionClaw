@@ -1266,6 +1266,9 @@ impl ForceComputeActor {
             if (self.is_frozen() && mostly_new) || (self.is_arranging() && (mostly_new || restored))
             {
                 self.begin_initial_layout();
+            } else if mostly_new {
+                // Physics is on. If a stored "off" follows, this graph is still to be laid out.
+                self.laid_out = false;
             }
             // The last step's positions are those of the previous graph. A further upload may come
             // before the next step, and keeps places by these.

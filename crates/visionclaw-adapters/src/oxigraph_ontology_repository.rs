@@ -582,7 +582,7 @@ const P_CONFIDENCE: &str = "https://narrativegoldmine.com/ns/v1#confidence";
 const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
 const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
 /// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
-const P_CORPUS_CLASSES_AT: &str = "https://narrativegoldmine.com/ns/v1#corpusClassesWrittenAt";
+const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -596,6 +596,14 @@ const P_CACHE_MATRIX: &str = "https://narrativegoldmine.com/ns/v1#matrix";
 const P_CACHE_TARGET: &str = "https://narrativegoldmine.com/ns/v1#targetNode";
 const P_CACHE_COMP_TIME: &str = "https://narrativegoldmine.com/ns/v1#computationTimeMs";
 const APSP_IRI: &str = "urn:ngm:pathcache:apsp";
+
+/// What [`OxigraphOntologyRepository::add_new_corpus_classes`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CorpusClassesAdded {
+    pub classes: usize,
+    /// Whether the store had no record of corpus classes before.
+    pub first: bool,
+}
 
 /// Oxigraph-backed `OntologyRepository` implementation.
 ///
@@ -741,53 +749,76 @@ impl OxigraphOntologyRepository {
             .collect()
     }
 
-    /// Whether the corpus classes were ever written to the assert graph of this store.
-    pub async fn corpus_classes_written(&self) -> RepoResult<bool> {
-        self.run_ask(format!(
+    /// The corpus classes this store was given at some time, deleted ones included.
+    async fn corpus_classes_given(&self) -> RepoResult<HashSet<String>> {
+        self.select_iris(format!(
             "{PROLOGUE}\
-             ASK FROM <{GRAPH_MIGRATIONS}> {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_AT}> ?at }}\n"
+             SELECT ?class\n\
+             FROM <{GRAPH_MIGRATIONS}>\n\
+             WHERE {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }}\n"
         ))
         .await
     }
 
-    /// Record that they were.
-    pub async fn mark_corpus_classes_written(&self) -> RepoResult<()> {
+    async fn select_iris(&self, query: String) -> RepoResult<HashSet<String>> {
+        let (_v, rows) = self.run_select(query).await?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| r.first().and_then(|t| t.as_ref()).map(term_lexical))
+            .collect())
+    }
+
+    /// Record that the assert graph was just rebuilt from `graph`: it was given these classes, and
+    /// what it was given before no longer counts.
+    pub async fn record_corpus_rebuild(&self, graph: &GraphData) -> RepoResult<()> {
+        let given = given_block(graph.nodes.iter().map(node_class_iri));
         self.run_update(format!(
-            "{PROLOGUE}INSERT DATA {{\n{}}}\n",
-            corpus_classes_marker()
+            "{PROLOGUE}\
+             DELETE WHERE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
+             <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }} }} ;\n\
+             INSERT DATA {{\n{given}}}\n"
         ))
         .await
     }
 
-    /// Add the classes of `graph` that the assert graph does not hold, with their relations, and
-    /// record that the corpus classes were written, in one transaction. Nothing is removed, and
-    /// what the store says of a class it already holds is left alone. Returns how many were added.
-    pub async fn add_missing_ontology_classes(&self, graph: &GraphData) -> RepoResult<usize> {
-        let (_v, rows) = self
-            .run_select(format!(
+    /// Add the classes of `graph` that this store was never given, with their relations to the
+    /// classes it holds, and record them as given, in one transaction. Nothing is removed. A class
+    /// that is there already keeps what the store says of it, and one that was given and then
+    /// deleted stays deleted.
+    pub async fn add_new_corpus_classes(
+        &self,
+        graph: &GraphData,
+    ) -> RepoResult<CorpusClassesAdded> {
+        let given = self.corpus_classes_given().await?;
+        let iris: Vec<String> = graph.nodes.iter().map(node_class_iri).collect();
+        let first = given.is_empty();
+        if iris.iter().all(|iri| given.contains(iri)) {
+            return Ok(CorpusClassesAdded { classes: 0, first });
+        }
+        let held = self
+            .select_iris(format!(
                 "{PROLOGUE}\
                  SELECT ?class\n\
                  FROM <{GRAPH_ONTOLOGY}>\n\
                  WHERE {{ ?class a <{T_VC_ONTOLOGY_CLASS}> }}\n"
             ))
             .await?;
-        let held: std::collections::HashSet<String> = rows
-            .iter()
-            .filter_map(|r| r.first().and_then(|t| t.as_ref()).map(term_lexical))
-            .collect();
-        let missing: Vec<&Node> = graph
-            .nodes
-            .iter()
-            .filter(|n| !held.contains(&node_class_iri(n)))
-            .collect();
-        let missing_ids: std::collections::HashSet<u32> = missing.iter().map(|n| n.id).collect();
-        // The nodes at the other end only give the relations their IRIs.
+        let mut new = HashSet::new(); // node ids
+        let mut nodes = Vec::new(); // new ones, and those a relation may lead to
+        for (node, iri) in graph.nodes.iter().zip(&iris) {
+            if held.contains(iri) {
+                nodes.push(node.clone());
+            } else if !given.contains(iri) {
+                new.insert(node.id);
+                nodes.push(node.clone());
+            }
+        }
         let related = GraphData {
-            nodes: graph.nodes.clone(),
+            nodes,
             edges: graph
                 .edges
                 .iter()
-                .filter(|e| missing_ids.contains(&e.source) || missing_ids.contains(&e.target))
+                .filter(|e| new.contains(&e.source) || new.contains(&e.target))
                 .cloned()
                 .collect(),
             ..Default::default()
@@ -800,14 +831,19 @@ impl OxigraphOntologyRepository {
                 update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
             }
         }
-        for node in &missing {
+        for node in related.nodes.iter().filter(|n| new.contains(&n.id)) {
             push_class_literals(&mut update, node);
         }
         update.push_str("  }\n");
-        update.push_str(&corpus_classes_marker());
+        update.push_str(&given_block(
+            iris.into_iter().filter(|iri| !given.contains(iri)),
+        ));
         update.push_str("}\n");
         self.run_update(update).await?;
-        Ok(missing.len())
+        Ok(CorpusClassesAdded {
+            classes: new.len(),
+            first,
+        })
     }
 
     /// The digest of the closure the inferred graph holds. It is written and cleared together with
@@ -3433,12 +3469,16 @@ fn push_class_literals(update: &mut String, node: &Node) {
     }
 }
 
-/// The marker behind [`OxigraphOntologyRepository::corpus_classes_written`], as a `GRAPH` block.
-fn corpus_classes_marker() -> String {
-    format!(
-        "  GRAPH <{GRAPH_MIGRATIONS}> {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_AT}> \"{}\"^^xsd:dateTime }}\n",
-        chrono::Utc::now().to_rfc3339()
-    )
+/// The record behind [`OxigraphOntologyRepository::add_new_corpus_classes`], as a `GRAPH` block.
+fn given_block(iris: impl Iterator<Item = String>) -> String {
+    let mut block = format!("  GRAPH <{GRAPH_MIGRATIONS}> {{\n");
+    for iri in iris {
+        block.push_str(&format!(
+            "    <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> <{iri}> .\n"
+        ));
+    }
+    block.push_str("  }\n");
+    block
 }
 
 fn node_class_iri(node: &Node) -> String {

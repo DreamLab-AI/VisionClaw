@@ -56,7 +56,11 @@ node count.
 8. **The graph store is flushed after each sync**, a failed one included. RocksDB keeps a log until
    every table that wrote to it is flushed, and the small tables never filled a buffer.
 9. **Start-up does not read the whole graph** to count it or to see whether it is empty.
-10. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
+10. **An ordinary sync adds the corpus classes the store was never given** and removes nothing. Only a
+    forced sync wrote them before, so a new install had no ontology. Each class given is recorded, not
+    just that some were: a page that could not be read at the first sync gets its class later, and a
+    class deleted at run time stays deleted until a forced sync, which rebuilds the graph and the record.
+11. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
     position stream stop asking once it does (ADR-2251).
 
 ## Consequences
@@ -68,6 +72,11 @@ node count.
   breaker has tripped, and when `sync_corpus` removes the page while the server is stopped (until the
   next start has loaded the graph and saved). To erase at once, delete `saved-layout.json` and
   `saved-layout.json.part` while the server is stopped.
+- A store from before the record of decision 10 cannot tell a deleted corpus class from a new one. Its
+  first ordinary sync brings deleted ones back, once, and re-creates decision records that were removed
+  while their page is still in the corpus. Deletions after that stay.
+- A new class brings its relations to classes that are there already, so such a class can gain one.
+- The class of a page that has left the corpus, and its entry in the record, stay until a forced sync.
 - A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.

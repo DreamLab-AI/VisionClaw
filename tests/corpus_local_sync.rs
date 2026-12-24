@@ -623,6 +623,43 @@ async fn a_page_unread_at_the_first_sync_still_gets_its_class_later() {
     );
 }
 
+/// A page that joins the corpus later brings its class with the next ordinary sync, related to the
+/// classes that are there and not to one that was deleted.
+#[actix_rt::test]
+async fn a_later_page_brings_its_class_but_not_a_deleted_one() {
+    let h = harness().await;
+    h.service.sync_graphs().await.expect("first sync");
+    h.onto_repo
+        .remove_owl_class("urn:ngm:class:beta")
+        .await
+        .unwrap();
+    std::fs::write(
+        h.vault.path().join("knowledge/Epsilon.md"),
+        "---\ntype: Class\ntitle: Epsilon\nresource: urn:ngm:class:epsilon\nstatus: stable\n\
+         public: true\ndomain: data\nmaturity: established\nquality: 0.5\n\
+         is-a:\n- '[[Delta]]'\n- '[[Beta]]'\n---\n\nFixture class Epsilon.\n",
+    )
+    .unwrap();
+    let second = h.service.sync_graphs().await.expect("second sync");
+    assert_no_stage_failed(&second);
+    let holds = |triple: &str| {
+        let ask = format!("ASK {{ GRAPH <urn:ngm:graph:ontology:assert> {{ {triple} }} }}");
+        matches!(
+            h.onto_repo.store().query(&ask).unwrap(),
+            oxigraph::sparql::QueryResults::Boolean(true)
+        )
+    };
+    let parent = "<urn:ngm:class:epsilon> \
+                  <http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+    assert!(holds("<urn:ngm:class:epsilon> a ?t"), "the new class");
+    assert!(holds(&format!("{parent} <urn:ngm:class:delta>")));
+    assert!(!holds(&format!("{parent} <urn:ngm:class:beta>")));
+    assert!(
+        !holds("<urn:ngm:class:beta> ?p ?o"),
+        "deleted stays deleted"
+    );
+}
+
 /// The live store on 2 Oct held what every pre-fix process left behind: an
 /// older root at a process-counter id with `hierarchical` spokes and no
 /// provenance. A sync must replace that state, not add a second root beside it.
