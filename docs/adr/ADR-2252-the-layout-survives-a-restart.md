@@ -280,4 +280,8 @@ Clusters kept from earlier runs are used only for the graph numbering they were 
 
 Main merged; the cited code holds.
 
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
+
 **The decision holds.**

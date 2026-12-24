@@ -176,4 +176,8 @@ Analytics are kept with the numbering they belong to and move with their pages.
 
 Main merged; the cited code holds.
 
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
+
 **The decision holds.**
