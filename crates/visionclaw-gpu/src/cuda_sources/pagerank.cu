@@ -13,10 +13,6 @@
 #include <cuda_runtime.h>
 #include <cmath>
 
-// Device constants for PageRank computation
-__constant__ float DAMPING_FACTOR = 0.85f;
-__constant__ float EPSILON = 1e-6f;
-
 /**
  * Kernel 1: Initialize PageRank values uniformly
  * Each node starts with PR = 1/N

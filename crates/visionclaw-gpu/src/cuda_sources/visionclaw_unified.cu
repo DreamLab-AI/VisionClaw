@@ -217,7 +217,6 @@ __device__ inline float3 make_vec3(float x, float y, float z) { return make_floa
 __device__ inline float3 vec3_add(float3 a, float3 b) { return make_float3(a.x + b.x, a.y + b.y, a.z + b.z); }
 __device__ inline float3 vec3_sub(float3 a, float3 b) { return make_float3(a.x - b.x, a.y - b.y, a.z - b.z); }
 __device__ inline float3 vec3_scale(float3 v, float s) { return make_float3(v.x * s, v.y * s, v.z * s); }
-__device__ inline float vec3_dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 __device__ inline float vec3_length_sq(float3 v) {
     // Use FMA for better performance
     return fmaf(v.x, v.x, fmaf(v.y, v.y, v.z * v.z));
@@ -226,15 +225,6 @@ __device__ inline float vec3_length(float3 v) { return sqrtf(vec3_length_sq(v));
 
 __device__ inline int clamp_int(int x, int min, int max) {
     return (x < min) ? min : (x > max) ? max : x;
-}
-
-__device__ inline float clamp_float(float x, float min, float max) {
-    return fminf(fmaxf(x, min), max);
-}
-
-__device__ inline float3 vec3_normalize(float3 v) {
-    float len = vec3_length(v);
-    return (len > 1e-6f) ? vec3_scale(v, 1.0f / len) : make_float3(0.0f, 0.0f, 0.0f);
 }
 
 __device__ inline float3 vec3_clamp(float3 v, float limit) {
