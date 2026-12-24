@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
+verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -299,5 +299,11 @@ Two uniforms no script set and no line of the shader read left `spatial_floor.gd
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `agent_avatar.gd` marks its badge's task line as the one that fades when the wearer is near; that follows distance, not time, so reduced motion is untouched. `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `radial_menu.gd` renders only when something in it changes. `spatial_environment.gd`: links lose at most a quarter as they breathe, and nothing under Reduced motion. Both are calmer than before.
 
 **The decision holds.** Checked by reading the diff.

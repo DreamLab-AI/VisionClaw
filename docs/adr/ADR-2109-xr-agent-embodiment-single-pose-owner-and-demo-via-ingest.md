@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
+verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -415,5 +415,11 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `graph_scene.gd` hands Mute to the beat, voice and the panel, keeps it, and puts the selected node's name under the limit on a text's size near the wearer. Who places an agent, and the demo's one door, are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`graph_scene.gd` hands the aim rays to `held_view.gd`, counts selection marks and room marks in the frame budget, starts muted when the settings file is damaged, and looks for the camera in its own tree. `render_store.rs`: a comment on community 0 and a test. Agent bodies and their one pose owner are untouched.
 
 **The decision holds.** Checked by reading the diff.

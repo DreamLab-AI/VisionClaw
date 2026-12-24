@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -42,3 +42,9 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 
 ## Verification
 Unit tests in `xr-client/rust/src/render_store.rs` (`an_agent_nothing_names_any_more_leaves_the_headset`, `a_fast_producer_clock_retires_nobody`) and `binary_protocol.rs` (`a_done_real_agent_is_held_until_a_retired_frame`, an hour of keep-alives); in `src/actors/agent_roster_feed.rs` (`an_agent_known_only_by_its_actions_is_named_until_it_has_long_been_quiet` and three more) and `agent_beam_actor.rs`. Not seen on a headset or against a running server.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+The changes to `agent_roster_feed.rs` are the ones this record describes. `render_store.rs`: a comment on community 0 and a test; the one-minute rule is untouched.
+
+**The decision holds.** Checked by reading the diff.

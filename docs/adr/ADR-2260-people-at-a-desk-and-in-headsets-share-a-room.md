@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
+verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -70,5 +70,11 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `room_marks.gd`: the name over a node somebody holds or has selected no longer grows without end when the wearer comes near it. Who is told what is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`room_marks.gd`: the names over its marks are drawn by the text batch, still over everything; two comments follow. What a mark says and who sees it are untouched.
 
 **The decision holds.** Checked by reading the diff.
