@@ -35,9 +35,9 @@ node count.
 
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
-2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A stop waits at most 5 s for open connections: with the 30 s of before, a server with one
-   page open was killed before it saved. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+2. **When:** as the layout freezes, as the server is told to stop and as it ends, and every 30 s if a node has moved more than
+   half a unit. A stop saves first and then waits about 5 s for open
+   connections. Before, it waited 30 s and saved last, and with one page open it was killed before that. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.

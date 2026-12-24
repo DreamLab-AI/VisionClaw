@@ -156,8 +156,8 @@ fn enforce_release_env_hygiene() {
 fn enforce_release_env_hygiene() {}
 
 /// How long a stop waits for open connections. A WebSocket never ends by itself, so with one page
-/// open every stop takes this long. The layout and the last checkpoint are written afterwards, and
-/// must be done before Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
+/// open every stop takes this long. A checkpoint in progress ends afterwards, and should before
+/// Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
 const OPEN_CONNECTIONS_WAIT_SECS: u64 = 5;
 
 #[actix_web::main]
@@ -947,6 +947,7 @@ async fn main() -> std::io::Result<()> {
         app_state_data.data_dir.clone(),
         app_state_data.share_repository.clone(),
     ));
+    let stopping_state = app_state_data.clone();
     let server =
         HttpServer::new(move || {
             // CORS configuration with security-aware origin handling
@@ -1165,7 +1166,15 @@ async fn main() -> std::io::Result<()> {
             }
         }
         info!("Initiating graceful shutdown");
-        server_handle.stop(true).await;
+        // The layout first: what waits below may take longer than the process is given.
+        let save = async {
+            if let Some(engine) = stopping_state.get_gpu_compute_addr().await {
+                let _ = engine
+                    .send(visionclaw_server::actors::messages::SaveLayout)
+                    .await;
+            }
+        };
+        tokio::join!(save, server_handle.stop(true));
     });
 
     info!("main: HTTP server startup sequence complete. Server is now running.");
