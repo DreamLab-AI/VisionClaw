@@ -253,10 +253,10 @@ func test_an_agent_in_front_of_a_node_takes_the_press() -> void:
 	await _free(scene)
 
 
-func test_an_agent_keeps_the_press_from_a_node_only_the_grab_tube_catches() -> void:
+func test_an_agent_keeps_the_press_from_a_node_beside_the_ray() -> void:
 	var scene: Node3D = await _make_scene()
 	var at := _seed(scene)
-	# Close to the node, where the tube is wider than the cone.
+	# Close to the node, where its size counts and not the 1.5 degree cone.
 	var eye: Vector3 = at[5] + (Vector3(0.0, 1.4, 0.0) - at[5]).normalized() * 0.5
 	var agent := Node3D.new()
 	add_child_autofree(agent)
@@ -264,21 +264,15 @@ func test_an_agent_keeps_the_press_from_a_node_only_the_grab_tube_catches() -> v
 		scene._update_presses()
 		scene._update_volume_trigger()
 		scene._update_interaction()
-	# Beside the node: outside the 1.5 degree cone, inside the node's grab tube.
 	var to: Vector3 = at[5] - eye
 	var side: Vector3 = to.cross(Vector3.UP).normalized()
 	var reach: float = scene._node_radius(&"knowledge") + GraphScene.GRAB_TUBE_MARGIN_M
-	var target := Vector3.INF
-	for s: float in [1.0, -1.0]:
-		var p: Vector3 = at[5] + side * s * (reach - 0.002)
-		if scene._pick_volume_node(eye, p - eye).is_empty():
-			target = p
-	assert_ne(target, Vector3.INF, "the cone must miss for this test to mean anything")
+	var target: Vector3 = at[5] + side * (reach - 0.002)
 	_aim(scene, RIGHT, eye, target)
 	tick.call()
 	_trigger(RIGHT, 0.9)
 	tick.call()
-	assert_eq(scene._grab_id[RIGHT], 5, "positive control: with no agent the tube catches it")
+	assert_eq(scene._grab_id[RIGHT], 5, "positive control: with no agent the press takes it")
 	_trigger(RIGHT, 0.0)
 	tick.call()
 	scene._dc_last_id[RIGHT] = -1

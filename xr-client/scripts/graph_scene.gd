@@ -407,9 +407,32 @@ func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
 	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M)
 
 
-# Nearest node under the ray in any visible, online volume.
+# The node under the ray in any visible, online volume: the one the hover shows and a grab
+# would take, by the same rule (interaction.rs `reach`). Where the wearer is comes before
+# other volumes, and a node in hand is passed over.
 func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
-	return VolumePicker.pick(origin, dir, _volumes, _sources)
+	if _interaction == null or not _interaction.has_method("pick_sized"):
+		return VolumePicker.pick(origin, dir, _volumes, _sources)
+	if dir.length_squared() < 1.0e-12:
+		return {}
+	var hit: Dictionary = {}
+	var here: Array[StringName] = []
+	var rest: Array[StringName] = []
+	var entered: StringName = _entered_volume()
+	for vid: StringName in _volumes:
+		(here if grab_volume_allowed(vid, entered, _merged_guest()) else rest).append(vid)
+	for vols: Array[StringName] in [here, rest]:
+		var merged: Array = _merge_grab_candidates(vols, _grab_id[0], _grab_id[1])
+		var world: PackedVector3Array = merged[1]
+		var i: int = _interaction.pick_sized(origin, dir, world, _grab_eval_ends, _grab_eval_radii)
+		if i < 0:
+			continue
+		var vid: StringName = _grab_eval_vols[_grab_eval_ends.bsearch(i, false)]
+		hit = {"volume": vid, "conn": StringName(String(_sources[vid].conn.conn_id)), "node_id": merged[0][i],
+				"world_pos": world[i], "distance": (world[i] - origin).dot(dir.normalized())}
+		break
+	_forget_candidates()
+	return hit
 
 
 # A drawn cross-volume link under the ray ({} when links are off).
@@ -4394,6 +4417,10 @@ func _update_interaction(delta: float = 0.0) -> void:
 		# just hovers, so sweeping it over nodes catches none.
 		_evaluate_ray(controller, pinch if _press[hand].edge else 0.0, cand_vols[0], ids, world_positions)
 	_update_hover()
+	_forget_candidates()
+
+
+func _forget_candidates() -> void:
 	_grab_eval_ids = PackedInt32Array()
 	_grab_eval_vols = []
 	_grab_eval_ends = PackedInt32Array()
