@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 95f22d0175f7e92782d51a0ce2f41b545fcf6bd0
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -81,3 +81,9 @@ commands over a real socket and that a command to a named agent still goes throu
 The speech handler and its tests are as main left them, apart from what ADR-2264 had already changed in `tests/speech_socket_auth.rs`. Nothing this record withdraws returns.
 
 **The decision holds.** Checked by reading the diff; the file's 69 tests pass.
+
+## Re-verified 2026-12-24 (`95f22d017`, outliers and their graph)
+
+Only when a caller's view is taken changed; the cited code holds.
+
+**The decision holds.**
