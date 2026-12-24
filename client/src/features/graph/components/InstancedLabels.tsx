@@ -178,6 +178,7 @@ export interface InstancedLabelsProps {
 const MAX_GLYPHS = 32768;
 const _tempVec3 = new THREE.Vector3();
 const _tempColor = new THREE.Color();
+const _focusAt = new THREE.Vector3();
 
 
 // Build label lines for a node (pure function, extracted from GraphManager NodeLabels useMemo)
@@ -691,7 +692,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
 
       if (bits & HIGHLIGHT_SELECTED) {
         focusBlockRef.current = {
-          at: new THREE.Vector3(px, py + labelOffsetY, pz), physicsIndex: originalIndex, offsetY: labelOffsetY,
+          at: _focusAt.set(px, py + labelOffsetY, pz), physicsIndex: originalIndex, offsetY: labelOffsetY,
           half: Math.max(...lines.map((l) => Math.min(maxEm * fontSize, measureEm(l.text, atlas) * l.fontSize))) / 2,
           up: atlas.lineHeight * fontSize,
           down: lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, 0),
