@@ -145,11 +145,10 @@ func _refresh_people() -> void:
 	var text: String = "Here with you: %s" % "; ".join(PackedStringArray(_people.slice(0, MOST_NAMES)))
 	if _people.size() > MOST_NAMES:
 		text += " and %d more" % (_people.size() - MOST_NAMES)
-	if _people.is_empty():
-		if not _connected:
-			text = "Not connected, so nobody can be seen."
-		else:
-			text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen."
+	if not _connected:
+		text = "Not connected, so nobody can be seen."
+	elif _people.is_empty():
+		text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen."
 	if people.text != text:
 		people.text = text
 

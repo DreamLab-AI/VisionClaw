@@ -27,9 +27,11 @@ func test_active_tab_uses_shape_and_surface_as_well_as_text_colour() -> void:
 		var active: Button = hud._tab_buttons[tab]
 		var active_box: StyleBoxFlat = active.get_theme_stylebox("normal")
 		assert_eq(active_box.border_width_bottom, 2, "selected tab has an explicit outline")
+		assert_true((active.get_node("Chosen") as Control).visible, "and a bar under its word")
 		for other: String in hud._tab_buttons:
 			if other != tab:
 				var idle: Button = hud._tab_buttons[other]
+				assert_false((idle.get_node("Chosen") as Control).visible)
 				assert_ne(active_box.bg_color, idle.get_theme_stylebox("normal").bg_color,
 					"selection remains visible without relying on text tint")
 

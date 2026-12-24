@@ -343,6 +343,13 @@ func test_rooms_are_joined_by_name_and_an_id_is_the_way_in_for_those_who_have_on
 	hud.set_people(["Ada, at a desk"])
 	assert_string_contains(hud._room_line.text, "1 other")
 	assert_string_contains(hud.people_line(), "Ada, at a desk")
+	hud._on_connection_status(false)
+	for said: String in [hud._room_line.text, hud.people_line()]:
+		assert_false("other" in said or "Ada" in said, "nobody is named without a connection: " + said)
+	hud._on_connection_status(true)
+	hud.set_room(rooms.MAIN_ROOM)
+	assert_false("Ada" in hud.people_line(), "she was in the other room")
+	assert_string_contains(hud._room_line.text, "not known")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -434,11 +441,15 @@ func test_a_lost_connection_says_what_to_do() -> void:
 	watch_signals(hud)
 	hud._on_connection_status(false)
 	assert_eq(hud._conn.text, "⚠ Not connected")
-	assert_true(hud._remedy.visible)
+	assert_true(hud._remedy.is_visible_in_tree())
+	await get_tree().process_frame
+	assert_gte(hud._remedy.size.y, 64.0, "as easy to hit as the tabs")
+	assert_gte(hud._remedy.get_global_rect().position.y, 8.0, "and inside the panel's edge")
+	assert_lte(hud._remedy.get_global_rect().end.y, (hud._tab_buttons["find"] as Button).get_global_rect().position.y)
 	hud._remedy.pressed.emit()
 	assert_signal_emitted(hud, "reconnect_pressed")
 	hud._on_connection_status(true)
-	assert_false(hud._remedy.visible)
+	assert_false(hud._remedy.is_visible_in_tree())
 	hud.queue_free()
 	await get_tree().process_frame
 

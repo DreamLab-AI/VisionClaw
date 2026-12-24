@@ -233,7 +233,7 @@ only thing the proxemics arc places. **The agents demo** is produced once, on th
 treats as any agent action. The scene has no demo branch, and the synthetic agents play as real
 ones: nothing in the frames says demo. The HUD's Start/Stop Agent Demo button only asks
 `POST /api/agents/demo` for the opposite of the server's state, and the button follows the
-server's state (polled every 4 s), so a demo started from the desktop shows as running here and
+server's state (polled every 4 s while the graph is connected, as physics and settlement are), so a demo started from the desktop shows as running here and
 either client can stop it. When the demo stops, `retire_agents` removes exactly the six reserved
 ids at once. Reduced motion (comfort default) turns travel into fade/relocate/fade.
 
@@ -468,7 +468,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
-  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so.
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is damaged, or its `mic_muted` is no yes or no, the headset starts muted and says so; a sound file that does not mention it means that Mute was never chosen, so not muted.
 - **What the panel says about the microphone.** "● Mic on: voice" while the button is held, "▲ Sending" from the release until the server
   has answered that all has come, which on a slow line can be seconds, "● Mic on: beat" while the beat listens, of which no sound leaves
   the headset, and otherwise "☐ Mic idle": closed, and nothing is sent. The card says Sending too. A server that has not answered 14 s after the release has the request cancelled, and one that does not answer that within 5 s more has the connection closed and made anew; the card says that the server did not answer. There is no other use: other people
@@ -1302,7 +1302,8 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   says what the control pointed at does, or what has just gone wrong and what to do. The Agents tab counts who waits for the wearer.
 - **Back** (`back_history.gd`) undoes the last jump, Enter, Fit view or box brought to the front, made by hand or voice, up to twelve of them, always in
   the dark. It undoes only what that step changed: boxes moved or sized and a turn or scale made since stay, and a step that has been
-  overtaken by hand is passed over (`tests/unit/test_back.gd`). It is refused while a node is held or the view changes.
+  overtaken by hand is passed over (`tests/unit/test_back.gd`). The button's hint names the step a press undoes; should another way have
+  overtaken it unseen, the press puts the hint right and moves nothing. Fitting a view that is fitted is no step. It is refused while a node is held or the view changes.
 - **Names go with their node** (`same_node`, `tests/unit/test_stale_names.gd`). A node's number belongs to one topology, so whatever keeps a node for later keeps its
   name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
   pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
@@ -1312,7 +1313,8 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
   the physics layout.
-- **A state** always looks the same: name left, sign and word right (☑ On, ☐ Off, a value, or a dash and why not).
+- **A state** always looks the same: name left, sign and word right (☑ On, ☐ Off, a value, or a dash and why not). The chosen place and
+  page have a bar under their word.
 - **Agents › Now** lists cases to decide, then blocked agents, then those with no word for a while ("may be waiting for its user"),
   then those at work, idle and done.
 - **Room** has who is there and the rooms by name: the main room, the one this headset is set up for, those joined since the start. No

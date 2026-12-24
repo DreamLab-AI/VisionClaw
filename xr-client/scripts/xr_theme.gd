@@ -74,6 +74,22 @@ static func apply_tab(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("normal", box(
 		Color("24495d") if selected else INK, CYAN if selected else LINE, 10, 2 if selected else 1))
 	button.add_theme_color_override("font_color", TEXT if selected else MUTED)
+	(button.get_node("Chosen") as Control).visible = selected
+
+
+## The bar under the word of the chosen tab, which tells it apart without its colour.
+static func add_tab_mark(button: Button) -> void:
+	var bar := Panel.new()
+	bar.name = "Chosen"
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("panel", box(CYAN, CYAN, 3, 0))
+	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bar.offset_left = 28.0
+	bar.offset_right = -28.0
+	bar.offset_top = -12.0
+	bar.offset_bottom = -6.0
+	bar.visible = false
+	button.add_child(bar)
 
 
 ## The box of a control that is on: brighter, with a double edge. Off, the theme's own.

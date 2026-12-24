@@ -515,6 +515,63 @@ func test_giving_up_on_the_voice_connection_leaves_graph_room_and_hand_alone() -
 	await _free(scene)
 
 
+func test_back_waits_until_the_node_is_let_go() -> void:
+	var scene: Node3D = await _make_scene()
+	var spy: DragSpy = _hold(scene)
+	var rig: Node3D = scene.get_node("XROrigin3D")
+	var here: Transform3D = rig.transform
+	scene._remember_move("the last jump", here.translated(Vector3(3.0, 0.0, 0.0)))
+	scene._on_hud_control("back")
+	assert_eq(scene.hud._notice_text, "Let go of the node first.")
+	for i: int in 100:
+		scene._portals.tick(0.02)
+	_tick(scene, 3)
+	assert_eq(rig.transform, here)
+	assert_eq(scene._grab_id[RIGHT], 5, "the node is still in the hand")
+	assert_false("end" in spy.kinds())
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq(scene.go_back(), "", "and the step is still there to be undone")
+	await _free(scene)
+
+
+# Both hands closed, moved apart and tilted, and opened again.
+func _turn_with_both_hands(scene: Node3D) -> void:
+	for step: Array in [[0.2, 1.2, 1.0], [0.4, 1.4, 1.0], [0.4, 1.4, 0.0]]:
+		_aim(scene, LEFT, Vector3(-step[0], 2.4 - step[1], 0.0), Vector3(-step[0], 2.4 - step[1], -5.0))
+		_aim(scene, RIGHT, Vector3(step[0], step[1], 0.0), Vector3(step[0], step[1], -5.0))
+		for h: int in 2:
+			(_trackers[h] as XRControllerTracker).set_input(&"grip", step[2])
+		scene._update_two_hand_manip(0.02)
+
+
+func test_back_names_what_it_undoes_after_a_hand_has_overtaken_a_step() -> void:
+	for by: String in ["both hands", "one hand"]:
+		var scene: Node3D = await _make_scene()
+		var hint := func() -> String: return str(scene.hud._back.get_meta("hint"))
+		scene._remember_move("a jump before", Transform3D.IDENTITY)
+		if by == "both hands":
+			_turn_with_both_hands(scene)
+			scene._on_hud_control("fit_view")
+			assert_string_contains(hint.call(), "fitting the view")
+			_turn_with_both_hands(scene)
+		else:
+			scene._on_hud_control("volume_front:ontology")
+			# The step moved two boxes, and is overtaken once both have been moved again.
+			for vid: StringName in [&"ontology", &"codescape"]:
+				assert_string_contains(hint.call(), "to the front")
+				var hand := Node3D.new()
+				scene.add_child(hand)
+				hand.global_position = Vector3(0.0, 1.0, 0.0)
+				scene.begin_box_grip(hand, {"volume": vid, "part": "frame", "handle": -1, "distance": 1.6,
+						"world_pos": scene._volumes[vid].global_position})
+				hand.global_position += Vector3(0.3, 0.0, 0.0)
+				scene.drive_box_grip()
+				scene._end_box_grip()
+		assert_string_contains(hint.call(), "a jump before", by)
+		await _free(scene)
+
+
 func test_two_hands_on_two_nodes_each_end_their_own() -> void:
 	var scene: Node3D = await _make_scene()
 	for h: int in 2:

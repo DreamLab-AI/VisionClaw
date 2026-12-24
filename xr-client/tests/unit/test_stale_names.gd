@@ -190,3 +190,25 @@ func test_a_menu_and_a_notice_about_a_node_go_with_the_graph() -> void:
 	_hud.flash_notice("Something else")
 	_scene._clear_graph_mirror()
 	assert_eq(_hud._notice_text, "Something else", "one that names no node stays")
+
+
+func _tags() -> Array:
+	return _scene._label_pool.filter(func(a: Node3D) -> bool: return a.visible) \
+			.map(func(a: Node3D) -> String: return (a.get_node("Title") as Label3D).text)
+
+
+func test_the_tag_of_a_marked_node_goes_with_the_connection() -> void:
+	var real: RefCounted = _scene._vc_conn.client
+	real.ingest_text(JSON.stringify({"type": "initialGraphLoad", "edges": [],
+			"nodes": [{"id": 7, "label": "Violet Gate", "type": "page"}]}))
+	var b := PackedByteArray([3])
+	b.resize(53)
+	b.encode_u32(1, 0x40000000 | 7)
+	real.ingest(b)
+	(_scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	_scene._vc_conn._connected = true
+	_scene._find_xr_camera().look_at(_scene._content_xf(&"knowledge") * real.node_position(7))
+	_scene._mark_query_var(7)
+	assert_true(_tags().any(func(t: String) -> bool: return "?v1" in t), "precondition: %s" % [_tags()])
+	_scene._forget_node_names()
+	assert_false(_tags().any(func(t: String) -> bool: return "?v1" in t), str(_tags()))

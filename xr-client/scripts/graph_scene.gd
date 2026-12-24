@@ -854,10 +854,13 @@ func _end_box_grip() -> void:
 		var v: Node3D = _volumes.get(_box_grab_vid, null)
 		if v != null:
 			v.end_resize()
+	var held: bool = _box_grab_ctrl != null
 	_box_grab_ctrl = null
 	_box_grab_vid = &""
 	_box_grab_resize = false
 	_box_pending_ctrl = null
+	if held:
+		_sync_back()
 
 
 ## "Reset layout" (and the arrangement half of it): every box back on its ring
@@ -869,6 +872,7 @@ func reset_volume_layout() -> void:
 		_portals.force_leave()
 	if _arrangement != null:
 		_arrangement.reset_default(true)
+	_sync_back()
 
 
 
@@ -1245,6 +1249,7 @@ const NodeMenu := preload("res://scripts/node_menu.gd")
 var _node_menu := NodeMenu.new()
 const BackHistory := preload("res://scripts/back_history.gd")
 var _history := BackHistory.new()
+var _back_says: String = ""      # what the button's hint names
 const FIND_ROWS := preload("res://scripts/hud_find_pages.gd").NAMES_AT_ONCE
 const NO_GRAPH := "No graph has arrived yet."
 var _graph_here: bool = false     # a topology has come over the present connection
@@ -1809,6 +1814,7 @@ func _on_portal_entered_changed(_entered_id: StringName) -> void:
 		_budget.set_volume_weights(_portals.budget_weights())
 	_sync_hud_backend()
 	_sync_hud_splat()
+	_sync_back()
 
 
 ## Enters volume `vid` (or swaps to it). False and no change when refused.
@@ -1918,6 +1924,7 @@ func _forget_node_names() -> void:
 	_find_again()
 	_sync_back()
 	_refresh_query_hud()
+	_update_proximity_labels()
 
 
 # A topology has come: what was kept of the one before stays only where the node is the same.
@@ -1938,13 +1945,28 @@ func _keep_known_nodes() -> void:
 	_find_again()
 
 
+# What a press of Back would undo now; "" for nothing.
+func _back_undoes() -> String:
+	var e: Dictionary = _history.last(_space_now())
+	if same_node(e.get("node", {})):
+		return "going to “%s”" % str(e["node"]["label"]).left(40)
+	return str(e.get("what", ""))
+
+
+# Wherever a step is made, or overtaken by hand, so that the button's hint is what a press does.
 func _sync_back() -> void:
+	_back_says = _back_undoes()
 	if hud != null and hud.has_method("set_back"):
-		var e: Dictionary = _history.last(_space_now())
-		var what: String = str(e.get("what", ""))
-		if same_node(e.get("node", {})):
-			what = "going to “%s”" % str(e["node"]["label"]).left(40)
-		hud.set_back(what, _history.size())
+		hud.set_back(_back_says, _history.size())
+
+
+# The button. Should its hint have named another step after all, the press only puts that right.
+func _press_back() -> String:
+	var says: String = _back_says
+	_sync_back()
+	if says != _back_says and _back_says != "":
+		return "Back now undoes something else: %s. Press again for that." % _back_says
+	return go_back()
 
 
 ## Undoes the last jump, Enter or Fit view, always in the dark. "" when it is under way, else why
@@ -2312,7 +2334,7 @@ func _update_proximity_labels() -> void:
 	if _last_targeted_id >= 0 and HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
 		pinned.append(rows.row(_last_targeted_vol, _last_targeted_id))
 	var ranked := PackedInt32Array()
-	for mid: int in _query.marked_ids():
+	for mid: int in _query.marked_ids() if _graph_here else []:
 		var mvol: StringName = _volume_of_node(mid)
 		if vols.has(mvol):
 			ranked.append(rows.row(mvol, mid))
@@ -2368,7 +2390,7 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 		text = "#%d" % node_id
 	# Prefix a query variable's label with its ?vN badge so a marked node reads
 	# as the variable it stands for.
-	var vlabel: String = _query.var_name(node_id) if is_vc else ""
+	var vlabel: String = _query.var_name(node_id) if is_vc and _graph_here else ""
 	title.text = text if vlabel == "" else "%s  %s" % [vlabel, text]
 	# Fold badge: a representative shows "(+N)" for the members collapsed into it.
 	if client.has_method("fold_badge_of"):
@@ -2471,10 +2493,11 @@ func fit_focused_volume() -> void:
 	if _arrangement != null:
 		var turned: Transform3D = _arrangement.transform
 		_arrangement.transform = _arrangement_home
-		_history.push("fitting the view", _space_now(), func() -> void:
-			_arrangement.transform = turned
-			_manual_transform = by_hand,
-			func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
+		if not turned.is_equal_approx(_arrangement_home):  # else there is nothing to undo
+			_history.push("fitting the view", _space_now(), func() -> void:
+				_arrangement.transform = turned
+				_manual_transform = by_hand,
+				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
 		_sync_back()
 	var v: Node3D = _volumes.get(_focused_volume, null)
 	if v == null:
@@ -2885,7 +2908,7 @@ func _on_hud_control(action: String) -> void:
 	if _handle_view_pref(action):
 		return
 	if action == "back":
-		var why: String = go_back()
+		var why: String = _press_back()
 		if why != "":
 			hud.flash_notice(why, 4.0)
 		return
@@ -4364,6 +4387,7 @@ func _update_two_hand_manip(_delta: float) -> void:
 				or lc.get_float("grip") < GRIP_MANIP_RELEASE \
 				or rc.get_float("grip") < GRIP_MANIP_RELEASE:
 			_two_hand_active = false
+			_sync_back()
 			return
 		_apply_two_hand_manip()
 		return

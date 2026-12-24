@@ -102,6 +102,7 @@ var _overflow_warned: Dictionary = {}
 
 var _conn: Label = null
 var _remedy: Button = null
+var _remedy_place: Control = null
 var _room_line: Label = null
 var _mic_badge: Label = null
 var _edges: Label = null
@@ -192,10 +193,13 @@ func _build_header() -> void:
 	header.add_child(_conn)
 	_remedy = widgets.button("Reconnect", _reconnect, "Tries again now. Another server: Settings › Server")
 	_remedy.name = "Remedy"
-	_remedy.custom_minimum_size = Vector2(190, HEADER_H)
-	_remedy.size_flags_horizontal = Control.SIZE_FILL
-	_remedy.add_theme_font_size_override("font_size", 24)  # at 28 the button is taller than the line
-	header.add_child(_remedy)
+	_remedy.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# As high as any other button; the line it stands in is lower, so it reaches into the margin.
+	_remedy.offset_top = HEADER_H - TABBAR_H
+	_remedy_place = Control.new()
+	_remedy_place.custom_minimum_size = Vector2(190, HEADER_H)
+	_remedy_place.add_child(_remedy)
+	header.add_child(_remedy_place)
 	_room_line = widgets.line("", "The room you are in and who else is there. More under Room")
 	header.add_child(_room_line)
 	_edges = widgets.label("", "This headset draws the strongest edges first and leaves the rest out. Show › Labels & size", HINT_FONTS[0])
@@ -220,6 +224,7 @@ func _build_tabs() -> void:
 		var b := widgets.button(place["label"], show_place.bind(id), place["hint"])
 		b.name = "Place_%s" % id
 		b.clip_text = true
+		XRTheme.add_tab_mark(b)
 		bar.add_child(b)
 		_tab_buttons[id] = b
 	_root.add_child(bar)
@@ -245,6 +250,7 @@ func _build_pages() -> void:
 			b.name = "Rail_%s" % id
 			b.custom_minimum_size.x = RAIL_W
 			b.clip_text = true
+			XRTheme.add_tab_mark(b)
 			rail.add_child(b)
 			_rail_buttons[id] = b
 	var built: Dictionary = {}
@@ -585,7 +591,7 @@ func _on_connection_status(connected: bool) -> void:
 func _refresh_connection() -> void:
 	_conn.text = "● Connected" if _connected else "⚠ Not connected"
 	_conn.add_theme_color_override("font_color", XRTheme.CYAN if _connected else XRTheme.AMBER)
-	_remedy.visible = not _connected
+	_remedy_place.visible = not _connected
 	if settings_pages.server_line != null:
 		settings_pages.server_line.text = ("Connected" if _connected else "Not connected") \
 				+ (". %s" % _server_line if _server_line != "" else ".")
@@ -599,6 +605,8 @@ func set_server_line(text: String) -> void:
 
 ## The room this headset is in, or is trying to join.
 func set_room(urn: String) -> void:
+	if urn != _room_urn:
+		set_people([], false)  # they were in the other one
 	_room_urn = urn
 	room_pages.set_room(urn)
 	_refresh_room_line()

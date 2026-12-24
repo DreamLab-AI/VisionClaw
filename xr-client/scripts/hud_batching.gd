@@ -204,7 +204,7 @@ func _convert(c: Control) -> void:
 		c.focus_exited.connect(bg.queue_redraw)
 		# a later override (tab switch restyle) brings a flat box back: convert again
 		c.theme_changed.connect(_convert.bind(c), CONNECT_DEFERRED)
-	bg.z_index = -1 - (_layer(c) if c is Label or c is Button else 0)
+	bg.z_index = -1 - (_layer(c) if c is Label or c is Button else _layer_of_parent(c))
 	for st in styles:
 		bg.styles[st] = styles[st]
 	bg.queue_redraw()

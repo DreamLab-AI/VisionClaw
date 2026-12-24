@@ -144,7 +144,34 @@ func test_back_from_fit_view_moves_neither_the_wearer_nor_a_box() -> void:
 	assert_true(_scene._arrangement.volume(&"ontology").transform.is_equal_approx(there))
 
 
+func test_fitting_a_view_that_is_fitted_is_no_step() -> void:
+	_scene._on_hud_control("fit_view")
+	assert_true(_scene.hud._back.disabled)
+	_scene._arrangement.transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO)
+	_scene._on_hud_control("fit_view")
+	_scene._on_hud_control("fit_view")
+	assert_eq(_scene._history.size(), 1)
+
+
+# Whatever overtakes a step unseen: a press never does something else than the button said.
+func test_a_press_on_a_hint_that_no_longer_holds_only_puts_it_right() -> void:
+	var here: Transform3D = _rig.transform
+	_scene._remember_move("a jump before", here.translated(Vector3(3.0, 0.0, 0.0)))
+	_scene._arrangement.transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO)
+	_scene._on_hud_control("fit_view")
+	_scene._arrangement.transform = Transform3D(Basis(Vector3.UP, 0.2), Vector3.ZERO)
+	_scene._on_hud_control("back")
+	_settle()
+	assert_eq(_rig.transform, here)
+	assert_string_contains(_scene.hud._notice_text, "a jump before")
+	assert_string_contains(str(_scene.hud._back.get_meta("hint")), "a jump before")
+	_scene._on_hud_control("back")
+	_settle()
+	assert_ne(_rig.transform, here, "the second press does what the hint says")
+
+
 func test_a_fit_that_was_turned_away_by_hand_since_is_not_undone() -> void:
+	_scene._arrangement.transform = Transform3D(Basis(Vector3.UP, 0.3), Vector3.ZERO)
 	_scene._on_hud_control("fit_view")
 	var turned := Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO)
 	_scene._arrangement.transform = turned
