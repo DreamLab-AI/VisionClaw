@@ -142,7 +142,7 @@ The schema gave `enables` the green of `requires`, so the desktop's legend showe
 
 It is apart from the green in every kind of colour vision (CIEDE2000 19 without a deficiency, 14 to 25 with one). It is not apart from the gold of `hierarchical` and `subclass` with red-green blindness (6.2 and 6.8, against 15.2 without). There the difference is carried by words, not colour: the legend names each relation, and a click on a row dims that relation's edges on the graph. `edgeTypeColors.test.ts` holds both statements.
 
-The headset is not touched by this. It never drew relations in these colours: it tells untyped, typed, subclass and inferred links apart (`edge_style_code`, `render_store.rs`). Nor could it tell these two: `initialGraphLoad` sends the label, which is `dependency` for both, and leaves out the predicate (`owl_property_iri`).
+The headset is not touched by this. It never drew relations in these colours: it tells untyped, typed, subclass and inferred links apart (`edge_style_code`, `render_store.rs`). Nor could it tell these two: `initialGraphLoad` sends the label, which is `dependency` for both, and leaves out the predicate (`owl_property_iri`). Whether the predicate should be sent one day is open; for now the wire stays as it is (2026-12-24).
 
 ## Verification
 
