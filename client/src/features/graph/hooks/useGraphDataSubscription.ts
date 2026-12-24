@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { graphDataManager, type GraphData } from '../managers/graphDataManager'
+import { topologyHash } from '../managers/dataManager/topology'
 import { createLogger } from '../../../utils/loggerConfig'
 import { debugState } from '../../../utils/clientDebugState'
 import { getPositionForNode } from './useGraphNodeColors'
@@ -24,7 +25,7 @@ export function useGraphDataSubscription(callbacks: GraphDataSubscriptionCallbac
   const { onGraphData, onEdgePoints, onNodesAtOrigin, settings } = callbacks
 
   const lastProcessedGraphRef = useRef<GraphData | null>(null)
-  const lastShapeRef = useRef<{ nodeCount: number; edgeCount: number; hash: string } | null>(null)
+  const lastHashRef = useRef<string | null>(null)
 
   useEffect(() => {
     const handleGraphUpdate = (data: GraphData): GraphData | undefined => {
@@ -50,18 +51,8 @@ export function useGraphDataSubscription(callbacks: GraphDataSubscriptionCallbac
       // ADR-03 D6: identity short-circuit
       if (data === lastProcessedGraphRef.current) return lastProcessedGraphRef.current ?? undefined
 
-      const firstId = data.nodes.length > 0 ? String(data.nodes[0].id) : ''
-      const lastId  = data.nodes.length > 0 ? String(data.nodes[data.nodes.length - 1].id) : ''
-      const shape = {
-        nodeCount: data.nodes.length,
-        edgeCount: data.edges.length,
-        hash: `${data.nodes.length}-${data.edges.length}-${firstId}-${lastId}`,
-      }
-      const prevShape = lastShapeRef.current
-      if (prevShape &&
-          prevShape.nodeCount === shape.nodeCount &&
-          prevShape.edgeCount === shape.edgeCount &&
-          prevShape.hash === shape.hash) {
+      const hash = topologyHash(data)
+      if (lastHashRef.current === hash) {
         lastProcessedGraphRef.current = data
         return data
       }
@@ -132,7 +123,7 @@ export function useGraphDataSubscription(callbacks: GraphDataSubscriptionCallbac
       onEdgePoints(newEdgePoints)
 
       lastProcessedGraphRef.current = data
-      lastShapeRef.current = shape
+      lastHashRef.current = hash
       return dataWithPositions
     }
 
