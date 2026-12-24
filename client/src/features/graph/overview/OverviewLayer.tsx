@@ -72,10 +72,12 @@ interface Props {
   nodeCount: number;
   /** The population drawn as sprites: the largest at knowledge-graph size (gemLod.spritePopulation). */
   spriteGemRef: React.RefObject<GemNodesHandle | null>;
+  /** The other populations, drawn as gems at every distance. */
+  otherGemRefs: readonly React.RefObject<GemNodesHandle | null>[];
   children?: React.ReactNode;
 }
 
-export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePositionsRef, nodeCount, spriteGemRef, children }) => {
+export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePositionsRef, nodeCount, spriteGemRef, otherGemRefs, children }) => {
   const stored = useSettingsStore((s) => s.get<GraphViewSettings>('visualisation.graphView'));
   const gv = useMemo(() => resolveGraphView(stored), [stored]);
   const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphs.knowledge.nodes.nodeSize')) ?? 1.0;
@@ -173,7 +175,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
   return (
     <OverviewTextureContext.Provider value={positions}>
       <OverviewEdgeLines positions={positions} dataRef={edgeDataRef} dataVersion={edgeDataVersion} style={edgeStyle} visible={oe.enabled} publishLive alphaScale={alphaScale} />
-      <OverviewNodes positions={positions} sourceRef={spriteGemRef} style={nodeStyle} />
+      <OverviewNodes positions={positions} sourceRef={spriteGemRef} otherSourceRefs={otherGemRefs} style={nodeStyle} />
       {children}
     </OverviewTextureContext.Provider>
   );

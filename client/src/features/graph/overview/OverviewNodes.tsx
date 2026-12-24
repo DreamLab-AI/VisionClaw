@@ -10,7 +10,8 @@
  * encoding or the sprite size change. The gem LOD (GemNodes) draws gems over
  * the sprites at close zoom.
  *
- * The halo is a second, small batch holding only the emphasised nodes, drawn
+ * The halo is a second, small batch holding only the emphasised nodes and the
+ * ring round the selected and hovered one, whatever its population, drawn
  * additively and put on the bloom layer, so selective bloom (bloomScope
  * 'emphasis') blooms exactly the emphasised set.
  */
@@ -26,26 +27,29 @@ import {
 } from '../../../rendering/materials/OverviewNodeMaterial';
 import { enableBloom } from '../../../rendering/bloomLayer';
 import { nodeEncoding } from '../state/nodeEncoding';
-import { highlightMask, highlightLevel, HIGHLIGHT_LEVEL_EMPHASISED, HIGHLIGHT_SELECTED } from '../state/highlightMask';
-import { EMPHASIS_SCALE, backgroundFromSetting, glows } from './highlightVisual';
+import { highlightMask } from '../state/highlightMask';
+import { EMPHASIS_SCALE, backgroundFromSetting } from './highlightVisual';
+import { planHalo } from './haloPlan';
 import { useOverviewMaterial } from './useOverviewMaterial';
 import { buildFault, isOverviewFaulted, overviewPositionsReady, setOverviewLive } from './overviewLive';
 import { useRenderFaultWatch } from './useRenderFaultWatch';
 import type { NodePositionTexture } from './nodePositionTexture';
-import type { GemNodesHandle } from '../components/GemNodes';
+import type { GemNodesHandle, GemOverviewSource } from '../components/GemNodes';
 
 export interface OverviewNodeStyle {
   spriteSizePx: number;
   nodeSize: number;
   greyoutOpacity: number;
   background: string;
-  /** Draw the emphasis halo (false under bloomScope 'off'). */
+  /** Glow round the emphasised nodes (false under bloomScope 'off'). The ring stays. */
   halo: boolean;
 }
 
 interface Props {
   positions: NodePositionTexture;
   sourceRef: React.RefObject<GemNodesHandle | null>;
+  /** The populations drawn as gems only: their selected and hovered node gets the ring too. */
+  otherSourceRefs?: readonly React.RefObject<GemNodesHandle | null>[];
   style: OverviewNodeStyle;
 }
 
@@ -79,6 +83,8 @@ export function spriteCapacityToMount(count: number, mounted: number): number | 
   return count > mounted ? nextPow2(count) : null;
 }
 const _bg = { r: 0, g: 0, b: 0 };
+const _others: GemOverviewSource[] = [];
+const NO_SOURCES: readonly React.RefObject<GemNodesHandle | null>[] = [];
 
 function useSpriteMesh(
   positions: NodePositionTexture, capacity: number, halo: boolean, renderOrder: number,
@@ -101,7 +107,7 @@ function useSpriteMesh(
   return { mesh, geometry, uniforms };
 }
 
-export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, style }) => {
+export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, otherSourceRefs = NO_SOURCES, style }) => {
   const { size } = useThree();
   const [capacity, setCapacity] = useState(4096);
   const [haloCapacity, setHaloCapacity] = useState(64);
@@ -115,7 +121,7 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, style }) 
     setOverviewLive('nodes', spritesLive);
     return () => setOverviewLive('nodes', false);
   }, [spritesLive]);
-  const last = useRef({ colorVersion: -1, encVersion: -1, count: -1, spritePx: -1, nodeSize: -1, geo: null as unknown, maskVersion: -1, haloGeo: null as unknown });
+  const last = useRef({ colorVersion: -1, encVersion: -1, count: -1, spritePx: -1, nodeSize: -1, geo: null as unknown, maskVersion: -1, haloGeo: null as unknown, glow: true, others: -1 });
 
   useFrame(() => {
     // Nothing to draw at the origin before the texture has real positions; a
@@ -155,43 +161,36 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, style }) 
     }
     if (!src) geo.instanceCount = 0;
 
-    // Halo: the emphasised subset, rebuilt on mask or colour change.
+    // Halo: the emphasised subset and the focal ring, rebuilt when the mask, the
+    // colours or what the populations draw changes.
     const hgeo = halo.geometry;
-    if (src && style.halo && (highlightMask.version !== l.maskVersion || hgeo !== l.haloGeo)) {
-      l.maskVersion = highlightMask.version; l.haloGeo = hgeo;
-      const mask = highlightMask.getMask();
-      let n = 0;
-      if (highlightMask.presentFlags !== 0) {
-        for (let i = 0; i < count; i++) {
-          const ri = src.renderIndex[i];
-          if (ri < mask.length && highlightLevel(mask[ri]) === HIGHLIGHT_LEVEL_EMPHASISED) n++;
-        }
-      }
-      const selection = (highlightMask.presentFlags & HIGHLIGHT_SELECTED) !== 0;
-      if (n > haloCapacity) { setHaloCapacity(nextPow2(n)); l.maskVersion = -1; return; }
+    let others = 0;
+    _others.length = 0;
+    for (const ref of otherSourceRefs) {
+      const o = ref.current?.getOverviewSource();
+      if (o) { _others.push(o); others = others * 31 + o.count; }
+    }
+    if (highlightMask.version !== l.maskVersion || hgeo !== l.haloGeo || style.halo !== l.glow || others !== l.others) {
+      const plan = planHalo(src, _others, highlightMask.getMask(), highlightMask.presentFlags, style.halo);
+      if (plan.length > haloCapacity) { setHaloCapacity(nextPow2(plan.length)); return; }
+      l.maskVersion = highlightMask.version; l.haloGeo = hgeo; l.glow = style.halo; l.others = others;
       const sa = geo.getAttribute('aSize').array as Float32Array;
       const ca = geo.getAttribute('aColor').array as Float32Array;
       const hi = hgeo.getAttribute('aIndex').array as Float32Array;
       const hc = hgeo.getAttribute('aColor').array as Float32Array;
       const hs = hgeo.getAttribute('aSize').array as Float32Array;
-      let k = 0;
-      if (n > 0) {
-        for (let i = 0; i < count && k < n; i++) {
-          const ri = src.renderIndex[i];
-          if (ri >= mask.length || !glows(mask[ri], n, selection)) continue;
-          hi[k] = ri; hs[k] = sa[i];
-          hc[k * 3] = ca[i * 3]; hc[k * 3 + 1] = ca[i * 3 + 1]; hc[k * 3 + 2] = ca[i * 3 + 2];
-          k++;
-        }
+      for (let k = 0; k < plan.length; k++) {
+        const { index, sprite } = plan[k];
+        hi[k] = index;
+        // Black adds nothing under the halo's max blending: the ring alone.
+        hs[k] = sprite < 0 ? 0 : sa[sprite];
+        for (let c = 0; c < 3; c++) hc[k * 3 + c] = sprite < 0 ? 0 : ca[sprite * 3 + c];
       }
       hgeo.getAttribute('aIndex').needsUpdate = true;
       hgeo.getAttribute('aColor').needsUpdate = true;
       hgeo.getAttribute('aSize').needsUpdate = true;
-      hgeo.instanceCount = k;
+      hgeo.instanceCount = plan.length;
     }
-    // Emptied while off: forget the cached mask version so the halo is rebuilt
-    // as soon as it is switched back on, not at the next mask change.
-    if (!style.halo) { hgeo.instanceCount = 0; l.maskVersion = -1; }
 
     backgroundFromSetting(style.background, _bg);
     writeUniforms(sprites.uniforms, size.width, size.height, style);
