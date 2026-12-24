@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2aba5fabe25d8f033570715ea1b8e9feb821adfe
+verified_commit: 9de0bc9c3a9c3df02ca05847c20e150fd87be242
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -392,5 +392,11 @@ The community search keeps the grouping it had when a round gains nothing, and s
 ## Re-verified 2026-12-24 (`fc96e0e2f`, main with #122 taken in)
 
 The search beside the layout (#122) and the mirror's rule change no file in common except this record; each side was verified above.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`9de0bc9c3`, steady groups)
+
+Groups keep their members, numbers and colours when little changes.
 
 **The decision holds.**
