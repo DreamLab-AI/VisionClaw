@@ -181,6 +181,7 @@ impl GPUResourceActor {
                         .node_graph_id
                         .copy_from(&graph_ids)
                         .map_err(|e| format!("Failed to upload node_graph_id: {}", e))?;
+                    compute.numbering = graph_data.numbering;
                 }
 
                 // Upload domain-based class_id and class_charge for domain clustering.
@@ -349,6 +350,7 @@ impl GPUResourceActor {
 
         graph_data.nodes.len().hash(&mut hasher);
         graph_data.edges.len().hash(&mut hasher);
+        graph_data.numbering.hash(&mut hasher);
 
         for edge in &graph_data.edges {
             edge.source.hash(&mut hasher);
@@ -644,6 +646,7 @@ impl GPUResourceActor {
                 .node_graph_id
                 .copy_from(&graph_ids)
                 .map_err(|e| format!("Failed to upload node_graph_id: {}", e))?;
+            unified_compute.numbering = graph_data.numbering;
 
             self.gpu_state.num_nodes = csr_result.num_nodes;
             self.gpu_state.num_edges = csr_result.num_edges;

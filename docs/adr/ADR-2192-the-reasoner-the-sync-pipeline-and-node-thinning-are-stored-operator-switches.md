@@ -417,4 +417,14 @@ A GPU test that cannot run says so and fails instead of passing.
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
 **The decision holds.**

@@ -111,6 +111,7 @@ impl MockGraphRepository {
             edges,
             metadata: HashMap::new(),
             id_to_metadata: HashMap::new(),
+            numbering: 0,
         });
 
         let physics_state = PhysicsState {

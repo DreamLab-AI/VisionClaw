@@ -293,4 +293,8 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
 **The decision holds.**

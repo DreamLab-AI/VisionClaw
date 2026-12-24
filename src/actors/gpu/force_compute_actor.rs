@@ -1560,6 +1560,7 @@ impl ForceComputeActor {
                 // can download it.  With compact IDs (node.id == sequential 0..N-1),
                 // this is an identity mapping, but initialize_graph's resize_buffers
                 // zeroes the buffer so we must re-upload it explicitly.
+                compute.numbering = graph_data.numbering;
                 debug!("ForceComputeActor: [DIAG] About to upload node_graph_id ({} entries, buffer len {})",
                       self.gpu_index_to_node_id.len(), compute.node_graph_id.len());
                 let mut node_graph_ids: Vec<i32> = self
