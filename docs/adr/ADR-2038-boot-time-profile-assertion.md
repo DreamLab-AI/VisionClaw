@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
+verified_commit: b4b11d80805ed489cfc1771ba9521152649342a2
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -482,6 +482,12 @@ Point 2 amended; the cited code holds.
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
 
