@@ -27,6 +27,7 @@ use crate::services::inferred_edge_materialiser as mat;
 use crate::services::markdown_mirror::{MirrorPaths, SyncOutcome, SyncedPages};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
+use crate::services::withheld_pages::{self, Reach, Withheld};
 use futures::stream::{FuturesUnordered, StreamExt};
 use log::{debug, error, info, warn};
 use oxigraph::model::Quad;
@@ -73,7 +74,7 @@ const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 /// Names the current publication rule. Change it with any change to which
 /// pages are public or to what a node keeps of its page (since 2026-12-24 its
 /// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
-const PUBLICATION_RULE: &str = "2026-12-24";
+const PUBLICATION_RULE: &str = "2026-12-24.2";
 
 // Predicate → relation routing, weights, the co-citation value and the
 // fan-out bound all live in `crates/visionclaw-domain/data/relations.yaml` (ADR-2204 D1), read through
@@ -110,6 +111,8 @@ pub struct SyncStatistics {
     /// Different pages of the corpus that have one node id, a group for each such node. Only one
     /// page of a group can be in the graph; renaming the others brings them in.
     pub pages_sharing_a_node: Vec<Vec<String>>,
+    /// Pages on the record of unpublished pages that no sync could ever read.
+    pub unread_pages: usize,
 }
 
 /// Build a graph node directly from a canonical entity.
@@ -260,6 +263,8 @@ pub struct GitHubSyncService {
     source: Arc<dyn CorpusSource>,
     /// The markdown mirror that follows the syncs, if this process keeps one.
     mirror: Option<MirrorPaths>,
+    /// Whether the views of this process go by this service's record of unpublished pages.
+    serves_views: bool,
     kg_parser: Arc<KnowledgeGraphParser>,
     kg_repo: Arc<dyn KnowledgeGraphRepository>,
     onto_repo: Arc<OxigraphOntologyRepository>,
@@ -291,6 +296,7 @@ impl GitHubSyncService {
         Self {
             source,
             mirror: None,
+            serves_views: false,
             kg_parser: Arc::new(KnowledgeGraphParser::new()),
             kg_repo,
             onto_repo,
@@ -311,6 +317,14 @@ impl GitHubSyncService {
     ) -> Self {
         Self::new(source, kg_repo, onto_repo, sync_db, inference_engine)
             .with_mirror(MirrorPaths::from_env())
+            .serving_views()
+    }
+
+    /// Let the views of this process go by the record of unpublished pages this service keeps.
+    /// Until [`Self::load_withheld_names`] or a sync, they show links to visible pages only.
+    pub fn serving_views(mut self) -> Self {
+        self.serves_views = true;
+        self
     }
 
     /// Bring `mirror` up to the corpus after each sync.
@@ -425,6 +439,7 @@ impl GitHubSyncService {
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
             pages_sharing_a_node: Vec::new(),
+            unread_pages: 0,
         };
         Quarantine::global().clear();
 
@@ -453,9 +468,8 @@ impl GitHubSyncService {
         // already declines to walk those folders; this is the one rule both
         // sources are held to, so a GitHub listing cannot smuggle a template in.
         let base_paths = self.source.base_paths().to_vec();
-        let files: Vec<CorpusPage> = listed
-            .into_iter()
-            .filter(|f| {
+        let (files, no_pages): (Vec<CorpusPage>, Vec<CorpusPage>) =
+            listed.into_iter().partition(|f| {
                 let is_page =
                     visionclaw_domain::vault::page_name_from_repo_path(&f.path, &base_paths)
                         .is_some();
@@ -463,8 +477,7 @@ impl GitHubSyncService {
                     debug!("Skipping non-page file: {}", f.path);
                 }
                 is_page
-            })
-            .collect();
+            });
         info!(
             "{} markdown pages under base paths {:?}",
             files.len(),
@@ -584,13 +597,22 @@ impl GitHubSyncService {
                 true
             }
         };
-        let mut files_to_process = if force_full_sync || rule_changed {
+        // The names of the unpublished pages are known only once every page was read for them.
+        let reach = match self.sync_db.withheld_reach().await {
+            Ok(reach) => reach,
+            Err(e) => {
+                warn!("Failed to read the record of unpublished pages: {}", e);
+                None
+            }
+        };
+        let read_every_page = rule_changed || reach.is_none();
+        let mut files_to_process = if force_full_sync || read_every_page {
             info!(
                 "{} — processing ALL {} files (bypassing SHA1 filter)",
                 if force_full_sync {
                     "Full sync"
                 } else {
-                    "Publication rule changed"
+                    "Publication rule changed or unpublished pages not on record"
                 },
                 files.len()
             );
@@ -607,7 +629,7 @@ impl GitHubSyncService {
         };
         // Pages to read again when they are listed: their recorded marker is emptied.
         let mut read_again = Vec::new();
-        if rule_changed {
+        if read_every_page {
             // The rule is recorded as applied at the end, so the pages the listing left out are
             // judged by it too, read by their path.
             for path in &unlisted {
@@ -625,6 +647,7 @@ impl GitHubSyncService {
             self.source.page_history(&files_to_process).await
         };
         let read = std::sync::Mutex::default();
+        let judged = std::sync::Mutex::default();
         let scope = SyncScope {
             vault: vault_ctx,
             knowledge_ids: &knowledge_ids,
@@ -632,6 +655,7 @@ impl GitHubSyncService {
             jev: jev_suggester.as_ref(),
             history: &history,
             read: &read,
+            judged: &judged,
         };
 
         // Clear the graph only on a full sync that knows every page. On an incremental sync (SHA1
@@ -687,19 +711,37 @@ impl GitHubSyncService {
         } else {
             Vec::new()
         };
-        let withdrawn = match self
-            .withdraw_held_back(
-                &files,
-                &unlisted,
-                &mut read_again,
-                &vanished,
-                &verdicts,
-                &mut stats,
-                &mut deferred_edges,
+        // The names go on record first: a page taken out of the graph without them would be named
+        // by every link to it.
+        let left_out = self.source.files_left_out().await.map(|mut paths| {
+            paths.extend(no_pages.into_iter().map(|f| f.path));
+            paths
+        });
+        let on_record = self
+            .record_withheld(
+                &files_to_process,
+                left_out.as_deref().unwrap_or(&[]),
+                |path| reach.is_some() && recorded.contains_key(path),
                 scope,
             )
-            .await
-        {
+            .await;
+        let withdrawal = match &on_record {
+            Ok(_) => {
+                self.withdraw_held_back(
+                    &files,
+                    &unlisted,
+                    &mut read_again,
+                    &vanished,
+                    &verdicts,
+                    &mut stats,
+                    &mut deferred_edges,
+                    scope,
+                )
+                .await
+            }
+            Err(e) => Err(e.clone()),
+        };
+        let withdrawn = match withdrawal {
             Ok(n) => {
                 if n > 0 {
                     info!("Withdrew {} nodes whose page is held back or gone", n);
@@ -949,6 +991,21 @@ impl GitHubSyncService {
                 let read = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
                 self.update_mirror(&recorded, listing_complete, &verdicts, &read)
                     .await;
+                let listed = match &left_out {
+                    Ok(paths) if listing_complete => Some((files.as_slice(), paths.as_slice())),
+                    Ok(_) => None,
+                    Err(e) => {
+                        warn!("The record of unpublished pages stays incomplete: {}", e);
+                        None
+                    }
+                };
+                if let Err(e) = self
+                    .settle_withheld(&on_record.unwrap_or_default(), listed, reach, scope)
+                    .await
+                {
+                    warn!("Failed to settle the record of unpublished pages: {}", e);
+                    stats.errors.push(format!("unpublished pages: {}", e));
+                }
             }
         } else if self.mirror.is_some() {
             warn!("The markdown mirror was not updated: withdrawing pages from the graph failed");
@@ -981,6 +1038,17 @@ impl GitHubSyncService {
             }
         }
 
+        match self.sync_db.withheld_pages().await {
+            Ok(record) => stats.unread_pages = withheld_pages::unread(&record),
+            Err(e) => stats.errors.push(format!("unpublished pages: {}", e)),
+        }
+        if stats.unread_pages > 0 {
+            warn!(
+                "{} page(s) could never be read: until they can, links to pages nobody can see are \
+                 left out of every view",
+                stats.unread_pages
+            );
+        }
         stats.quarantined_relation_targets = Quarantine::global().total();
         if stats.quarantined_relation_targets > 0 {
             warn!(
@@ -2134,6 +2202,16 @@ impl GitHubSyncService {
                                 published.push(file.name.clone());
                             }
                             verdicts.insert(file.path.clone(), admitted);
+                            let names = withheld_pages::judge(
+                                &file.path,
+                                &content,
+                                scope.rules_for(&file.path),
+                                scope.vault.base_paths(),
+                                admitted,
+                            );
+                            let mut judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
+                            judged.insert(file.path.clone(), names);
+                            drop(judged);
                             if admitted {
                                 self.keep_for_mirror(&file.path, content, scope);
                             }
@@ -2794,6 +2872,98 @@ impl GitHubSyncService {
         }
     }
 
+    /// Load the stored record of unpublished pages, for a start before the first sync.
+    pub async fn load_withheld_names(&self) -> Result<(), String> {
+        if self.serves_views {
+            withheld_pages::install(&self.sync_db).await?;
+        }
+        Ok(())
+    }
+
+    /// Put the pages this sync read and does not publish on record, with those it could not read
+    /// and the files it does not read at all (`left_out`). A page `read_before` that is not on
+    /// record was public, and the graph has its names. Returns the record as it was before.
+    async fn record_withheld(
+        &self,
+        read: &[CorpusPage],
+        left_out: &[String],
+        read_before: impl Fn(&str) -> bool,
+        scope: SyncScope<'_>,
+    ) -> Result<Vec<Withheld>, String> {
+        let failed = |e| format!("record of unpublished pages: {}", e);
+        let before = self.sync_db.withheld_pages().await.map_err(failed)?;
+        let known: std::collections::HashMap<&str, &Withheld> = before
+            .iter()
+            .map(|row| (row.page.path.as_str(), row))
+            .collect();
+        let bases = scope.vault.base_paths();
+        let mut rows = Vec::new();
+        {
+            let judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
+            for file in read {
+                let (page, unread) = match judged.get(&file.path) {
+                    Some(None) => continue,
+                    Some(Some(page)) => (page.clone(), false),
+                    None if !known.contains_key(file.path.as_str()) && read_before(&file.path) => {
+                        continue
+                    }
+                    None => (withheld_pages::by_path(&file.path, bases), true),
+                };
+                rows.push(Withheld {
+                    page,
+                    unread,
+                    gone: false,
+                });
+            }
+        }
+        rows.extend(left_out.iter().map(|path| Withheld {
+            page: withheld_pages::by_path(path, bases),
+            unread: false,
+            gone: false,
+        }));
+        rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
+        if !rows.is_empty() {
+            self.sync_db.put_withheld(rows).await.map_err(failed)?;
+            self.load_withheld_names().await?;
+        }
+        Ok(before)
+    }
+
+    /// Take off the record what this sync published, mark what the corpus no longer has, and note
+    /// how far the record goes. `listed` is everything the corpus has, if the listing was complete.
+    async fn settle_withheld(
+        &self,
+        before: &[Withheld],
+        listed: Option<(&[CorpusPage], &[String])>,
+        reach: Option<Reach>,
+        scope: SyncScope<'_>,
+    ) -> Result<(), String> {
+        let public: Vec<String> = {
+            let judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
+            before
+                .iter()
+                .map(|row| &row.page.path)
+                .filter(|path| matches!(judged.get(*path), Some(None)))
+                .cloned()
+                .collect()
+        };
+        let (gone, reach) = match listed {
+            Some((files, left_out)) => {
+                let there = files.iter().map(|f| f.path.as_str());
+                let there = there.chain(left_out.iter().map(String::as_str)).collect();
+                let bases = scope.vault.base_paths();
+                let gone = withheld_pages::no_longer_there(before, &there, bases);
+                (gone, Reach::All)
+            }
+            None => (Vec::new(), reach.unwrap_or(Reach::Listed)),
+        };
+        self.sync_db
+            .settle_withheld(public, gone, reach)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.load_withheld_names().await
+    }
+
     async fn get_existing_file_metadata(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, String> {
@@ -3066,6 +3236,8 @@ struct SyncScope<'a> {
     history: &'a crate::services::corpus_source::HistoryMap,
     /// The published texts this sync read that the markdown mirror does not have, by path.
     read: &'a std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The names of the pages this sync read, by path; none for a public page.
+    judged: &'a std::sync::Mutex<withheld_pages::Judged>,
 }
 
 impl SyncScope<'_> {
@@ -4193,7 +4365,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-24", "65369c7a2e760489")
+            ("2026-12-24.2", "65369c7a2e760489")
         );
     }
 
@@ -4228,6 +4400,7 @@ mod sovereign_corpus_scope_tests {
             jev: None,
             history: &crate::services::corpus_source::HistoryMap::new(),
             read: &std::sync::Mutex::default(),
+            judged: &std::sync::Mutex::default(),
         };
         assert!(scope.yields_to_knowledge("working/Camera.md", camera));
         assert!(

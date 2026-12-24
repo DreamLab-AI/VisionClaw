@@ -153,6 +153,35 @@ fn change_marker(meta: &std::fs::Metadata) -> String {
     format!("{}:{}", mtime, meta.len())
 }
 
+/// Every markdown file under `dir`, by its path from there. `seen` are the folders already read,
+/// so that a link to a folder above cannot go round for ever.
+fn markdown_files(
+    dir: &Path,
+    prefix: &str,
+    seen: &mut std::collections::HashSet<PathBuf>,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    let failed = |e| format!("read_dir {}: {}", dir.display(), e);
+    if !seen.insert(std::fs::canonicalize(dir).map_err(failed)?) {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let rel = format!("{prefix}{name}");
+        // A link that leads nowhere is no page.
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
+        if meta.is_dir() && !matches!(name.as_str(), ".git" | "node_modules") {
+            markdown_files(&entry.path(), &format!("{rel}/"), seen, out)?;
+        } else if meta.is_file() && name.to_ascii_lowercase().ends_with(".md") {
+            out.push(rel);
+        }
+    }
+    Ok(())
+}
+
 /// Recursive walk rooted at `dir`, emitting vault-relative paths prefixed by
 /// `rel_prefix`. A folder is pruned by the shared ingest rule
 /// ([`visionclaw_domain::vault::is_excluded_from_ingest`], judged relative to its base path
@@ -253,6 +282,16 @@ impl CorpusSource for LocalDirectorySource {
             ));
         }
         Ok(all)
+    }
+
+    /// Everything in the vault folder that is no page, wherever it lies.
+    async fn files_left_out(&self) -> Result<Vec<String>, String> {
+        let mut files = Vec::new();
+        markdown_files(&self.root, "", &mut Default::default(), &mut files)?;
+        files.retain(|path| {
+            visionclaw_domain::vault::page_name_from_repo_path(path, &self.slash_paths).is_none()
+        });
+        Ok(files)
     }
 
     async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {

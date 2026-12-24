@@ -44,6 +44,7 @@ use crate::ports::settings_repository::{
     AppFullSettings, Result as RepoResult, SettingValue, SettingsRepository,
     SettingsRepositoryError,
 };
+use crate::services::withheld_pages::{Reach, Withheld};
 
 /// Embedded canonical schema. Kept here so the adapter is self-bootstrapping
 /// when no `migrations/` directory is shipped alongside the binary (e.g.
@@ -113,7 +114,19 @@ CREATE TABLE IF NOT EXISTS sync_config (
 ) WITHOUT ROWID;
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0002_sync_metadata');
+
+CREATE TABLE IF NOT EXISTS withheld_pages (
+    path    TEXT PRIMARY KEY,
+    names   TEXT NOT NULL,
+    unread  INTEGER NOT NULL DEFAULT 0,
+    gone    INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0003_withheld_pages');
 "#;
+
+/// The `sync_config` key that says how far `withheld_pages` goes.
+const WITHHELD_REACH_KEY: &str = "withheld_pages_reach";
 
 /// Where a migration keeps the rows it replaces.
 pub(crate) const SETTINGS_ARCHIVE: &str = "CREATE TABLE IF NOT EXISTS settings_archive (
@@ -512,12 +525,111 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
-    /// Delete all sync metadata (file hashes and config).
+    // The record of unpublished pages (`crate::services::withheld_pages`).
+
+    /// Every page on the record, the deleted ones too.
+    pub async fn withheld_pages(&self) -> Result<Vec<Withheld>, SettingsRepositoryError> {
+        self.conn
+            .call(|c| -> rusqlite::Result<_> {
+                let mut stmt =
+                    c.prepare_cached("SELECT names, unread, gone FROM withheld_pages")?;
+                let rows = stmt.query_map([], |row| {
+                    let names: String = row.get(0)?;
+                    let page = serde_json::from_str(&names).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            0,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+                    Ok(Withheld {
+                        page,
+                        unread: row.get(1)?,
+                        gone: row.get(2)?,
+                    })
+                })?;
+                rows.collect()
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// How far the record goes; `None` if it was never filled.
+    pub async fn withheld_reach(&self) -> Result<Option<Reach>, SettingsRepositoryError> {
+        let stored = self.get_sync_config(WITHHELD_REACH_KEY).await?;
+        Ok(stored.and_then(|reach| Reach::parse(&reach)))
+    }
+
+    /// Put `pages` on the record. A page that could not be read this time keeps the names an
+    /// earlier sync read, and counts as read.
+    pub async fn put_withheld(&self, pages: Vec<Withheld>) -> Result<(), SettingsRepositoryError> {
+        if pages.is_empty() {
+            return Ok(());
+        }
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                {
+                    let mut stmt = tx.prepare_cached(
+                        "INSERT INTO withheld_pages (path, names, unread, gone)
+                         VALUES (?1, ?2, ?3, 0)
+                         ON CONFLICT (path) DO UPDATE SET
+                             names = CASE WHEN ?3 THEN names ELSE excluded.names END,
+                             unread = CASE WHEN ?3 AND NOT gone THEN unread ELSE ?3 END,
+                             gone = 0",
+                    )?;
+                    for row in &pages {
+                        let names = serde_json::to_string(&row.page)
+                            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                        stmt.execute(rusqlite::params![row.page.path, names, row.unread])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Take the `public` pages off the record, mark those that are `gone`, and store how far the
+    /// record goes now.
+    pub async fn settle_withheld(
+        &self,
+        public: Vec<String>,
+        gone: Vec<String>,
+        reach: Reach,
+    ) -> Result<(), SettingsRepositoryError> {
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                for (sql, paths) in [
+                    ("DELETE FROM withheld_pages WHERE path = ?1", &public),
+                    ("UPDATE withheld_pages SET gone = 1 WHERE path = ?1", &gone),
+                ] {
+                    let mut stmt = tx.prepare_cached(sql)?;
+                    for path in paths {
+                        stmt.execute([path])?;
+                    }
+                }
+                tx.execute(
+                    "INSERT OR REPLACE INTO sync_config (key, value) VALUES (?1, ?2)",
+                    [WITHHELD_REACH_KEY, reach.as_str()],
+                )?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Delete all sync metadata (file hashes and config). The unpublished pages stay on record as
+    /// deleted ones, for the shares made of them.
     pub async fn clear_sync_metadata(&self) -> Result<(), SettingsRepositoryError> {
         self.conn
             .call(|c| -> rusqlite::Result<_> {
                 c.execute("DELETE FROM sync_file_metadata", [])?;
                 c.execute("DELETE FROM sync_config", [])?;
+                c.execute("UPDATE withheld_pages SET gone = 1", [])?;
                 Ok(())
             })
             .await

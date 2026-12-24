@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::subgraph_where;
+use visionclaw_domain::utils::visibility_filter::subgraph_without;
+use visionclaw_domain::utils::withheld_names::WithheldNames;
 
 fn page(id: u32, identity: &str, label: &str) -> Node {
     let mut node = Node::new_with_id(identity.to_string(), Some(id));
@@ -20,7 +21,11 @@ fn after_with(text: &str, hidden: Vec<Node>) -> String {
     stays.metadata.insert("definition".into(), text.into());
     let mut graph = GraphData::new();
     graph.nodes = std::iter::once(stays).chain(hidden).collect();
-    let out = subgraph_where(&Arc::new(graph), |n| n.id == 1);
+    let out = subgraph_without(
+        &Arc::new(graph),
+        |n| n.id == 1,
+        Arc::new(WithheldNames::complete([])),
+    );
     let definition = out.nodes[0].metadata.get("definition");
     definition.cloned().unwrap_or_default()
 }

@@ -39,6 +39,8 @@ pub struct EnhancedContentAPI {
     client: Arc<GitHubClient>,
     /// Tree listings GitHub cut short.
     truncated_listings: Arc<std::sync::atomic::AtomicU64>,
+    /// The markdown files of the last tree listing that are no pages.
+    left_out: Arc<std::sync::Mutex<Option<Vec<String>>>>,
 }
 
 impl EnhancedContentAPI {
@@ -46,6 +48,7 @@ impl EnhancedContentAPI {
         Self {
             client,
             truncated_listings: Arc::default(),
+            left_out: Arc::default(),
         }
     }
 
@@ -60,6 +63,12 @@ impl EnhancedContentAPI {
     pub(crate) fn truncated_listings(&self) -> u64 {
         self.truncated_listings
             .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The markdown files that the last tree listing knew of and did not return.
+    pub(crate) fn files_left_out(&self) -> Option<Vec<String>> {
+        let left_out = self.left_out.lock().unwrap_or_else(|e| e.into_inner());
+        left_out.clone()
     }
 
     /// `owner/repo@branch` — how the GitHub corpus source identifies itself in
@@ -152,6 +161,7 @@ impl EnhancedContentAPI {
         );
 
         let mut markdown_files = Vec::new();
+        let mut left_out = Vec::new();
 
         for entry in tree {
             let entry_type = entry["type"].as_str().unwrap_or("");
@@ -169,6 +179,7 @@ impl EnhancedContentAPI {
                     .iter()
                     .any(|prefix| entry_path.starts_with(prefix.as_str()))
             {
+                left_out.push(entry_path.to_string());
                 continue;
             }
 
@@ -178,6 +189,7 @@ impl EnhancedContentAPI {
                 entry_path,
                 self.client.base_paths(),
             ) {
+                left_out.push(entry_path.to_string());
                 continue;
             }
 
@@ -211,6 +223,7 @@ impl EnhancedContentAPI {
             markdown_files.len(),
             base_prefixes
         );
+        *self.left_out.lock().unwrap_or_else(|e| e.into_inner()) = Some(left_out);
         Ok(markdown_files)
     }
 

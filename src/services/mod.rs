@@ -136,3 +136,4 @@ pub mod data_reconciliation;
 // Live memory cloud over the RuVector sidecar (`/api/memory-cloud*`).
 pub mod jev_ingest;
 pub mod memory_cloud_service;
+pub mod withheld_pages;

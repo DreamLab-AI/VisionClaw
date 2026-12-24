@@ -14,7 +14,8 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::graph_export::ExportFormat;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_where};
+use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_without};
+use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
 /// A stored file as it may be shown today.
 #[derive(Debug)]
@@ -274,9 +275,11 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
         node.id = id;
         node
     }));
-    let kept = subgraph_where(&Arc::new(stored), |node| {
-        today.keeps(&node.metadata_id, is_page(node))
-    });
+    let kept = subgraph_without(
+        &Arc::new(stored),
+        |node| today.keeps(&node.metadata_id, is_page(node)),
+        withheld_names_ever(),
+    );
     // No node is gone or changed, so no link is gone.
     if serde_json::to_value(&kept.nodes)? == before {
         return Ok(None);
