@@ -720,22 +720,38 @@ impl LevelGraph {
     }
 }
 
-/// Run `louvain_local_pass_kernel` to a fixpoint on one level. Returns the raw
-/// (non-dense) community id per node.
-///
-/// This is the host half of the D1 fix's contract, spelled out in the kernel's
-/// own comment: before each pass the host seeds `out == in` and
-/// `next == snapshot`, and after each pass copies `out -> in` and
-/// `next -> snapshot`. Passes alternate `iteration` parity, which is the
-/// kernel's symmetry break against two adjacent nodes swapping communities
-/// forever — so convergence needs **two** consecutive quiet passes, one of each
-/// parity, not one.
-fn louvain_local_move(
+/// One pass of `louvain_local_pass_kernel` from the given partition and community weights. Returns the
+/// partition and weights after it, and whether any node moved.
+fn louvain_pass(
     gpu: &Gpu,
     lg: &LevelGraph,
+    communities: &[i32],
+    community_weights: &[f32],
     total_weight: f32,
-    max_passes: usize,
-) -> Vec<i32> {
+    iteration: i32,
+) -> (Vec<i32>, Vec<f32>, bool) {
+    let (after, next, moved, _) = louvain_pass_at(
+        gpu,
+        lg,
+        communities,
+        community_weights,
+        total_weight,
+        iteration,
+        1.0,
+    );
+    (after, next, moved)
+}
+
+/// [`louvain_pass`] at a resolution, with the community half of the scratch as the pass left it.
+fn louvain_pass_at(
+    gpu: &Gpu,
+    lg: &LevelGraph,
+    communities: &[i32],
+    community_weights: &[f32],
+    total_weight: f32,
+    iteration: i32,
+    resolution: f32,
+) -> (Vec<i32>, Vec<f32>, bool, Vec<i32>) {
     let n = lg.n;
     let block = 256u32;
     let grid = grid_for(n, block);
@@ -745,165 +761,218 @@ fn louvain_local_move(
     let d_idx = DeviceBuffer::from_slice(&lg.indices).unwrap();
     let d_off = DeviceBuffer::from_slice(&lg.offsets).unwrap();
     let d_nw = DeviceBuffer::from_slice(&lg.node_weights).unwrap();
-    let mut d_in = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let mut d_out = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let mut d_snap = DeviceBuffer::<f32>::zeroed(n).unwrap();
-    let mut d_next = DeviceBuffer::<f32>::zeroed(n).unwrap();
-    let mut d_flag = DeviceBuffer::<u8>::zeroed(1).unwrap();
+    let d_in = DeviceBuffer::from_slice(communities).unwrap();
+    let d_out = DeviceBuffer::from_slice(communities).unwrap();
+    let d_snap = DeviceBuffer::from_slice(community_weights).unwrap();
+    let d_flag = DeviceBuffer::<u8>::zeroed(1).unwrap();
+    // What the scratch holds before a pass must not matter.
+    let d_slot_community = DeviceBuffer::from_slice(&vec![7i32; 2 * lg.indices.len()]).unwrap();
+    let d_slot_weight = DeviceBuffer::from_slice(&vec![7f32; 2 * lg.indices.len()]).unwrap();
 
-    let k_init = gpu
-        .kernel("init_communities_kernel")
-        .expect("init_communities_kernel");
-    let k_pass = gpu
+    let pass = gpu
         .kernel("louvain_local_pass_kernel")
         .expect("louvain_local_pass_kernel");
-
-    // SAFETY: `d_in`, `d_out`, `d_snap`, `d_next` and `d_nw` are each length
-    // `n`, indexed by a bounds-checked thread id; `d_off` is length `n + 1` and
-    // `d_idx`/`d_w` length `|indices|`, the exact ranges
-    // `edge_offsets[node]..edge_offsets[node + 1]` address. `d_flag` is a single
-    // byte matching the kernel's `bool*`. Every pass synchronises before the
-    // host reads back, so no launch races a copy.
+    // SAFETY: the partitions, community weights and node weights are each length `n`, indexed by a
+    // bounds-checked thread id or by a community id below `n`; `d_off` is length `n + 1` and
+    // `d_idx`/`d_w` length `|indices|`, the exact ranges it addresses; the two scratch buffers have
+    // twice that length. `d_flag` is a single byte matching the kernel's `bool*`. The stream is
+    // synchronised before the host reads back.
     unsafe {
-        launch!(k_init<<<grid, block, 0, stream>>>(
-            d_in.as_device_ptr(),
-            d_snap.as_device_ptr(),
-            d_nw.as_device_ptr(),
-            n as i32
-        ))
-        .unwrap();
-        gpu.stream.synchronize().unwrap();
-
-        let mut communities = download(&d_in, n);
-        let mut snapshot = download(&d_snap, n);
-        let mut quiet = 0usize;
-
-        for iteration in 0..max_passes {
-            d_in.copy_from(&communities).unwrap();
-            d_out.copy_from(&communities).unwrap();
-            d_snap.copy_from(&snapshot).unwrap();
-            d_next.copy_from(&snapshot).unwrap();
-            d_flag.copy_from(&[0u8]).unwrap();
-
-            launch!(k_pass<<<grid, block, 0, stream>>>(
-                d_w.as_device_ptr(),
-                d_idx.as_device_ptr(),
-                d_off.as_device_ptr(),
-                d_in.as_device_ptr(),
-                d_out.as_device_ptr(),
-                d_nw.as_device_ptr(),
-                d_snap.as_device_ptr(),
-                d_next.as_device_ptr(),
-                d_flag.as_device_ptr(),
-                n as i32,
-                total_weight,
-                1.0f32,
-                iteration as i32
-            ))
-            .unwrap();
-            gpu.stream.synchronize().unwrap();
-
-            communities = download(&d_out, n);
-            snapshot = download(&d_next, n);
-
-            if download(&d_flag, 1)[0] == 0 {
-                quiet += 1;
-                if quiet >= 2 {
-                    break;
-                }
-            } else {
-                quiet = 0;
-            }
-        }
-        communities
-    }
-}
-
-/// Contract a level: renumber communities densely, then build the next level's
-/// weighted graph with `louvain_relabel_nodes_kernel` +
-/// `louvain_aggregate_edges_kernel`.
-///
-/// Returns `(dense community per node, next LevelGraph)`, or `None` when the
-/// level did not merge anything (a fixpoint of the whole algorithm).
-fn louvain_contract(gpu: &Gpu, lg: &LevelGraph, raw: &[i32]) -> Option<(Vec<usize>, LevelGraph)> {
-    use std::collections::HashMap;
-    let n = lg.n;
-
-    // Dense renumbering, host-side: the aggregation kernel indexes a
-    // `num_comm x num_comm` matrix, so ids must be contiguous from 0.
-    let mut dense: HashMap<i32, i32> = HashMap::new();
-    let mut remap = vec![0i32; n];
-    for &c in raw.iter() {
-        let next = dense.len() as i32;
-        dense.entry(c).or_insert(next);
-    }
-    // `remap` is indexed by RAW community id, which `init_communities_kernel`
-    // seeds to the node's own index, so raw ids stay inside [0, n).
-    for (&raw_id, &dense_id) in dense.iter() {
-        remap[raw_id as usize] = dense_id;
-    }
-    let nc = dense.len();
-    if nc == n || nc <= 1 {
-        // Nothing merged (or everything did) — contracting again is a no-op.
-        return None;
-    }
-    // The dense adjacency is nc^2 floats. Every fixture here contracts hard on
-    // the first level, but refuse rather than thrash if a future one does not.
-    if nc.saturating_mul(nc).saturating_mul(4) > 2 << 30 {
-        eprintln!(
-            "  louvain: refusing {nc}^2 aggregation buffer (> 2 GiB); stopping at this level"
-        );
-        return None;
-    }
-
-    let block = 256u32;
-    let grid = grid_for(n, block);
-    let stream = &gpu.stream;
-
-    let d_off = DeviceBuffer::from_slice(&lg.offsets).unwrap();
-    let d_idx = DeviceBuffer::from_slice(&lg.indices).unwrap();
-    let d_w = DeviceBuffer::from_slice(&lg.weights).unwrap();
-    let d_raw = DeviceBuffer::from_slice(raw).unwrap();
-    let d_remap = DeviceBuffer::from_slice(&remap).unwrap();
-    let d_densec = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let d_agg = DeviceBuffer::<f32>::zeroed(nc * nc).unwrap();
-
-    let k_relabel = gpu
-        .kernel("louvain_relabel_nodes_kernel")
-        .expect("louvain_relabel_nodes_kernel");
-    let k_agg = gpu
-        .kernel("louvain_aggregate_edges_kernel")
-        .expect("louvain_aggregate_edges_kernel");
-
-    // SAFETY: `d_raw`, `d_remap` and `d_densec` are length `n` and indexed by a
-    // bounds-checked thread id; every value in `d_raw` is a valid index into
-    // `d_remap` because raw community ids are seeded from node indices. `d_agg`
-    // is exactly `nc * nc` and the kernel's only write is
-    // `agg[c_src * num_comm + c_dst]` with both ids `< nc` by construction of
-    // the dense remap. Zeroed by `DeviceBuffer::zeroed`, as the kernel requires.
-    unsafe {
-        launch!(k_relabel<<<grid, block, 0, stream>>>(
-            d_raw.as_device_ptr(),
-            d_remap.as_device_ptr(),
-            d_densec.as_device_ptr(),
-            n as i32
-        ))
-        .unwrap();
-        launch!(k_agg<<<grid, block, 0, stream>>>(
+        launch!(pass<<<grid, block, 0, stream>>>(
             d_w.as_device_ptr(),
             d_idx.as_device_ptr(),
             d_off.as_device_ptr(),
-            d_densec.as_device_ptr(),
-            d_agg.as_device_ptr(),
+            d_in.as_device_ptr(),
+            d_out.as_device_ptr(),
+            d_nw.as_device_ptr(),
+            d_snap.as_device_ptr(),
+            d_flag.as_device_ptr(),
+            d_slot_community.as_device_ptr(),
+            d_slot_weight.as_device_ptr(),
             n as i32,
-            nc as i32
+            total_weight,
+            resolution,
+            iteration
         ))
         .unwrap();
     }
     gpu.stream.synchronize().unwrap();
+    let after = download(&d_out, n);
+    // As the callers do between passes: added up again, in the order of the nodes.
+    let mut next = vec![0f32; n];
+    for (&community, &weight) in after.iter().zip(&lg.node_weights) {
+        next[community as usize] += weight;
+    }
+    (
+        after,
+        next,
+        download(&d_flag, 1)[0] != 0,
+        download(&d_slot_community, 2 * lg.indices.len()),
+    )
+}
 
-    let dense_per_node: Vec<usize> = download(&d_densec, n).iter().map(|&c| c as usize).collect();
-    let agg = download(&d_agg, nc * nc);
+/// Run `louvain_local_pass_kernel` to a fixpoint on one level. Returns the raw
+/// (non-dense) community id per node.
+///
+/// Every pass starts from the partition and the community weights the one before it left (the D1
+/// fix's contract). Passes alternate `iteration` parity, which is the kernel's symmetry break against
+/// two adjacent nodes swapping communities forever — so convergence needs **two** consecutive quiet
+/// passes, one of each parity, not one.
+fn louvain_local_move(
+    gpu: &Gpu,
+    lg: &LevelGraph,
+    total_weight: f32,
+    max_passes: usize,
+) -> Vec<i32> {
+    let mut communities: Vec<i32> = (0..lg.n as i32).collect();
+    let mut community_weights = lg.node_weights.clone();
+    let mut quiet = 0usize;
+    for iteration in 0..max_passes {
+        let moved;
+        (communities, community_weights, moved) = louvain_pass(
+            gpu,
+            lg,
+            &communities,
+            &community_weights,
+            total_weight,
+            iteration as i32,
+        );
+        quiet = if moved { 0 } else { quiet + 1 };
+        if quiet >= 2 {
+            break;
+        }
+    }
+    communities
+}
+
+/// A weighted graph with hubs, self-loops, repeated edges and a node without edges, already in 40
+/// communities.
+fn hubs_in_communities() -> (LevelGraph, Vec<i32>, Vec<f32>, f32) {
+    const NODES: usize = 3000;
+    let mut seed = 7u64;
+    let mut random = |below: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % below
+    };
+    let mut rows: Vec<Vec<(i32, f32)>> = vec![Vec::new(); NODES];
+    for i in 0..NODES - 1 {
+        let hub = i % 4;
+        for j in [hub, random(NODES - 1), random(NODES - 1), random(NODES - 1)] {
+            let w = 0.25 + random(100) as f32 / 50.0;
+            rows[i].push((j as i32, w));
+            rows[j].push((i as i32, w));
+        }
+    }
+    let mut offsets = vec![0i32];
+    let (mut indices, mut weights) = (Vec::new(), Vec::new());
+    for row in &rows {
+        indices.extend(row.iter().map(|e| e.0));
+        weights.extend(row.iter().map(|e| e.1));
+        offsets.push(indices.len() as i32);
+    }
+    let node_weights: Vec<f32> = rows
+        .iter()
+        .map(|row| row.iter().map(|e| e.1).sum())
+        .collect();
+    // Community ids far apart, as they are after a few passes from single nodes.
+    let communities: Vec<i32> = (0..NODES).map(|_| (random(40) * 71) as i32).collect();
+    let mut community_weights = vec![0f32; NODES];
+    for (node, &c) in communities.iter().enumerate() {
+        community_weights[c as usize] += node_weights[node];
+    }
+    let total = node_weights.iter().sum::<f32>() / 2.0;
+    let graph = LevelGraph {
+        n: NODES,
+        offsets,
+        indices,
+        weights,
+        node_weights,
+    };
+    (graph, communities, community_weights, total)
+}
+
+/// Every node goes to the neighbouring community with the highest gain, in the direction of the pass,
+/// and stays where none is worth it. The gains are worked out here one by one.
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_a_louvain_pass_takes_the_best_neighbouring_community() {
+    const TEST: &str = "adr_2061_a_louvain_pass_takes_the_best_neighbouring_community";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let (graph, before, weights, total) = hubs_in_communities();
+    let m = total as f64;
+    for iteration in 0..2 {
+        let (after, _, moved) = louvain_pass(&gpu, &graph, &before, &weights, total, iteration);
+        assert!(moved);
+        let mut movers = 0;
+        for node in 0..graph.n {
+            let own = before[node];
+            let k = graph.node_weights[node] as f64;
+            let edges = graph.offsets[node] as usize..graph.offsets[node + 1] as usize;
+            let tied = |community: i32| -> f64 {
+                edges
+                    .clone()
+                    .filter(|&e| graph.indices[e] as usize != node)
+                    .filter(|&e| before[graph.indices[e] as usize] == community)
+                    .map(|e| graph.weights[e] as f64)
+                    .sum()
+            };
+            let gain = |community: i32| -> f64 {
+                let sigma = weights[community as usize] as f64 - (weights[own as usize] as f64 - k);
+                (tied(community) - tied(own)) / m - k * sigma / (2.0 * m * m)
+            };
+            let best = edges
+                .clone()
+                .map(|e| before[graph.indices[e] as usize])
+                .filter(|&c| if iteration == 0 { c < own } else { c > own })
+                .map(gain)
+                .fold(0.0, f64::max);
+            let slack = 1e-7;
+            if after[node] == own {
+                assert!(
+                    best < 1e-6 + slack,
+                    "node {node} stayed, but {best:e} was there"
+                );
+            } else {
+                movers += 1;
+                let got = gain(after[node]);
+                assert!(got > best - slack, "node {node} took {got:e}, not {best:e}");
+                assert_eq!(after[node] < own, iteration == 0, "node {node}: direction");
+            }
+        }
+        assert!(movers > graph.n / 4, "only {movers} nodes moved");
+    }
+}
+
+/// Contract a level as the server does, on the host: renumber the communities from 0, then add up
+/// the links between every two of them.
+///
+/// Returns `(dense community per node, next LevelGraph)`, or `None` when the
+/// level did not merge anything (a fixpoint of the whole algorithm).
+fn louvain_contract(lg: &LevelGraph, raw: &[i32]) -> Option<(Vec<usize>, LevelGraph)> {
+    use std::collections::HashMap;
+    let mut dense: HashMap<i32, usize> = HashMap::new();
+    let dense_per_node: Vec<usize> = raw
+        .iter()
+        .map(|&c| {
+            let next = dense.len();
+            *dense.entry(c).or_insert(next)
+        })
+        .collect();
+    let nc = dense.len();
+    if nc == lg.n || nc <= 1 {
+        // Nothing merged (or everything did): contracting again is a no-op.
+        return None;
+    }
+    let mut agg = vec![0.0f32; nc * nc];
+    for (node, &c) in dense_per_node.iter().enumerate() {
+        for e in lg.offsets[node] as usize..lg.offsets[node + 1] as usize {
+            agg[c * nc + dense_per_node[lg.indices[e] as usize]] += lg.weights[e];
+        }
+    }
 
     // Compact the dense matrix to CSR. Both directions of every inter-community
     // edge are present (the source CSR carries both), and the diagonal holds
@@ -962,7 +1031,7 @@ fn gpu_louvain(gpu: &Gpu, g: &oracle::GraphFixture, max_levels: usize) -> (Vec<u
     for _ in 0..max_levels {
         let raw = louvain_local_move(gpu, &lg, total_weight, 256);
         levels += 1;
-        let Some((dense_per_node, next)) = louvain_contract(gpu, &lg, &raw) else {
+        let Some((dense_per_node, next)) = louvain_contract(&lg, &raw) else {
             // No further merging: fold this level's raw ids through and stop.
             let mut dense = std::collections::HashMap::new();
             let folded: Vec<u32> = mapping
@@ -1063,4 +1132,117 @@ fn adr_2061_louvain_matches_oracle() {
         "Louvain conformance:\n  {}",
         failures.join("\n  ")
     );
+}
+
+/// A graph from its rows of `(neighbour, weight)`, with `m` as half the sum of the node weights.
+fn level_graph(rows: &[Vec<(i32, f32)>]) -> (LevelGraph, f32) {
+    let mut offsets = vec![0i32];
+    let (mut indices, mut weights) = (Vec::new(), Vec::new());
+    for row in rows {
+        indices.extend(row.iter().map(|e| e.0));
+        weights.extend(row.iter().map(|e| e.1));
+        offsets.push(indices.len() as i32);
+    }
+    let node_weights: Vec<f32> = rows
+        .iter()
+        .map(|row| row.iter().map(|e| e.1).sum())
+        .collect();
+    let total = node_weights.iter().sum::<f32>() / 2.0;
+    let graph = LevelGraph {
+        n: rows.len(),
+        offsets,
+        indices,
+        weights,
+        node_weights,
+    };
+    (graph, total)
+}
+
+/// One pass from single nodes, moving to lower ids.
+fn first_pass(gpu: &Gpu, rows: &[Vec<(i32, f32)>], resolution: f32) -> Vec<i32> {
+    let (graph, total) = level_graph(rows);
+    let single: Vec<i32> = (0..graph.n as i32).collect();
+    louvain_pass_at(
+        gpu,
+        &graph,
+        &single,
+        &graph.node_weights,
+        total,
+        0,
+        resolution,
+    )
+    .0
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_leaves_a_node_whose_gain_is_below_the_threshold() {
+    const TEST: &str = "adr_2061_louvain_leaves_a_node_whose_gain_is_below_the_threshold";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    // The heavy link makes m so large that joining 0 is worth 2.5e-7 to node 1.
+    let rows = [
+        vec![(1, 1.0)],
+        vec![(0, 1.0)],
+        vec![(3, 4.0e6)],
+        vec![(2, 4.0e6)],
+    ];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 1, 2, 2]);
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_gives_equal_gains_to_the_first_link() {
+    const TEST: &str = "adr_2061_louvain_gives_equal_gains_to_the_first_link";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let rows = [vec![(2, 1.0)], vec![(2, 1.0)], vec![(1, 1.0), (0, 1.0)]];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 1, 1]);
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_pass_uses_the_resolution() {
+    const TEST: &str = "adr_2061_louvain_pass_uses_the_resolution";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let rows = [vec![(1, 1.0)], vec![(0, 1.0)]];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 0]);
+    assert_eq!(first_pass(&gpu, &rows, 4.0), [0, 1]);
+}
+
+/// The kernel's stated layout: a node's table is `[2 * offset, 2 * next offset)` and holds each
+/// neighbouring community once. Threads that shared entries would race.
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_every_node_writes_only_its_own_table() {
+    const TEST: &str = "adr_2061_louvain_every_node_writes_only_its_own_table";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let (graph, before, weights, total) = hubs_in_communities();
+    let slots = louvain_pass_at(&gpu, &graph, &before, &weights, total, 0, 1.0).3;
+    for node in 0..graph.n {
+        let (start, end) = (
+            graph.offsets[node] as usize,
+            graph.offsets[node + 1] as usize,
+        );
+        let mut held: Vec<i32> = slots[2 * start..2 * end]
+            .iter()
+            .copied()
+            .filter(|&c| c != -1)
+            .collect();
+        held.sort_unstable();
+        let mut wanted: Vec<i32> = graph.indices[start..end]
+            .iter()
+            .filter(|&&j| j as usize != node)
+            .map(|&j| before[j as usize])
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        assert_eq!(held, wanted, "table of node {node}");
+    }
 }

@@ -311,7 +311,7 @@ impl ClusteringActor {
                     r
                 }
                 CommunityDetectionAlgorithm::Leiden => {
-                    // Leiden: refined Louvain with a connected-community guarantee —
+                    // Leiden: Louvain with a refinement between levels —
                     // the same detector that drives the Community Cohesion force, so
                     // analytics coloring matches cohesion grouping.
                     let r = unified_compute
