@@ -971,19 +971,6 @@ impl Handler<SetNodeAnalytics> for GPUManagerActor {
     }
 }
 
-impl Handler<WriteClusterAnalytics> for GPUManagerActor {
-    type Result = ();
-
-    fn handle(&mut self, msg: WriteClusterAnalytics, ctx: &mut Self::Context) {
-        info!("GPUManagerActor: Forwarding WriteClusterAnalytics to AnalyticsSupervisor");
-        if let Ok(supervisors) = self.get_supervisors(ctx) {
-            let _ = supervisors.analytics.try_send(msg);
-        } else {
-            warn!("GPUManagerActor: Supervisors not available for WriteClusterAnalytics");
-        }
-    }
-}
-
 /// Relationship table reload - routes to PhysicsSupervisor -> ForceComputeActor
 impl Handler<SetRelationshipTable> for GPUManagerActor {
     type Result = ResponseActFuture<Self, Result<(), String>>;

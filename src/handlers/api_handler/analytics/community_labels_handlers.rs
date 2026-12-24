@@ -203,8 +203,8 @@ pub fn labels_for_view(
 
 const CACHE_TTL: Duration = Duration::from_secs(20);
 const CACHE_MAX: usize = 16;
-/// Generation, runs recorded (a rejected run changes `lastRun` but not the generation), caller.
-type CacheKey = (u64, u64, Option<String>);
+/// The numbering of the nodes, generation, runs recorded (a rejected run changes `lastRun` but not the generation), caller.
+type CacheKey = (u64, u64, u64, Option<String>);
 
 fn cache() -> &'static Mutex<HashMap<CacheKey, (Instant, Arc<CommunityLabelsResponse>)>> {
     static C: OnceLock<Mutex<HashMap<CacheKey, (Instant, Arc<CommunityLabelsResponse>)>>> =
@@ -233,7 +233,7 @@ pub async fn get_community_labels(
         .lock()
         .map(|r| (r.generation(), r.stable_ids(), r.last_run()))
         .unwrap_or_default();
-    let key: CacheKey = (generation, runs, pubkey.clone());
+    let key: CacheKey = (graph.numbering, generation, runs, pubkey.clone());
     if let Ok(c) = cache().lock() {
         if let Some((at, hit)) = c.get(&key) {
             if at.elapsed() < CACHE_TTL {
