@@ -324,24 +324,8 @@ impl GitHubSyncService {
         &self,
         force_full_override: bool,
     ) -> Result<SyncStatistics, String> {
-        let result = self.sync_into_store(force_full_override).await;
-        // A failed sync may have written most of its pages too.
-        self.flush_store().await;
-        result
-    }
-
-    /// Write the store's buffers to its tables. RocksDB replays its log when the store is opened,
-    /// and keeps a log until every column family that wrote to it has been flushed. The small ones
-    /// never fill a buffer, so without this the whole of a full sync (660 MB for 9,000 pages) was
-    /// replayed at every start of the server.
-    async fn flush_store(&self) {
-        let store = Arc::clone(self.onto_repo.store());
-        let started = Instant::now();
-        match tokio::task::spawn_blocking(move || store.flush()).await {
-            Ok(Ok(())) => info!("Store flushed in {:?}", started.elapsed()),
-            Ok(Err(e)) => warn!("Store not flushed, the next start will be slow: {e}"),
-            Err(e) => warn!("Store flush did not finish: {e}"),
-        }
+        // Do not flush the store here: it may then refuse to open (ADR-2252, point 8).
+        self.sync_into_store(force_full_override).await
     }
 
     async fn sync_into_store(&self, force_full_override: bool) -> Result<SyncStatistics, String> {

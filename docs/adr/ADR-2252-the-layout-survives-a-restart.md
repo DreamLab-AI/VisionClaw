@@ -10,6 +10,8 @@ superseded_by: []
 amends: [ADR-2241]
 verified_commit: 0ab0f13a19f42d8383db70609d9b92e413d2b390
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
+
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
 repo: visionclaw
@@ -53,8 +55,10 @@ node count.
    does not. An empty graph before the first real one is a server still loading, and removes nothing.
 7. **The file is a cache.** One that is missing, damaged, from another version or out of range is
    ignored, and the graph is laid out as before. It is not backed up.
-8. **The graph store is flushed after each sync**, a failed one included. RocksDB keeps a log until
-   every table that wrote to it is flushed, and the small tables never filled a buffer.
+8. **The graph store is not flushed after a sync** (withdrawn 2026-12-24). It was, to shorten the next
+   start. Oxigraph lets RocksDB reuse log files, and after a flush and a restart RocksDB can take what is
+   left in a reused log for damage and refuse to open the store: "SST file is ahead of WALs". So the
+   first start after a large sync replays its log again.
 9. **Start-up does not read the whole graph** to count it or to see whether it is empty.
 10. **An ordinary sync adds the corpus classes the store was never given** and clears nothing. Only a
     forced sync wrote them before, so a new install had no ontology. Each class given is recorded, not
@@ -94,9 +98,10 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
 - Physics off, restarted four times: every node back in its place (largest movement 0.00), settled at once.
 - Physics on, restarted: the graph goes on from the saved places, with no jump beyond ordinary movement.
 - Physics stored off with no saved file: one initial layout of 2,400 steps, then frozen.
-- First answer after a restart: 1 to 2 s, where the same build answered in 18 to 23 s before.
-- `a_sync_leaves_nothing_that_only_the_log_holds` copies the store without its log and compares: all
-  there with the flush, 0 of 804 quads without it.
+- First answer after a restart: 1 to 2 s, where the same build answered in 18 to 23 s before. This was
+  with the flush of point 8.
+- The flush: of 60 random runs of up to 12 short sessions (write, flush, exit or close) on throwaway
+  stores, 6 ended in a store that did not open. Without flushes, none of 60 did.
 - `a_restart_in_pieces_keeps_the_layout`: a partial first graph, and a stored "physics off" that comes
   after the graph, both keep a finished layout.
 - `the_servers_engine_keeps_its_layout_until_a_reset` runs the engine the supervisor starts.
@@ -111,5 +116,9 @@ Only tests in the engine and its supervisor changed since the last check.
 ## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
 
 A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
+
+## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
+
+The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
 **The decision holds.**
