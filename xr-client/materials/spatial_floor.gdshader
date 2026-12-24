@@ -2,8 +2,6 @@ shader_type spatial;
 // A stationary metre grid gives scale without moving the viewer or the world.
 // Derivative antialiasing avoids high-frequency shimmer in either XR eye.
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
-uniform vec3 floor_color : source_color = vec3(0.018, 0.027, 0.045);
-uniform vec3 horizon_color : source_color = vec3(0.105, 0.15, 0.205);
 uniform vec3 grid_color : source_color = vec3(0.16, 0.29, 0.34);
 uniform vec3 accent_color : source_color = vec3(0.24, 0.58, 0.61);
 varying vec2 ground_position;

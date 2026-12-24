@@ -31,6 +31,17 @@
 //!   re-sourced to that agent's wire id ([`RosterFeed::join`]), and its target becomes the
 //!   agent's work node. Every frame for one agent, from either producer path, passes one
 //!   strictly-increasing timestamp guard ([`RosterFeed::stamp`]).
+//! - **Agents known only by their actions.** A hub action that names no roster task still names
+//!   an agent, and it is sent once. The clients drop an agent they have not heard of for a
+//!   while, so one that stops to wait for its user used to vanish just when it was wanted. The
+//!   feed names these agents too with every keep-alive ([`RosterFeed::hear`]), on the node of
+//!   their last action. They say its name, never what it said about its work: that
+//!   could reach people who may not see the node it was about. Nobody knows that it still works, so after [`HUB_NO_WORD_MS`] the
+//!   payload also carries `quiet_s`, the seconds since that action. `state` stays `working`:
+//!   the desktop takes any other word for an ordinary action and would draw a beam for each
+//!   keep-alive. Nobody says when such an agent leaves, so it is `retired` after
+//!   [`HUB_QUIET_MS`] without an action, or when an action's own payload says so. They are on
+//!   no roster: [`RosterFeed::view`] leaves them out.
 
 use std::collections::HashMap;
 
@@ -52,6 +63,14 @@ pub const KEEPALIVE_MS: u64 = 5_000;
 /// How many finished agents that left their roster the feed holds at the scene edge. Past this
 /// the oldest is retired, so a long session cannot grow the roster without bound.
 pub const MAX_HELD_FINISHED: usize = 64;
+/// After this long without an action, the keep-alives of an agent known only by its actions say
+/// how long it has been silent.
+pub const HUB_NO_WORD_MS: u64 = 60 * 1_000;
+/// How long an agent known only by its actions is still shown after the last of them. Long
+/// enough to find the one that waits for an answer; an agent that has gone stands there as long.
+pub const HUB_QUIET_MS: u64 = 30 * 60 * 1_000;
+/// How many such agents are named. Past this the quietest is retired.
+pub const MAX_HUB_AGENTS: usize = 64;
 /// `state` payload values.
 pub const STATE_WORKING: &str = "working";
 pub const STATE_DONE: &str = "done";
@@ -112,9 +131,21 @@ struct Live {
     target: u32,
 }
 
+/// An agent that is on no roster, from its last hub action.
+#[derive(Debug, Clone)]
+struct Heard {
+    target: u32,
+    name: String,
+    done: bool,
+    /// Time since its last action.
+    quiet_ms: u64,
+}
+
 /// The real-agent roster and the frames it implies.
 pub struct RosterFeed {
     agents: HashMap<String, Live>,
+    /// Agents known only by their hub actions, by bare id.
+    heard: HashMap<u32, Heard>,
     by_id: HashMap<u32, String>,
     since_keepalive: u64,
     last_ts: HashMap<u32, u32>,
@@ -136,6 +167,7 @@ impl RosterFeed {
     pub fn with_hasher(hasher: fn(&str) -> u32) -> Self {
         Self {
             agents: HashMap::new(),
+            heard: HashMap::new(),
             by_id: HashMap::new(),
             since_keepalive: 0,
             last_ts: HashMap::new(),
@@ -321,7 +353,7 @@ impl RosterFeed {
     /// current state, so a late client learns the roster and a finished agent stays.
     /// Retires nothing: only a roster departure (or the held-finished bound) does.
     pub fn tick(&mut self, dt_ms: u64, now_ts: u32) -> Vec<AgentActionEvent> {
-        let mut out = Vec::new();
+        let mut out = self.retire_quiet(dt_ms, now_ts);
         self.since_keepalive += dt_ms;
         if self.since_keepalive < KEEPALIVE_MS {
             return out;
@@ -333,6 +365,90 @@ impl RosterFeed {
             let st = Self::current_state(self.agents.get(k)?);
             self.state_event(k, st, now_ts)
         }));
+        let mut ids: Vec<u32> = self.heard.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let done = self.heard.get(&id).is_some_and(|h| h.done);
+            let st = if done { STATE_DONE } else { STATE_WORKING };
+            out.extend(self.heard_event(id, st, now_ts));
+        }
+        out
+    }
+
+    /// Note who sent a hub action that joined no roster agent, so that the keep-alives name
+    /// them, and put the action on that agent's clock. A roster agent's own id and the demo's
+    /// ids have their own producers.
+    pub fn hear(&mut self, event: &mut AgentActionEvent, metadata: &serde_json::Value) {
+        let id = event.source_agent_id & 0x03FF_FFFF;
+        if id == 0 || self.by_id.contains_key(&id) || (0xD001..=0xD0FF).contains(&id) {
+            return;
+        }
+        event.timestamp = self.stamp(id, event.timestamp);
+        let text = |key: &str| metadata.get(key).and_then(|v| v.as_str()).unwrap_or("");
+        let state = text("state");
+        if state == STATE_RETIRED {
+            self.heard.remove(&id);
+            self.last_ts.remove(&id);
+            return;
+        }
+        let h = self.heard.entry(id).or_insert(Heard {
+            target: 0,
+            name: String::new(),
+            done: false,
+            quiet_ms: 0,
+        });
+        h.quiet_ms = 0;
+        h.done = state == STATE_DONE;
+        if event.target_node_id != 0 {
+            h.target = event.target_node_id;
+        }
+        if !text("name").is_empty() {
+            h.name = text("name").to_string();
+        }
+    }
+
+    fn heard_event(&mut self, id: u32, state: &str, now_ts: u32) -> Option<AgentActionEvent> {
+        let h = self.heard.get(&id)?;
+        let mut payload = serde_json::json!({ "state": state });
+        if !h.name.is_empty() {
+            payload["name"] = serde_json::Value::from(h.name.as_str());
+        }
+        if state == STATE_WORKING && h.quiet_ms >= HUB_NO_WORD_MS {
+            payload["quiet_s"] = serde_json::Value::from(h.quiet_ms / 1_000);
+        }
+        let target_node_id = h.target;
+        Some(AgentActionEvent {
+            source_agent_id: AGENT_NODE_FLAG | id,
+            target_node_id,
+            action_type: 0,
+            timestamp: self.stamp(id, now_ts),
+            duration_ms: 0,
+            payload: payload.to_string().into_bytes(),
+        })
+    }
+
+    /// Age the agents known only by their actions, and retire those quiet for too long or over
+    /// the limit. One that a roster has meanwhile given its id to is only forgotten here.
+    fn retire_quiet(&mut self, dt_ms: u64, now_ts: u32) -> Vec<AgentActionEvent> {
+        for h in self.heard.values_mut() {
+            h.quiet_ms = h.quiet_ms.saturating_add(dt_ms);
+        }
+        let by_id = &self.by_id;
+        self.heard.retain(|id, _| !by_id.contains_key(id));
+        let mut order: Vec<(u64, u32)> = self.heard.iter().map(|(&k, h)| (h.quiet_ms, k)).collect();
+        order.sort_unstable();
+        let gone: Vec<u32> = order
+            .iter()
+            .enumerate()
+            .filter(|(i, (quiet, _))| *i >= MAX_HUB_AGENTS || *quiet >= HUB_QUIET_MS)
+            .map(|(_, (_, id))| *id)
+            .collect();
+        let mut out = Vec::with_capacity(gone.len());
+        for id in gone {
+            out.extend(self.heard_event(id, STATE_RETIRED, now_ts));
+            self.heard.remove(&id);
+            self.last_ts.remove(&id);
+        }
         out
     }
 
@@ -483,6 +599,142 @@ mod tests {
     fn state_of(ev: &AgentActionEvent) -> String {
         let v: serde_json::Value = serde_json::from_slice(&ev.payload).unwrap();
         v["state"].as_str().unwrap().to_string()
+    }
+
+    fn action(source: u32, target: u32, ts: u32) -> AgentActionEvent {
+        AgentActionEvent {
+            source_agent_id: AGENT_NODE_FLAG | source,
+            target_node_id: target,
+            action_type: 1,
+            timestamp: ts,
+            duration_ms: 0,
+            payload: Vec::new(),
+        }
+    }
+
+    /// An event is hidden by the number of its target alone (`broadcast_agent_actions`). The agent
+    /// moves on, and the number can pass to another page, so what was said about a private node
+    /// would reach people who may not see it.
+    #[test]
+    fn what_an_agent_said_about_its_work_is_never_repeated() {
+        let mut f = RosterFeed::new();
+        let said = serde_json::json!({ "name": "coder 1", "intent": "Editing my diary" });
+        f.hear(&mut action(7, 2, 1_000), &said);
+        let mut words = Vec::new();
+        for (target, now) in [(2, 6_000), (0, 11_000), (1, 16_000)] {
+            f.hear(&mut action(7, target, now - 100), &serde_json::Value::Null);
+            words.extend(f.tick(KEEPALIVE_MS, now));
+        }
+        assert_eq!(
+            words.iter().map(|e| e.target_node_id).collect::<Vec<_>>(),
+            [2, 2, 1]
+        );
+        for event in &words {
+            let payload: serde_json::Value = serde_json::from_slice(&event.payload).unwrap();
+            let want = serde_json::json!({ "state": STATE_WORKING, "name": "coder 1" });
+            assert_eq!(payload, want);
+        }
+    }
+
+    /// An agent on no roster that stops to wait for its user stays named, on its node.
+    #[test]
+    fn an_agent_known_only_by_its_actions_is_named_until_it_has_long_been_quiet() {
+        let mut f = RosterFeed::new();
+        let said = serde_json::json!({"intent": "Which gate?", "name": "coder 1"});
+        f.hear(&mut action(7, 42, 1_000), &said);
+        let mut named = 0;
+        let mut ts = 1_000;
+        for second in 1..=(HUB_QUIET_MS / 1_000) {
+            ts += 1_000;
+            for ev in f.tick(1_000, ts) {
+                assert_eq!(ev.source_agent_id, AGENT_NODE_FLAG | 7);
+                assert_eq!(ev.target_node_id, 42);
+                if second * 1_000 < HUB_QUIET_MS {
+                    assert_eq!(state_of(&ev), STATE_WORKING);
+                    let v: serde_json::Value = serde_json::from_slice(&ev.payload).unwrap();
+                    assert_eq!(v["name"], "coder 1");
+                    let quiet = (second >= 60).then_some(second);
+                    assert_eq!(v["quiet_s"].as_u64(), quiet, "after {second} s");
+                    named += 1;
+                } else {
+                    assert_eq!(state_of(&ev), STATE_RETIRED);
+                }
+            }
+        }
+        assert_eq!(named as u64, HUB_QUIET_MS / KEEPALIVE_MS - 1);
+        assert!(
+            f.tick(KEEPALIVE_MS, ts + 5_000).is_empty(),
+            "and then never"
+        );
+        assert!(f.view().nodes.is_empty(), "it is on no roster");
+    }
+
+    #[test]
+    fn an_action_after_a_keep_alive_is_newer_and_starts_the_wait_again() {
+        let mut f = RosterFeed::new();
+        let none = serde_json::json!({});
+        f.hear(&mut action(7, 42, 1_000), &none);
+        let kept = f.tick(HUB_QUIET_MS - 1_000, 9_000);
+        assert_eq!(kept.len(), 1);
+        // The agent's clock is behind the server's.
+        let mut late = action(7, 43, 2_000);
+        f.hear(&mut late, &none);
+        assert!(late.timestamp > kept[0].timestamp);
+        let next = f.tick(KEEPALIVE_MS, 14_000);
+        assert_eq!(state_of(&next[0]), STATE_WORKING);
+        assert_eq!(next[0].target_node_id, 43);
+        let said = |ev: &AgentActionEvent| String::from_utf8(ev.payload.clone()).unwrap();
+        assert!(said(&kept[0]).contains("quiet_s"));
+        assert!(!said(&next[0]).contains("quiet_s"), "at work again at once");
+    }
+
+    /// Only silence that nobody explains is reported: not a finished agent's, and not that of
+    /// one on a roster, whose producer knows its state.
+    #[test]
+    fn a_finished_agent_and_one_on_a_roster_are_never_reported_silent() {
+        let mut f = RosterFeed::new();
+        f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 1_000);
+        let done = serde_json::json!({"state": "done"});
+        f.hear(&mut action(7, 42, 1_000), &done);
+        let out = f.tick(10 * HUB_NO_WORD_MS, 601_000);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|ev| !String::from_utf8_lossy(&ev.payload).contains("quiet_s")));
+    }
+
+    #[test]
+    fn only_so_many_agents_are_named_from_their_actions() {
+        let mut f = RosterFeed::new();
+        let none = serde_json::json!({});
+        for id in 1..=MAX_HUB_AGENTS as u32 {
+            f.hear(&mut action(id, 1, 1_000), &none);
+        }
+        f.tick(1_000, 2_000);
+        f.hear(&mut action(9_999, 1, 2_500), &none);
+        let out = f.tick(1_000, 3_000);
+        assert_eq!(out.len(), 1);
+        assert_eq!(state_of(&out[0]), STATE_RETIRED);
+        assert_ne!(out[0].source_agent_id, AGENT_NODE_FLAG | 9_999);
+        assert_eq!(f.tick(KEEPALIVE_MS, 9_000).len(), MAX_HUB_AGENTS);
+    }
+
+    #[test]
+    fn agents_with_a_producer_of_their_own_are_not_named_twice() {
+        let mut f = RosterFeed::new();
+        let none = serde_json::json!({});
+        f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 1_000);
+        f.hear(&mut action(band_id("t"), 5, 1_100), &none);
+        f.hear(&mut action(0xD001, 5, 1_100), &none);
+        f.hear(&mut action(0, 5, 1_100), &none);
+        assert_eq!(f.tick(KEEPALIVE_MS, 6_000).len(), 1, "the roster's one");
+        // One that says it leaves has left.
+        f.hear(&mut action(8, 5, 7_000), &none);
+        f.hear(
+            &mut action(8, 0, 7_100),
+            &serde_json::json!({"state": "retired"}),
+        );
+        assert_eq!(f.tick(KEEPALIVE_MS, 12_000).len(), 1);
     }
 
     /// F8: a producer that knows an agent's work node (the mock roster) has it on the spawn

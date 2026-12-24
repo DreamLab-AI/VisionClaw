@@ -109,8 +109,6 @@ var spatial_volume_path := SPATIAL_VOLUME_PATH
 ## Last state reported by the container.
 var container_visible := true
 var container_interactable := true
-var container_bounds := Vector3.ZERO
-var container_app_mode := APP_BOUNDED
 var arrangement_scale := 1.0
 
 var _ext: Object = null
@@ -235,10 +233,6 @@ func is_native() -> bool:
 	return mode == MODE_NATIVE and _started and not _fallen_back and not _waiting_for_active
 
 
-func has_fallen_back() -> bool:
-	return _fallen_back
-
-
 ## Names of the extension signals start() connected (for logs and tests).
 func connected_signals() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -337,8 +331,6 @@ func _apply_bounds(b: Vector3, app_mode: int, infinite: bool) -> void:
 	if _fallen_back or _arrangement == null or not is_instance_valid(_arrangement):
 		return
 	var m := APP_BOUNDED if app_mode < 0 else app_mode
-	container_bounds = b
-	container_app_mode = m
 	var s := 1.0
 	if not infinite and m == APP_BOUNDED:
 		if not (b.is_finite() and b.x > 0.0 and b.y > 0.0 and b.z > 0.0):

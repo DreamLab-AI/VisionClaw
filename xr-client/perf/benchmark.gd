@@ -40,6 +40,7 @@ var _cpu_affinity := PackedInt32Array()
 # Memory cloud + route layers (XR WP6/WP7): a synthetic snapshot fed through the
 # real parse path and a relayed route through the real memoryRoute gate.
 # metadata/memory_cloud_rows = 0 turns them off (graph-only baseline).
+const HeldView := preload("res://scripts/held_view.gd")
 const MemoryCloudLayer := preload("res://scripts/memory_cloud_layer.gd")
 const DEFAULT_MEMORY_ROWS := 6000
 const MEMORY_NAMESPACES := 40
@@ -60,7 +61,7 @@ var _gem_cap: int = NodeLod.NEAR_CAP
 var _edge_cap: int = NodeLod.NEAR_EDGE_CAP
 var _budget_report: Dictionary = {"enabled": false}
 # Everything a headset frame carries outside the budgeted layers: the HUD,
-# both controllers' aim rays (as graph_scene._ensure_controller_rays builds
+# both controllers' aim rays (as hand_input.gd draws
 # them) and two remote avatars. A calibration phase renders them alone, with the
 # HUD forced to re-render every frame, and the renderer's global worst-frame
 # count becomes FrameBudget's other_tris (and its draw calls are added to the
@@ -454,15 +455,14 @@ func _add_extras() -> void:
 		hud.position = Vector3(0.0, -0.1, -0.6)
 		anchor.add_child(hud)
 		_hud_od = hud.get_node_or_null("HudRenderOnDemand")
-	for side: float in ([-1.0, 1.0] if pick.contains("controllers") else []):
-		var wand := Node3D.new()
-		wand.name = "Controller%s" % ("L" if side < 0.0 else "R")
-		wand.position = Vector3(0.18 * side, -0.3, -0.35)
-		anchor.add_child(wand)
-		# The real held ray (graph_scene.make_aim_ray): transparent pass at
-		# HELD_RENDER_PRIORITY, above the depth-ignoring route.
-		var ray: MeshInstance3D = (load("res://scripts/graph_scene.gd") as GDScript).make_aim_ray(5.0)
-		wand.add_child(ray)
+	if pick.contains("controllers"):
+		# The rays as held_view.gd draws them: after the depth-ignoring route and the panels.
+		var held: MultiMeshInstance3D = HeldView.new()
+		anchor.add_child(held)
+		for hand: int in 2:
+			held.show_ray(hand, Transform3D(Basis.IDENTITY, Vector3(-0.18 if hand == 0 else 0.18, -0.3, -0.35)),
+				5.0, Color(0.35, 0.7, 1.0))
+		held.flush()
 	var avatar_scene := load("res://scenes/Avatar.tscn") as PackedScene
 	for i in (2 if pick.contains("avatars") else 0):
 		var av: Node3D = avatar_scene.instantiate()

@@ -31,8 +31,6 @@ extends Node3D
 ## Every request is signed through the scene's `_auth_headers` for the exact
 ## URL fetched (XR-client Invariant 6).
 
-signal cloud_loaded(snapshot_id: String, count: int)
-signal cloud_cleared()
 ## state: off | loading | ready | forbidden | unavailable | failed
 signal status_changed(state: String, detail: String)
 signal route_changed(active: bool, hops: int)
@@ -357,7 +355,6 @@ func _on_http_completed(result: int, code: int, headers: PackedStringArray, body
 				_apply_placement(0.0)
 			_points.visible = _enabled
 			_set_state("ready", "")
-			cloud_loaded.emit(str(_cloud.snapshot_id()), n)
 			_route_after_reload()
 			# A route drawn against the previous sample no longer lines up.
 			if _route != null and _route.is_active() and str(_route.snapshot_id()) != str(_cloud.snapshot_id()):
@@ -454,11 +451,6 @@ func world_point(row: int) -> Vector3:
 
 func cloud_root() -> Node3D:
 	return _cloud_core
-
-
-## The outer placement node (graph centre, placement scale, rotation).
-func placement_root() -> Node3D:
-	return _cloud_root
 
 
 ## Placement as applied: {position, scale, offset} (tests, diagnostics).
@@ -827,10 +819,6 @@ func update_hover(origin_world: Vector3, dir_world: Vector3) -> int:
 ## The memory body's size relative to one graph (Rust CloudFrame; 10).
 func body_scale() -> float:
 	return float(_frame.memory_body_scale()) if _frame != null else 1.0
-
-
-func hovered_row() -> int:
-	return _hover_row
 
 
 func hover_text() -> String:

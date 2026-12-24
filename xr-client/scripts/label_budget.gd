@@ -12,13 +12,10 @@ extends RefCounted
 ## Budget. The desktop default is 40 overview + 40 cursor + 100 selection
 ## labels (ADR-2186 D1). The headset's is DEFAULT_BUDGET = 8 ranked labels plus
 ## up to PINNED_MAX = 4 pinned ones (selected, hovered, one held per hand), so
-## the pool stays at the 12 anchors it had before. Two limits set it:
-##   * Draw calls. Every visible Label3D is its own draw call. The scene measures
-##     31–34 of PRD-008's 50 (XR-client.md, LOD section), so labels have about 16.
-##     Ranked labels draw a title only (1 call) and pinned ones title + detail
-##     (2), so the worst case is 8 + 4 × 2 = 16, down from 12 × 2 = 24.
-##   * Legibility. Titles are about 1.9 cm tall (LABEL_TITLE_PX); more than about
-##     eight of them inside the central field of view overlap and stop reading.
+## the pool stays at the 12 anchors it had before. Legibility sets it: titles are
+## about 1.9 cm tall (LABEL_TITLE_PX), and more than about eight of them inside the
+## central field of view overlap and stop reading. Draw calls do not: text_batch.gd
+## draws them all in one.
 
 const DEFAULT_BUDGET: int = 8
 const PINNED_MAX: int = 4
@@ -37,6 +34,10 @@ const VIEW_HALF_ANGLE_DEG: float = 55.0
 ## Average advance of one title character at text scale 1, metres (32 px font at
 ## 0.6 mm per px), for the collision rectangles.
 const TITLE_CHAR_M: float = 0.0105
+## Height of its letters (32 px at 0.6 mm per px).
+const TITLE_EM_M: float = 0.0192
+
+const TextBatch := preload("res://scripts/text_batch.gd")
 
 
 ## Choose the labelled ids: `pinned` first (always shown, deduplicated, at most
@@ -117,6 +118,8 @@ static func rect_of(cam: Transform3D, world_pos: Vector3, chars: int, text_scale
 		return null
 	if local.length() > 0.0 and acos(clampf(forward / local.length(), -1.0, 1.0)) > deg_to_rad(VIEW_HALF_ANGLE_DEG):
 		return null
+	# As drawn: a title stops growing when the wearer comes near.
+	text_scale *= TextBatch.near_scale(TITLE_EM_M * text_scale, TITLE_CHAR_M * chars * text_scale, local.length())
 	var size := Vector2(atan2(TITLE_CHAR_M * chars * text_scale, forward), atan2(TITLE_HALF_M * 2.0 * text_scale, forward))
 	return Rect2(Vector2(atan2(local.x, forward), atan2(local.y, forward)) - size * 0.5, size)
 

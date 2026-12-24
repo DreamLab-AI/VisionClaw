@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -76,3 +76,9 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 `presence.rs`: only a time limit in one test.
 
 **The decision holds.** Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+In `Avatar.tscn` the name and the badge joined the group that `text_batch.gd` draws in one call: same place, font and colours. `presence.rs` reads the room frame through the shared codec. Colour, marking and starting spots are untouched.
+
+**The decision holds.** Checked by reading the diff.

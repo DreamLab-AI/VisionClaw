@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [src/services/room_admission.rs, src/handlers/presence_handler.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
@@ -64,3 +64,9 @@ The key is proved by a signed event that names this server, the room and the cha
 The review of ADR-2264 changed which reason a refused sign-in is given in `presence_handler.rs`. Who is admitted, and when `RoomAdmission` is asked, is untouched.
 
 **The decision holds.** Checked by reading the diff; On the merge, with no GPU visible: the server crate's library tests gave 2,324 passed, 0 failed, 52 ignored and `xr_room_admission` 14 passed.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`presence_handler.rs` changes one comment. Admission is untouched.
+
+**The decision holds.** Checked by reading the diff.
