@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 5f1241563947b7628931ee320b445a9e9ead7ad7
+verified_commit: e2598329daa13fa1d02a9ea97e87c4d40aca4273
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -430,5 +430,11 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`5f1241563`, main with #130)
 
 Main merged; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
 
 **The decision holds.**
