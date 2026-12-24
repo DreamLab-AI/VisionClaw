@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: 34ec1e7d4d18c9864d21982af9bbe9091e20a490
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -899,6 +899,24 @@ Main with numbers that stay across a reload (#120) is in. What this record descr
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
@@ -910,3 +928,9 @@ The merge joins two sides that were each verified above. The only file outside t
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
+
+Main taken in after #125, which changes the headset client only.
+
+**The decision holds.**

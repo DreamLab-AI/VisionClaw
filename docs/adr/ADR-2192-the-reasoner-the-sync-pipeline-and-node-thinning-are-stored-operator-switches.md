@@ -323,6 +323,16 @@ Communities are contracted on the host in node order, and two clustering kernels
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
 ## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
@@ -341,6 +351,10 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
+
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
@@ -352,3 +366,9 @@ Each sync now names different pages of the corpus that share one node id. No id,
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Re-verified 2026-12-24 (`3214e6fa4`, re-verified after #121 and #123)
+
+Main taken in after #121 and #123; the code this record cites was read again.
+
+**The decision holds.**
