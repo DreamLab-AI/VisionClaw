@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -409,5 +409,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 An agent no frame has named for a minute now leaves the registry, and its body with it (ADR-2266, proposed); decision 3 already says that an id that leaves the registry despawns. A finished agent is held as long as the keep-alives name it. `server_clock_ms` is gone: no producer runs on the headset any more (ADR-2142). `graph_scene.gd` lost a signal, a constant and a handler nothing used, charges the batched text's one draw call to the frame budget, and has two corrected comments. The one pose owner is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+`graph_scene.gd` hands Mute to the beat, voice and the panel, keeps it, and puts the selected node's name under the limit on a text's size near the wearer. Who places an agent, and the demo's one door, are untouched.
 
 **The decision holds.** Checked by reading the diff.

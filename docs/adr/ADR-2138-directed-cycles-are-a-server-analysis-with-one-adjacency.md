@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -323,5 +323,11 @@ Community detection runs once per graph and settings, and the route refuses dete
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `render_store.rs` changes agents and label search only; the cycle flags and their colours are untouched. `hud.gd` lost two variables that were written and never read.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+`hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. The cycle controls are untouched.
 
 **The decision holds.** Checked by reading the diff.

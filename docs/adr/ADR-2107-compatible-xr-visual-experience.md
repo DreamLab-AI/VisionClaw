@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -293,5 +293,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 Two uniforms no script set and no line of the shader read left `spatial_floor.gdshader`; `agent_avatar.gd` lost four functions nothing called; `hud.gd` lost two variables that were written and never read. Nothing a wearer sees changes by it. Labels, badges and names are drawn by `text_batch.gd` in one call, in place and in the same font.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+`agent_avatar.gd` marks its badge's task line as the one that fades when the wearer is near; that follows distance, not time, so reduced motion is untouched. `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on.
 
 **The decision holds.** Checked by reading the diff.

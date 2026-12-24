@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
+verified_commit: ed69d89ac27b56b6d4931f27e6c1c635dd01c1cc
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -59,3 +59,9 @@ At `1cec30460`, on 2026-12-24:
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
 **The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+Decision 9 is new and is what changed: `voice_control.gd` refuses a press while Mute is on and discards what is under way. `test_voice_control.gd` (52) covers it; nine of its ten new tests failed before the change. Decisions 1 to 8 are untouched. Not tried on a headset.
+
+**The decision holds.** Checked by reading the diff.
