@@ -143,13 +143,16 @@ func test_labels_badges_and_names_are_batched() -> void:
 	await wait_process_frames(1)
 
 
-func _view(calls: int, tris: int, complete := true) -> Dictionary:
-	return {"draw_calls": calls, "triangles": tris, "complete": complete}
+func _view(calls: int, tris: int, complete := true, over := false) -> Dictionary:
+	return {"draw_calls": calls, "triangles": tris, "complete": complete, "caps": {"over_budget": over}}
 
 
 func test_the_shipping_gate_judges_the_worst_view() -> void:
-	assert_true(Shipping.verdict({"a": _view(50, 100_000), "b": _view(3, 3)})["pass"])
-	assert_false(Shipping.verdict({"a": _view(10, 10), "b": _view(51, 10)})["pass"], "a call too many")
+	assert_true(Shipping.verdict({"a": _view(Shipping.MAX_CALLS, 100_000), "b": _view(3, 3)})["pass"])
+	assert_false(Shipping.verdict({"a": _view(10, 10), "b": _view(Shipping.MAX_CALLS + 1, 10)})["pass"], "a call too many")
+	assert_lt(Shipping.MAX_CALLS, 50, "some are kept free")
+	assert_false(Shipping.verdict({"a": _view(10, 10), "b": _view(10, 10, true, true)})["pass"],
+		"the scene itself says it is over")
 	assert_false(Shipping.verdict({"a": _view(10, 100_001)})["pass"], "a triangle too many")
 	assert_false(Shipping.verdict({"a": _view(10, 10, false)})["pass"], "a scene that did not fill proves nothing")
 	assert_false(Shipping.verdict({})["pass"])
@@ -330,13 +333,92 @@ func test_a_new_letter_reaches_the_shader() -> void:
 	batch._process(0.0)
 	assert_eq(l.layers, 0)
 	assert_eq(batch._cells.size(), known, "drawing one takes milliseconds, which the frame has not got")
-	assert_eq(_letters(), [], "so the text waits")
+	assert_eq(_letters().size(), 8, "so the old text stays meanwhile")
 	_wait()
 	assert_eq(_letters().size(), 12)
 	for cell: Array in batch._cells.values().slice(known):
 		var layer: Image = batch._sheets[int(cell[0]) / 16]
 		assert_gt(layer.get_region(Rect2i(cell[1])).get_used_rect().size.x, 4, "it is in the atlas")
 	assert_same(batch._mat.get_shader_parameter("atlas"), batch._atlas)
+
+
+func test_a_text_with_new_letters_shows_the_old_one_until_it_has_them() -> void:
+	var l := _label("Gate")
+	batch._process(0.0)
+	l.text = "Ж and Gate"
+	batch._process(0.0)
+	assert_eq(_letters().size(), 8, "still the old text")
+	assert_eq(l.layers, 0)
+	l.text = "Ж"
+	batch._process(0.0)
+	assert_eq(_letters().size(), 8, "also when it changes again meanwhile")
+	_wait()
+	assert_eq(_letters().size(), 2)
+	# A label of the pool that is given to another node must not name it wrongly.
+	l.text = "Њ"
+	batch._cells.erase(batch._font.get_glyph_index(32, "Њ".unicode_at(0), 0))
+	l.global_position.x += 1.0
+	batch._process(0.0)
+	assert_eq(_letters().size(), 0)
+	l.text = "Gate"
+	batch._process(0.0)
+	l.visible = false
+	batch._process(0.0)
+	l.text = "Њ"
+	l.visible = true
+	batch._process(0.0)
+	assert_eq(_letters().size(), 0)
+
+
+func test_latin_greek_and_cyrillic_are_drawn_while_nothing_is_wanted() -> void:
+	_wait()
+	assert_true(batch._soon.is_empty())
+	assert_gt(batch._free.size(), 64, "with room left for others")
+	for text: String in ["Zürich", "Łódź", "Αθήνα", "Привет"]:
+		var l := _label(text)
+		batch._process(0.0)
+		assert_eq(_letters().size(), 2 * text.length(), text)
+		l.free()
+
+
+func test_a_text_without_room_is_batched_once_there_is_some() -> void:
+	_wait()
+	var l := _label("Њ")
+	var glyph: int = batch._font.get_glyph_index(32, "Њ".unicode_at(0), 0)
+	batch._free.append(batch._cells[glyph][0])
+	batch._cells.erase(glyph)
+	var free: PackedInt32Array = batch._free
+	batch._free = PackedInt32Array()
+	# Every cell is in use.
+	for g: int in batch._cells:
+		batch._kept[g] = true
+	_wait()
+	assert_eq(l.layers, TextBatch.LAYERS_OWN, "no room")
+	for i: int in 2 * TextBatch.TRY_AGAIN:
+		batch._process(0.0)
+	assert_eq(l.layers, TextBatch.LAYERS_OWN)
+	assert_eq(batch._task, -1, "and nothing is drawn in vain")
+	batch._free = free
+	for i: int in TextBatch.TRY_AGAIN:
+		batch._process(0.0)
+		if batch._task < 0 and i > 1 and l.layers == 0:
+			break
+		if batch._task >= 0:
+			assert_eq(l.layers, TextBatch.LAYERS_OWN, "it is never without a text")
+			OS.delay_msec(2)
+	_wait()
+	assert_eq(l.layers, 0)
+	assert_eq(_letters().size(), 2)
+
+
+func test_closing_the_scene_waits_for_the_letters_under_way() -> void:
+	var other: MultiMeshInstance3D = TextBatch.new()
+	add_child(other)
+	other._process(0.0)
+	assert_gte(other._task, 0, "the worker is at it")
+	var drawn: Array = other._drawing
+	other.free()
+	assert_eq(drawn.size(), TextBatch.LETTERS_AT_ONCE, "it was done before its font went")
 
 
 func test_the_shipped_labels_are_batched_and_counted() -> void:
@@ -454,8 +536,8 @@ func test_the_atlas_makes_room_for_new_letters() -> void:
 	_wait()
 	var glyph: int = batch._laid[shown].glyphs[0]
 	var l := _label("a")
-	# Every letter from Latin-1 to Cyrillic: some four times what is free.
-	for from: int in range(0xC0, 0x530, 8):
+	# More letters than are free.
+	for from: int in range(0xC0, 0x2500, 8):
 		l.text = ""
 		for code: int in range(from, from + 8):
 			if batch._font.has_char(code):
@@ -473,7 +555,7 @@ func test_the_atlas_makes_room_for_new_letters() -> void:
 
 func test_more_different_letters_than_the_atlas_holds_draw_themselves() -> void:
 	var all: Array[Label3D] = []
-	for from: int in range(0xC0, 0x530, 16):
+	for from: int in range(0xC0, 0x2500, 16):
 		var text := ""
 		for code: int in range(from, from + 16):
 			if batch._font.has_char(code):

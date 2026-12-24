@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.53
+version: 0.1.54
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.54 (2026-12-24): an agent that says it is blocked stays so until its next action, and its badge and row come first (ADR-2266, decision 8). A settings file that does not say whether the headset is muted starts it muted, and is written so that it cannot be cut short. Hands and rays have their old colour back. A text keeps its old letters until its new ones are ready; accents, Greek and Cyrillic are prepared. Hulls turned on after the first second show: the frame budget used to grant as many as were on show, so none. A far node is one triangle, and the shipping check judges the allocator's own verdict and keeps four calls free (ADR-2268). Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.53 (2026-12-24): people and agents are drawn a part at a time, so a crowd costs no more calls than a few; an agent near the wearer gets smaller, and agents' badges make room for one another (ADR-2268, proposed). Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.52 (2026-12-24): an agent known only by its actions and silent for a minute is shown as silent, with the time, and no longer as at work (ADR-2266). Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.51 (2026-12-24): review of 0.1.49 and 0.1.50: a letter the batch lacks no longer goes missing, texts keep their order as the wearer walks, hands and rays are one draw call, and the shipping check holds a scene in use to the budget. Links lose at most a quarter of their strength as they breathe, and nothing under Reduced motion. An agent known only by its actions stays while it waits (ADR-2266). A damaged settings file starts muted. Community 0 means none and nothing else. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -210,7 +211,7 @@ head is on its way) → re-task; a lapsed work record relaxes onto
 the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
 registry and despawns; the server names every agent every 5 s, one it knows only by its actions
 for half an hour after the last of them (ADR-2266). After a minute without one it shows as silent, not as
-at work: it stays at its node and holds still, and its badge says "no word for 12 min". The done run is the desktop's rule, one definition in ADR-2135:
+at work: it stays at its node and holds still, and its badge says "no word for 12 min", after an hour "no word for over an hour". One that said it is blocked stays amber until its next action, however long that takes; its badge is given room before the others and its row in the Swarm tab stands first. The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a
@@ -475,7 +476,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Mute** (System › Connection) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "Microphone muted" and where to turn it off; every page's header says MIC MUTED. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
-  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so. The button says "voice and beat" only while hold to talk can be used, else "beat only".
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, or does not hold that line, the headset starts muted and says so. Every write puts the line in, and writes a new file beside the old one that then takes its place. The button says "voice and beat" only while hold to talk can be used, else "beat only".
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
@@ -727,7 +728,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   triangles and 48 draw calls: 5 % of each budget is held back for
   frame-to-frame variance. Minimums, in priority order: `other_tris` (HUD,
   controllers, avatars, measured by the scene on the root viewport), the
-  graph's far tiers (an impostor quad per node, a ribbon quad per edge,
+  graph's far tiers (an impostor triangle per node, a ribbon quad per edge,
   labelled nodes on the full mesh), the route at one sample per hop, 2 000
   cloud sprites, 16 gem nodes. Growth to demand in the same order: route curve
   detail (up to 121 centreline samples), cloud (up to 8 000 one-triangle
@@ -863,7 +864,7 @@ halo was a `next_pass` shell — and every drawn edge was a capped 8-sided cylin
   (`spatial_environment.gd`); the glow of the agents' cores (`crowd_view.gd`) keeps the old pass.
 - **Node tiers.** The nearest `NEAR_CAP = 80` drawn nodes within `NEAR_RADIUS_M =
   1.0` m of the eye keep the gem (80 × 290 = 23 200 triangles); every other drawn
-  node is a 2-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
+  node is a one-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
   sphere, main-camera billboard, opaque with discard) in `NodesImpostorMulti`.
   Labelled nodes stay on the full mesh and count against the cap.
 - **Edge tiers.** The `NEAR_EDGE_CAP = 96` edges whose midpoint is nearest the eye
@@ -1093,9 +1094,12 @@ new MultiMesh was added and the draw-call count is unchanged.
     (Chinese, Devanagari, Thai, Georgian, an emoji) draws itself whole, with the system's fonts,
     at two calls, which the frame budget counts. The far texts come first in the call and the
     near ones over them, sorted again when the wearer has walked round.
-  - **The atlas** holds 256 letters. ASCII and the marks are drawn when the scene loads. Others
-    are drawn on a worker thread, as one takes milliseconds: a text with new letters appears
-    some frames late. When it is full, letters that no text on show uses give up their room.
+  - **The atlas** holds 640 letters (10 MB). ASCII and the marks are drawn when the scene loads. Others
+    are drawn on a worker thread, as one takes milliseconds: first those a text waits for, then
+    Latin with its accents, Greek and Cyrillic, about 400 in the first seconds. A label whose new text has letters
+    still to come shows its old text until then, unless it was hidden or has jumped to another
+    node. When the atlas is full, letters that no text on show uses give up their room. A text
+    that finds none draws itself, and is tried again every 90 frames.
   - **What is lost by one call.** It has one place in the order of see-through things, after
     the spheres' glow, the agents' beams, the memory cloud and the boxes. So a glow or a beam
     that stands in front of a text does not dim it: the text reads as if it were nearer. Solid
