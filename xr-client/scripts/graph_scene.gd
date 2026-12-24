@@ -1121,6 +1121,7 @@ const DOUBLE_CLICK_SEC: float = 0.45
 # defeat each other's double-click, and handing a node over is not one (ADR-2172 F6).
 var _dc_last_id: Array[int] = [-1, -1]
 var _dc_last_time: Array[float] = [0.0, 0.0]
+var _dc_clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
 
 # Movable world-anchored HUD state.
 var _hud_grab_controller: XRController3D = null
@@ -6179,7 +6180,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 	# linked page in the HUD instead of grabbing. The grab this second press would
 	# start is suppressed cleanly (we return before the grab begins), and the press is
 	# used up, so nothing else reads it either.
-	var now: float = float(Time.get_ticks_msec()) / 1000.0
+	var now: float = float(_dc_clock_ms.call()) / 1000.0
 	if node_id == _dc_last_id[hand] and (now - _dc_last_time[hand]) <= DOUBLE_CLICK_SEC:
 		_dc_last_id[hand] = -1
 		_set_claim(hand, "used")
