@@ -81,6 +81,9 @@ impl DeskLink {
         match kind {
             "roomJoin" => {
                 if let Err(reason) = self.join(data, &socket) {
+                    // Their browser now shows them out and says nothing more, so a seat
+                    // left behind would go on showing what they last pointed at.
+                    self.vacate("left");
                     say(&socket, "roomRefused", json!({ "reason": reason }));
                 }
             }

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -38,16 +39,24 @@ const SETTLED: Duration = Duration::from_millis(700);
 
 /// What the graph says about each node, for a test to change.
 #[derive(Clone, Default)]
-struct Graph(Arc<Mutex<HashMap<u32, NodeVisibility>>>);
+struct Graph(Arc<Mutex<HashMap<u32, NodeVisibility>>>, Arc<AtomicBool>);
 
 impl Graph {
     fn set(&self, node: NodeVisibility) {
         self.0.lock().unwrap().insert(node.wire_id, node);
     }
+
+    /// Answer no more.
+    fn hang(&self) {
+        self.1.store(true, Ordering::SeqCst);
+    }
 }
 
 impl NodeSight for Graph {
     fn look(&self, nodes: HashSet<u32>) -> Pin<Box<dyn Future<Output = Sight> + Send + '_>> {
+        if self.1.load(Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
         let mut known = self.0.lock().unwrap().clone();
         known.retain(|id, _| nodes.contains(id));
         Box::pin(std::future::ready(known))
@@ -548,4 +557,80 @@ async fn a_seat_belongs_to_one_key_and_its_newest_desk() {
     second.settle().await;
     let last = second.said().pop().unwrap();
     assert_eq!(last["data"]["reason"], "signed_out");
+}
+
+/// A join that is refused leaves the asker out of every room: their browser shows them out, and
+/// sends nothing more, so a seat left behind would go on showing what they last pointed at.
+#[actix_web::test]
+async fn a_refused_join_leaves_no_seat_behind() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let onlooker = world.desk(&bob).await;
+    // Twice in a quarter of a second, and once with no room at all.
+    for (again, reason) in [(DEMO_ROOM, "too_soon"), ("not a room", "bad_room")] {
+        let mut desk = Desk::signed_in(&world, &pubkey(&ada));
+        desk.ask("roomJoin", json!({ "room": DEMO_ROOM }));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        desk.ask("roomState", json!({ "selected": 7 }));
+        desk.ask("roomJoin", json!({ "room": again }));
+        onlooker.settle().await;
+        let refused = json!({ "type": "roomRefused", "data": { "reason": reason } });
+        assert!(desk.said().contains(&refused), "{:?}", desk.said());
+        assert!(onlooker.others().is_empty(), "{:?}", onlooker.others());
+    }
+}
+
+/// A graph that stops answering takes back every name it had allowed.
+#[actix_web::test]
+async fn a_graph_that_stops_answering_names_nothing() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let mut desk = world.desk(&ada).await;
+    let onlooker = world.desk(&bob).await;
+    desk.ask("roomState", json!({ "selected": 7, "held": [7] }));
+    onlooker.settle().await;
+    assert_eq!(onlooker.others()[0]["selected"], 7);
+
+    world.graph.hang();
+    // The last answer's age, the wait for the next and a round to tell of it.
+    tokio::time::sleep(Duration::from_millis(3600)).await;
+    let others = onlooker.others();
+    assert_eq!(others[0].get("selected"), None, "{others:?}");
+    assert_eq!(others[0].get("held"), None, "{others:?}");
+}
+
+/// A node that changes owner while somebody has it selected is taken from the old owner and given
+/// to the new, from a headset to a desk as from a desk to a headset.
+#[actix_web::test]
+async fn a_node_that_changes_owner_follows_its_owner() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person().await, world.person().await);
+    world
+        .graph
+        .set(NodeVisibility::private_owned_by(5, pubkey(&ada)));
+    let desk = world.desk(&ada).await;
+    let mut headset = world.headset(&ada).await;
+    let onlooker = world.desk(&bob).await;
+    headset.hear().await;
+    headset
+        .say(json!({ "type": "participant_state", "selected": 5, "held": [5] }))
+        .await;
+    let seen = |desk: &Desk| {
+        desk.others()
+            .iter()
+            .any(|p| p["surface"] == "headset" && p["selected"] == 5 && p["held"] == json!([5]))
+    };
+    desk.settle().await;
+    assert!(seen(&desk), "{:?}", desk.others());
+    assert!(!seen(&onlooker), "{:?}", onlooker.others());
+
+    world
+        .graph
+        .set(NodeVisibility::private_owned_by(5, pubkey(&bob)));
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(!seen(&desk), "no longer hers: {:?}", desk.others());
+    // Nor is it his to be told of: she, who points at it, may not see it now.
+    assert!(!seen(&onlooker), "{:?}", onlooker.others());
 }
