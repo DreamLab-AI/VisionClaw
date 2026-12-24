@@ -598,66 +598,37 @@ async fn main() -> std::io::Result<()> {
 
     info!("--- Starting Data Orchestration Sequence ---");
 
-    // Step 1: Sync Files from GitHub.
-    info!("[Startup] Step 1: Syncing files from GitHub to local storage...");
-    let github_sync_failed =
-        match visionclaw_server::services::file_service::FileService::initialize_local_storage(
-            settings.clone(),
-            visionclaw_server::services::corpus_source::corpus_source_kind(),
-        )
-        .await
-        {
-            Ok(visionclaw_server::services::file_service::LocalStorageSync::Synced) => {
-                info!("[Startup] SUCCESS: Local file storage is synchronized with GitHub.");
-                false
-            }
-            Ok(visionclaw_server::services::file_service::LocalStorageSync::SkippedLocalCorpus) => {
-                info!("[Startup] Corpus source is local: no GitHub markdown mirror to sync.");
-                false
-            }
-            Err(e) => {
-                error!(
-                    "[Startup] FAILED to sync from GitHub: {}. Will try local files.",
-                    e
-                );
-                true
-            }
-        };
-
-    // Step 1b: If GitHub sync failed or metadata is empty, scan local files
-    let metadata =
-        visionclaw_server::services::file_service::FileService::load_or_create_metadata()
-            .unwrap_or_default();
-    if github_sync_failed || metadata.is_empty() {
-        info!("[Startup] Step 1b: Scanning local markdown files as fallback...");
-        match visionclaw_server::services::file_service::FileService::scan_local_files_to_metadata()
-        {
-            Ok(local_metadata) => {
-                info!(
-                    "[Startup] SUCCESS: Scanned {} public files from local storage.",
-                    local_metadata.len()
-                );
-            }
-            Err(e) => {
-                error!("[Startup] FAILED to scan local files: {}", e);
-            }
+    // Step 1: fill the markdown mirror `GET /api/files/get_content` reads
+    // (GitHub corpus only). The graph is never built from it: the corpus sync is
+    // the one ingest path (ADR-2267).
+    match visionclaw_server::services::file_service::FileService::initialize_local_storage(
+        settings.clone(),
+        visionclaw_server::services::corpus_source::corpus_source_kind(),
+    )
+    .await
+    {
+        Ok(visionclaw_server::services::file_service::LocalStorageSync::Synced) => {
+            info!("[Startup] The GitHub markdown mirror is in place.");
+        }
+        Ok(visionclaw_server::services::file_service::LocalStorageSync::SkippedLocalCorpus) => {
+            info!("[Startup] Corpus source is local: no GitHub markdown mirror to fill.");
+        }
+        Err(e) => {
+            error!("[Startup] FAILED to fill the GitHub markdown mirror: {}", e);
         }
     }
 
-    // Step 2: Load Files into Oxigraph store (ADR-11).
-    info!("[Startup] Step 2: Populating Oxigraph store from local files...");
+    // Step 2: the store must answer before the server says it is ready. An empty
+    // store stays empty until the corpus sync fills it.
     {
         use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
-        let kg_repo: Arc<dyn KnowledgeGraphRepository> =
-            app_state.graph_adapter.clone() as Arc<dyn KnowledgeGraphRepository>;
-        if let Err(e) =
-            visionclaw_server::services::file_service::FileService::load_graph_from_files(&kg_repo)
-                .await
-        {
-            error!("[Startup] FATAL: Failed to populate Oxigraph store: {}. Application is in DEGRADED state.", e);
-            app_state.set_degraded(format!("Oxigraph init failed: {}", e));
-        } else {
-            info!("[Startup] SUCCESS: Oxigraph store is populated and ready.");
+        match app_state.graph_adapter.is_empty().await {
+            Ok(true) => info!("[Startup] The graph store is empty; the corpus sync will fill it."),
+            Ok(false) => info!("[Startup] The graph store holds the last synced graph."),
+            Err(e) => {
+                error!("[Startup] FATAL: the graph store cannot be read: {}. Application is in DEGRADED state.", e);
+                app_state.set_degraded(format!("Oxigraph init failed: {}", e));
+            }
         }
     }
 
