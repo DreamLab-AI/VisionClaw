@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: ca540a85d9ed94e77b280005ce86c5e16af4ba96
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -330,5 +330,11 @@ Since the last stamp, `execution.rs` changed in one test comment only. The flag 
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
 
 **The decision holds.**
