@@ -12,6 +12,7 @@ use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPat
 use super::shared::SharedGPUContext;
 use crate::actors::messages::*;
 use crate::handlers::api_handler::analytics::Cluster;
+use crate::utils::communities;
 use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +59,9 @@ pub struct ClusteringActor {
     /// The last community run somebody asked for that produced a grouping. An automatic run
     /// repeats it, so a reload does not replace a chosen resolution with the default.
     last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
+    /// One community run at a time. The engine lock is let go before the search, so without this
+    /// runs pile up, and an older one can finish last and publish over a newer one.
+    community_turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ClusteringActor {
@@ -66,6 +70,7 @@ impl ClusteringActor {
             shared_context: None,
             node_analytics: None,
             last_community: Arc::default(),
+            community_turn: Arc::default(),
         }
     }
 
@@ -254,6 +259,9 @@ impl ClusteringActor {
             }
         };
 
+        let turn = Arc::clone(&self.community_turn);
+        let _turn = turn.lock().await;
+
         let algorithm = params.algorithm.clone();
         let max_iterations = params.max_iterations.unwrap_or(100);
         let seed = params.seed.unwrap_or(42);
@@ -262,84 +270,95 @@ impl ClusteringActor {
         // Move blocking GPU operations to dedicated blocking thread pool
         // This prevents std::sync::Mutex::lock() from blocking Tokio worker threads
         let blocking_result = tokio::task::spawn_blocking(move || -> Result<_, String> {
-            let mut unified_compute = match unified_compute_arc.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => {
-                    warn!("ClusteringActor: GPU mutex was poisoned, recovering");
-                    poisoned.into_inner()
-                }
+            let graph_now = || {
+                let engine = lock(&unified_compute_arc);
+                let ids = engine
+                    .slot_node_ids()
+                    .map_err(|e| format!("Failed to read the node id map: {}", e))?;
+                Ok((engine.graph_epoch, ids))
             };
+            let run = || {
+                let mut unified_compute = lock(&unified_compute_arc);
 
-            // Deadlock hardening: refuse a degenerate node set before any kernel
-            // launch. Community detection is edge-based (no position-spread check),
-            // but a zero/near-empty graph still launches kernels with an invalid
-            // grid and can wedge the shared GPU context.
-            if unified_compute.num_nodes < MIN_NODES_FOR_CLUSTERING {
-                warn!(
+                // Deadlock hardening: refuse a degenerate node set before any kernel
+                // launch. Community detection is edge-based (no position-spread check),
+                // but a zero/near-empty graph still launches kernels with an invalid
+                // grid and can wedge the shared GPU context.
+                if unified_compute.num_nodes < MIN_NODES_FOR_CLUSTERING {
+                    warn!(
                     "ClusteringActor: community detection refused before launch: only {} node(s)",
                     unified_compute.num_nodes
                 );
-                return Err(format!(
-                    "community detection refused: only {} GPU node(s); need >= {}",
-                    unified_compute.num_nodes, MIN_NODES_FOR_CLUSTERING
-                ));
-            }
+                    return Err(format!(
+                        "community detection refused: only {} GPU node(s); need >= {}",
+                        unified_compute.num_nodes, MIN_NODES_FOR_CLUSTERING
+                    ));
+                }
 
-            let start_time = Instant::now();
+                let start_time = Instant::now();
 
-            let gpu_result = match algorithm {
-                CommunityDetectionAlgorithm::LabelPropagation => {
-                    let r = unified_compute
-                        .run_community_detection_label_propagation(max_iterations, seed)
-                        .map_err(|e| {
-                            error!("GPU label propagation failed: {}", e);
-                            format!("Label propagation failed: {}", e)
-                        })?;
-                    // Task #74: GPU-only community detection. Record the path on success.
-                    record_execution(AnalyticsKernel::LabelPropagation, ExecutionPath::Gpu);
-                    r
-                }
-                CommunityDetectionAlgorithm::Louvain => {
-                    let r = unified_compute
-                        .run_louvain_community_detection(max_iterations, resolution)
-                        .map_err(|e| {
-                            error!("Louvain community detection failed: {}", e);
-                            format!("Louvain community detection failed: {}", e)
-                        })?;
-                    record_execution(AnalyticsKernel::Louvain, ExecutionPath::Cpu);
-                    r
-                }
-                CommunityDetectionAlgorithm::Leiden => {
-                    // Leiden: Louvain with a refinement between levels —
-                    // the same detector that drives the Community Cohesion force, so
-                    // analytics coloring matches cohesion grouping.
-                    let r = unified_compute
-                        .run_leiden_community_detection(max_iterations, resolution)
-                        .map_err(|e| {
-                            error!("Leiden community detection failed: {}", e);
-                            format!("Leiden community detection failed: {}", e)
-                        })?;
-                    record_execution(AnalyticsKernel::Leiden, ExecutionPath::Cpu);
-                    r
-                }
+                let labels = match algorithm {
+                    CommunityDetectionAlgorithm::LabelPropagation => {
+                        let r = unified_compute
+                            .run_community_detection_label_propagation(max_iterations, seed)
+                            .map_err(|e| {
+                                error!("GPU label propagation failed: {}", e);
+                                format!("Label propagation failed: {}", e)
+                            })?;
+                        // Task #74: GPU-only. Record the path on success.
+                        record_execution(AnalyticsKernel::LabelPropagation, ExecutionPath::Gpu);
+                        Some(r)
+                    }
+                    CommunityDetectionAlgorithm::Louvain | CommunityDetectionAlgorithm::Leiden => {
+                        None
+                    }
+                };
+                let epoch = unified_compute.graph_epoch;
+                let slot_ids = unified_compute
+                    .slot_node_ids()
+                    .map_err(|e| format!("Failed to read the node id map: {}", e))?;
+                let links = unified_compute
+                    .links()
+                    .map_err(|e| format!("Failed to read the edges: {}", e))?;
+                // The layout goes on from here: Louvain and Leiden need only the copy.
+                drop(unified_compute);
+                let gpu_result = labels.unwrap_or_else(|| {
+                    let leiden = matches!(algorithm, CommunityDetectionAlgorithm::Leiden);
+                    let kernel = match leiden {
+                        true => AnalyticsKernel::Leiden,
+                        false => AnalyticsKernel::Louvain,
+                    };
+                    let found =
+                        communities::detect(links.view(), resolution, leiden, max_iterations);
+                    record_execution(kernel, ExecutionPath::Cpu);
+                    let count = found.sizes.len();
+                    (
+                        found.labels,
+                        count,
+                        found.modularity,
+                        found.rounds,
+                        found.sizes,
+                        found.converged,
+                    )
+                });
+                let computation_time = start_time.elapsed();
+                info!(
+                    "ClusteringActor: Community detection completed in {:?}",
+                    computation_time
+                );
+                let ranks = rank_by_size(&gpu_result.0);
+                let communities =
+                    build_communities(&ranks, &links.offsets, &links.indices, &slot_ids);
+                let answer = (
+                    gpu_result,
+                    ranks,
+                    communities,
+                    slot_ids.clone(),
+                    computation_time,
+                );
+                Ok(((epoch, slot_ids), answer))
             };
-
-            let computation_time = start_time.elapsed();
-            info!(
-                "ClusteringActor: Community detection completed in {:?}",
-                computation_time
-            );
-
-            let slot_ids = unified_compute
-                .slot_node_ids()
-                .map_err(|e| format!("Failed to read the node id map: {}", e))?;
-            let (offsets, indices) = unified_compute
-                .adjacency()
-                .map_err(|e| format!("Failed to read the edges: {}", e))?;
-            drop(unified_compute);
-            let ranks = rank_by_size(&gpu_result.0);
-            let communities = build_communities(&ranks, &offsets, &indices, &slot_ids);
-            Ok((gpu_result, ranks, communities, slot_ids, computation_time))
+            for_the_graph_of_now(run, graph_now)
         })
         .await;
 
@@ -786,6 +805,27 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
 
 fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The answer of `run`, which works on a copy of the graph while the layout goes on, if the graph it
+/// was read from is still there; else of another run. A node's number may belong to another node
+/// by then, so an answer from an older graph is never published.
+fn for_the_graph_of_now<G: PartialEq, T>(
+    mut run: impl FnMut() -> Result<(G, T), String>,
+    mut now: impl FnMut() -> Result<G, String>,
+) -> Result<T, String> {
+    for _ in 0..3 {
+        let (graph, answer) = run()?;
+        if now()? == graph {
+            return Ok(answer);
+        }
+        info!("ClusteringActor: the graph changed during a community run; running again");
+    }
+    Err(
+        "The graph kept changing while its communities were searched. The previous grouping is \
+         unchanged; try again in a moment"
+            .to_string(),
+    )
 }
 
 /// An automatic run takes the method and parameters of the last community run somebody chose.
@@ -1554,6 +1594,33 @@ mod numbering_tests {
     }
 
     #[test]
+    fn an_answer_from_an_older_graph_is_never_given() {
+        let (graph, runs) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let ask = |changes: i32| {
+            graph.set(0);
+            runs.set(0);
+            let run = || {
+                let read = graph.get();
+                runs.set(runs.get() + 1);
+                // The graph changes while the first `changes` runs are under way.
+                if runs.get() <= changes {
+                    graph.set(read + 1);
+                }
+                Ok((read, format!("of graph {read}")))
+            };
+            for_the_graph_of_now(run, || Ok(graph.get()))
+        };
+        assert_eq!(ask(0).unwrap(), "of graph 0");
+        assert_eq!(runs.get(), 1);
+        assert_eq!(ask(2).unwrap(), "of graph 2");
+        assert!(ask(99).unwrap_err().contains("kept changing"));
+        assert_eq!(runs.get(), 3);
+        assert!(
+            for_the_graph_of_now(|| Err::<(i32, ()), _>("no engine".into()), || Ok(0)).is_err()
+        );
+    }
+
+    #[test]
     fn edges_are_counted_once_inside_and_per_crossing_outside() {
         // Triangle 0-1-2 and pair 3-4, joined by 2-3.
         let offsets = [0, 2, 4, 7, 9, 10];
@@ -1793,6 +1860,31 @@ mod gpu_tests {
         .await;
         assert_eq!(reply.unwrap().len(), 2);
         assert_eq!((after[&101].cluster_id, after[&120].cluster_id), (1, 2));
+    }
+
+    /// A second run waits for the first, so an older answer cannot come after a newer one. The
+    /// engine is free meanwhile.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn community_runs_take_turns() {
+        let gpu = two_blobs(true);
+        let mut actor = ClusteringActor::new();
+        actor.shared_context = Some(Arc::clone(&gpu));
+        let first = Arc::clone(&actor.community_turn).lock_owned().await;
+        let params = CommunityDetectionParams {
+            algorithm: CommunityDetectionAlgorithm::Leiden,
+            max_iterations: None,
+            convergence_tolerance: None,
+            synchronous: None,
+            seed: None,
+            resolution: None,
+        };
+        let mut second = Box::pin(actor.perform_community_detection(params, ClusterIds::Clear));
+        let wait = std::time::Duration::from_millis(500);
+        assert!(tokio::time::timeout(wait, &mut second).await.is_err());
+        assert!(gpu.unified_compute.try_lock().is_ok());
+        drop(first);
+        assert_eq!(second.await.expect("its turn").num_communities, 2);
     }
 
     #[actix_rt::test]

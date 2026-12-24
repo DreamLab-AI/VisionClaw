@@ -465,3 +465,27 @@ million directed links. The real graph of 9,909 nodes, with its weights, went fr
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
 **The decision holds.**
+
+## Amendment — 2026-12-24: the layout does not wait for a community search
+
+This supersedes "The engine stays locked while a detection runs" above. The engine copies its links and lets
+the layout go on.
+
+- **Cohesion force** (`follow_communities`): the search runs on a thread of its own and a later step takes
+  the result over. One search at a time: a thread cannot be stopped, so one that is given up keeps its place
+  until it is done and its result is thrown away. A result is used although weights or settings have moved on, and the
+  next search starts in the same step; otherwise a stream of changes would never get any groups. A changed
+  graph (`invalidate_node_indexed_state`) gives the search up, since its nodes may have other numbers.
+- **After a panic** the old groups stay, with one warning, until the next change or, after 3,600 steps, another try. An unchanged graph is not
+  searched again. The process can
+  end while a search runs.
+- **At rest:** the stability check does not skip steps while a search is under way.
+- **Detection route:** the actor lets go of the engine after copying the links and node ids. Runs take turns. If
+  the graph changed during a run it runs again on the new one, three times at most, then answers with an error;
+  an answer from an older graph is not published.
+- **K-means** works in the same label buffer. The cohesion force used to pull to its clusters until the next
+  search; now it rests until the communities are found again.
+
+Copying the links on the HP (RTX 6000 Ada): 0.25 ms with 9,909 nodes and 234,862 directed links, 1.0 to
+1.6 ms with 100,000 nodes and 999,624. The search itself takes the times above. The step at which new groups
+take effect now depends on the machine, so two runs with cohesion on can differ slightly in their layout.
