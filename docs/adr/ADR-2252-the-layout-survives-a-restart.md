@@ -106,7 +106,10 @@ node count.
     count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
     A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
     kept PageRank result is not given out after such a load, nor are the clusters kept for the insights and for
-    "focus on cluster". Both say that the graph has changed since the last run.
+    "focus on cluster". Both say that the graph has changed since the last run. What a caller may see of
+    a run's result is decided after the run, by the graph of that moment, and only if its numbers are those from
+    before the run. This holds for outliers, communities, centrality, paths, distances and components. A caller
+    from whom a page was hidden during the run gets the answer over their own view.
 
 ## Consequences
 
@@ -296,6 +299,8 @@ The cited code holds.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 

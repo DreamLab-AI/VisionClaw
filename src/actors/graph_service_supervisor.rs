@@ -1636,4 +1636,27 @@ mod child_health_tests {
             .unwrap();
         assert_eq!(numbers.current().get(&20), Some(&0));
     }
+
+    /// The analytics table the server shares has to reach the actor the supervisor starts.
+    #[actix_rt::test]
+    async fn the_graph_actor_renumbers_the_supervisors_analytics() {
+        use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+        let repo = repo();
+        for id in [20, 30, 40] {
+            let mut page =
+                visionclaw_domain::models::node::Node::new_with_id(format!("n{id}"), None);
+            page.id = id;
+            repo.batch_add_nodes(vec![page]).await.unwrap();
+        }
+        let analytics = crate::services::node_analytics::SharedNodeAnalytics::default();
+        let client = ClientCoordinatorActor::new().start();
+        let supervisor = GraphServiceSupervisor::new(repo.clone(), client)
+            .with_analytics(analytics.clone())
+            .start();
+        let reload = || supervisor.send(msgs::ReloadGraphFromDatabase);
+        reload().await.unwrap().unwrap();
+        repo.batch_remove_nodes(vec![30]).await.unwrap();
+        reload().await.unwrap().unwrap();
+        assert!(analytics.read().unwrap().is_numbered(1));
+    }
 }

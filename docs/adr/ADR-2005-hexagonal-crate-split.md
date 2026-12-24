@@ -1015,6 +1015,8 @@ The cited code holds.
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
 The cited code holds.
 
 **The decision holds.**

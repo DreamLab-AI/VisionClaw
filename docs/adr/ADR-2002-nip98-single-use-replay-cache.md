@@ -415,6 +415,10 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.
 
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
 ## Re-verified 2026-12-24 (`084473eb5`, release build refusals are tested)
 
 A release build is started with each development setting and refuses.
@@ -430,5 +434,9 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
 
 **The decision holds.**
