@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: 5f1241563947b7628931ee320b445a9e9ead7ad7
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -434,6 +434,10 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -446,8 +450,18 @@ Results carry the numbering they were worked out for; values move with their pag
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
+
+Main merged; the cited code is unchanged in substance.
+
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`5f1241563`, main with #130)
+
+Main merged; the cited code holds.
 
 **The decision holds.**

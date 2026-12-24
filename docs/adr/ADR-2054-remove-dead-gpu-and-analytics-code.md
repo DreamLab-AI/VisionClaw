@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -266,3 +266,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `mod.rs` declares `desk_seat`; `types.rs` gains one field for it and gives the seat up when the socket stops. Nothing that was removed is back.
 
 **The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
