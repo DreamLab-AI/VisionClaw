@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 409ab3248f64d34e36c1a3ad48c08034c130e9fe
+verified_commit: b385bc506fd50fdee61673425ca6d7f5594ce439
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -753,6 +753,12 @@ Only when and where the layout engine is built changed: the supervisor's is wait
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`Cargo.toml` gains `rmp-serde` for the server crate. No crate is added and no dependency between layers changes.
+
+**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+
 ## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
 
 A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
@@ -768,5 +774,17 @@ Tests only, from the independent review, and main taken in (headset hands, #114)
 ## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
 
 The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e9925de04`, merge of ADR-2262 with main)
+
+Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this branch changed the speech files. No file outside the records was changed by both, and neither moves code between crates.
+
+**The decision holds.** Checked by comparing the files each side changed.
+
+## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
+
+Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
 
 **The decision holds.**

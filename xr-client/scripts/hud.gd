@@ -303,6 +303,12 @@ var _beat_tap_button: Button = null
 var _beat_mic_button: Button = null
 var _bursts_button: Button = null
 var _mic_badge: Label = null
+var _beat_badge: String = "● MIC"
+var _voice_toggle: Button = null
+var _voice_hold: Button = null
+var _voice_line: Label = null
+var _voice_on: bool = false
+var _voice_live: bool = false
 # ADR-2188 D2 / ADR-2179 P4: "Edges N of M drawn" whenever a volume draws fewer
 # edges than its topology has. Hidden when nothing is dropped.
 const EDGE_BADGE_COLOR: Color = Color(1.0, 0.75, 0.3)
@@ -524,7 +530,7 @@ func _build_header() -> void:
 	_fps_header = _mk_label("FPS --", "Render framerate")
 	header.add_child(_conn_dot)
 	# WP8: unmistakable while the microphone is listening (beat sync, opt-in).
-	_mic_badge = _mk_label("● MIC", "Microphone is listening for the beat (audio is analysed in memory and never recorded or sent)")
+	_mic_badge = _mk_label("● MIC", "The microphone is on. For the beat, the sound is analysed here and never sent; for voice, it goes to your server while you hold the control. Neither is kept")
 	_mic_badge.name = "MicBadge"
 	_mic_badge.add_theme_color_override("font_color", MIC_BADGE_COLOR)
 	_mic_badge.visible = false
@@ -842,10 +848,68 @@ func _build_headset_page() -> VBoxContainer:
 	_room_toggle.toggled.connect(func(v: bool) -> void: control_pressed.emit("passthrough:1" if v else "passthrough:0"))
 	page.add_child(_room_toggle)
 	set_passthrough(false, false)
+	_build_voice_rows(page)
 	page.add_child(_group_header("Performance"))
 	page.add_child(_comfort_toggle("Low-cost visuals", "visual_quality", false, "Reduce visual cost for slower hardware"))
 	set_headset_controls(600, true)
 	return page
+
+
+# Hold to talk (ADR-2262); voice_control.gd owns all of it.
+func _build_voice_rows(page: VBoxContainer) -> void:
+	page.add_child(_group_header("Voice"))
+	var row := HBoxContainer.new()
+	row.name = "VoiceRow"
+	row.add_theme_constant_override("separation", 8)
+	_voice_toggle = _press_fire(Button.new()) as Button
+	_voice_toggle.name = "VoiceToggle"
+	_voice_toggle.custom_minimum_size = Vector2(180, BTN_H)
+	_voice_toggle.set_meta(HINT_META, "Let this headset hear commands while you hold the control. Off at every start. The sound goes to your VisionClaw server to be recognised; it is not kept")
+	_voice_toggle.pressed.connect(func() -> void:
+		control_pressed.emit("voice:%d" % (0 if _voice_on else 1)))
+	row.add_child(_voice_toggle)
+	_voice_hold = _press_fire(Button.new()) as Button
+	_voice_hold.name = "VoiceHold"
+	_voice_hold.text = "Hold to talk"
+	_voice_hold.custom_minimum_size = Vector2(0, BTN_H)
+	_voice_hold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_voice_hold.set_meta(HINT_META, "Keep pressed while you speak, then let go. Say “help” for what can be said. Or click and hold the right stick")
+	row.add_child(_voice_hold)
+	page.add_child(row)
+	_voice_line = _mk_label("", "What hold to talk is doing")
+	_voice_line.name = "VoiceLine"
+	_voice_line.add_theme_font_size_override("font_size", 18)
+	_voice_line.clip_text = true
+	_voice_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	page.add_child(_voice_line)
+	set_voice_state(false, false, "")
+
+
+func set_voice_state(on: bool, ready_to_hear: bool, line: String) -> void:
+	_voice_on = on
+	_style_toggle(_voice_toggle, "Voice", on)
+	_voice_hold.disabled = not ready_to_hear
+	_voice_line.text = line
+
+
+## Whether the button is held now. It is let go when the ray leaves the panel or the page goes.
+func voice_button_held() -> bool:
+	return _voice_hold != null and _voice_hold.is_visible_in_tree() and not _voice_hold.disabled and _voice_hold.is_pressed()
+
+
+## The header's badge shows on every page while the microphone hears for either purpose.
+func set_voice_live(live: bool) -> void:
+	_voice_live = live
+	_refresh_mic_badge()
+
+
+func _refresh_mic_badge() -> void:
+	if _mic_badge == null:
+		return
+	_mic_badge.visible = _beat_mic_on or _voice_live
+	var badge: String = "● MIC voice" if _voice_live else _beat_badge
+	if _mic_badge.text != badge:
+		_mic_badge.text = badge
 
 
 # A "Name −  value  +" row: emits control_pressed "<action>_minus" / "<action>_plus".
@@ -1865,6 +1929,7 @@ func _hand_rows() -> Array[Array]:
 		["Pinch and hold at the floor, then let go", "Teleport there"],
 		["Pinch at nothing and pull sideways", "Turn"],
 		["Turning, teleport, menus and this panel", "need your hand raised to about your chest"],
+		["Voice (System › Headset): pinch and hold its button", "Speak a command, then let go"],
 	]
 
 
@@ -1904,6 +1969,7 @@ func _controller_rows() -> Array[Array]:
 		["", ""],
 		["[b][color=#79dfef]BEAT[/color][/b]", ""],
 		["B/Y, or click the LEFT pad/stick centre", "Tap the tempo (Session tab shows it)"],
+		["Click and HOLD the RIGHT pad/stick centre", "Speak a command, then let go (turn Voice on: System › Headset)"],
 	]
 
 
@@ -3278,11 +3344,8 @@ func set_beat_status(line: String, mic_on: bool, mic_state: String = "off") -> v
 	if mic_on != _beat_mic_on and _beat_mic_button != null:
 		_style_toggle(_beat_mic_button, "Mic", mic_on)
 	_beat_mic_on = mic_on
-	if _mic_badge != null:
-		_mic_badge.visible = mic_on
-		var badge: String = "● MIC" if mic_state == "off" or mic_state.is_empty() else "● MIC %s" % mic_state
-		if _mic_badge.text != badge:
-			_mic_badge.text = badge
+	_beat_badge = "● MIC" if mic_state == "off" or mic_state.is_empty() else "● MIC %s" % mic_state
+	_refresh_mic_badge()
 
 
 ## Reflect the agent-offset switch on its button face (on = glide toward work target).

@@ -23,6 +23,7 @@ const XRTheme := preload("res://scripts/xr_theme.gd")
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const ConnectionGuide := preload("res://scripts/connection_guide.gd")
+const VoiceControl := preload("res://scripts/voice_control.gd")
 const Passthrough := preload("res://scripts/passthrough.gd")
 const StickTravel := preload("res://scripts/stick_travel.gd")
 
@@ -1061,6 +1062,7 @@ var _room_urn: String = ""
 var _display_name: String = ""
 var _nostr_secret_hex: String = ""
 var _guide: Node = null          # connection_guide.gd
+var _voice: Node = null          # voice_control.gd, hold to talk (ADR-2262)
 var _room: Node = null           # passthrough.gd
 var _stick := StickTravel.new()
 # The room's socket waits for the wearer's answer about a certificate.
@@ -1585,6 +1587,10 @@ func _ready() -> void:
 	_build_link_layer()
 	_start_native_shim()
 	_ensure_beat()
+	_voice = VoiceControl.new()
+	_voice.name = "VoiceControl"
+	add_child(_voice)
+	_voice.setup(self, hud)
 	_build_hands()
 	_tune_standalone()
 	_build_room()
@@ -2293,6 +2299,20 @@ func _handle_view_pref(action: String) -> bool:
 	return true
 
 
+## Shows no ranked labels, or as many as the wearer chose, until the app is closed. The
+## stored number is not touched (hold to talk, ADR-2262).
+func show_labels(on: bool) -> void:
+	_label_budget = _stored_label_budget() if on else 0
+	if on and _label_budget == 0:
+		_label_budget = LabelBudget.DEFAULT_BUDGET
+	_sync_view_pref_hud()
+	_update_proximity_labels()
+
+
+func _stored_label_budget() -> int:
+	return clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
+
+
 ## Look › Edges (Edges ±): the share of each volume's edges asked for. Each source
 ## re-reads its pair list at once; the "Edges N of M drawn" readout includes what
 ## the share leaves out.
@@ -2341,7 +2361,7 @@ func _apply_label_text_scale() -> void:
 
 ## Read the stored ADR-2189 view preferences and apply them (boot).
 func _apply_view_prefs() -> void:
-	_label_budget = clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
+	_label_budget = _stored_label_budget()
 	_label_text_scale = LabelBudget.snap_text_scale(XrPrefs.get_number(XrPrefs.KEY_LABEL_TEXT_SCALE, 1.0))
 	_set_dwell(int(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600)))
 	_haptics_on = XrPrefs.get_flag(XrPrefs.KEY_HAPTICS, true)
@@ -2597,6 +2617,8 @@ func use_server() -> void:
 		conn.close()
 	_vc_conn.ws_base = _vc_base()
 	_cs_conn.ws_base = _cs_base()
+	if _voice != null:
+		_voice.server_changed()
 	_start.start_over()
 	_sync_hud_backend()
 	_connect_from_env()
@@ -2708,6 +2730,9 @@ func _on_hud_control(action: String) -> void:
 	if action.begins_with("beat_") or action.begins_with("memory_bursts:"):
 		if _beat != null:
 			_beat.on_hud_action(action)
+		return
+	if action.begins_with("voice:"):
+		_voice.set_on(action.ends_with(":1"))
 		return
 	# Swarm roster rows emit "teleport:<wire id>" (hud.gd _mk_swarm_row); only the
 	# radial-menu path used to handle it, so a roster tap did nothing.
@@ -3533,6 +3558,8 @@ func _apply_hands_focus() -> void:
 		_share_state(0.0)
 	if _guide != null and not on:
 		_guide.focus_lost()
+	if _voice != null and not on:
+		_voice.interrupt("Interrupted.")
 
 
 func _build_room() -> void:
@@ -3566,6 +3593,8 @@ func _update_hands(delta: float) -> void:
 
 
 func _on_input_source_changed(bare_hands: bool) -> void:
+	if _voice != null:
+		_voice.input_changed()
 	if hud != null and hud.has_method("set_bare_hands"):
 		hud.set_bare_hands(bare_hands)
 	if bare_hands:
@@ -3815,6 +3844,8 @@ func _decision_blocked() -> String:
 		return "Close the node menu before you decide."
 	if _portals != null and _portals.is_transitioning():
 		return "Wait until the view has changed before you decide."
+	if _voice != null and _voice.card_visible():
+		return "Wait until the voice card has gone before you decide."
 	var cam: XRCamera3D = _find_xr_camera()
 	if cam == null:
 		return ""
@@ -5463,6 +5494,8 @@ func _on_conn_connected_changed(conn_id: StringName, connected: bool) -> void:
 		if not connected:
 			_release_grab()
 			_clear_graph_mirror()
+			if _voice != null:
+				_voice.server_changed()
 	for vid: StringName in _sources:
 		if VOLUME_BINDINGS[vid]["conn"] == conn_id:
 			_sources[vid].invalidate()
@@ -6358,6 +6391,8 @@ func _on_radial_item_selected(action: String) -> void:
 			_expand_node(_radial_node_id, rest.substr(0, sep), rest.substr(sep + 1))
 	elif action.begins_with("teleport:"):
 		_teleport_to_node(int(action.substr(9)))
+	elif action.begins_with("voice_choice:"):
+		_voice.choose(int(action.substr(13)))
 
 
 func _mark_query_var(node_id: int) -> void:

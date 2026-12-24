@@ -16,6 +16,7 @@
 //! | MCP TCP server (monitor, agent list, analytics, voice commands, class index) | `MCP_HOST`, `MCP_TCP_PORT` | `CLAUDE_FLOW_HOST` |
 //! | Voice-intent receiver (full URL) | `VOICE_INTENT_URL` | `AGENTBOX_VOICE_INTENT_URL` |
 //! | Voice-intent receiver (base URL) | `MANAGEMENT_URL` | `AGENTBOX_MANAGEMENT_URL` |
+//! | Speech recogniser for held speech (`ws://` or `wss://` URL) | `VISIONCLAW_ASR_URL` | none |
 //!
 //! Where a neutral and a legacy name are both set, the neutral name wins.
 //!
@@ -90,9 +91,34 @@ pub fn voice_intent_endpoint(get: impl Fn(&str) -> Option<String>) -> Option<Str
         })
 }
 
+/// URL of the streaming speech recogniser (ADR-2262), or `None` when none is
+/// configured. There is no default: what people say goes only where the operator
+/// has said it may.
+pub fn speech_recogniser_url(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    non_blank(&get, "VISIONCLAW_ASR_URL")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_speech_recogniser_is_only_what_was_configured() {
+        assert_eq!(speech_recogniser_url(env(&[])), None);
+        assert_eq!(
+            speech_recogniser_url(env(&[("VISIONCLAW_ASR_URL", " ")])),
+            None
+        );
+        // Codescape's variable is Codescape's.
+        assert_eq!(
+            speech_recogniser_url(env(&[("CODESCAPE_ASR_URL", "ws://asr:8000/a")])),
+            None
+        );
+        assert_eq!(
+            speech_recogniser_url(env(&[("VISIONCLAW_ASR_URL", " ws://asr:8000/a ")])),
+            Some("ws://asr:8000/a".to_string())
+        );
+    }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |k| {

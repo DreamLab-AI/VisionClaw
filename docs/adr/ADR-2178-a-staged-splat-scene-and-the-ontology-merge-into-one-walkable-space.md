@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -193,6 +193,18 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. S
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
 
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. `graph_scene.gd` gains the hooks of hold to talk. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
 ## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
 
 `graph_scene.gd`, `hud.gd`: a merged-space scale step lets go of a held node first (ADR-2263). Stage, merge and scale rules are unchanged.
@@ -204,3 +216,9 @@ Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. S
 `graph_scene.gd`, `hud.gd`: node picking and the guards on decisions (ADR-2263). The merged space, its scale steps and its guest volume are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

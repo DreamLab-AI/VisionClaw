@@ -114,6 +114,8 @@ tracing-subscriber = { version = "0.3", features = ["json", "chrono", "env-filte
 
 # Error handling
 thiserror = "2.0.16"
+# The streaming recogniser's wire (services/speech_recogniser.rs).
+rmp-serde = "1"
 anyhow = "1.0.99"
 
 # Graph serialization
