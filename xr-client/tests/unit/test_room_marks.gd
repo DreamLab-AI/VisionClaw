@@ -132,6 +132,7 @@ func test_the_scene_shows_who_is_at_a_desk_and_forgets_them_with_the_connection(
 	add_child_autofree(scene)
 	_hold(scene)
 	var hud: Node = scene.hud
+	hud._on_connection_status(true)
 	scene._presence_client.emit_signal("participants_changed", JSON.stringify([
 		{"did": ADA, "name": "Ada", "surface": "desk", "selected": 7},
 		{"did": BOB, "name": "Bob", "surface": "headset"},
