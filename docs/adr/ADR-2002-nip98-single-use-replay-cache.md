@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a205453067c30de8ecf291b0486b714d2a264d44
+verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -424,5 +424,11 @@ A release build is started with each development setting and refuses.
 ## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
 
 **The decision holds.**
