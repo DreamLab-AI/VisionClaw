@@ -30,7 +30,8 @@ use crate::utils::public_origin::OwnOrigins;
 use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, RoomSignIn, SIGN_IN_NIP98},
-    AvatarId, AvatarMetadata, Did, HeadsetSays, RoomError, RoomId, RoomParticipants, Surface,
+    AvatarId, AvatarMetadata, Did, HeadsetSays, RoomError, RoomId, RoomParticipants, SignInError,
+    Surface,
 };
 
 const RATE_LIMIT_FRAMES_PER_SEC: usize = 120;
@@ -79,10 +80,6 @@ const SEEN_NONCE_CAPACITY: usize = 4096;
 /// What a headset is told that signs the challenge alone, as all did before ADR-2264. Such a
 /// signature could have been made for any server, so it is never accepted.
 const OLD_SIGN_IN: &str = "this headset is too old for this server: update the headset app";
-/// What a client is told that reached the server by a loopback name from another machine.
-const NOT_FROM_HERE: &str =
-    "localhost names every machine: use the server's own address, listed in VISIONCLAW_PUBLIC_ORIGINS";
-
 pub fn new_seen_nonce_cache() -> SeenNonces {
     Arc::new(Mutex::new(LruCache::new(
         NonZeroUsize::new(SEEN_NONCE_CAPACITY).expect("capacity is non-zero"),
@@ -188,9 +185,9 @@ enum SessionPhase {
 
 pub struct PresenceSession {
     state: Arc<PresenceHandlerState>,
-    /// The URL a sign-in on this connection must name, if there is one that is this server's
-    /// alone ([`OwnOrigins::signed_url_here`]).
-    address: Option<String>,
+    /// The URL a sign-in on this connection must name, or why there is none that is this
+    /// server's alone ([`OwnOrigins::signed_url_here`]).
+    address: Result<String, SignInError>,
     phase: SessionPhase,
     frame_window: VecDeque<Instant>,
     last_heartbeat: Instant,
@@ -221,7 +218,7 @@ pub(crate) async fn admitted(
 }
 
 impl PresenceSession {
-    pub fn new(state: Arc<PresenceHandlerState>, address: Option<String>) -> Self {
+    pub fn new(state: Arc<PresenceHandlerState>, address: Result<String, SignInError>) -> Self {
         // #9: fill the challenge nonce from the OS CSPRNG (getrandom-backed
         // OsRng), not the non-cryptographic `fastrand` PRNG. A predictable nonce
         // would let an attacker precompute a signature for a future challenge.
@@ -283,7 +280,8 @@ impl PresenceSession {
         let nonce = *nonce;
         // The timer looks less often than the deadline is long.
         if self.handshake_started_at.elapsed() > HANDSHAKE_TIMEOUT {
-            close_with(ctx, CLOSE_CODE_AUTH_FAIL, "handshake timeout");
+            let late = SignInError::TooLate.to_string();
+            close_with(ctx, CLOSE_CODE_AUTH_FAIL, &late);
             return;
         }
 
@@ -312,10 +310,13 @@ impl PresenceSession {
                 return;
             }
         };
-        let Some(address) = &self.address else {
-            warn!("refused a sign-in to a loopback address that is not this server's alone");
-            close_with(ctx, CLOSE_CODE_AUTH_FAIL, NOT_FROM_HERE);
-            return;
+        let address = match &self.address {
+            Ok(address) => address,
+            Err(why) => {
+                warn!("refused a room sign-in: {why}");
+                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &why.to_string());
+                return;
+            }
         };
         let verified = match self.state.identity_verifier.verify_sign_in(&RoomSignIn {
             event: &event,
@@ -519,7 +520,8 @@ impl PresenceSession {
         if matches!(self.phase, SessionPhase::Challenged { .. })
             && self.handshake_started_at.elapsed() > HANDSHAKE_TIMEOUT
         {
-            close_with(ctx, CLOSE_CODE_AUTH_FAIL, "handshake timeout");
+            let late = SignInError::TooLate.to_string();
+            close_with(ctx, CLOSE_CODE_AUTH_FAIL, &late);
         }
     }
 

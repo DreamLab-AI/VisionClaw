@@ -113,7 +113,7 @@ async fn verdict(relay: tokio::task::JoinHandle<String>) -> String {
 /// The dishonest server's address is not the honest one's, or is a loopback one at a port that is
 /// not its own.
 fn refused_as_not_for_here(said: &str) -> bool {
-    said.contains("signed for another address") || said.contains("localhost names every machine")
+    said.contains("signed for another address") || said.contains("this localhost port")
 }
 
 const LIES: [Claims; 3] = [

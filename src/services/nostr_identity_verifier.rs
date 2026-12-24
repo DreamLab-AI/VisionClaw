@@ -45,6 +45,9 @@ impl IdentityVerifier for NostrIdentityVerifier {
             .ok()
             .and_then(|json| Event::from_json(json).ok())
             .ok_or(SignInError::Malformed)?;
+        // The validator reads the last of each; a signer or a proxy might read the first.
+        only_tag(&event, "u")?;
+        only_tag(&event, "method")?;
         if only_tag(&event, CHALLENGE_TAG)? != sign_in.challenge {
             return Err(SignInError::OtherChallenge);
         }
@@ -76,7 +79,7 @@ fn refusal(why: Nip98ValidationError) -> SignInError {
             // For the operator. The sender chose `actual`, so it is cut short and escaped.
             let actual: String = actual.chars().take(200).collect();
             warn!(
-                "a room sign-in is for {actual:?}, and this server was reached as {expected:?}; \
+                "a room sign-in is for {actual:?}, and is checked here against {expected:?}; \
                  if the first is this server too, add its origin to VISIONCLAW_PUBLIC_ORIGINS"
             );
             SignInError::OtherAddress
@@ -176,6 +179,20 @@ mod tests {
             ("no address", 27235, but("u", None), 0, Malformed),
             ("room", 27235, but("room", Some(OTHER_ROOM)), 0, OtherRoom),
             ("no room", 27235, but("room", None), 0, Malformed),
+            (
+                "two addresses",
+                27235,
+                [vec![vec!["u", ELSEWHERE]], good()].concat(),
+                0,
+                Malformed,
+            ),
+            (
+                "two methods",
+                27235,
+                [vec![vec!["method", "POST"]], good()].concat(),
+                0,
+                Malformed,
+            ),
             ("two rooms", 27235, twice("room", OTHER_ROOM), 0, Malformed),
             (
                 "challenge",
@@ -229,6 +246,9 @@ mod tests {
             BadSignature,
             Malformed,
             Busy,
+            TooLate,
+            NotThisMachine,
+            OtherLocalPort,
         ] {
             assert!(why.to_string().len() <= 123, "{why}");
         }

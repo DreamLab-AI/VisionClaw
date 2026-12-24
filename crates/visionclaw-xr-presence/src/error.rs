@@ -100,4 +100,20 @@ pub enum SignInError {
     Malformed,
     #[error("the server is taking no sign-ins at the moment")]
     Busy,
+    #[error("handshake timeout")]
+    TooLate,
+    #[error("localhost names every machine: use the server's own address, listed in VISIONCLAW_PUBLIC_ORIGINS")]
+    NotThisMachine,
+    #[error("the server does not list this localhost port; its owner can add it to VISIONCLAW_PUBLIC_ORIGINS")]
+    OtherLocalPort,
+}
+
+impl SignInError {
+    /// Whether `reason`, from a close frame, tells of a moment and not of the headset or the
+    /// server, so that trying again soon is worth it.
+    pub fn passes(reason: &str) -> bool {
+        [Self::Busy, Self::TooLate]
+            .iter()
+            .any(|passing| passing.to_string() == reason)
+    }
 }

@@ -43,6 +43,9 @@ fn log() -> &'static Log {
     static LOG: OnceLock<Log> = OnceLock::new();
     LOG.get_or_init(|| {
         std::env::set_var("VISIONCLAW_PUBLIC_ORIGINS", OWN_ADDRESSES);
+        // As `env.example` and the production compose file have it: pages of other sites.
+        std::env::set_var("CORS_ALLOWED_ORIGINS", "https://pages.example");
+        std::env::remove_var("VISIONCLAW_INTERNAL_URL");
         let log = Log::default();
         let writer = log.clone();
         tracing_subscriber::fmt()
@@ -281,6 +284,18 @@ async fn no_header_makes_another_address_the_servers_own() {
             ADDRESS,
         ),
         (
+            "a page that may call us, served from somewhere else",
+            "wss://pages.example",
+            vec![("Host", "pages.example")],
+            ADDRESS,
+        ),
+        (
+            "the name every container has",
+            "ws://visionclaw_container:4000",
+            vec![("Host", "visionclaw_container:4000")],
+            ADDRESS,
+        ),
+        (
             "our name as a user name",
             "wss://kg.example@evil.example",
             vec![("Host", "kg.example")],
@@ -320,7 +335,7 @@ async fn no_header_makes_another_address_the_servers_own() {
             "another port of this machine",
             "ws://localhost:9",
             vec![("Host", "localhost:9")],
-            LOCALHOST,
+            "does not list this localhost port",
         ),
         (
             "localhost, from another machine at nginx",
