@@ -12,7 +12,6 @@ extends Node
 ## Headset page, which a bare hand holds by pinching. The scene calls `interrupt` when it
 ## loses the wearer's attention; an interrupted press is dropped, never recognised.
 
-const NetTrust := preload("res://scripts/net_trust.gd")
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
 
@@ -419,16 +418,21 @@ func _visible_volumes() -> Array[StringName]:
 	return out
 
 
-# The names are those of the graph this headset was sent, which holds only what its user may
-# see. A node kept from them is not known here, and is answered as one that does not exist.
-func _find(name_said: String) -> Array:
+# The node classes of the VisionClaw volumes on show.
+func _searched_classes() -> int:
 	var mask: int = 0
 	for vid: StringName in _visible_volumes():
 		if _scene.VOLUME_BINDINGS[vid]["conn"] == &"visionclaw":
 			mask |= int(_scene.VOLUME_BINDINGS[vid]["mask"])
+	return mask
+
+
+# The names are those of the graph this headset was sent, which holds only what its user may
+# see. A node kept from them is not known here, and is answered as one that does not exist.
+func _find(name_said: String) -> Array:
 	_forget_choices()
 	var client: RefCounted = _scene._vc_conn.client
-	var found: Dictionary = client.find_named(name_said, mask)
+	var found: Dictionary = client.find_named(name_said, _searched_classes())
 	var ids: PackedInt32Array = found["ids"]
 	if ids.is_empty():
 		return ["No node of that name in the volumes shown.", false]
@@ -469,7 +473,11 @@ func _open_menu(items: Array) -> bool:
 # Whether the menu on show is still the one with the names on it.
 func _menu_open() -> bool:
 	var menu: Node3D = _scene._radial
-	return menu != null and menu.visible and _scene._radial_node_id == -1
+	if menu == null or not menu.visible or _scene._radial_node_id != -1:
+		return false
+	# Another ring may have been opened over ours, as the one of top labels is.
+	var items: Array = menu.get("_items")
+	return not items.is_empty() and str(items[0]["action"]).begins_with("voice_choice:")
 
 
 func _forget_choices() -> void:
@@ -490,7 +498,8 @@ func _choose(index: int) -> Array:
 	var chosen: Dictionary = _choices[index]
 	_forget_choices()
 	# The graph may have been sent anew since, with other numbers for its nodes.
-	if str(_scene._vc_conn.client.label_of(chosen["id"])) != chosen["label"]:
+	var client: RefCounted = _scene._vc_conn.client
+	if str(client.label_of(chosen["id"])) != chosen["label"] or not client.can_find(chosen["id"], _searched_classes()):
 		return ["That node is no longer there.", false]
 	return _go(chosen["id"])
 

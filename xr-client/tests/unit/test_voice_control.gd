@@ -630,3 +630,33 @@ func test_leaving_the_whole_scene_while_listening_stops_the_microphone() -> void
 	assert_false(_mic.running)
 	assert_has(_link.log, "close")
 	add_child(_scene)
+
+
+# --- a list that is no longer the list -------------------------------------------------------
+
+func test_the_names_on_offer_do_not_outlive_their_server_or_their_menu() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_hear("find agent")
+	_voice.server_changed()
+	assert_eq(_voice._choices.size(), 0)
+	assert_false(_scene._radial.visible)
+	_ready_to_hear()
+	_hear("find agent")
+	# Another menu takes the ring over, as the one of top labels does.
+	_scene._radial_node_id = -1
+	_scene._radial.open([{"label": "Harbour", "action": "teleport:1"}], Vector3.ZERO)
+	_hear("one")
+	assert_eq(_scene._sel_node, -1)
+	assert_string_contains(_card(), "Nothing done")
+	assert_true(_scene._radial.visible, "the other menu is left alone")
+
+
+func test_a_name_on_offer_that_has_since_been_hidden_is_not_gone_to() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_hear("find agent")
+	_scene._volumes[&"knowledge"].request_visible(false)
+	_hear("one")
+	assert_eq(_scene._sel_node, -1)
+	assert_string_contains(_card(), "no longer there")

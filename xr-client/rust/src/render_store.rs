@@ -1734,6 +1734,15 @@ impl RenderStore {
         heap.into_sorted_vec().into_iter().map(|h| h.id).collect()
     }
 
+    /// Whether the node has a place and no fold, type switch or filter hides it.
+    pub fn on_screen(&self, id: u32) -> bool {
+        self.id_index.contains_key(&id)
+            && !self.fold_hidden.contains(&id)
+            && self.fold_target(id) == id
+            && !self.type_excluded(id)
+            && !self.is_filtered_out(id)
+    }
+
     /// The nodes of `classes` (a class bit mask, as the volumes use) that a spoken name
     /// means (ADR-2262). It looks through what is on screen: labels this client was sent,
     /// of nodes that have a place and that no fold, type switch or filter hides.
@@ -1742,14 +1751,10 @@ impl RenderStore {
         name: &str,
         class_of: impl Fn(u32) -> bool,
     ) -> crate::voice_command::Found {
-        let labels = self.meta.iter().filter(|(&id, _)| {
-            self.id_index.contains_key(&id)
-                && class_of(id)
-                && !self.fold_hidden.contains(&id)
-                && self.fold_target(id) == id
-                && !self.type_excluded(id)
-                && !self.is_filtered_out(id)
-        });
+        let labels = self
+            .meta
+            .iter()
+            .filter(|(&id, _)| class_of(id) && self.on_screen(id));
         crate::voice_command::find(
             name,
             labels.map(|(&id, m)| (id, m.label.as_str(), self.centrality_of(id))),
