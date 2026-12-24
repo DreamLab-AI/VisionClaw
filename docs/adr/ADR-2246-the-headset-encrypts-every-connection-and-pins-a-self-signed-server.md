@@ -1,0 +1,56 @@
+---
+id: ADR-2246
+title: The headset encrypts its connections, asks once about a self-signed server, and is set up from inside
+date: 2026-12-23
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 07010ff1cf7664397fa295bc449c509b3948f95e
+verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
+repo: visionclaw
+relates: [ADR-2076, ADR-2236, ADR-2242]
+---
+
+# ADR-2246 — The headset encrypts its connections, asks once about a self-signed server, and is set up from inside
+
+## Context
+- The client had no TLS: its sockets refused `wss://`. A home server offered only over https with a self-signed certificate could not be reached by a standalone Quest at all.
+- The address could be set only with adb. A refused key got a 12-second notice and a retry that began at two seconds.
+- Sockets are Rust (tokio-tungstenite); every HTTP request is Godot's `HTTPRequest` (mbedTLS). Both must reach the same verdict on a server. Voice opens no connection yet.
+- ADR-2242 left passthrough out, and gave hands a turn and a teleport that controllers lacked.
+
+## Decision
+1. **One place judges a server.** `secure.rs` opens every socket. `wss` is rustls with `ring`, the estate's provider. A certificate from a public authority (Mozilla's set) that names the host is accepted.
+2. **Self-signed: ask once, then hold.** Only for a server whose connected address is on a local network (private, link-local, loopback, or the 100.64/10 range) **and** whose name is local: a number, a single word, or a name under `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net`. The address alone is not enough, since DNS on the home network can put any public name on a local address. The dial is refused before anything is sent; the headset shows the SHA-256 fingerprint and needs two separate presses, neither taken in the first 0.8 s of a screen. The certificate's names are not compared with the host, and only those that are valid names are shown. The pin is for that `host:port`. Any other certificate there, a public one included, is then refused, with both fingerprints shown. So is a self-signed one where a public one was seen before. Dates are checked even when pinned.
+3. **A changed certificate never removes the old pin by itself.** The new one is offered in its place only if it would pass as a first use, or a public authority vouches for it, and the old pin holds until the wearer confirms. **No switch skips verification**, and none may be added. A certificate that is not self-signed and has an unknown issuer or the wrong name is refused and never offered; an expired one is never offered.
+4. **HTTP is held to the pin.** The confirmed certificate is given to every `HTTPRequest` as its only authority (all but `DocHttp`, which fetches documents from a public site), and none of those follows a redirect. A new request node must go through `NetTrust.secure_request`, directly or by being a child of the scene at start. An `XR_BACKEND_HTTP` on another `host:port` is verified, but its certificate is never asked about.
+5. **Plain `ws://`** to this same device works as before. To any other host it still works, because existing set-ups use it: the Session page says "not encrypted" (for a plain `XR_BACKEND_HTTP` as well), a notice says so once per launch and again after each server chosen on the panel, and typing such an address in the headset takes a second press.
+6. **The panel.** `connection_panel.gd` over the HUD: address (https assumed), four recent servers, trust, change, approval, and a reason for each failure. A choice is kept in the recent list once that server answers, and in `user://headset.cfg` as the start-up server unless the app was started with one. It outranks the environment until the app closes. An address with a user, query or fragment is refused when typed and not copied when configured. It opens by itself for a question, on a headset with no server, once for a new kind of failure on a standalone headset, or to answer something done on it; never over an address being typed. The settings file is replaced by rename; if it cannot all be read, a copy is kept and the first-use screen says that a confirmation may have been lost.
+7. **No role.** The panel shows the key as the desktop's People and roles screen does (`npub1abcde…uvwxyz`; that screen is on a branch not yet merged) and whole. A refused room is asked again once a minute. Admission (ADR-2236) is unchanged.
+8. **The room behind the graph** is a switch, off by default, offered only where the runtime reports an alpha blend mode. SteamVR with a Vive is expected to report none (not measured). On a Quest that needs the OpenXR Vendors plugin, which is not in the project. The room is dimmed, and links are drawn stronger.
+9. **Thumbsticks.** Right stick sideways: a 30° turn. Forward and release: teleport. The left stick flies. Neither turn nor teleport while pointing at the panel or menu, or holding something. Only for controllers whose main input is a thumbstick, by profile; a Vive trackpad flies as before.
+
+## Consequences
+- A server that renews its self-signed certificate must be confirmed again on every headset.
+- The right stick no longer flies on Index, Touch and similar controllers: with that controller alone one can turn and teleport but not fly or go back.
+- A home server with a self-signed certificate under a public-looking name is refused; reach it by its number or a local name.
+- With no pin, Godot's requests trust the system's store (on Android, including authorities the user or a device manager installed), while the sockets trust Mozilla's set. With a pin, mbedTLS would also accept a certificate signed by the pinned one's key.
+- **Presence sign-in can be relayed** (older than this record): the room signs only the server's nonce and time, so a server the headset is pointed at can pass on another server's challenge and join that room as the wearer. Graph and HTTP signatures name their server and are not affected. Closing it changes the wire protocol.
+- The confirmation is worth what the comparison is worth: the wearer needs the fingerprint from somewhere else.
+- The settings file holds certificates, fingerprints and addresses, no secret. Whoever can write it can change whom the headset trusts, as with its address before.
+- `ring` has no post-quantum key exchange, for which rustls marks it deprecated. The alternative needs its own C build for Android.
+- **Pairing cannot carry the address.** A pairing code goes from the headset to the desktop, over a connection that must exist already. An additive change that would help: the desktop's pairing form also shows the server's address and certificate fingerprint, to compare with the headset. Not built.
+- The owner must still type the whole key unless the headset was paired. A server list of keys lately refused would close that. Not built.
+
+## Verification
+`xr-client/rust/tests/secure_connections.rs` drives the real pumps against a local TLS server: valid, first use, confirmed, changed, stolen certificate without its key, public then self-signed, expired, not yet valid, wrong host, unknown issuer, plain server on a TLS address and the reverse, reconnection. `tests/unit/test_connection_guide.gd` does it through the production scene and panel, HTTP included; `test_stick_travel.gd`, `test_passthrough.gd`. Reviewed by separate agents and by mutation on 2026-12-23. Images: `tests/visual/connection_capture.gd`. The arm64 library was built. **Partial**: no headset has run this, there is no APK, and passthrough has not been seen on a Quest.
+
+## Re-verified 2026-12-24 (`07010ff1c`, fault testing finished)
+
+`secure.rs` gains tests and one stand-in for the peer address that exists only in test builds; the line that reads the address is split in two and decides as before. All 14 faults planted in `transport.rs`, and 67 of the 69 outstanding ones, are now caught. The other two fail closed: another check still rejects the address, or a padded fingerprint is refused.
+
+**The decision holds.** Checked by reading the diff; before the merge of main, which touches no headset file, the headset's Rust tests passed and the GUT suite gave 862 of 865 passed, 3 pending for want of a GL renderer. No headset was used.

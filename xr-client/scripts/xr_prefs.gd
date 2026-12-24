@@ -162,6 +162,8 @@ const KEY_HAPTICS := "haptics"
 ## VisionClaw colour mode (Encode › Colour & size: 0 domain, 1 community, 2 codescape).
 const KEY_REDUCED_MOTION := "reduced_motion"
 const KEY_LOW_COST := "low_cost_visuals"
+## System › Headset: the room behind the graph (ADR-2246). Off by default.
+const KEY_PASSTHROUGH := "passthrough"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
 

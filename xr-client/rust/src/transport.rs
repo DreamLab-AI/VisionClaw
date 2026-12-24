@@ -14,15 +14,14 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{
-    client_async_with_config, connect_async_with_config, MaybeTlsStream, WebSocketStream,
-};
+use tokio_tungstenite::{client_async_with_config, WebSocketStream};
 
 /// Websocket receive limits. The default tungstenite cap is 16 MiB, but a
 /// full-graph initialGraphLoad (13k nodes / 145k edges) is ~28 MB as one text
@@ -46,6 +45,7 @@ use crate::presence::{
     decode_sibling_frame, PresenceClient, PresenceError, PresenceInbound, ServerMessage,
 };
 use crate::runtime::runtime;
+use crate::secure::{Dialler, Io, Problem, ProblemKind};
 use crate::signer::NostrSigner;
 
 const GRAPH_REQUEST_INITIAL: &str = r#"{"type":"requestInitialData"}"#;
@@ -102,38 +102,71 @@ pub enum Outbound {
     Binary(Vec<u8>),
 }
 
-type WsConn = WebSocketStream<MaybeTlsStream<TcpStream>>;
-/// The graph socket: plain TCP under a [`ReadClock`], so the pump's read deadline
-/// counts bytes, not whole messages.
-type GraphConn = WebSocketStream<ReadClock<TcpStream>>;
+type WsConn = WebSocketStream<Box<dyn Io>>;
 
-/// Open the graph socket over a [`ReadClock`]-wrapped TCP stream. This build has no
-/// TLS backend (tokio-tungstenite without a TLS feature), so `wss` is refused here
-/// exactly as `connect_async` would refuse it.
-async fn connect_graph(
+/// Open a WebSocket, encrypted if its address is `wss` ([`Dialler::open`] decides whom to
+/// trust). A [`ReadClock`] sits on the TCP stream, under any encryption, so the graph pump's
+/// read deadline counts bytes, not whole messages.
+async fn connect_ws(
+    dialler: &Dialler,
     request: tokio_tungstenite::tungstenite::http::Request<()>,
     progress: Arc<ReadProgress>,
 ) -> Result<
     (
-        GraphConn,
+        WsConn,
         tokio_tungstenite::tungstenite::handshake::client::Response,
     ),
-    String,
+    Problem,
 > {
-    let uri = request.uri();
-    if uri.scheme_str() != Some("ws") {
-        return Err("graph socket: only ws:// is supported by this build (no TLS backend)".into());
+    let secure = request.uri().scheme_str() == Some("wss");
+    let authority = request
+        .uri()
+        .authority()
+        .map_or_else(String::new, ToString::to_string);
+    let stream = dialler
+        .open(request.uri(), |tcp| {
+            progress.touch(std::time::Instant::now());
+            ReadClock::new(tcp, progress)
+        })
+        .await?;
+    let upgrade = client_async_with_config(request, stream, Some(ws_config()));
+    match tokio::time::timeout(UPGRADE_TIMEOUT, upgrade).await {
+        Ok(Ok(open)) => Ok(open),
+        Ok(Err(e)) => Err(upgrade_problem(&authority, secure, &e)),
+        Err(_) => Err(Problem::new(
+            ProblemKind::Protocol,
+            &authority,
+            "no answer to the WebSocket request",
+        )),
     }
-    // `host()` keeps an IPv6 literal's brackets, which "host:port" resolution needs.
-    let host = uri.host().ok_or("missing socket host")?.to_owned();
-    let port = uri.port_u16().unwrap_or(80);
-    let tcp = TcpStream::connect(format!("{host}:{port}"))
-        .await
-        .map_err(|e| e.to_string())?;
-    progress.touch(std::time::Instant::now());
-    client_async_with_config(request, ReadClock::new(tcp, progress), Some(ws_config()))
-        .await
-        .map_err(|e| e.to_string())
+}
+
+/// How long the server may take to answer the upgrade.
+const UPGRADE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+fn upgrade_problem(authority: &str, secure: bool, e: &WsError) -> Problem {
+    let WsError::Http(response) = e else {
+        // An encrypted port answers a plain request with an alert, which is not HTTP.
+        let not_http = matches!(e, WsError::Protocol(ProtocolError::HttparseError(_)));
+        let kind = if not_http && !secure {
+            ProblemKind::NeedsTls
+        } else {
+            ProblemKind::Protocol
+        };
+        return Problem::new(kind, authority, e.to_string());
+    };
+    let status = response.status().as_u16();
+    let body = response.body().as_deref().unwrap_or_default();
+    // nginx's own words for a plain request to an encrypted port.
+    let body = String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
+    let kind = if !secure && status == 400 && body.contains("HTTPS port") {
+        ProblemKind::NeedsTls
+    } else {
+        ProblemKind::Http
+    };
+    let mut problem = Problem::new(kind, authority, body);
+    problem.status = Some(status);
+    problem
 }
 
 /// Owns a spawned pump task; dropping does not stop it — call [`Self::abort`].
@@ -173,14 +206,32 @@ pub fn spawn_graph_stream_with(
     inbox: Arc<Mutex<VecDeque<GraphInbound>>>,
     liveness: LivenessConfig,
 ) -> (ConnHandle, mpsc::UnboundedSender<Outbound>) {
+    spawn_graph_stream_via(
+        Dialler::shared().clone(),
+        url,
+        nostr_secret_hex,
+        inbox,
+        liveness,
+    )
+}
+
+/// [`spawn_graph_stream_with`] through a given [`Dialler`] (tests bring their own authorities).
+pub fn spawn_graph_stream_via(
+    dialler: Dialler,
+    url: String,
+    nostr_secret_hex: String,
+    inbox: Arc<Mutex<VecDeque<GraphInbound>>>,
+    liveness: LivenessConfig,
+) -> (ConnHandle, mpsc::UnboundedSender<Outbound>) {
     let (tx, rx) = mpsc::unbounded_channel::<Outbound>();
     let handle = runtime().spawn(async move {
-        graph_pump(url, nostr_secret_hex, inbox, rx, liveness).await;
+        graph_pump(dialler, url, nostr_secret_hex, inbox, rx, liveness).await;
     });
     (ConnHandle { handle }, tx)
 }
 
 async fn graph_pump(
+    dialler: Dialler,
     url: String,
     nostr_secret_hex: String,
     inbox: Arc<Mutex<VecDeque<GraphInbound>>>,
@@ -196,7 +247,7 @@ async fn graph_pump(
         }
     };
     let progress = ReadProgress::new(std::time::Instant::now());
-    match connect_graph(request, progress.clone()).await {
+    match connect_ws(&dialler, request, progress.clone()).await {
         Ok((ws, response)) => {
             let (mut sink, mut stream) = ws.split();
             if sink
@@ -241,14 +292,17 @@ async fn graph_pump(
                 .await;
             }
         }
-        Err(e) => error!(err = %e, url = %url, "graph stream connect failed"),
+        Err(e) => {
+            error!(err = %e, url = %url, "graph stream connect failed");
+            push_graph(&inbox, GraphInbound::Failed(e));
+        }
     }
     push_graph(&inbox, GraphInbound::Disconnected);
 }
 
 async fn pump_graph_messages(
-    sink: &mut SplitSink<GraphConn, Message>,
-    stream: &mut SplitStream<GraphConn>,
+    sink: &mut SplitSink<WsConn, Message>,
+    stream: &mut SplitStream<WsConn>,
     inbox: &Arc<Mutex<VecDeque<GraphInbound>>>,
     mut outbound: mpsc::UnboundedReceiver<Outbound>,
     progress: &ReadProgress,
@@ -366,14 +420,34 @@ pub fn spawn_presence(
     secret_hex: String,
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
 ) -> (ConnHandle, mpsc::UnboundedSender<PoseFrame>) {
+    spawn_presence_via(
+        Dialler::shared().clone(),
+        url,
+        room_urn,
+        display_name,
+        secret_hex,
+        inbox,
+    )
+}
+
+/// [`spawn_presence`] through a given [`Dialler`].
+pub fn spawn_presence_via(
+    dialler: Dialler,
+    url: String,
+    room_urn: String,
+    display_name: String,
+    secret_hex: String,
+    inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
+) -> (ConnHandle, mpsc::UnboundedSender<PoseFrame>) {
     let (tx, rx) = mpsc::unbounded_channel::<PoseFrame>();
     let handle = runtime().spawn(async move {
-        presence_pump(url, room_urn, display_name, secret_hex, inbox, rx).await;
+        presence_pump(dialler, url, room_urn, display_name, secret_hex, inbox, rx).await;
     });
     (ConnHandle { handle }, tx)
 }
 
 async fn presence_pump(
+    dialler: Dialler,
     url: String,
     room_urn: String,
     display_name: String,
@@ -398,7 +472,16 @@ async fn presence_pump(
         }
     };
 
-    match connect_async_with_config(url.clone(), Some(ws_config()), false).await {
+    let request = match url.as_str().into_client_request() {
+        Ok(request) => request,
+        Err(e) => {
+            error!(err = %e, "presence: bad address");
+            push_presence(&inbox, PresenceInbound::Disconnected);
+            return;
+        }
+    };
+    let progress = ReadProgress::new(std::time::Instant::now());
+    match connect_ws(&dialler, request, progress).await {
         Ok((ws, _resp)) => {
             let transport = Arc::new(TungsteniteWsTransport::new(ws));
             let mut client = PresenceClient::new(transport.clone(), signer, room);
@@ -425,7 +508,10 @@ async fn presence_pump(
                 }
             }
         }
-        Err(e) => error!(err = %e, url = %url, "presence connect failed"),
+        Err(e) => {
+            error!(err = %e, url = %url, "presence connect failed");
+            push_presence(&inbox, PresenceInbound::Failed(e));
+        }
     }
     push_presence(&inbox, PresenceInbound::Disconnected);
 }
@@ -639,7 +725,8 @@ mod tests {
             .unwrap();
         });
         let request = graph_upgrade_request(&url, &signer.secret_hex()).unwrap();
-        connect_async_with_config(request, Some(ws_config()), false)
+        let progress = ReadProgress::new(std::time::Instant::now());
+        connect_ws(Dialler::shared(), request, progress)
             .await
             .unwrap();
         server.await.unwrap();

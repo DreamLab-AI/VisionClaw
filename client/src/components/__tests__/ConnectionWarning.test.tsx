@@ -47,8 +47,17 @@ describe('ConnectionWarning', () => {
     expect(screen.getByText('You are signed out')).toBeTruthy();
     expect(screen.queryByText('Connection to Backend Failed')).toBeNull();
     expect(screen.queryByText('Retry')).toBeNull();
+    // the banner knows only that nobody is signed in: not whether this server shows them a graph
+    expect(screen.queryByText(/graph still loads/)).toBeNull();
+    expect(screen.getByText(/reload the page to see later changes/)).toBeTruthy();
     act(() => auth.notify({ authenticated: true }));
     expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
+  });
+
+  // `#root > div { height: 100% }` (styles/base.css) stretched the banner over the whole graph.
+  it('stays a strip at the top, whatever the root rule says of its height', () => {
+    const { container } = render(<ConnectionWarning />);
+    expect((container.firstElementChild as HTMLElement).classList.contains('h-auto')).toBe(true);
   });
 
   it('renders again only for the one setting it reads', () => {

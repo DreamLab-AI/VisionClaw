@@ -11,14 +11,30 @@ extends RefCounted
 ##
 ## Nothing here is ever part of the build.
 
+const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const PATH := "user://headset.cfg"
+## Where a test run reads and writes instead (see `file()`).
+const TEST_PATH := "user://headset.gut.cfg"
 const SECTION := "headset"
 const KEY_PATH := "user://device.key"
 const REFRESH_HZ: float = 90.0
 
 
+## What the wearer chose on the panel since the app started, by variable name. It comes before
+## the environment, which is how a server chosen there can replace the one launched with. ""
+## is "none", whatever the environment or the file says.
+static var chosen: Dictionary = {}
+
+
+## The settings file; a test run has its own.
+static func file() -> String:
+	return TEST_PATH if XrPrefs._under_gut() else PATH
+
+
 ## The value of environment variable `name`, else the headset's own setting, else `fallback`.
-static func value(name: String, fallback: String = "", path: String = PATH) -> String:
+static func value(name: String, fallback: String = "", path: String = file()) -> String:
+	if chosen.has(name):
+		return str(chosen[name]) if str(chosen[name]) != "" else fallback
 	var env: String = OS.get_environment(name)
 	if env != "":
 		return env

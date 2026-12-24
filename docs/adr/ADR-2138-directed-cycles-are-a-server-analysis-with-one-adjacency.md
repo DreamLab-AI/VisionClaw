@@ -242,6 +242,12 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. The cycle controls are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 `hud.gd` carries the bare-hand Help wording beside main's changes. The cycles control and its request are untouched.
@@ -253,3 +259,9 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 `layoutApi.ts` gained the test for modes the server places once. The cycle analysis calls are untouched.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
+
+The headset's server panel and certificate checks (ADR-2246) meet main, where `layoutApi.ts` goes through the one HTTP client. The cycles control, its request and the server's analysis are untouched.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.

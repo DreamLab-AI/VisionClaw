@@ -83,7 +83,7 @@ export const ConnectionWarning: React.FC = () => {
   }
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-40 bg-gradient-to-r from-orange-600/95 to-red-600/95 text-white px-4 py-2 shadow-lg backdrop-blur-sm pointer-events-auto">
+    <div className="fixed top-0 left-0 right-0 h-auto z-40 bg-gradient-to-r from-orange-600/95 to-red-600/95 text-white px-4 py-2 shadow-lg backdrop-blur-sm pointer-events-auto">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
         <div className="flex items-center space-x-3">
           <WifiOff className="h-4 w-4 animate-pulse" />
@@ -95,7 +95,7 @@ export const ConnectionWarning: React.FC = () => {
             <div className="text-[10px] opacity-90">
               {signedIn
                 ? 'Running in offline mode. Real-time features disabled.'
-                : 'Live updates need a sign-in. The public graph still loads, but does not update.'}
+                : 'Live updates need a sign-in. If this server shows its graph to visitors, reload the page to see later changes.'}
             </div>
           </div>
         </div>

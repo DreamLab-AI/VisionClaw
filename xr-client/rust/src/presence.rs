@@ -421,6 +421,8 @@ pub fn into_avatar_metadata(member: &MemberDescriptor) -> Result<AvatarMetadata,
 /// deps) so the transport module can use it under `cfg(test)`.
 pub enum PresenceInbound {
     Connected,
+    /// The connection could not be made, and why. `Disconnected` follows.
+    Failed(crate::secure::Problem),
     Disconnected,
     Joined {
         avatar_id: String,
@@ -564,6 +566,11 @@ impl PresenceClientNode {
     #[signal]
     fn connection_changed(connected: bool);
 
+    /// The connection could not be made: a [`crate::secure::Problem`] as JSON.
+    /// `connection_changed(false)` follows.
+    #[signal]
+    fn connection_failed(problem: GString);
+
     #[func]
     fn create() -> Gd<Self> {
         Gd::from_init_fn(|base| Self {
@@ -675,6 +682,11 @@ impl PresenceClientNode {
             PresenceInbound::Connected => {
                 self.base_mut()
                     .emit_signal("connection_changed", &[Variant::from(true)]);
+            }
+            PresenceInbound::Failed(problem) => {
+                let json = GString::from(problem.to_json());
+                self.base_mut()
+                    .emit_signal("connection_failed", &[Variant::from(json)]);
             }
             PresenceInbound::Disconnected => {
                 self.roster.clear();

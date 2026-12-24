@@ -100,7 +100,8 @@ class GraphWorker {
     workerLogger.info(`Graph type set to ${this.graphType} - using SERVER-AUTHORITATIVE physics (single source of truth)`);
   }
 
-  async setGraphData(data: GraphData): Promise<void> {
+  /** Comlink mode returns the resulting positions, like a frame does. */
+  async setGraphData(data: GraphData): Promise<ArrayBuffer | undefined> {
     this.graphData = {
       nodes: data.nodes.map(node => this.ensureNodeHasValidPosition(node)),
       edges: data.edges
@@ -168,6 +169,7 @@ class GraphWorker {
     workerLogger.info(`Initialized ${this.graphType} graph with ${nodeCount} nodes, ${data.edges.length} edges (${preservedCount} positions preserved, server-authoritative physics)`);
 
     this.syncToSharedBuffer();
+    return this.handOverPositions();
   }
 
   /** Nodes the stream placed before the topology named them start at that position. */
@@ -197,11 +199,38 @@ class GraphWorker {
    */
   async processBinaryFrame(data: ArrayBuffer): Promise<FrameResult> {
     const unknown = await this.applyFrame(data);
+    const positions = this.handOverPositions();
+    return positions ? transfer({ unknown, positions }, [positions]) : { unknown };
+  }
+
+  /** Comlink mode: a copy of the positions, to be transferred. Nothing while the SAB carries them. */
+  private handOverPositions(): ArrayBuffer | undefined {
     const src = this.currentPositions;
-    if (this.positionView || !src) return { unknown };
+    if (this.positionView || !src) return undefined;
     const positions = new ArrayBuffer(src.byteLength);
     new Float32Array(positions).set(src);
-    return transfer({ unknown, positions }, [positions]);
+    return transfer(positions, [positions]);
+  }
+
+  /** Move the named nodes to a snapshot's positions (stride 3, in the order of `ids`). */
+  async placeNodes(ids: string[], positions: Float32Array): Promise<ArrayBuffer | undefined> {
+    if (!this.currentPositions || !this.targetPositions) return undefined;
+    // Without a SAB nobody sees the tween's steps, only the array returned here.
+    const glide = this.positionView !== null && this.tweenSettings.enabled;
+    ids.forEach((id, i) => {
+      const index = this.nodeIndexMap.get(id);
+      if (index === undefined || this.pinnedNodeIds.has(this.nodeIdMap.get(id)!)) return;
+      const at = positions.subarray(i * 3, i * 3 + 3);
+      this.targetPositions!.set(at, index * 3);
+      if (!glide) this.currentPositions!.set(at, index * 3);
+    });
+    if (glide) {
+      this.lastBinaryUpdate = Date.now();
+      this.ensureTweenLoop();
+    } else {
+      this.syncToSharedBuffer();
+    }
+    return this.handOverPositions();
   }
 
   private truncationWarned = false;
@@ -276,8 +305,9 @@ class GraphWorker {
     // ~60Hz, publishing to the SAB each tick. The previous hard snap here (D7
     // hotfix for the orphaned tick() caller) made positions step at server
     // broadcast cadence (~5Hz) — the long-standing stutter despite fast
-    // rendering. Snap remains only for tweening-disabled mode.
-    if (!this.tweenSettings.enabled) {
+    // rendering. Snap remains for tweening-disabled mode and without the SAB, where nobody
+    // sees the loop's steps: only the array handed back with this frame reaches the screen.
+    if (!this.tweenSettings.enabled || this.positionView === null) {
       if (this.currentPositions && this.currentPositions.length === this.targetPositions!.length) {
         this.currentPositions.set(this.targetPositions!);
       }

@@ -107,6 +107,10 @@ pub struct GraphQuery {
     /// too, through the same function, so a REST reload cannot re-expand a thinned view.
     /// Absent ⇒ no removal (the XR client and other callers only grey).
     pub node_filter: Option<String>,
+    /// When `true`, answer only the nodes, without edges or metadata. A client that already holds
+    /// the graph and has no position stream asks this way to move its nodes (ADR-2251); the edges
+    /// and metadata are most of the body. Absent ⇒ the whole graph.
+    pub positions_only: Option<bool>,
 }
 
 /// The three node populations, mirroring the wire flag bits in
@@ -453,6 +457,15 @@ pub(crate) fn graph_data_projection(
         }
         None => filtered_nodes,
     };
+
+    // Only now: the filters above read node metadata.
+    if query.positions_only.unwrap_or(false) {
+        let mut nodes = filtered_nodes;
+        for node in &mut nodes {
+            node.metadata.clear();
+        }
+        return (nodes, Vec::new(), HashMap::new());
+    }
 
     // Filter edges to only include those connecting filtered nodes
     let filtered_node_ids: std::collections::HashSet<u32> =
@@ -2434,7 +2447,42 @@ mod visibility_parity_tests {
             graph_type: None,
             exclude_linked_pages: None,
             node_filter: None,
+            positions_only: None,
         }
+    }
+
+    /// A client without the position stream asks again only to move the nodes it holds
+    /// (ADR-2251): the same nodes, without the edges and metadata that make up most of the body.
+    #[test]
+    fn positions_only_keeps_the_nodes_and_drops_what_a_repeat_does_not_read() {
+        let graph = std::sync::Arc::new(fixture());
+        let query = actix_web::web::Query::<GraphQuery>::from_query("positions_only=true")
+            .expect("query")
+            .into_inner();
+        let (full, edges, _) =
+            graph_data_projection(&graph, &no_filters(), Some(OWNER_A), true, None);
+        assert!(!edges.is_empty());
+        let (nodes, edges, metadata) =
+            graph_data_projection(&graph, &query, Some(OWNER_A), true, None);
+        let identity = |n: &[super::NodeWithPosition]| {
+            n.iter()
+                .map(|n| {
+                    (
+                        n.id,
+                        n.label.clone(),
+                        n.position.x,
+                        n.position.y,
+                        n.position.z,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(identity(&nodes), identity(&full));
+        assert!(nodes.iter().all(|n| n.metadata.is_empty()));
+        assert!(edges.is_empty() && metadata.is_empty());
+        // the visibility gate is unchanged
+        let (anonymous, _, _) = graph_data_projection(&graph, &query, None, true, None);
+        assert!(anonymous.len() < nodes.len());
     }
 
     type View = (BTreeSet<u32>, BTreeSet<(u32, u32)>, BTreeSet<String>);

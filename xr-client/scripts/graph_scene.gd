@@ -20,6 +20,10 @@ const FramePicker := preload("res://scripts/frame_picker.gd")
 const LinkPicker := preload("res://scripts/link_picker.gd")
 const HandInput := preload("res://scripts/hand_input.gd")
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
+const ConnectionGuide := preload("res://scripts/connection_guide.gd")
+const Passthrough := preload("res://scripts/passthrough.gd")
+const StickTravel := preload("res://scripts/stick_travel.gd")
 
 const AVATAR_TEMPLATE_PATH := "res://scenes/Avatar.tscn"
 const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
@@ -1010,6 +1014,13 @@ var _presence_ws_url: String = ""
 var _room_urn: String = ""
 var _display_name: String = ""
 var _nostr_secret_hex: String = ""
+var _guide: Node = null          # connection_guide.gd
+var _room: Node = null           # passthrough.gd
+var _stick := StickTravel.new()
+# The room's socket waits for the wearer's answer about a certificate.
+var _room_waits: bool = false
+# The room's upgrade was answered 401 or 403, which only the server's owner can change.
+var _room_refused: bool = false
 # This key's place in the room was taken by a newer session: do not go back in unasked.
 var _presence_replaced: bool = false
 # The last refusal the user was told of, so that each retry does not repeat it.
@@ -1352,6 +1363,7 @@ func _ready() -> void:
 	# XR node tree is still being built.
 	if hud != null:
 		_reparent_hud_to_world.call_deferred()
+	NetTrust.restore()
 	# gdext classes are #[class(no_init)] in Rust — construct via their static create() factory, not ClassDB.instantiate() (which cannot build a no_init class).
 	_build_connections()
 	_presence_client = PresenceClientNode.create()
@@ -1388,6 +1400,8 @@ func _ready() -> void:
 		_presence_client.connect("avatar_pose_updated", Callable(self, "_on_avatar_pose_updated"))
 		if _presence_client.has_signal("connection_changed"):
 			_presence_client.connect("connection_changed", Callable(self, "_on_presence_connection_changed"))
+		if _presence_client.has_signal("connection_failed"):
+			_presence_client.connect("connection_failed", _on_presence_failed)
 		if _presence_client.has_signal("presence_kicked"):
 			_presence_client.connect("presence_kicked", Callable(self, "_on_presence_kicked"))
 	if _voice_router != null and _voice_router.has_signal("voice_activity"):
@@ -1525,7 +1539,16 @@ func _ready() -> void:
 	_ensure_beat()
 	_build_hands()
 	_tune_standalone()
-	_connect_from_env()
+	_build_room()
+	_guide = ConnectionGuide.new()
+	_guide.name = "ConnectionGuide"
+	add_child(_guide)
+	_guide.setup(self, hud)
+	_guide.trust_requests()
+	if _guide.has_server():
+		_connect_from_env()
+	else:
+		_guide.ask_first_address()
 
 
 # One BackendConnection per content source (ADR-2159): each owns its client,
@@ -2495,8 +2518,36 @@ func _on_conn_refused(conn_id: StringName, _cap: String, label: String) -> void:
 
 # Operator pressed Reconnect on the Session tab: force-reconnect both sockets now.
 func _on_hud_reconnect() -> void:
+	if _guide != null:
+		if not _guide.has_server():
+			_guide.ask_first_address()
+			return
+		_guide.asked_again()
 	_reset_reconnect_state()
 	_attempt_connect()
+
+
+## Dial again at the wearer's request. A graph that is up is left alone: only the room is missing.
+func redial() -> void:
+	if _vc_conn.is_connected_now():
+		_reset_reconnect_state()
+		_connect_presence()
+		# A source with a certificate of its own waits for this too.
+		for conn: Node in _conns.values():
+			conn.resume()
+	else:
+		_on_hud_reconnect()
+
+
+## Leave the present server for the one HeadsetConfig now names.
+func use_server() -> void:
+	for conn: Node in _conns.values():
+		conn.close()
+	_vc_conn.ws_base = _vc_base()
+	_cs_conn.ws_base = _cs_base()
+	_start.start_over()
+	_sync_hud_backend()
+	_connect_from_env()
 
 
 # HUD volume row: "volume_toggle:<id>" shows/hides a volume (a hidden volume
@@ -2620,7 +2671,13 @@ func _on_hud_control(action: String) -> void:
 	if action.begins_with("visual_motion:") or action.begins_with("visual_quality:"):
 		_refresh_reduced_motion.call_deferred()
 		return
+	if action.begins_with("passthrough:"):
+		XrPrefs.set_flag(XrPrefs.KEY_PASSTHROUGH, _room.set_on(action.ends_with(":1")))
+		hud.set_passthrough(_room.offered(), _room.on)
+		return
 	match action:
+		"server_address":
+			_guide.ask_address()
 		"reset_layout":
 			_request_physics_reset()
 		"spread_plus":
@@ -3218,6 +3275,8 @@ func connect_to_server(
 
 func _reset_reconnect_state() -> void:
 	_presence_replaced = false
+	_room_waits = false
+	_room_refused = false
 	_presence_refusal = 0
 	_presence_reconnect_attempts = 0
 	_presence_reconnect_timer = -1.0
@@ -3393,8 +3452,22 @@ func _set_hands_focus(on: bool) -> void:
 
 
 func _apply_hands_focus() -> void:
+	var on: bool = _xr_focused and not _app_paused
 	if _hands != null:
-		_hands.set_focused(_xr_focused and not _app_paused)
+		_hands.set_focused(on)
+	if _guide != null and not on:
+		_guide.focus_lost()
+
+
+func _build_room() -> void:
+	_room = Passthrough.new()
+	_room.name = "Passthrough"
+	add_child(_room)
+	_room.setup(self)
+	if XrPrefs.get_flag(XrPrefs.KEY_PASSTHROUGH, false):
+		_room.set_on(true)
+	if hud != null and hud.has_method("set_passthrough"):
+		hud.set_passthrough(_room.offered(), _room.on)
 
 
 func _update_hands(delta: float) -> void:
@@ -3430,7 +3503,7 @@ func _on_input_source_changed(bare_hands: bool) -> void:
 func _update_hand_travel(delta: float) -> void:
 	if _hands == null:
 		return
-	var at := Vector3.INF
+	var at: Vector3 = _stick.target
 	for hand: int in 2:
 		var controller: XRController3D = _ctrl_at(hand)
 		var free: bool = _any_grab_id() == -1 and not _two_hand_active and _box_grab_ctrl == null \
@@ -3540,8 +3613,25 @@ func _apply_refresh_rate() -> void:
 		Engine.physics_ticks_per_second = roundi(hz)
 
 
+# The right thumbstick turns and teleports (stick_travel.gd), but not while a hand holds
+# something: that would swing it round the user.
+func _update_stick() -> void:
+	# Losing the headset's focus lets the stick go too, and that must not teleport.
+	# A stick pushed while pointing at the panel or the menu is not travel, as with a pinch.
+	if not right_controller.get_has_tracking_data() or not _xr_focused or _app_paused or _any_grab_id() != -1 or _two_hand_active \
+			or _box_grab_ctrl != null or _hud_grab_controller != null or _meant_for_a_panel(right_controller):
+		_stick.hold(right_controller.get_vector2("primary"))
+		return
+	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
+			right_controller.global_transform, $XROrigin3D.global_position.y)
+	if done.has("turn"):
+		_snap_turn(done["turn"])
+	elif done.has("go"):
+		_travel_to(done["go"])
+
+
 # Trackpad/stick locomotion: slide the XR rig through the graph. Either wand's
-# primary axis drives movement in the camera's horizontal facing plane (push
+# primary axis, except a thumbstick on the right (_update_stick), drives movement in the camera's horizontal facing plane (push
 # up = move the way you look, sideways = strafe). Height never changes.
 func _update_locomotion(delta: float) -> void:
 	var origin: XROrigin3D = get_node_or_null("XROrigin3D")
@@ -3549,8 +3639,13 @@ func _update_locomotion(delta: float) -> void:
 	if origin == null or camera == null:
 		return
 	var move := Vector2.ZERO
+	var stick: bool = right_controller != null and StickTravel.has_stick(right_controller)
+	if stick:
+		_update_stick()
+	else:
+		_stick.stop()
 	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null or not controller.get_is_active():
+		if controller == null or not controller.get_is_active() or (stick and controller == right_controller):
 			continue
 		var v: Vector2 = controller.get_vector2("primary")
 		if v.length() > move.length():
@@ -5183,6 +5278,8 @@ func _backoff_delay(attempts: int) -> float:
 func _schedule_presence_reconnect() -> void:
 	_presence_reconnect_attempts += 1
 	_presence_reconnect_timer = _backoff_delay(_presence_reconnect_attempts)
+	if _presence_refusal == PRESENCE_NOT_ADMITTED or _room_refused:
+		_presence_reconnect_timer = RECONNECT_MAX_DELAY_SEC  # only its owner can change that
 	push_warning("GraphScene: presence reconnect attempt %d in %.1fs" % [
 		_presence_reconnect_attempts, _presence_reconnect_timer])
 
@@ -5264,12 +5361,25 @@ func _on_presence_connection_changed(connected: bool) -> void:
 		_presence_reconnect_attempts = 0
 		_presence_reconnect_timer = -1.0
 		_presence_refusal = 0
+		_room_refused = false
+		if _guide != null:
+			_guide.admitted()
 	else:
 		# Who is in the room is not known while it cannot be heard.
 		_clear_avatars()
 		_start.interrupted()
-		if not _presence_replaced:
+		if not _presence_replaced and not _room_waits:
 			_schedule_presence_reconnect()
+
+
+# Why the room's socket could not be opened. A question about its certificate is put by the
+# graph connection, which goes to the same server, and answering it dials both again.
+func _on_presence_failed(json: String) -> void:
+	var why: Variant = JSON.parse_string(json)
+	_room_waits = why is Dictionary and NetTrust.asks_wearer(why)
+	_room_refused = why is Dictionary and NetTrust.is_refusal(why)
+	if why is Dictionary and _guide != null:
+		_guide.room_failed(why)
 
 
 func _on_topology_updated(_edge_count: int) -> void:
@@ -5566,6 +5676,9 @@ func _on_presence_kicked(code: int, reason: String) -> void:
 	if code == _presence_refusal:
 		return
 	_presence_refusal = code
+	if code == PRESENCE_NOT_ADMITTED and _nostr_secret_present and _guide != null:
+		_guide.not_admitted(str(_nostr_auth.pubkey_hex()))
+		return
 	var text: String = ""
 	match code:
 		PRESENCE_REPLACED:

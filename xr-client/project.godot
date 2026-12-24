@@ -77,6 +77,7 @@ openxr/foveation_dynamic=false
 openxr/foveation_dynamic.android=true
 openxr/submit_depth_buffer=true
 openxr/startup_alert=false
+openxr/extensions/meta/passthrough.android=true
 openxr/extensions/hand_tracking.android=true
 openxr/extensions/hand_tracking_unobstructed_data_source.android=true
 openxr/extensions/hand_interaction_profile.android=true

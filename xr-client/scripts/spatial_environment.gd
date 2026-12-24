@@ -17,6 +17,7 @@ var _target_id: int = -1
 var _last_target_msec: int = 0
 var _reduced_motion: bool = true
 var _low_cost: bool = false
+var _over_room: bool = false
 var _node_materials: Array[Material] = []
 var _node_meshes: Array[MultiMeshInstance3D] = []
 var _edge_material: ShaderMaterial
@@ -131,7 +132,7 @@ func set_visual_comfort(reduced_motion: bool, low_cost: bool) -> void:
     _low_cost = low_cost
     var floor_instance := get_node_or_null("SpatialFloor") as MeshInstance3D
     if floor_instance != null:
-        floor_instance.visible = not low_cost
+        floor_instance.visible = not low_cost and not _over_room
     # MSAA is desktop-only. Under the Compat renderer the OpenXR multiview
     # swapchain cannot be multisampled: enabling it leaves the eye framebuffers
     # incomplete (GL_INVALID_FRAMEBUFFER_OPERATION every frame) and the headset
@@ -159,7 +160,7 @@ func set_visual_comfort(reduced_motion: bool, low_cost: bool) -> void:
         _halo_material.set_shader_parameter("query_pulse_depth", 0.0 if reduced_motion else 0.12)
     if _edge_material != null:
         _edge_material.set_shader_parameter("pulse_energy", 0.0 if reduced_motion or low_cost else 0.20)
-        _edge_material.set_shader_parameter("base_alpha", 0.09 if low_cost else 0.16)
+        _apply_link_strength()
     # Every extra follows the same two switches: low cost turns them all off,
     # reduced motion keeps the motes still.
     if _eye_candy != null:
@@ -189,6 +190,22 @@ func _bind_hud() -> void:
         hud.connect("control_pressed", _on_visual_control)
     if hud.has_method("set_visual_comfort"):
         hud.call("set_visual_comfort", _reduced_motion, _low_cost)
+
+## While the real room shows behind the graph (passthrough.gd): no drawn floor, and links
+## strong enough for a lit wall behind them.
+func set_over_room(on: bool) -> void:
+    _over_room = on
+    (get_node("SpatialFloor") as MeshInstance3D).visible = not _low_cost and not on
+    _apply_link_strength()
+
+# Links are faint by design against the dark sky, and fade nearly away as they breathe. Over
+# a room they would be gone.
+func _apply_link_strength() -> void:
+    if _edge_material == null:
+        return
+    var alpha: float = 0.09 if _low_cost else 0.16
+    _edge_material.set_shader_parameter("base_alpha", 0.75 if _over_room else alpha)
+    _edge_material.set_shader_parameter("breathe_depth", 0.25 if _over_room else 0.8)
 
 func _on_visual_control(action: String) -> void:
     if action.begins_with("visual_motion:"):

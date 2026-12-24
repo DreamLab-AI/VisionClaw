@@ -110,6 +110,14 @@ adb shell am start -n uk.xrsystems.visionclaw.xr/com.godot.game.GodotAppLauncher
 
 ### Settings of a standalone headset
 
+Started without a server, the headset opens a panel for its address (later: System ›
+Connection › Server…). For a self-signed server it shows the certificate's SHA-256
+fingerprint: compare it with the server's own, then confirm it (ADR-2246). On the server:
+
+```bash
+openssl x509 -in <certificate.pem> -noout -fingerprint -sha256
+```
+
 An Android app has no environment, so for server addresses, room and display name the app
 reads `user://headset.cfg`: the variable names in lower case without `XR_`
 (`scripts/headset_config.gd`). With a debug APK:
@@ -122,8 +130,12 @@ adb shell run-as uk.xrsystems.visionclaw.xr cp /data/local/tmp/headset.cfg files
 
 The signing key is made on the headset the first time and stays in the app's private
 storage; the APK never contains one. The key has no role until the owner gives it one or
-pairs the headset. The sockets speak `ws://` only (the client has no TLS), so use a trusted
-network or a VPN.
+pairs the headset; the headset shows the key to approve. Use `https://` or `wss://`: a
+`ws://` address to another machine works, unencrypted, and the headset says so.
+
+"See the room" (System › Headset) stays grey on a Quest until the Godot OpenXR Vendors
+plugin (5.2.1 was tried, in an import only) is in `addons/` and enabled in the export preset.
+`project.godot` already asks it for passthrough on Android.
 
 ### Bare hands
 
@@ -162,7 +174,7 @@ on stale Rust. The guard builds the profile that entry names, pins
 older than `rust/src`, the manifests or any path dependency's source. Tests:
 `bash tests/tools/test_gdext_fresh.sh`.
 
-- `XR_BACKEND_WS` — presence/graph WebSocket base, e.g. `ws://<backend-host>:4000`.
+- `XR_BACKEND_WS` — presence/graph WebSocket base, e.g. `ws://<backend-host>:4000` or `wss://<host>:3001`.
   On the render host it is pinned in `live.env` (below), never in a tracked file.
 - `XR_NOSTR_SECRET` — hex Nostr secret key. **Required** — besides the presence
   challenge/response handshake it signs the NIP-98 `authenticate` on the graph
