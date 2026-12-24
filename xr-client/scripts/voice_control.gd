@@ -43,6 +43,7 @@ var card: Node3D = null
 var _scene: Node3D = null
 var _hud: Node3D = null
 var _was_held: bool = false
+var _by_stick: bool = false     # the press that is being listened to
 var _held_sec: float = 0.0
 var _waited: float = 0.0
 var _utterance: int = 0        # 0 until the microphone has given its first samples
@@ -194,6 +195,9 @@ func step(delta: float, held: bool) -> void:
 		_dial_in -= delta
 		if _dial_in <= 0.0:
 			_dial()
+	# A controller that drops out has not been let go by the wearer.
+	if state == State.LISTENING and _by_stick and not _scene.right_controller.get_is_active():
+		interrupt("The controller was lost.")
 	# Only a fresh press starts anything: a control held through a prompt or an
 	# interruption must be let go first.
 	if held and not _was_held:
@@ -235,6 +239,8 @@ func _press() -> void:
 		_say("No microphone", "The microphone did not start.", VoiceCard.AMBER)
 		return
 	state = State.LISTENING
+	var c: XRController3D = _scene.right_controller
+	_by_stick = c != null and c.get_is_active() and c.is_button_pressed("primary_click")
 	_held_sec = 0.0
 	_utterance = 0
 	_say("Wait…", "", VoiceCard.AMBER, 0.0)
@@ -285,6 +291,13 @@ func interrupt(why: String) -> void:
 	if state == State.LISTENING or state == State.RECOGNISING:
 		_drop()
 		_say("Stopped", "%s Nothing was used." % why, VoiceCard.AMBER)
+
+
+## Hands took over from controllers, or the other way round: that ends every press, but
+## not as a release. What is already being recognised was released by the wearer.
+func input_changed() -> void:
+	if state == State.LISTENING:
+		interrupt("Hands and controllers changed over.")
 
 
 # Ends a press or a recognition without using it.

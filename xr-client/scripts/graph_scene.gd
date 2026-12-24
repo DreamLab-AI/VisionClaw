@@ -3524,6 +3524,8 @@ func _update_hands(delta: float) -> void:
 
 
 func _on_input_source_changed(bare_hands: bool) -> void:
+	if _voice != null:
+		_voice.input_changed()
 	if hud != null and hud.has_method("set_bare_hands"):
 		hud.set_bare_hands(bare_hands)
 	if bare_hands:

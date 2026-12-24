@@ -583,3 +583,50 @@ func test_the_beat_cannot_take_the_microphone_during_a_press_and_keeps_it_after(
 	_scene._beat.set_mic_enabled(false)
 	_scene._beat._process(DT)
 	assert_false(_input_was_on())
+
+
+# --- a press that the wearer did not end ----------------------------------------------------
+
+func _stick() -> XRControllerTracker:
+	var t := XRControllerTracker.new()
+	t.name = _scene.right_controller.tracker
+	t.set_pose(_scene.right_controller.pose, Transform3D(), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	XRServer.add_tracker(t)
+	return t
+
+
+func test_a_controller_lost_in_mid_press_is_not_a_release() -> void:
+	_ready_to_hear()
+	var t := _stick()
+	t.set_input(&"primary_click", true)
+	assert_true(_voice._control_held(), "the stick is the control")
+	for i: int in 5:
+		_voice.step(DT, _voice._control_held())
+	assert_true(_mic.running)
+	XRServer.remove_tracker(t)
+	_link.log.clear()
+	_voice.step(DT, _voice._control_held())
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	assert_does_not_have(_link.log, "finish")
+
+
+func test_hands_and_controllers_changing_over_drops_a_press() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.log.clear()
+	_scene._on_input_source_changed(true)
+	assert_false(_mic.running)
+	_voice.step(DT, false)
+	assert_does_not_have(_link.log, "finish")
+	assert_has(_link.log, "cancel")
+
+
+func test_leaving_the_whole_scene_while_listening_stops_the_microphone() -> void:
+	_scene._beat._mic_on = true
+	_ready_to_hear()
+	_hold(5)
+	remove_child(_scene)
+	assert_false(_mic.running)
+	assert_has(_link.log, "close")
+	add_child(_scene)
