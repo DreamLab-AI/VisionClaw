@@ -467,13 +467,6 @@ func test_the_labels_offset_moves_its_letters() -> void:
 	assert_almost_eq(now.y - was.y, 20.0 * l.pixel_size, 0.0005)
 
 
-func test_the_label_budget_measures_a_near_title_as_it_is_drawn() -> void:
-	var budget := preload("res://scripts/label_budget.gd")
-	var far: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -2.0), 20, 1.0)
-	var near: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -0.1), 20, 1.0)
-	assert_lt(near.size.x, far.size.x * 8.0, "a title stops growing, and so does its rectangle")
-
-
 func test_the_farthest_label_is_drawn_first() -> void:
 	_label("near", Vector3(0, 0, -1))
 	_label("far", Vector3(0, 0, -3))

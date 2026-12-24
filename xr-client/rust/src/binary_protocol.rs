@@ -487,12 +487,8 @@ pub fn nodes_near_in_mask(
     max: usize,
     mask: i64,
     class_of: impl Fn(u32) -> Option<u8>,
-) -> Vec<i32> {
-    store
-        .nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
-        .into_iter()
-        .map(|id| id as i32)
-        .collect()
+) -> Vec<u32> {
+    store.nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
 }
 
 /// Ids from `ids` whose class code bit is set in `mask` (bit `1 << class_code`, XR phase-1
@@ -2453,28 +2449,6 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// [`Self::nodes_near`] over the node classes in `mask` only (as
-    /// [`Self::node_ids_for_mask`]), filtered before the cap: one volume's label
-    /// candidates, however many of another volume's nodes are nearer in graph space.
-    #[func]
-    fn nodes_near_masked(
-        &self,
-        center: Vector3,
-        radius: f32,
-        max: u32,
-        mask: i64,
-    ) -> PackedInt32Array {
-        let ids = nodes_near_in_mask(
-            &self.store,
-            [center.x, center.y, center.z],
-            radius,
-            max as usize,
-            mask,
-            |id| self.node_class.get(&id).copied(),
-        );
-        PackedInt32Array::from(ids.as_slice())
-    }
-
     /// The nodes a spoken name means (ADR-2262), among the classes in `class_mask`:
     /// `{ids, total, sure}`.
     #[func]
@@ -2501,25 +2475,6 @@ impl BinaryProtocolClient {
             .get(&id)
             .is_some_and(|&c| class_mask & (1i64 << (c as u32)) != 0)
             && self.store.on_screen(id)
-    }
-
-    /// Label candidates ordered by priority: centrality, then degree, then id; unknown,
-    /// unlabelled and greyed-out ids dropped (ADR-2186 D2/D3, ADR-2188 D5).
-    #[func]
-    fn rank_labels(&self, ids: PackedInt32Array) -> PackedInt32Array {
-        let v: Vec<u32> = ids
-            .as_slice()
-            .iter()
-            .filter(|&&x| x >= 0)
-            .map(|&x| x as u32)
-            .collect();
-        let out: Vec<i32> = self
-            .store
-            .rank_label_candidates(&v)
-            .into_iter()
-            .map(|id| id as i32)
-            .collect();
-        PackedInt32Array::from(out.as_slice())
     }
 
     /// Top `max` labelled nodes by centrality (highest first), resolved to visible
@@ -2667,6 +2622,21 @@ impl BinaryProtocolClient {
 
 #[cfg(not(test))]
 impl BinaryProtocolClient {
+    /// One volume's candidates for a title, best first: its nodes of a class in `mask` within
+    /// `radius` of `center`, the nearest [`crate::title_pick::CANDIDATES`] of them ranked. The
+    /// class filter runs before that cap, so another volume's crowd cannot use it up.
+    pub fn title_candidates(&self, center: Vector3, radius: f32, mask: i64) -> Vec<u32> {
+        let near = nodes_near_in_mask(
+            &self.store,
+            [center.x, center.y, center.z],
+            radius,
+            crate::title_pick::CANDIDATES,
+            mask,
+            |id| self.node_class.get(&id).copied(),
+        );
+        self.store.rank_label_candidates(&near)
+    }
+
     /// The hot-path store, for the cross-volume link pack ([`crate::link_packer`]).
     pub(crate) fn render_store(&self) -> &crate::render_store::RenderStore {
         &self.store

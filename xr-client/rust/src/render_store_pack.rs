@@ -16,7 +16,8 @@
 //! Validity: every mutation that can change an instance's look or the drawn set
 //! bumps `RenderStore::visual_epoch` (`touch()`); per-frame feeds that usually
 //! repeat (`upsert`'s analytics, `set_node_kind`, agent expiry) bump only on an
-//! actual change. A plan is reused only when the epoch, the requested id/pair
+//! actual change. Label fades and agents' states have a mark of their own (`fade_epoch`,
+//! `agent_look`): both are written several times a second and seldom change a look. A plan is reused only when the epoch, the requested id/pair
 //! list and the size/radius parameters are unchanged and no fold animation is
 //! running. The existing render-store tests mutate and rebuild constantly, so a
 //! missing `touch()` shows up there as a stale-buffer failure.
@@ -42,6 +43,8 @@ pub(super) struct NodePlanEntry {
 pub(super) struct NodePlan {
     valid: bool,
     epoch: u64,
+    fade_epoch: u64,
+    agent_look: u64,
     ids: Vec<i32>,
     size_lo: f32,
     size_hi: f32,
@@ -119,6 +122,12 @@ impl RenderStore {
         }
     }
 
+    /// Full node packs so far.
+    #[cfg(test)]
+    pub(super) fn node_plan_generation(&self) -> u64 {
+        self.node_plan.generation
+    }
+
     fn fold_animating(&self) -> bool {
         !self.folding.is_empty() || !self.unfolding.is_empty()
     }
@@ -130,16 +139,50 @@ impl RenderStore {
         self.refresh_filter();
         let reuse = self.node_plan.valid
             && self.node_plan.epoch == self.visual_epoch
+            && self.node_plan.agent_look == self.agent_look()
             && self.node_plan.size_lo == size_lo
             && self.node_plan.size_hi == size_hi
             && scale_comp > 0.0
             && !self.fold_animating()
             && self.node_plan.ids.as_slice() == ids;
         if reuse {
+            self.refresh_faded_entries();
             self.pack_nodes_from_plan(scale_comp);
         } else {
             self.pack_nodes_full(ids, scale_comp, size_lo, size_hi);
         }
+    }
+
+    /// Which agents are known and how each is doing: all of an agent that its node's colour and
+    /// halo show. State frames repeat every few seconds and mostly say nothing new, so the plan
+    /// compares this and not whether a frame came.
+    fn agent_look(&self) -> u64 {
+        self.agent_registry
+            .iter()
+            .map(|(&id, rec)| {
+                (u64::from(id) << 8 | u64::from(rec.status))
+                    .wrapping_add(1)
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .rotate_left(31)
+                    .wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            })
+            .fold(0, u64::wrapping_add) // the map has no order
+    }
+
+    /// Moves the nodes that joined or left the faded pass since the plan was made to the other
+    /// buffer. Their place in the drawn set does not change, so the edge plan holds.
+    fn refresh_faded_entries(&mut self) {
+        if self.node_plan.fade_epoch == self.fade_epoch {
+            return;
+        }
+        for e in &mut self.node_plan.entries {
+            let faded = self.label_alpha.contains_key(&e.id);
+            if e.faded && !faded {
+                e.col[3] = 1.0; // every node colour is opaque; only the fade changes that
+            }
+            e.faded = faded;
+        }
+        self.node_plan.fade_epoch = self.fade_epoch;
     }
 
     fn pack_nodes_from_plan(&mut self, scale_comp: f32) {
@@ -179,7 +222,10 @@ impl RenderStore {
             .map(|(e, _)| e.id)
             .collect();
         let mut buf = self.full_node_pack(ids, scale_comp, size_lo, size_hi);
+        let agent_look = self.agent_look();
         let plan = &mut self.node_plan;
+        plan.agent_look = agent_look;
+        plan.fade_epoch = self.fade_epoch;
         plan.entries.clear();
         plan.near.clear();
         plan.ids.clear();
