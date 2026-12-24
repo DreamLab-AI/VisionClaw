@@ -557,6 +557,11 @@ pub struct InitialLayout {
     pub running: bool,
 }
 
+/// Write the layout to disk now, if it has changed. Sent as the server is told to stop.
+#[derive(Message, Debug, Clone, Copy)]
+#[rtype(result = "()")]
+pub struct SaveLayout;
+
 /// Pin/unpin nodes directly on the GPU compute buffer so a client-dragged node's
 /// position enters the force computation and neighbours spring around it.
 ///

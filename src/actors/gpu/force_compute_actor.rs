@@ -3776,6 +3776,14 @@ impl Handler<UploadPositions> for ForceComputeActor {
     }
 }
 
+impl Handler<SaveLayout> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, _: SaveLayout, _ctx: &mut Self::Context) {
+        self.save_layout();
+    }
+}
+
 /// Grab→spring: pin/unpin client-dragged nodes on the GPU compute buffer.
 ///
 /// Pinned nodes are held at their client position every step (see
@@ -7232,7 +7240,7 @@ mod freeze_tests {
     }
 
     #[actix::test]
-    async fn a_running_layout_is_saved_on_a_timer_and_as_the_engine_stops() {
+    async fn a_running_layout_is_saved_on_a_timer_on_request_and_as_the_engine_stops() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let keeping = || {
@@ -7246,6 +7254,11 @@ mod freeze_tests {
         actix::clock::sleep(3 * LAYOUT_SAVE_INTERVAL).await;
         let all = Some(["a", "b", "c"].map(String::from).to_vec());
         assert_eq!(saved_names(&file), all, "on the timer");
+
+        saved_layout::remove(&file).unwrap();
+        let mut asked = keeping();
+        asked.handle(SaveLayout, &mut Context::new());
+        assert_eq!(saved_names(&file), all, "when it is asked to");
 
         saved_layout::remove(&file).unwrap();
         let mut stopping = keeping();

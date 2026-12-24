@@ -625,4 +625,8 @@ The cited code holds.
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
+
 **The decision holds.**

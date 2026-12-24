@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
+verified_commit: 29dd105c55f37338053cc55b93925b43f854ecca
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -35,9 +35,9 @@ node count.
 
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
-2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A stop waits at most 5 s for open connections: with the 30 s of before, a server with one
-   page open was killed before it saved. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+2. **When:** as the layout freezes, as the server is told to stop and as it ends, and every 30 s if a node has moved more than
+   half a unit. A stop saves first and then waits about 5 s for open
+   connections. Before, it waited 30 s and saved last, and with one page open it was killed before that. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -283,5 +283,11 @@ Clusters kept from earlier runs are used only for the graph numbering they were 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
 
 **The decision holds.**
