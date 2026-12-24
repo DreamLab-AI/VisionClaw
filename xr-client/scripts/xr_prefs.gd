@@ -15,8 +15,6 @@ extends RefCounted
 ## the tests can cover both build types headless.
 
 const PATH := "user://xr_prefs.cfg"
-## Where a test run's writes go instead of PATH (see `path()`).
-const TEST_PATH := "user://xr_prefs.test.cfg"
 const SECTION := "xr"
 const KEY_DEBUG := "cross_volume_links_debug"
 const KEY_RELEASE := "cross_volume_links_release"
@@ -40,11 +38,22 @@ static var path_override: String = ""
 
 
 ## The file the public helpers read and write: `path_override` if set, else
-## TEST_PATH under GUT, else PATH.
+## a file of this run under GUT, else PATH.
 static func path() -> String:
 	if not path_override.is_empty():
 		return path_override
-	return TEST_PATH if _under_gut() else PATH
+	return of_this_run("xr_prefs.cfg") if _under_gut() else PATH
+
+
+static var _run_dir: DirAccess = null
+
+
+## Where a test run keeps `file`: in a folder of that run alone, which goes when the run ends. Two
+## runs at once shared one file in `user://`, and each read the servers the other had made up.
+static func of_this_run(file: String) -> String:
+	if _run_dir == null:
+		_run_dir = DirAccess.create_temp("visionclaw-xr-test")
+	return _run_dir.get_current_dir().path_join(file)
 
 
 ## True when GUT drives this process: the command-line runner is the main

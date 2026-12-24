@@ -780,7 +780,7 @@ func test_a_late_comfort_node_with_low_cost_already_set_is_taken_at_once() -> vo
 
 func test_graph_scene_builds_the_splat_volume_into_the_arrangement_when_the_pref_is_on() -> void:
 	var XrPrefs = load("res://scripts/xr_prefs.gd")
-	var tmp := "user://xr_prefs.splat_test.cfg"
+	var tmp: String = XrPrefs.of_this_run("xr_prefs.splat_test.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	XrPrefs.path_override = tmp
 	XrPrefs.set_splat_scene(true)
@@ -813,7 +813,7 @@ func test_graph_scene_builds_the_splat_volume_into_the_arrangement_when_the_pref
 
 func test_graph_scene_has_no_splat_volume_by_default() -> void:
 	var XrPrefs = load("res://scripts/xr_prefs.gd")
-	var tmp := "user://xr_prefs.splat_default.cfg"
+	var tmp: String = XrPrefs.of_this_run("xr_prefs.splat_default.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	XrPrefs.path_override = tmp
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
@@ -829,7 +829,7 @@ func test_graph_scene_has_no_splat_volume_by_default() -> void:
 
 func test_the_hud_toggle_builds_hides_and_reshows_the_splat_volume_and_is_remembered() -> void:
 	var XrPrefs = load("res://scripts/xr_prefs.gd")
-	var tmp := "user://xr_prefs.splat_toggle.cfg"
+	var tmp: String = XrPrefs.of_this_run("xr_prefs.splat_toggle.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	XrPrefs.path_override = tmp
 	XrPrefs.set_splat_scene(false)
