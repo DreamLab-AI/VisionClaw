@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -380,3 +380,9 @@ No tag byte, dispatch arm or registry entry changes.
 `binary_protocol.rs`: a method that asks whether an offered node is still on screen. No tag byte or dispatch changed.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`wire.rs` shares its pose reading and writing with the new `room_frame.rs`; tag `0x43` and both of its layouts are unchanged, byte for byte (`tests/golden/room_frame_0x43.bin` was recorded from the old writer). `binary_protocol.rs` dispatches as before.
+
+**The decision holds.** Checked by reading the diff.

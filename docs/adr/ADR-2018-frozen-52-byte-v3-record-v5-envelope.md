@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -368,3 +368,9 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 `binary_protocol.rs`: a method that asks whether an offered node is still on screen. The decoder, the record size and the wire constants are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`binary_protocol.rs` loses doors to Godot that nothing called, `freshness_counters()` among them (ADR-2238), so the citation of it above is history. The V3 and V5 decoders are untouched. The web decoders are now also held to V3 and V5 files the wire crate wrote.
+
+**The decision holds.** Checked by reading the diff.

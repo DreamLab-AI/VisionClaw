@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -60,3 +60,9 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 `presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
 
 **The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`presence_actor.rs` writes the room frame through the shared codec and `presence_handler.rs` changes one comment. Seats, `participants` and what they point at are untouched.
+
+**The decision holds.** Checked by reading the diff.

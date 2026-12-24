@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -295,3 +295,9 @@ A trigger press still selects and takes up a node at once, but the drag is sent 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
 **The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+The comments that said a drag end pins a node are corrected in the direction of this record. `send_unpin`, which nothing called, is gone from `backend_connection.gd`; `release_pins` stays. `graph_scene.gd` lost a signal, a constant and a handler nothing used, charges the batched text's one draw call to the frame budget, and has two corrected comments. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.

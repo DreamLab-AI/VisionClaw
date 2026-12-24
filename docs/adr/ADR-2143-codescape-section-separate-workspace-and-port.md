@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -537,5 +537,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `docs/PROTOCOL-registry.md` now carries both changes of version 0.1.35, the room sign-in (now 0.1.36) and held speech. Both are on VisionClaw's sockets; Codescape's section and the position wire are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`docs/PROTOCOL-registry.md` describes the shared `0x43` codec and closes the item on web wire parity. Codescape's section and the position wire are unchanged. Codescape can copy the committed golden file; it gains no dependency.
 
 **The decision holds.** Checked by reading the diff.
