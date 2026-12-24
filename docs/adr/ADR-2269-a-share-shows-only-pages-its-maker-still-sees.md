@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1fe57eeacb2be72cbb146118e771cf3055d4b649
+verified_commit: c8ed605ba5ec9f326da21a597872b1a0f8d46c31
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -26,7 +26,7 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 - The graph and the markdown mirror already follow the corpus (ADR-2040).
 
 ## Decision
-1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
+1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML, `obsidian://` address) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
 2. **The maker's view decides, not the reader's.** A share of the maker's own private pages works for as long as the maker sees them. A share without a recorded maker shows public pages only.
 3. **A node that never was a page stays** (an agent, a class added at runtime), unless it is in the graph and hidden from the maker.
 4. **No graph, no share.** If the graph or the file cannot be read, the answer is an error, and no access is counted.
@@ -36,9 +36,9 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 
 ## Consequences
 - From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
-- Plain words are not links: a page's name written out in another page's text stays.
+- Plain words are not links: a page's name written out in another page's text stays, and so does an address on another host. In code such as `[[Name]]` a link goes too.
 - The same function serves the graph views. The ontology reads (class description and page text), SPARQL answers and the page mirror do not pass through it: they hide classes and pages, but give the text of a public page as written.
-- A page's aliases are known from the first sync that reads it after this change; until then a link by an alias stays.
+- A page's aliases are recorded on its node since this change. The first sync after the update reads every page again by itself, because the recorded rule has a new name (`PUBLICATION_RULE`); until that sync has run, a link by an alias stays.
 - A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, the record would have to be made for these formats too.
 - A page that is still public but was edited keeps the text of the day it was shared. So does one whose `knowledge/` page was withdrawn while a public `working/` page of the same name took its node over: both have one identity.
 - The text remains in the file under `data/shared/`, and the names in its record, until the share expires or is deleted. Erasing it still means deleting the share.
