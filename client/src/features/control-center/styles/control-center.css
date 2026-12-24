@@ -276,7 +276,7 @@
   max-height: min(70vh, calc(100vh - var(--cc-dock-clearance) - 2 * var(--cc-edge)));
 }
 .cc-corner--left { left: var(--cc-edge); }
-.cc-corner--right { right: var(--cc-edge); flex-direction: row-reverse; }
+.cc-corner--right { right: var(--cc-edge); }
 
 .cc-dock-frame {
   position: fixed;
