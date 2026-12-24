@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
+verified_commit: b7daef001aee5760fb973e464039e43729485bc1
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -459,3 +459,9 @@ million directed links. The real graph of 9,909 nodes, with its weights, went fr
 **Consequences.** Community ids change once after the update; colours follow the usual matching. The run's
 `executionPath` says `cpu`. The bars of this record for Louvain are checked without a GPU
 (`matches_the_oracle`); what the *Decision* says of Louvain as a stochastic kernel no longer applies. The engine stays locked while a detection runs, as before.
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**
