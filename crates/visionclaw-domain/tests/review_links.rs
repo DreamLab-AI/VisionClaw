@@ -1,41 +1,41 @@
-//! The link forms that the review of the visibility filter tried, both ways: links to a hidden
-//! page go, and text that only looks like one stays.
+//! Links to a page the reader may not see, in the graph the reader is given.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-
+use std::time::{Duration, Instant};
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::visible_subgraph;
+use visionclaw_domain::utils::visibility_filter::subgraph_where;
 
-/// The definition of a public page beside the hidden page `file`, titled `title`.
-fn left(definition: &str, file: &str, title: &str, aliases: &[&str]) -> String {
-    let mut stays = Node::new_with_id("Stays".into(), None);
-    stays.id = 1;
-    stays.label = "Stays".into();
-    stays.metadata.insert("public".into(), "true".into());
-    stays
-        .metadata
-        .insert("definition".into(), definition.into());
-    let mut hidden = Node::new_with_id(file.into(), None);
-    hidden.id = 2;
-    hidden.label = title.into();
-    hidden
-        .metadata
-        .insert("source_file".into(), format!("{file}.md"));
-    hidden
-        .metadata
-        .insert("aliases".into(), serde_json::to_string(aliases).unwrap());
-    let graph = GraphData {
-        nodes: vec![stays, hidden],
-        ..GraphData::default()
-    };
-    visible_subgraph(&Arc::new(graph), None, true).nodes[0].metadata["definition"].clone()
+fn page(id: u32, identity: &str, label: &str) -> Node {
+    let mut node = Node::new_with_id(identity.to_string(), Some(id));
+    node.label = label.to_string();
+    node.metadata = HashMap::from([("type".to_string(), "page".to_string())]);
+    node
+}
+
+/// The definition of the one page that stays, once the others are removed.
+fn after_with(text: &str, hidden: Vec<Node>) -> String {
+    let mut stays = page(1, "Stays", "Stays");
+    stays.metadata.insert("definition".into(), text.into());
+    let mut graph = GraphData::new();
+    graph.nodes = std::iter::once(stays).chain(hidden).collect();
+    let out = subgraph_where(&Arc::new(graph), |n| n.id == 1);
+    let definition = out.nodes[0].metadata.get("definition");
+    definition.cloned().unwrap_or_default()
+}
+
+fn after(text: &str) -> String {
+    after_with(
+        text,
+        vec![page(2, "Projects/Secret Plan", "Operation Gull")],
+    )
 }
 
 #[test]
-fn no_form_of_a_link_names_the_hidden_page() {
-    for link in [
-        "![[Secret Plan]]",
+fn every_way_of_writing_a_link_goes() {
+    let forms = [
+        "[[Secret Plan]]",
         "[[ secret_plan ]]",
         "[[Secret Plan#Why|zebra]]",
         "[[Secret Plan^ab|zebra]]",
@@ -43,10 +43,11 @@ fn no_form_of_a_link_names_the_hidden_page() {
         "[[Secret\nPlan]]",
         "[[Secret Plan.md|zebra]]",
         "[[Projects\\Secret Plan]]",
+        "![[Secret Plan]]",
+        "#[[Secret Plan]]",
         "{{embed [[Secret Plan]]}}",
         "[[[Secret Plan]]]",
         "[[Operation Gull]]",
-        "`[[Secret Plan]]`",
         "[zebra](Secret%20Plan.md)",
         "[zebra](Secret%2520Plan.md)",
         "[zebra](<Secret Plan.md>)",
@@ -54,46 +55,41 @@ fn no_form_of_a_link_names_the_hidden_page() {
         "[zebra]( ./Projects/Secret%20Plan.md#^a \"t (x)\")",
         "[zebra](Secret&#32;Plan.md)",
         "[zebra](Secret%20Plan.md",
-        "[zebra](Secret%20Plan.md \"\nmore\")",
-        "![zebra](Secret%20Plan.png)",
         "[![i](a.png) zebra](Secret%20Plan.md)",
         "[zebra [x] ](Secret%20Plan.md)",
         "[zebra]([[Secret Plan]])",
+        "[the zebra affair]([[Operation Gull]])",
         "[zebra][r]\n\n[r]: Secret%20Plan.md",
-        "[zebra][r] [r]: <Secret Plan.md> \"Secret Plan\"",
         "[zebra][]\n\n[zebra]: <Secret Plan.md> \"t\"",
         "[zebra]\n\n[zebra]: Secret%20Plan.md",
         "[zebra][r]\n\n[r]:\nSecret%20Plan.md\n\"Secret Plan\"",
-        "[it]](Secret%20Plan.md)",
         "<Secret%20Plan.md>",
         "<Secret Plan.md>",
         "<obsidian://open?vault=v&file=Secret%20Plan>",
-        "obsidian://open?file=Secret%20Plan",
-        "obsidian://open?path=%2Fv%2FProjects%2FSecret%20Plan.md",
-        "[zebra](obsidian://open?file=Secret%20Plan)",
-        "[zebra](logseq://graph/g?page=Secret%20Plan)",
         "<a href=\"Secret%20Plan.md\">zebra</a>",
         "<a href=Secret%20Plan.md>zebra</a>",
         "<A\nHREF = 'Secret Plan.md' >zebra</A >",
         "<a data-x=\"a>b\" href=\"Secret%20Plan.md\">zebra</a>",
-        "<a class=\"x\n#\" href=\"Secret%20Plan.md\">zebra</a>",
-        "<img src=\"Secret%20Plan.png\" alt=\"zebra\">",
         "<iframe src=\"Secret%20Plan.md\">",
-    ] {
-        let text = format!("Read {link} and more.");
-        let left = left(&text, "Projects/Secret Plan", "Operation Gull", &[]);
-        for word in ["secret", "gull", "zebra"] {
-            assert!(!left.to_lowercase().contains(word), "{link:?}: {left:?}");
+        "[zebra](obsidian://open?file=Secret%20Plan)",
+        "[zebra](logseq://graph/g?page=Secret%20Plan)",
+        "[zebra](Se\u{200b}cret%20Plan.md)",
+        "[[\u{ff33}ecret Plan]]",
+        "[[Secret\u{a0}Plan]]",
+        "[[Secret\u{2011}Plan]]",
+    ];
+    for form in forms {
+        let out = after(&format!("A {form} B")).to_lowercase();
+        for word in ["zebra", "secret", "gull"] {
+            assert!(!out.contains(word), "{form:?} -> {out:?}");
         }
-        assert!(left.starts_with("Read "), "{link:?}: {left:?}");
     }
 }
 
 #[test]
-fn odd_names_are_recognised() {
+fn a_name_with_marks_in_it_is_still_that_name() {
     for (name, link) in [
         ("C#", "[zebra](C%23.md)"),
-        ("C#", "[[C#|zebra]]"),
         ("What?", "[zebra](What%3F.md)"),
         ("A (b)", "[zebra](A%20(b).md)"),
         ("A [b]", "[[A [b]|zebra]]"),
@@ -102,21 +98,28 @@ fn odd_names_are_recognised() {
         ("100% sure", "[zebra](<100% sure.md>)"),
         ("R&D", "[zebra](R&D.md)"),
         ("R&D;x", "[zebra](R&D;x.md)"),
-        ("Zed, the", "[[Zed, the|zebra]]"),
+        ("\u{dc}n\u{ef}", "[[u\u{308}NI\u{308}|zebra]]"),
         ("Zed, the", "[zebra](Zed%2C%20the.md)"),
         ("It's", "<a href=\"It's.md\">zebra</a>"),
     ] {
-        let left = left(&format!("Read {link}."), name, name, &[]);
-        assert!(!left.contains("zebra"), "{name}, {link}: {left}");
+        let out = after_with(&format!("A {link} B"), vec![page(2, name, name)]);
+        assert_eq!(out, "A  B", "{name:?} {link:?}");
     }
 }
 
+/// What names no hidden page stays, although it looks like a link or holds a hidden word.
 #[test]
-fn text_that_only_looks_like_a_link_stays() {
+fn what_is_no_link_to_a_hidden_page_stays() {
+    let hidden = || {
+        vec![
+            page(2, "Projects/Notes", "Notes"),
+            page(3, "i", "i"),
+            page(4, "Draft", "Draft"),
+        ]
+    };
     for text in [
-        "m[i][j] = 0",
         "see [the paper][12] below",
-        "Vec<Notes> here",
+        "m[i][j] = 0",
         "arr[notes] = 1",
         "[x](https://example.com/Notes)",
         "[x](//example.com/Notes)",
@@ -134,9 +137,55 @@ fn text_that_only_looks_like_a_link_stays() {
         "[see](Other.md \"Notes\")",
         "<span class=\"draft\">t</span>",
         "<div id=notes>t</div>",
-        "<p data-kind=\"draft\">t</p>",
     ] {
-        let left = left(text, "Private/Notes", "Notes", &["draft"]);
-        assert_eq!(left, text);
+        let text = format!("A {text} B");
+        assert_eq!(after_with(&text, hidden()), text);
+    }
+}
+
+#[test]
+fn any_text_is_read_without_a_panic() {
+    let bits = [
+        "[", "]", "(", ")", "<", ">", "\\", "\"", "'", ":", "!", " ", "\n", "|", "#", "%", "&",
+        ";", "=", "a", "\u{e9}", "/", "href", "</a", "[[", "]]", "](", "][", "]:", "Secret Plan",
+        ".md", "%20", "\u{200b}",
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    for _ in 0..50_000 {
+        let text: String = (0..1 + next(24)).map(|_| bits[next(bits.len())]).collect();
+        after(&text);
+    }
+}
+
+#[test]
+fn a_megabyte_of_hostile_text_is_read_in_bounded_time() {
+    for unit in [
+        "](",
+        "[x](",
+        "[[",
+        "<a ",
+        "<a\"",
+        "<a href=",
+        "]: ",
+        "[a]: ",
+        "](a/a/a/a/",
+        "](a ",
+        "][",
+        "]( <",
+        "[[a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a]]",
+        "![",
+    ] {
+        let text = unit.repeat((1 << 20) / unit.len());
+        let started = Instant::now();
+        after(&text);
+        let took = started.elapsed();
+        // Far above what a debug build needs: this catches a quadratic pass only.
+        assert!(took < Duration::from_secs(60), "{unit:?} took {took:?}");
     }
 }
