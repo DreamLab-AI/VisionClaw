@@ -344,6 +344,12 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`hud.gd`: one more row in the Key. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
 
 The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
@@ -355,6 +361,10 @@ The engine detects communities again when the links' weights change (ADR-2061), 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
 **The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`settings_routes.rs`: main's repair of stored detector settings, not the cycle analysis. `render_store.rs`: a blocked state and the wording of silence. The adjacency is untouched.
 
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 

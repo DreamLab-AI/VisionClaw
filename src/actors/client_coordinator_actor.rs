@@ -914,11 +914,7 @@ pub struct ClientCoordinatorActor {
     node_type_arrays: crate::actors::messages::NodeTypeArrays,
 
     /// Shared node analytics data (NodeAnalytics) per node
-    node_analytics: Arc<
-        std::sync::RwLock<
-            std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
-        >,
-    >,
+    node_analytics: crate::services::node_analytics::SharedNodeAnalytics,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -981,18 +977,14 @@ impl ClientCoordinatorActor {
             bytes_sent: 0,
             connection_stats: ConnectionStats::default(),
             node_type_arrays: crate::actors::messages::NodeTypeArrays::default(),
-            node_analytics: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
+            node_analytics: Default::default(),
         }
     }
 
     /// Set the shared node analytics map (NodeAnalytics)
     pub fn set_node_analytics(
         &mut self,
-        analytics: Arc<
-            std::sync::RwLock<
-                std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
-            >,
-        >,
+        analytics: crate::services::node_analytics::SharedNodeAnalytics,
     ) {
         self.node_analytics = analytics;
         info!("Node analytics configured for ClientCoordinatorActor");
@@ -1305,7 +1297,7 @@ impl ClientCoordinatorActor {
     /// arrive, after an acknowledgement (for that client) and from the safety timer.
     fn pump(&mut self, only: Option<usize>) {
         let analytics_guard = self.node_analytics.read().ok();
-        let analytics_ref = analytics_guard.as_deref();
+        let analytics_ref = analytics_guard.as_deref().map(|table| &**table);
         let cx = PumpContext {
             cache: &self.position_cache,
             nta: &self.node_type_arrays,

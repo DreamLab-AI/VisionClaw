@@ -430,6 +430,28 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). The choreography is still the one owner of a work agent's position and alpha; `crowd_view.gd` only reads them. `agent_role.gd` gives the struts and hoops of a frame instead of a mesh. The beam still starts at the body's position.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. `render_store.rs`: a blocked state and the wording of silence. `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. Poses still have one owner, and agents still come in through the one ingest path.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. `agent_avatar.gd` sets its badge and pointer only when they move. The choreography is still the one owner of a work agent's position and alpha.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). `binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. The choreography is untouched.
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `binary_protocol.rs` and `render_store.rs`: the pin message, comments that name the Agents place, and a new topology drops the names of nodes that it leaves out. `graph_scene.gd`: how the panel, the node menu, Back and the voice card are wired. No pose writer, avatar root or way in for the demo changes; the demo is started under Agents › Options.

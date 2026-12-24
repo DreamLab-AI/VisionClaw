@@ -44,11 +44,12 @@ const TextBatch := preload("res://scripts/text_batch.gd")
 ## PINNED_MAX), then `ranked` in order until `budget` ranked labels are taken.
 ## `rect_for` gives an id's title rectangle (`rect_of`), null when out of view. A ranked
 ## id that is out of view, or whose title would overlap an earlier one, is skipped. It is
-## asked only until the budget is full, so a long candidate list stays cheap.
+## asked only until the budget is full, so a long candidate list stays cheap. `kept_clear` are
+## rectangles of other texts, which a ranked title must not cover either.
 static func select(pinned: PackedInt32Array, ranked: PackedInt32Array, budget: int = DEFAULT_BUDGET,
-		rect_for: Callable = Callable()) -> PackedInt32Array:
+		rect_for: Callable = Callable(), kept_clear: Array[Rect2] = []) -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var taken: Array[Rect2] = []
+	var taken: Array[Rect2] = kept_clear.duplicate()
 	var used := {}
 	for id: int in pinned:
 		if out.size() >= PINNED_MAX:
@@ -112,15 +113,20 @@ static func interleave(lists: Array) -> PackedInt32Array:
 ## seen from a camera transform; null when that point is behind the eye or outside
 ## VIEW_HALF_ANGLE_DEG.
 static func rect_of(cam: Transform3D, world_pos: Vector3, chars: int, text_scale: float = 1.0) -> Variant:
+	return rect_at(cam, world_pos, TITLE_EM_M * text_scale, TITLE_CHAR_M * chars * text_scale, TITLE_HALF_M * 2.0 * text_scale)
+
+
+## The same for a text of `wide` by `tall` metres whose letters are `letter` high.
+static func rect_at(cam: Transform3D, world_pos: Vector3, letter: float, wide: float, tall: float) -> Variant:
 	var local: Vector3 = cam.affine_inverse() * world_pos
 	var forward: float = -local.z
 	if forward <= 1e-4:
 		return null
 	if local.length() > 0.0 and acos(clampf(forward / local.length(), -1.0, 1.0)) > deg_to_rad(VIEW_HALF_ANGLE_DEG):
 		return null
-	# As drawn: a title stops growing when the wearer comes near.
-	text_scale *= TextBatch.near_scale(TITLE_EM_M * text_scale, TITLE_CHAR_M * chars * text_scale, local.length())
-	var size := Vector2(atan2(TITLE_CHAR_M * chars * text_scale, forward), atan2(TITLE_HALF_M * 2.0 * text_scale, forward))
+	# As drawn: a text stops growing when the wearer comes near.
+	var drawn: float = TextBatch.near_scale(letter, wide, local.length())
+	var size := Vector2(atan2(wide * drawn, forward), atan2(tall * drawn, forward))
 	return Rect2(Vector2(atan2(local.x, forward), atan2(local.y, forward)) - size * 0.5, size)
 
 

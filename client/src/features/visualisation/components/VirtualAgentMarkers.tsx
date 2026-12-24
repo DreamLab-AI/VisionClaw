@@ -4,7 +4,8 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useAgentTargetStore } from '@/store/agentTargetStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { agentMarkers } from '@/features/bots/agentMarkerPass';
-import { AGENT_MARKER_RADIUS, agentMarkerColour, agentWireId } from '@/features/bots/virtualAgents';
+import { AGENT_MARKER_RADIUS, agentMarkerRadius, agentWireId, worldPerPxAtUnit } from '@/features/bots/virtualAgents';
+import { agentDrawColour } from '@/features/bots/agentState';
 import { getVisionClawColors } from '@/features/bots/components/BotsShared';
 import { useBotsDataOptional } from '@/features/bots/contexts/BotsDataContext';
 import { agentMarkerSelection, indexAgentsByWire } from '@/features/bots/agentSelection';
@@ -14,8 +15,8 @@ import type { BotsAgent } from '@/features/bots/types/BotsTypes';
  * One marker per registry agent (ADR-2142, ADR-2135).
  *
  * No agent is a graph node. Every agent, demo or real, is drawn as a small sphere at the position the marker
- * pass wrote for it (`agentMarkers`), beside the node it is working on, in its role or type colour, and the
- * beams start from the same point. One instanced mesh, grown by doubling, updated in place every frame.
+ * pass wrote for it (`agentMarkers`), beside the node it is working on, in its role or type colour (slate while there is no word from it), and the
+ * beams start from the same point. A marker never gets smaller than AGENT_MARKER_MIN_PX on screen. One instanced mesh, grown by doubling, updated in place every frame.
  * A click selects the agent into the steering panel (R5): instance, then wire id, then roster record.
  */
 
@@ -61,19 +62,21 @@ export const VirtualAgentMarkers: React.FC<Props> = ({ radius = AGENT_MARKER_RAD
 
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
 
-  useFrame(() => {
+  useFrame(({ camera, size }) => {
     const mesh = meshRef.current;
     if (!mesh) return;
     const n = agentMarkers.positions.size;
     if (n > capacity) { setCapacity(c => { let k = c; while (k < n) k *= 2; return k; }); return; }
+    const perPx = worldPerPxAtUnit((camera as THREE.PerspectiveCamera).fov, size.height);
+    const { agents } = useAgentTargetStore.getState();
     let i = 0;
     slotIds.current.length = n;
     for (const [id, p] of agentMarkers.positions) {
       _pos.set(p.x, p.y, p.z);
-      _s.setScalar(radius);
+      _s.setScalar(agentMarkerRadius(camera.position.distanceTo(_pos), perPx, radius));
       _m.compose(_pos, _q, _s);
       mesh.setMatrixAt(i, _m);
-      mesh.setColorAt(i, _c.set(agentMarkerColour(id, byWire.current.get(agentWireId(id))?.type, typeColour)));
+      mesh.setColorAt(i, _c.set(agentDrawColour(id, agents.get(id), byWire.current.get(agentWireId(id)), typeColour)));
       slotIds.current[i++] = id;
     }
     mesh.count = n;

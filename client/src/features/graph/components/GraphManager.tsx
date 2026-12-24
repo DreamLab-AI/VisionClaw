@@ -236,6 +236,8 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     isDragging: false,
     pointerDown: false,
     nodeId: null as string | null,
+    /** The page dragged, as the server names it: the number can go to another page meanwhile. */
+    page: undefined as string | undefined,
     instanceId: null as number | null,
     startPointerPos: new THREE.Vector2(),
     startTime: 0,
@@ -643,6 +645,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   // never handed off and the overview was a solid disc.
   const spriteMode = spritePopulation(populationMeshes.map(p => ({ mode: p.mode as OverviewPopulationMode, count: p.nodes.length })))
   const spriteGemRef = populationMeshes.find(p => p.mode === spriteMode)?.ref ?? knowledgeGemRef
+  const otherGemRefs = [knowledgeGemRef, ontologyGemRef, agentGemRef].filter(ref => ref !== spriteGemRef)
 
   return (
     <>
@@ -716,6 +719,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodePositionsRef={nodePositionsRef}
         nodeCount={graphData.nodes.length}
         spriteGemRef={spriteGemRef}
+        otherGemRefs={otherGemRefs}
       >
         <InferredEdges nodeIdToIndexMap={nodeIdToIndexMap} />
       </OverviewLayer>

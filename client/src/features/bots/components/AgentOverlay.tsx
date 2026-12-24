@@ -13,6 +13,7 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import { useBotsDataOptional } from '../contexts/BotsDataContext';
 import { agentMarkerColour, agentWireId } from '../virtualAgents';
 import { getVisionClawColors } from './BotsShared';
+import { useNamedAgents } from '../namedAgents';
 import { AgentNameplate } from './AgentNameplate';
 import { AgentTrail, TRAIL_DEFAULT_LENGTH } from './AgentTrail';
 import { AgentCollabEdges } from './AgentCollabEdges';
@@ -33,6 +34,7 @@ export const AgentOverlay: React.FC = () => {
   const trailLength = agentVisuals?.trailLength ?? TRAIL_DEFAULT_LENGTH;
 
   const byWire = useMemo(() => indexAgentsByWire(botsData?.agents), [botsData?.agents]);
+  const named = useNamedAgents(ids, byWire);
   const agentMap = useMemo(() => new Map<string, BotsAgent>((botsData?.agents ?? []).map(a => [a.id, a])), [botsData?.agents]);
   const edgeMap = useMemo(() => new Map<string, BotsEdge>((botsData?.edges ?? []).map(e => [e.id, e])), [botsData?.edges]);
 
@@ -45,7 +47,7 @@ export const AgentOverlay: React.FC = () => {
         const colour = agentMarkerColour(id, record?.type, colours.getAgentColor);
         return (
           <React.Fragment key={id}>
-            <AgentNameplate wireId={id} record={record} color={colour} />
+            <AgentNameplate wireId={id} record={record} color={colour} named={named.has(id)} />
             {showTrails && <AgentTrail wireId={id} color={colour} length={trailLength} />}
           </React.Fragment>
         );

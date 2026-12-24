@@ -33,6 +33,7 @@ const KEY_RAY_ACTIVE: Color = Color(0.3, 1.0, 0.4)           # graph_scene.gd RA
 const KEY_PANEL_HOVER: Color = Color(0.4, 0.9, 0.94)         # spatial_environment.gd HOVER_COLOR
 const KEY_PANEL_GRAB: Color = Color(1.0, 0.72, 0.32)         # spatial_environment.gd GRAB_COLOR
 const KEY_AVATAR_IDLE: Color = Color(0.42, 0.6, 0.9)         # agent_avatar.gd COLOR_IDLE
+const KEY_BADGE: Color = Color(0.9, 0.95, 1.0)              # agent_avatar.gd COLOR_WORK_BADGE
 const KEY_AVATAR_AWAITING: Color = Color(1.0, 0.62, 0.12)    # agent_avatar.gd COLOR_AWAITING
 const KEY_AVATAR_SPEAKING: Color = Color(0.7, 0.85, 1.0)     # agent_avatar.gd COLOR_SPEAKING
 # Role accents mirror agent_role.gd ROLES (silhouette + 2-letter badge also differ).
@@ -128,6 +129,7 @@ static func sections() -> Array:
 			[[KEY_AVATAR_AWAITING], "Awaiting input", "Embodied agent waiting on you"],
 			[[KEY_AVATAR_SPEAKING], "Speaking", "Embodied agent talking"],
 			[KEY_ROLE_COLORS, "Roles AR AN CO RE TE OP", "In this order: cyan cage, amber ring, blue chevrons, magenta diamond, green fins, orange hoops"],
+			[[KEY_BADGE], "Name +2", "Two more agents there, whose names have no room — look or point at one to read it"],
 		]},
 	]
 

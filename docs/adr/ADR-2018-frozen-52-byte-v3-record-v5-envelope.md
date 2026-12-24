@@ -381,6 +381,16 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. Records and envelopes are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. Records and envelopes are untouched.
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `binary_protocol.rs`: a text message that pins a node joins the one that unpins it, and a comment. Records and envelopes are untouched.

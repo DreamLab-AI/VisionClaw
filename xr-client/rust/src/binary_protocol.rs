@@ -1036,6 +1036,9 @@ pub struct AgentAction {
     /// `quiet_s` from a state frame's payload: the agent's last action was this many seconds
     /// ago, and nothing has been heard since (ADR-2266).
     pub quiet_s: Option<u32>,
+    /// `blocked` from a state frame's payload: the agent has said that it cannot go on without
+    /// its user.
+    pub blocked: bool,
 }
 
 /// Apply one decoded `0x23` batch to the registry: the single agent ingest path for demo,
@@ -1057,7 +1060,9 @@ pub fn apply_agent_actions(
                 &a.name,
                 a.timestamp,
             );
-            if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
+            if applied && a.blocked {
+                store.set_agent_blocked(a.source_agent_id);
+            } else if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
                 store.set_agent_silent(a.source_agent_id, quiet_s);
             }
             continue;
@@ -1075,11 +1080,11 @@ pub fn apply_agent_actions(
     }
 }
 
-/// The `state`, `name` and `quiet_s` keys of a `0x23` payload, when it is a JSON object carrying a
+/// The `state`, `name`, `quiet_s` and `blocked` keys of a `0x23` payload, when it is a JSON object carrying a
 /// `state` string (a state frame from the server's real-agent producer). Never fails.
-fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>) {
+fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>, bool) {
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(payload) else {
-        return (None, String::new(), None);
+        return (None, String::new(), None, false);
     };
     let state = val.get("state").and_then(|v| v.as_str()).map(str::to_owned);
     let name = val
@@ -1091,7 +1096,8 @@ fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>)
         .get("quiet_s")
         .and_then(|v| v.as_u64())
         .map(|s| u32::try_from(s).unwrap_or(u32::MAX));
-    (state, name, quiet_s)
+    let blocked = val.get("blocked").and_then(|v| v.as_bool()) == Some(true);
+    (state, name, quiet_s, blocked)
 }
 
 /// Best-effort extraction of a human task line from a `0x23` action payload. The
@@ -1160,7 +1166,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
         let timestamp = u32::from_le_bytes([ev[9], ev[10], ev[11], ev[12]]);
         // ev[13..15] = duration_ms (animation hint) — unused by the data plane.
         let task = extract_action_task(&ev[EV_HEADER..]);
-        let (state, name, quiet_s) = extract_action_state(&ev[EV_HEADER..]);
+        let (state, name, quiet_s, blocked) = extract_action_state(&ev[EV_HEADER..]);
         out.push(AgentAction {
             source_agent_id,
             target_node_id,
@@ -1170,6 +1176,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
             state,
             name,
             quiet_s,
+            blocked,
         });
     }
     Some(out)
@@ -2846,6 +2853,7 @@ fn hull_mesh_dict(d: &mut Dictionary, mesh: &crate::hulls::HullMesh) {
     d.set("colors", cols);
     d.set("hulls", mesh.hull_count() as i64);
     d.set("triangles", mesh.triangle_count() as i64);
+    d.set("clusters", mesh.clusters as i64);
 }
 
 #[cfg(test)]
@@ -3008,6 +3016,61 @@ mod tests {
         );
         let alive = br#"{"intent":"Gate 3","state":"working"}"#;
         assert_eq!(send(3_000, alive), at_work);
+    }
+
+    /// Its own word first, then the keep-alives as `RosterFeed::heard_event` writes them.
+    #[test]
+    fn a_blocked_agent_stays_blocked_through_the_keep_alives_until_it_acts() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_WORKING};
+        let mut store = RenderStore::new();
+        let mut send = |id: u32, ts: u32, payload: &[u8]| {
+            let frame = build_agent_action_frame(&[(id, 42, 0, ts, payload)]);
+            apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            (store.agent_rec(id).unwrap().status, store.agent_line(id))
+        };
+        let asks = br#"{"intent":"Which gate?","state":"blocked"}"#;
+        let alive = br#"{"blocked":true,"name":"coder 1","state":"working"}"#;
+        let waits = (AGENT_BLOCKED, "Which gate?".to_owned());
+        assert_eq!(send(7, 1_000, asks), waits);
+        assert_eq!(send(7, 6_000, alive), waits);
+        assert_eq!(send(7, 7_000, br#"{"intent":"Gate 3"}"#).0, AGENT_WORKING);
+        let joined_late = (AGENT_BLOCKED, "blocked".to_owned());
+        assert_eq!(send(8, 6_000, alive), joined_late);
+    }
+
+    /// Review: whatever a frame claims as `quiet_s`, nothing breaks and only a `working`
+    /// state frame can be shown as silent.
+    #[test]
+    fn an_odd_quiet_s_does_no_harm() {
+        use crate::render_store::{RenderStore, AGENT_DONE, AGENT_NO_WORD, AGENT_WORKING};
+        for (quiet, status) in [
+            ("-5", AGENT_WORKING),
+            ("1.5", AGENT_WORKING),
+            ("\"60\"", AGENT_WORKING),
+            ("null", AGENT_WORKING),
+            ("[60]", AGENT_WORKING),
+            ("1e400", AGENT_WORKING),
+            ("0", AGENT_WORKING),
+            ("4294967296", AGENT_NO_WORD),
+            ("18446744073709551615", AGENT_NO_WORD),
+            ("99999999999999999999999", AGENT_WORKING),
+        ] {
+            let mut store = RenderStore::new();
+            store.set_clock_ms(1_000.0);
+            let payload = format!(r#"{{"state":"working","quiet_s":{quiet}}}"#);
+            let frame = build_agent_action_frame(&[(0x8000_0007, 42, 0, 1, payload.as_bytes())]);
+            apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            // A payload no JSON reader takes is a bare action: the agent is at work.
+            assert_eq!(store.agent_rec(7).unwrap().status, status, "{quiet}");
+            if status == AGENT_NO_WORD {
+                assert_eq!(store.agent_line(7), "no word for over an hour");
+            }
+        }
+        let mut store = RenderStore::new();
+        let payload = br#"{"state":"done","quiet_s":600}"#;
+        let frame = build_agent_action_frame(&[(0x8000_0007, 42, 0, 1, payload)]);
+        apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+        assert_eq!(store.agent_rec(7).unwrap().status, AGENT_DONE);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use actix::prelude::*;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 use uuid::Uuid;
@@ -12,6 +12,8 @@ use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPat
 use super::shared::SharedGPUContext;
 use crate::actors::messages::*;
 use crate::handlers::api_handler::analytics::Cluster;
+use crate::services::community_labels::registry;
+use crate::services::node_analytics::{self, SharedNodeAnalytics};
 use crate::utils::communities;
 use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
 
@@ -43,25 +45,24 @@ pub struct Community {
     pub density: f32,
 }
 
-/// Type alias for the shared node analytics map: node_id -> NodeAnalytics
-type NodeAnalyticsMap = Arc<
-    std::sync::RwLock<std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>>,
->;
-
 #[derive(Clone)]
 pub struct ClusteringActor {
     shared_context: Option<Arc<SharedGPUContext>>,
 
     /// Shared analytics store — populated after clustering so the binary broadcast
     /// path can embed real cluster_id values in V3 wire format (ADR-014 DL4 fix).
-    node_analytics: Option<NodeAnalyticsMap>,
+    node_analytics: Option<SharedNodeAnalytics>,
 
     /// The last community run somebody asked for that produced a grouping. An automatic run
     /// repeats it, so a reload does not replace a chosen resolution with the default.
     last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
-    /// One community run at a time. The engine lock is let go before the search, so without this
-    /// runs pile up, and an older one can finish last and publish over a newer one.
-    community_turn: Arc<tokio::sync::Mutex<()>>,
+    /// The settings that found the communities on the wire, if Leiden or Louvain did: the next run
+    /// with the same settings starts from these communities. Shared by the clones of the actor.
+    last_search: Arc<std::sync::Mutex<Option<Search>>>,
+    /// One run at a time, of whatever method. A community run lets go of the engine before its
+    /// search, so without this runs pile up, and an older one can finish last and take down what a
+    /// newer one shows.
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ClusteringActor {
@@ -70,7 +71,8 @@ impl ClusteringActor {
             shared_context: None,
             node_analytics: None,
             last_community: Arc::default(),
-            community_turn: Arc::default(),
+            last_search: Arc::default(),
+            turn: Arc::default(),
         }
     }
 
@@ -139,6 +141,9 @@ impl ClusteringActor {
             return Err("K-means clustering refused: num_clusters must be >= 1".to_string());
         }
 
+        let turn = Arc::clone(&self.turn);
+        let _turn = turn.lock().await;
+
         // Move blocking GPU operations to dedicated blocking thread pool
         // This prevents std::sync::Mutex::lock() from blocking Tokio worker threads
         let blocking_result = tokio::task::spawn_blocking(move || -> Result<_, String> {
@@ -187,15 +192,16 @@ impl ClusteringActor {
             );
 
             let layout = SlotLayout::download(&mut unified_compute)?;
+            let numbering = unified_compute.numbering;
             drop(unified_compute);
             let ranks = rank_by_size(&gpu_result.0);
             let clusters = spatial_clusters(&ranks, &layout, "Cluster");
             let pairs = cluster_id_pairs(&layout.node_ids, &ranks);
-            Ok((gpu_result, clusters, pairs, computation_time))
+            Ok((gpu_result, clusters, pairs, numbering, computation_time))
         })
         .await;
 
-        let (gpu_result, clusters, pairs, computation_time) = match blocking_result {
+        let (gpu_result, clusters, pairs, numbering, computation_time) = match blocking_result {
             Ok(inner_result) => inner_result?,
             Err(join_err) => return Err(format!("GPU blocking task panicked: {}", join_err)),
         };
@@ -221,13 +227,13 @@ impl ClusteringActor {
         // so the V3 binary broadcast path carries real cluster_id values. Routes
         // through the single writer (ADR-031 D3) below.
         if let Some(ref analytics_map) = self.node_analytics {
-            if let Ok(mut map) = analytics_map.write() {
-                self.write_cluster_id_from_assignments(&mut map, &pairs);
-                info!(
-                    "ClusteringActor: Populated node_analytics with cluster assignments for {} nodes",
-                    assignments.len()
-                );
-            }
+            node_analytics::publish(analytics_map, numbering, |map| {
+                self.write_cluster_id_from_assignments(map, &pairs)
+            })?;
+            info!(
+                "ClusteringActor: Populated node_analytics with cluster assignments for {} nodes",
+                assignments.len()
+            );
         }
 
         Ok(KMeansResult {
@@ -259,13 +265,15 @@ impl ClusteringActor {
             }
         };
 
-        let turn = Arc::clone(&self.community_turn);
+        let turn = Arc::clone(&self.turn);
         let _turn = turn.lock().await;
 
         let algorithm = params.algorithm.clone();
         let max_iterations = params.max_iterations.unwrap_or(100);
         let seed = params.seed.unwrap_or(42);
         let resolution = params.resolution.unwrap_or(1.0);
+        let search = Search::of(&params.algorithm, resolution);
+        let go_on = search.is_some() && *lock(&self.last_search) == search;
 
         // Move blocking GPU operations to dedicated blocking thread pool
         // This prevents std::sync::Mutex::lock() from blocking Tokio worker threads
@@ -314,6 +322,7 @@ impl ClusteringActor {
                     }
                 };
                 let epoch = unified_compute.graph_epoch;
+                let numbering = unified_compute.numbering;
                 let slot_ids = unified_compute
                     .slot_node_ids()
                     .map_err(|e| format!("Failed to read the node id map: {}", e))?;
@@ -328,8 +337,17 @@ impl ClusteringActor {
                         true => AnalyticsKernel::Leiden,
                         false => AnalyticsKernel::Louvain,
                     };
-                    let found =
-                        communities::detect(links.view(), resolution, leiden, max_iterations);
+                    let previous = match go_on {
+                        true => lock(registry()).last_groups_of(&slot_ids),
+                        false => Vec::new(),
+                    };
+                    let found = communities::detect_near(
+                        links.view(),
+                        resolution,
+                        leiden,
+                        max_iterations,
+                        &previous,
+                    );
                     record_execution(kernel, ExecutionPath::Cpu);
                     let count = found.sizes.len();
                     (
@@ -354,6 +372,7 @@ impl ClusteringActor {
                     ranks,
                     communities,
                     slot_ids.clone(),
+                    numbering,
                     computation_time,
                 );
                 Ok(((epoch, slot_ids), answer))
@@ -362,10 +381,11 @@ impl ClusteringActor {
         })
         .await;
 
-        let (gpu_result, ranks, communities, slot_ids, computation_time) = match blocking_result {
-            Ok(inner_result) => inner_result?,
-            Err(join_err) => return Err(format!("GPU blocking task panicked: {}", join_err)),
-        };
+        let (gpu_result, ranks, mut communities, slot_ids, numbering, computation_time) =
+            match blocking_result {
+                Ok(inner_result) => inner_result?,
+                Err(join_err) => return Err(format!("GPU blocking task panicked: {}", join_err)),
+            };
 
         let (node_labels, num_communities, modularity, iterations, community_sizes, converged) =
             gpu_result;
@@ -386,53 +406,74 @@ impl ClusteringActor {
         // cluster_id is a distinct field (invariant I-6) owned by K-means/DBSCAN; a community
         // run that a person asked for clears it when accepted, because the client colours by
         // cluster_id where it is set and would keep showing the older grouping.
-        let mut accepted = false;
-        let mut published_run: Option<Vec<(u32, u32)>> = None;
-        if let Some(ref analytics_map) = self.node_analytics {
-            let node_ids: Vec<u32> = slot_ids
-                .iter()
-                .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
-                .collect();
-            if let Ok(mut map) = analytics_map.write() {
-                accepted =
-                    apply_modularity_gate(&mut map, &node_ids, &ranks, modularity, cluster_ids);
-                if accepted {
-                    // ADR-2206: record the run as the wire now carries it, so communities keep
-                    // a stable identity and clients can tell runs apart. A rejected run leaves
-                    // the wire, and so the generation, as they were.
-                    published_run = Some(
-                        node_ids
-                            .iter()
-                            .map(|&id| (id, map.get(&id).map_or(0, |a| a.community_id)))
-                            .collect(),
-                    );
-                    info!(
-                        "ClusteringActor: Populated node_analytics with community assignments for {} nodes (modularity {:.4})",
-                        node_labels.len(), modularity
-                    );
-                } else {
-                    info!(
-                        "ClusteringActor: community partition rejected (modularity {:.4} < {:.2}); \
-                         the last accepted partition stays",
-                        modularity, MODULARITY_GATE
-                    );
-                }
+        let node_ids: Vec<u32> = slot_ids
+            .iter()
+            .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
+            .collect();
+        // Each community goes on the wire under its stable id, so that a client that colours by
+        // the number alone, as the headset does, keeps its colours. Worked out before the
+        // analytics are locked, so that the position broadcast does not wait for it.
+        let numbers = match modularity >= MODULARITY_GATE {
+            true => stable_numbers(&node_ids, &ranks),
+            false => HashMap::new(),
+        };
+        let labels: Vec<i32> = ranks
+            .iter()
+            .map(|rank| numbers.get(rank).map_or(-1, |&number| number as i32 - 1))
+            .collect();
+        // ADR-2206: the registry records the run as the wire now carries it, so communities keep
+        // a stable identity and clients can tell runs apart. A rejected run leaves the wire, and
+        // so the generation, as they were.
+        let record = |published: Option<Vec<(u32, u32)>>| {
+            let mut registry = lock(registry());
+            let accepted = published.is_some();
+            if let Some(published) = published {
+                let ids = published.iter().map(|&(_, id)| (id, u64::from(id)));
+                let ids = ids.filter(|&(id, _)| id > 0).collect();
+                registry.publish(&published, ids);
             }
-        }
-
-        // Observe after the analytics write guard is released: the registry is not
-        // taken while the position broadcast's reader is blocked.
-        if let Ok(mut reg) = crate::services::community_labels::registry().lock() {
-            if let Some(published) = published_run {
-                reg.observe(&published);
-            }
-            reg.record_run(community_run(
+            registry.record_run(community_run(
                 &params.algorithm,
                 resolution,
                 modularity,
                 accepted,
                 &ranks,
             ));
+        };
+        let accepted = match self.node_analytics {
+            Some(ref table) => node_analytics::publish(table, numbering, |map| {
+                let accepted =
+                    apply_modularity_gate(map, &node_ids, &labels, modularity, cluster_ids);
+                record(accepted.then(|| {
+                    node_ids
+                        .iter()
+                        .map(|&id| (id, map.get(&id).map_or(0, |a| a.community_id)))
+                        .collect()
+                }));
+                accepted
+            })?,
+            None => {
+                record(None);
+                false
+            }
+        };
+        if accepted {
+            for (rank, community) in communities.iter_mut().enumerate() {
+                if let Some(number) = numbers.get(&(rank as i32)) {
+                    community.id = number.to_string();
+                }
+            }
+            *lock(&self.last_search) = search;
+            info!(
+                "ClusteringActor: Populated node_analytics with community assignments for {} nodes (modularity {:.4})",
+                node_labels.len(), modularity
+            );
+        } else {
+            info!(
+                "ClusteringActor: community partition rejected (modularity {:.4} < {:.2}); \
+                 the last accepted partition stays",
+                modularity, MODULARITY_GATE
+            );
         }
 
         let stats = CommunityDetectionStats {
@@ -494,6 +535,9 @@ impl ClusteringActor {
             return Err("DBSCAN clustering refused: min_points must be >= 1".to_string());
         }
 
+        let turn = Arc::clone(&self.turn);
+        let _turn = turn.lock().await;
+
         // Move blocking GPU operations to dedicated blocking thread pool
         let blocking_result = tokio::task::spawn_blocking(move || -> Result<_, String> {
             let mut unified_compute = match unified_compute_arc.lock() {
@@ -533,17 +577,18 @@ impl ClusteringActor {
             );
 
             let layout = SlotLayout::download(&mut unified_compute)?;
+            let numbering = unified_compute.numbering;
             drop(unified_compute);
             // The engine's labels are 1-based with 0 == noise (ADR-031 I-6).
             let zero_based: Vec<i32> = labels.iter().map(|&l| l - 1).collect();
             let ranks = rank_by_size(&zero_based);
             let clusters = spatial_clusters(&ranks, &layout, "DBSCAN Cluster");
             let pairs = cluster_id_pairs(&layout.node_ids, &ranks);
-            Ok((labels, clusters, pairs, computation_time))
+            Ok((labels, clusters, pairs, numbering, computation_time))
         })
         .await;
 
-        let (labels, clusters, pairs, computation_time) = match blocking_result {
+        let (labels, clusters, pairs, numbering, computation_time) = match blocking_result {
             Ok(inner_result) => inner_result?,
             Err(join_err) => return Err(format!("GPU blocking task panicked: {}", join_err)),
         };
@@ -558,8 +603,10 @@ impl ClusteringActor {
         if let Some(ref analytics_map) = self.node_analytics {
             if num_clusters == 0 {
                 info!("ClusteringActor: DBSCAN found no clusters; the previous grouping stays");
-            } else if let Ok(mut map) = analytics_map.write() {
-                self.write_cluster_id_from_assignments(&mut map, &pairs);
+            } else {
+                node_analytics::publish(analytics_map, numbering, |map| {
+                    self.write_cluster_id_from_assignments(map, &pairs)
+                })?;
                 info!(
                     "ClusteringActor: Populated node_analytics with DBSCAN cluster assignments for {} nodes",
                     labels.len() - num_noise
@@ -674,49 +721,6 @@ impl Handler<SetNodeAnalytics> for ClusteringActor {
     fn handle(&mut self, msg: SetNodeAnalytics, _ctx: &mut Self::Context) {
         info!("ClusteringActor: Received shared node_analytics map");
         self.node_analytics = Some(msg.node_analytics);
-    }
-}
-
-impl Handler<WriteClusterAnalytics> for ClusteringActor {
-    type Result = ();
-
-    /// Persist a finished clustering run's per-node `cluster_id` through the single
-    /// writer (ADR-031 D3). `clustering::run_task` sends a finished K-means or DBSCAN
-    /// result here. `Cluster.nodes` already carry graph node ids, so only the shared
-    /// masked-key / 1-based / stale-reset write of `write_cluster_id_from_assignments`
-    /// is left to apply.
-    fn handle(&mut self, msg: WriteClusterAnalytics, _ctx: &mut Self::Context) {
-        let Some(ref analytics_map) = self.node_analytics else {
-            warn!(
-                "ClusteringActor: WriteClusterAnalytics received but node_analytics \
-                 store is not wired; skipping (hulls will not render this run)"
-            );
-            return;
-        };
-
-        // Build (graph_node_id, cluster_id_1based) pairs. ADR-031 I-6: cluster_id
-        // is 1-based with 0 == unclustered. Each Cluster's positional index is its
-        // 0-based id; +1 yields the 1-based wire id. Empty clusters contribute
-        // nothing (their absence of nodes leaves those nodes at the reset 0).
-        let mut pairs: Vec<(u32, u32)> = Vec::new();
-        for (cluster_idx, cluster) in msg.clusters.iter().enumerate() {
-            let cluster_id_1based = (cluster_idx as u32) + 1;
-            for &node_id in &cluster.nodes {
-                pairs.push((node_id, cluster_id_1based));
-            }
-        }
-
-        if let Ok(mut map) = analytics_map.write() {
-            let assigned = self.write_cluster_id_from_assignments(&mut map, &pairs);
-            info!(
-                "ClusteringActor: Wrote node_analytics.cluster_id for {} nodes across {} clusters \
-                 (WriteClusterAnalytics single-writer path)",
-                assigned,
-                msg.clusters.len()
-            );
-        } else {
-            warn!("ClusteringActor: node_analytics RwLock poisoned; cluster_id write skipped");
-        }
     }
 }
 
@@ -959,8 +963,9 @@ fn numbered_colour(n: usize) -> String {
 }
 
 /// `labels` renumbered `0..` from the largest group to the smallest, ties by first member, with
-/// `-1` for a node in no group. A group's rank + 1 is the one number it is known by: on the wire
-/// (where 0 means "none"), in its reply label and in its position in the reply.
+/// `-1` for a node in no group. A cluster's rank + 1 is the one number it is known by: on the wire
+/// (where 0 means "none"), in its reply label and in its position in the reply. A community
+/// goes by its stable id instead (`stable_numbers`).
 fn rank_by_size(labels: &[i32]) -> Vec<i32> {
     let mut groups: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
     for (slot, &label) in labels.iter().enumerate() {
@@ -990,7 +995,36 @@ fn cluster_id_pairs(node_ids: &[u32], ranks: &[i32]) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// The record of a finished GPU community run, for `lastRun` on the labels endpoint.
+/// The stable id of each community, by rank (`StableRegistry::assign`).
+fn stable_numbers(node_ids: &[u32], ranks: &[i32]) -> HashMap<i32, u32> {
+    let pairs = cluster_id_pairs(node_ids, ranks);
+    lock(registry())
+        .assign(&pairs)
+        .into_iter()
+        .map(|(community, stable)| (community as i32 - 1, stable as u32))
+        .collect()
+}
+
+/// The settings of a community search that can start from the communities of an earlier one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Search {
+    leiden: bool,
+    resolution: f32,
+}
+
+impl Search {
+    /// `None` for label propagation, which takes no start.
+    fn of(algorithm: &CommunityDetectionAlgorithm, resolution: f32) -> Option<Self> {
+        let leiden = match algorithm {
+            CommunityDetectionAlgorithm::Leiden => true,
+            CommunityDetectionAlgorithm::Louvain => false,
+            CommunityDetectionAlgorithm::LabelPropagation => return None,
+        };
+        Some(Self { leiden, resolution })
+    }
+}
+
+/// The record of a finished community run, for `lastRun` on the labels endpoint.
 fn community_run(
     algorithm: &CommunityDetectionAlgorithm,
     resolution: f32,
@@ -1804,8 +1838,8 @@ mod gpu_tests {
         Result<Vec<Cluster>, String>,
         std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
     ) {
-        let map: NodeAnalyticsMap = Arc::new(std::sync::RwLock::new(
-            (101..=120).map(|id| (id, before)).collect(),
+        let map: SharedNodeAnalytics = Arc::new(std::sync::RwLock::new(
+            std::collections::HashMap::from_iter((101..=120).map(|id| (id, before))).into(),
         ));
         let mut actor = ClusteringActor::new();
         actor.shared_context = Some(gpu);
@@ -1820,7 +1854,7 @@ mod gpu_tests {
             })
             .await
             .expect("mailbox");
-        let after = map.read().unwrap().clone();
+        let after = (**map.read().unwrap()).clone();
         (reply, after)
     }
 
@@ -1870,7 +1904,7 @@ mod gpu_tests {
         let gpu = two_blobs(true);
         let mut actor = ClusteringActor::new();
         actor.shared_context = Some(Arc::clone(&gpu));
-        let first = Arc::clone(&actor.community_turn).lock_owned().await;
+        let first = Arc::clone(&actor.turn).lock_owned().await;
         let params = CommunityDetectionParams {
             algorithm: CommunityDetectionAlgorithm::Leiden,
             max_iterations: None,
@@ -1885,6 +1919,30 @@ mod gpu_tests {
         assert!(gpu.unified_compute.try_lock().is_ok());
         drop(first);
         assert_eq!(second.await.expect("its turn").num_communities, 2);
+    }
+
+    /// Between a load that gave numbers to other pages and the upload of its graph, the engine still
+    /// answers for the old one. No method may write such an answer.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn a_run_on_the_graph_before_a_renumbering_changes_nothing() {
+        for (method, params) in [
+            ("communities", serde_json::json!({})),
+            ("kmeans", serde_json::json!({"numClusters": 2})),
+            ("dbscan", serde_json::json!({"eps": 1.5, "minSamples": 2})),
+        ] {
+            let gpu = two_blobs(true);
+            lock(&gpu.unified_compute).numbering = 1;
+            let (reply, after) = ask(Arc::clone(&gpu), shown(4, 6), method, params.clone()).await;
+            let why = reply.expect_err("an answer for another graph");
+            assert!(why.contains("graph changed"), "{method}: {why}");
+            assert!(after.values().all(|a| *a == shown(4, 6)), "{method}");
+
+            lock(&gpu.unified_compute).numbering = 0;
+            let (reply, after) = ask(gpu, shown(4, 6), method, params).await;
+            assert_eq!(reply.expect(method).len(), 2);
+            assert!(after.values().any(|a| *a != shown(4, 6)), "{method}");
+        }
     }
 
     #[actix_rt::test]
@@ -1914,7 +1972,34 @@ mod gpu_tests {
         )
         .await;
         assert_eq!(reply.unwrap().len(), 2);
-        assert_eq!((after[&101].cluster_id, after[&101].community_id), (0, 1));
+        assert!(after.values().all(|a| a.cluster_id == 0));
+        let community = |id: u32| after[&id].community_id;
+        assert!((101..=110).all(|id| community(id) == community(101)));
+        assert!((111..=120).all(|id| community(id) == community(120)));
+        assert!(community(101) > 0 && community(120) > 0 && community(101) != community(120));
+    }
+
+    /// The headset colours by the number alone, so a community keeps it when it becomes the largest.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn communities_keep_their_numbers_from_run_to_run() {
+        let run = |gpu| ask(gpu, shown(0, 0), "communities", serde_json::json!({}));
+        let (_, before) = run(two_blobs(true)).await;
+        // One more node for the second row, which makes that the largest.
+        let ids: Vec<u32> = (101..=121).collect();
+        let points: Vec<[f32; 3]> = (0..21).map(|i| [i as f32 * 10.0, 0.0, 0.0]).collect();
+        let pairs: Vec<(usize, usize)> = (0..21)
+            .flat_map(|a| (a + 1..21).map(move |b| (a, b)))
+            .filter(|&(a, b)| (a < 10) == (b < 10))
+            .collect();
+        let (reply, after) = run(context(&ids, &points, &pairs)).await;
+        for id in 101..=120 {
+            assert_eq!(after[&id].community_id, before[&id].community_id, "{id}");
+        }
+        assert_eq!(after[&121].community_id, before[&120].community_id);
+        let largest = &reply.unwrap()[0];
+        assert_eq!(largest.nodes.len(), 11);
+        assert_eq!(largest.id, before[&120].community_id.to_string());
     }
 
     #[tokio::test(flavor = "multi_thread")]

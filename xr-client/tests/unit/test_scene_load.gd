@@ -62,9 +62,8 @@ func test_agent_avatar_scene_loads():
 	var root: Node3D = packed.instantiate()
 	assert_not_null(root, "AgentAvatar.tscn must instantiate")
 	assert_eq(root.name, "AgentAvatar", "root node name")
-	# M3 geometric embodiment: core + billboard + gaze cone + DID badge.
+	# M3 geometric embodiment: core + gaze cone + DID badge.
 	assert_not_null(root.get_node_or_null("Core"), "Core child")
-	assert_not_null(root.get_node_or_null("CoreBillboard"), "CoreBillboard child")
 	assert_not_null(root.get_node_or_null("GazeCone"), "GazeCone child")
 	assert_not_null(root.get_node_or_null("Badge"), "Badge child")
 	root.queue_free()
@@ -141,7 +140,7 @@ func test_avatar_apply_pose_updates_head_transform():
 	# leaves a residual of ~e^-12).
 	await wait_seconds(1.0)
 
-	var head: MeshInstance3D = avatar.get_node("Head")
+	var head: Node3D = avatar.get_node("Head")
 	assert_almost_eq(head.transform.origin, target_pos, Vector3(0.05, 0.05, 0.05), "head position must converge to target")
 
 	avatar.queue_free()
@@ -178,8 +177,8 @@ func test_avatar_apply_pose_shows_hands_when_tracked():
 	avatar.apply_pose(Vector3.ZERO, Quaternion.IDENTITY, true, true)
 	await get_tree().process_frame
 
-	var left: MeshInstance3D = avatar.get_node("LeftHand")
-	var right: MeshInstance3D = avatar.get_node("RightHand")
+	var left: Node3D = avatar.get_node("LeftHand")
+	var right: Node3D = avatar.get_node("RightHand")
 	assert_true(left.visible, "left hand visible when has_left=true")
 	assert_true(right.visible, "right hand visible when has_right=true")
 
@@ -431,7 +430,6 @@ func test_detail_follows_the_head_and_a_very_close_one_fades():
 	assert_between(av._solidity, 0.1, 0.9, "fading")
 	at.call(Vector3(0, 0, -0.3))
 	assert_eq(av._solidity, 0.0, "gone")
-	assert_eq(av.get_node("Head").material_override.albedo_color.a, 0.0)
 	assert_false(av.get_node("Head/Nameplate").visible, "no name across the view")
 	var ring: Node3D = av.get_node("NearRing")
 	assert_true(ring.visible, "a ring marks where they stand")
@@ -444,7 +442,8 @@ func test_avatars_fade_one_at_a_time():
 	var scene: Node3D = await _scene_with_peer()
 	scene._on_avatar_joined("did:nostr:def456", "Bob", "avatar_002")
 	scene._avatars["avatar_001"].set_viewer_distance(0.1)
-	assert_eq(scene._avatars["avatar_002"].get_node("Head").material_override.albedo_color.a, 1.0)
+	assert_eq(scene._avatars["avatar_001"].solidity(), 0.0)
+	assert_eq(scene._avatars["avatar_002"].solidity(), 1.0)
 	scene.queue_free()
 	await get_tree().process_frame
 

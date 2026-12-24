@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 1aeb503164adc0b795542f0e4b2ee35ada0fae8d
+verified_commit: 5f1241563947b7628931ee320b445a9e9ead7ad7
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -59,6 +59,8 @@ prove release. See the [reconciliation](../reference/external-review-2026-11-02.
 11. **Amendment — the hand leads (owner-accepted 2026-12-23).** Item 9's gain multiplies every spring alike, so a neighbour of the held node is pulled by one spring and held back by all its others, and follows by about one over its link count. Replaying grabs on the live graph (9,909 nodes, stored settings), neighbours followed 0.14 of the drag with a third of the links and 0.05 with all 117,808 linked pairs, which is the slowness reported in the headset; time since start made no difference. While a node is held, each free neighbour now gives a share of its total spring stiffness to its held link and scales its other links down to match (`HOLD_FOLLOW_SHARE`, **0.3**), so its total stiffness is unchanged. The share fades as 64 over the link count for neighbours with more than 64 links, so that a small node does not tow a hub. The pinned mask reads 2 (`HOLD_MASK_HELD`) for a held node and 1 for an explicit pin, which leads nobody. Nothing changes outside a hold, and nothing stored changes. To withdraw it, set the share to 0. Measured on the live graph: neighbours follow 0.41 of the drag; with the hand still, the fastest node averages at most 0.41 units per tick over the first second, against 0.39 before; the graph as a whole drifts more, a median 0.04 to 0.18 units per tick against 0.004 to 0.015; 30 s after release the node is back by 0.61 of the drag against 0.68. **Not established:** how it feels in the headset or browser.
 
 12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset.
+
+13. **Amendment — a message may name the page (proposed 2026-12-24).** A node's number can go to another page when the graph is loaded again, and a client that has not read the new graph would then move, pin or release the wrong one. A drag, pin or unpin message may carry `metadataId` beside `nodeId`; the page then decides. When the page is not in the graph, or the caller may not see it, the message is refused with `page_in_graph` and the number is not used instead; the two cases are not told apart. A drag under way keeps the number and page it began with and the engine follows the page through every renumbering (ADR-2252, point 13). Once a second the server looks whether the person still sees the page; if not, the drag ends with the same refusal. The number of a grab that the server ended keeps its meaning until the hand opens or grabs again: the rest of a refused grab is dropped, and one that only timed out goes on with its page or not at all, never with the page that has the number now. Each refused grab is answered once. Whoever pinned a page can take the pin off when they no longer see it (ADR-2252, point 13). Without a name the number decides, and a number that no node has or that belongs to a hidden page gets the same refusal: until now an Editor could move a page they may not see. The desktop sends the name; the headset does not yet.
 
 ## Consequences
 - A client that relied on the drag-end pin must send `nodePin`. The XR client's own pin set (`fx/fy/fz`) is a client follow-up (ADR-2172 stops recording drag releases as pins).
@@ -371,8 +373,62 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
+
+Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
+
 ## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
 
 Only tests changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
+
+Only a test changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`07e1482a1`, searches go on until nothing is gained)
+
+Only when a community search ends has changed, as ADR-2061 says.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
+
+A drag under way is found by the number the client used for it.
+
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`5f1241563`, main with #130)
+
+Main merged; the cited code holds.
 
 **The decision holds.**

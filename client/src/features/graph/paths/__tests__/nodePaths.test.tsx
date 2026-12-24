@@ -30,7 +30,11 @@ const Harness: React.FC<{ data: GraphData }> = ({ data }) => {
 };
 const lit = (flag: number) => nodes.filter((n) => mask.bitsFor(n.id) & flag).map((n) => n.id);
 const pick = (id: string | null) => act(() => select(id));
-const section = () => within(screen.getByRole('region', { name: 'Distance and paths' }));
+const openTools = () => {
+  const tools = screen.getByRole('button', { name: /Distance, paths and pins/ });
+  if (tools.getAttribute('aria-expanded') === 'false') fireEvent.click(tools);
+};
+const section = () => { openTools(); return within(screen.getByRole('region', { name: 'Distance and paths' })); };
 const press = (name: string) => fireEvent.click(section().getByRole('button', { name }));
 
 beforeEach(() => {

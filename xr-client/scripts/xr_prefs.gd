@@ -95,7 +95,7 @@ static func _write(debug: bool, on: bool, path: String) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path)  # a missing file starts empty
 	cfg.set_value(SECTION, _key_for(debug), on)
-	return cfg.save(path)
+	return _save(cfg, path)
 
 
 ## Whether the headset entering a portal's box enters that space. Off by default.
@@ -111,7 +111,7 @@ static func set_portal_walkthrough(on: bool) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path())
 	cfg.set_value(SECTION, KEY_WALKTHROUGH, on)
-	return cfg.save(path())
+	return _save(cfg, path())
 
 
 ## Whether the Gaussian splat volume is built (ADR-2170). Off by default: the stored
@@ -129,7 +129,7 @@ static func set_splat_scene(on: bool) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path())
 	cfg.set_value(SECTION, KEY_SPLATS, on)
-	return cfg.save(path())
+	return _save(cfg, path())
 
 
 ## The merged splat space's scale multiplier (ADR-2178): the stored positive value,
@@ -147,7 +147,7 @@ static func set_merged_splat_scale(mult: float) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path())
 	cfg.set_value(SECTION, KEY_MERGED_SCALE, mult)
-	return cfg.save(path())
+	return _save(cfg, path())
 
 
 # --- ADR-2189 view preferences (headset-local; nothing here reads the desktop's
@@ -202,7 +202,7 @@ static func set_number(key: String, value: float) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path())
 	cfg.set_value(SECTION, key, value)
-	return cfg.save(path())
+	return _save(cfg, path())
 
 
 ## A stored boolean under `key`, else `fallback`.
@@ -224,15 +224,34 @@ static func starts_muted() -> bool:
 	return mute_is_a_guess() or get_flag(KEY_MIC_MUTED, false)
 
 
-## Whether what was chosen about Mute cannot be read: the file is damaged, or says something
-## else than yes or no. An empty file is damaged too, since the client never writes one.
+## Whether what was chosen about Mute cannot be read. A sound file without it is no such case.
 static func mute_is_a_guess() -> bool:
-	if not _view_prefs_live() or not FileAccess.file_exists(path()):
+	return _view_prefs_live() and _mute_unreadable_in(path())
+
+
+# The client writes whole lines and always the section, so a file without one, or whose last line
+# is only the beginning of a key, is damaged like one that does not parse.
+static func _mute_unreadable_in(file: String) -> bool:
+	if not FileAccess.file_exists(file):
 		return false
 	var cfg := ConfigFile.new()
-	if FileAccess.get_file_as_bytes(path()).is_empty() or cfg.load(path()) != OK:
+	if cfg.load(file) != OK or not cfg.has_section(SECTION):
 		return true
-	return typeof(cfg.get_value(SECTION, KEY_MIC_MUTED, false)) != TYPE_BOOL
+	if cfg.has_section_key(SECTION, KEY_MIC_MUTED):
+		return typeof(cfg.get_value(SECTION, KEY_MIC_MUTED)) != TYPE_BOOL
+	var text: String = FileAccess.get_file_as_bytes(file).get_string_from_ascii()
+	var last: String = text.substr(text.rfind("\n") + 1).strip_edges()
+	return KEY_MIC_MUTED in text or not (last == "" or "=" in last or last.begins_with("["))
+
+
+# Written beside the old file and then put in its place, so that it cannot be cut short. A damaged
+# one is not replaced by a sound one that has forgotten that the headset may have been muted.
+static func _save(cfg: ConfigFile, file: String) -> int:
+	if typeof(cfg.get_value(SECTION, KEY_MIC_MUTED, "")) != TYPE_BOOL and _mute_unreadable_in(file):
+		cfg.set_value(SECTION, KEY_MIC_MUTED, true)
+	var beside: String = file + ".new"
+	var err: int = cfg.save(beside)
+	return err if err != OK else DirAccess.rename_absolute(beside, file)
 
 
 static func set_flag(key: String, on: bool) -> int:
@@ -241,4 +260,4 @@ static func set_flag(key: String, on: bool) -> int:
 	var cfg := ConfigFile.new()
 	var _ignored := cfg.load(path())
 	cfg.set_value(SECTION, key, on)
-	return cfg.save(path())
+	return _save(cfg, path())

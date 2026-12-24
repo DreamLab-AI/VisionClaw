@@ -782,6 +782,12 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`hud.gd`: one more row in the Key. The signing and decision paths are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 The card, its signer states and the reasoning keys have moved from `hud.gd` to `hud_decisions.gd` without a change to what is sent or shown of it. New is Later, which closes the card and decides nothing; the case waits in the Agents list, and a case decided elsewhere leaves it. Another server clears the list.

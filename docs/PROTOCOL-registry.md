@@ -1,10 +1,13 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.37
+version: 0.1.40
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."
+  - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
+  - "0.1.38 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: kept from run to run, with gaps. No frame changes."
   - "0.1.37 (2026-12-24): the `0x43` room frame has one encoder and decoder, `room_frame.rs`; the web decoders are held to frames the wire crate wrote; the open item on web wire parity is closed. No byte on the wire changes."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
@@ -114,7 +117,7 @@ against `encode_position_frame` and the client decoder at
 | `@32` | 4  | i32 | `sssp_parent` | `-1` when absent, so always on the live stream |
 | `@36` | 4  | u32 | `cluster_id` | K-means/DBSCAN, 1-based, 0=unclustered |
 | `@40` | 4  | f32 | `anomaly_score` | LOF, 0.0–1.0 |
-| `@44` | 4  | u32 | `community_id` | Community (Leiden by default) |
+| `@44` | 4  | u32 | `community_id` | Community (Leiden by default): its stable id, 0 for none |
 | `@48` | 4  | f32 | `centrality` | PageRank score |
 
 **Slot 28 carries no distance.** The live `/wss` stream does not feed path results into the
@@ -171,7 +174,13 @@ fixture `crates/visionclaw-protocol/src/wire_fixtures.rs:52`). Header
 `source_agent_id u32 @0`, `target_node_id u32 @4`, `action_type u8 @8`
 (`AgentActionType` Query/Update/Create/Delete/Link/Transform, `:1534-1541`), `timestamp u32 @9` (ms),
 `duration_ms u16 @13`, then variable `payload`. Multiple actions coalesce into one frame
-(`src/actors/agent_beam_actor.rs`). Identity-blind by design — carries agent-id-space numeric ids
+(`src/actors/agent_beam_actor.rs`). A payload that is a JSON object with a `state` of `working`, `done` or
+`retired` makes the event a state frame: it says that the agent is there and how, and is no action (no beam, no heat; ADR-2142). Its other
+keys are optional: `name`, `intent` (roster agents and the demo only), `quiet_s` (whole seconds since the
+agent's last action, from 60 on; 0 would mean just now) and `blocked` (`true`: it cannot go on without its user, and
+stays so until its next action; never together with `quiet_s`). Both are keys beside `state: "working"` and not states of their
+own, because a client that does not know a state takes the frame for an action and draws a beam for
+each keep-alive; one that does not know a key ignores it (ADR-2266, decisions 7 and 8). Identity-blind by design — carries agent-id-space numeric ids
 only.
 
 ### `0x43` — Avatar pose
@@ -285,6 +294,10 @@ After its first `utterance_start`, `utterance_end` or `utterance_cancel`, readab
 Client→server frames from an **authenticated** session (an unauthenticated one is ignored with a warning).
 `nodeId` is a `u32`; `position` is `{x,y,z}` in display space, finite and within ±10,000, else the frame is
 rejected. Handlers: `position_updates.rs` (`handle_node_drag_*`, `handle_node_pin`, `handle_node_unpin`).
+Each frame may also carry `metadataId`, the page meant. The page then decides which node it is, as a number
+can go to another page at a reload; a page that is missing or hidden from the caller is answered
+`layoutWriteRefused` with `requires: "page_in_graph"`, and the number is not used instead. Without it the
+number decides; one that no node has, or that belongs to a page hidden from the caller, is answered alike. Replies repeat the `nodeId` that was sent.
 
 | `type` | Fields | Effect | Reply |
 |--------|--------|--------|-------|

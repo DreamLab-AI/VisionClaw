@@ -117,6 +117,18 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`shipping_scene.gd` measures every view again with a crowd, and `benchmark.gd` draws its two people through `crowd_view.gd`. The allocator is told the bodies' draw calls, which it did not count before. Its order and the extras are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`frame_budget.rs`: a far node costs one triangle instead of two, so a gem's step is 289 and not 288, and the caps carry `tris_minimum`. At the production density of 13 164 nodes all 80 gems now fit where the text says 35; the tests that need a full budget use twice the nodes. `frame_budget_pass.gd`: hulls that are asked for are passed on, not only those on show. The allowance and its order are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `benchmark.gd` opens the panel's pages by their new ids and allows frames for all nineteen. Budgets and layers are untouched.

@@ -393,6 +393,16 @@ No tag byte, dispatch arm or registry entry changes.
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. No tag is added.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. No tag and no frame changes.
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `binary_protocol.rs`: one more outbound text message (`nodePin`), which the server already took. No tag byte is added, dropped or read otherwise.

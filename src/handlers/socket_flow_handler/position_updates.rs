@@ -1,8 +1,14 @@
 use actix::prelude::*;
 use log::{debug, info, warn};
+use std::collections::HashMap;
 use std::time::Instant;
+use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::models::node::Node;
+use visionclaw_domain::utils::visibility_filter::{filter_enabled, node_is_visible};
 
+use super::ended_grabs::Remains;
 use super::types::SocketFlowServer;
+use crate::actors::messages::GetGraphData;
 
 /// Whether the ADR-060 private-node drop-set filter is enabled (default ON, fail closed). One
 /// definition for every path that applies it, including the position stream:
@@ -84,8 +90,95 @@ pub(crate) fn handle_request_initial_data(
 // a separate, explicit act: `nodePin` / `nodeUnpin`. Two clients, or two hands, may hold at once.
 
 /// True when this connection may start holding `node`: it already holds it, or has a free hand.
-pub(crate) fn may_hold(dragged: &std::collections::HashSet<u32>, node: u32) -> bool {
-    dragged.contains(&node) || dragged.len() < MAX_DRAGGED_NODES_PER_CLIENT
+pub(crate) fn may_hold(dragged: &HashMap<u32, Dragged>, node: u32) -> bool {
+    dragged.contains_key(&node) || dragged.len() < MAX_DRAGGED_NODES_PER_CLIENT
+}
+
+/// How long a message waits for the graph. The connection handles nothing else meanwhile.
+const GRAPH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How often the page of a drag under way is looked up again, in case it was hidden or removed.
+const DRAG_RECHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What a client drags, by the number the drag began with.
+#[derive(Debug, Clone)]
+pub(crate) struct Dragged {
+    page: String,
+    /// The number the client uses for it.
+    asked: u32,
+    /// When the client was last known to see the page.
+    checked: Instant,
+}
+
+impl Dragged {
+    fn new(page: String, asked: u32) -> Self {
+        Self {
+            page,
+            asked,
+            checked: Instant::now(),
+        }
+    }
+}
+
+/// The node a message is about. Every answer names it by the number the client used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Target {
+    asked: u32,
+    node: u32,
+    /// Its page.
+    page: String,
+}
+
+/// The page a message names beside the number. A number can go to another page when the graph is
+/// loaded again, and a client that has not read the new graph still uses the old one.
+fn parse_page(msg: &serde_json::Value) -> Option<&str> {
+    msg.get("data")?.get("metadataId")?.as_str()
+}
+
+/// The drag under way that a message goes on with, as the number and page it began with. The page
+/// was looked up then, and the physics actor follows it through every renumbering since, so the
+/// number of the beginning is the one to use.
+fn drag_under_way(
+    dragged: &HashMap<u32, Dragged>,
+    asked: u32,
+    page: Option<&str>,
+) -> Option<Target> {
+    dragged
+        .iter()
+        .find(|(_, held)| held.asked == asked && page.is_none_or(|page| held.page == page))
+        .or_else(|| page.and_then(|page| dragged.iter().find(|(_, held)| held.page == page)))
+        .map(|(&node, held)| Target {
+            asked,
+            node,
+            page: held.page.clone(),
+        })
+}
+
+/// The node a message means, if the caller may see it: the one that is `page` now, or without a
+/// name the one numbered `asked`. A number beside a name is not used instead of it, as it means
+/// another page. A node the caller may not see is as unknown as one that is not there.
+fn node_meant(
+    graph: &GraphData,
+    asked: u32,
+    page: Option<&str>,
+    pubkey: Option<&str>,
+    filter_on: bool,
+) -> Option<Target> {
+    let meant = |node: &&Node| {
+        page.map_or(node.id == asked, |page| node.metadata_id == page)
+            && (!filter_on || node_is_visible(node, pubkey))
+    };
+    // A node mostly stands at the place of its number, and only a stale one must be searched for.
+    let there = graph.nodes.get(asked as usize);
+    there
+        .filter(|node| node.id == asked)
+        .filter(meant)
+        .or_else(|| graph.nodes.iter().find(meant))
+        .map(|node| Target {
+            asked,
+            node: node.id,
+            page: node.metadata_id.clone(),
+        })
 }
 
 /// Read `data.nodeId` (must fit a u32; VULN-03).
@@ -249,32 +342,146 @@ pub(crate) fn handle_layout_write(
             _ => crate::utils::auth::AccessLevel::ReadOnly,
         }
     };
-    ctx.wait(
-        actix::fut::wrap_future::<_, SocketFlowServer>(role).map(move |access, act, ctx| {
-            act.access = access;
-            if let Some(refusal) = super::ws_auth::layout_refusal(
-                act.pubkey.as_deref(),
-                &act.access,
-                write.is_pin(),
-                crate::middleware::public_demo::public_demo_read_only(),
-            ) {
-                refuse_layout_write(act, write, &msg, refusal, ctx);
-                return;
+    let role = actix::fut::wrap_future::<_, SocketFlowServer>(role);
+    ctx.wait(role.then(move |access, act, ctx| {
+        act.access = access;
+        if let Some(refusal) = super::ws_auth::layout_refusal(
+            act.pubkey.as_deref(),
+            &act.access,
+            write.is_pin(),
+            crate::middleware::public_demo::public_demo_read_only(),
+        ) {
+            refuse_layout_write(act, write, &msg, refusal, ctx);
+            return actix::fut::ready(()).boxed_local();
+        }
+        let Some(asked) = msg.get("data").and_then(parse_node_id) else {
+            return actix::fut::ready(()).boxed_local();
+        };
+        let mut page = parse_page(&msg).map(String::from);
+        if write.continues_a_drag() {
+            match act.ended_grabs.remains(asked, page.as_deref()) {
+                Some(Remains::Refused) => {
+                    if write == LayoutWrite::DragEnd {
+                        act.ended_grabs.forget(asked, page.as_deref());
+                    }
+                    return actix::fut::ready(()).boxed_local();
+                }
+                // The number may be another page's by now.
+                Some(Remains::Paused(meant)) => page = page.or(meant),
+                None => {}
             }
-            act.layout_refusal_told = false;
-            match write {
-                LayoutWrite::DragStart => handle_node_drag_start(act, &msg, ctx),
-                LayoutWrite::DragUpdate => handle_node_drag_update(act, &msg, ctx),
-                LayoutWrite::DragEnd => handle_node_drag_end(act, &msg, ctx),
-                LayoutWrite::Pin => handle_node_pin(act, &msg, ctx),
-                LayoutWrite::Unpin => handle_node_unpin(act, &msg, ctx),
+        }
+        let going_on = write
+            .continues_a_drag()
+            .then(|| drag_under_way(&act.dragged_nodes, asked, page.as_deref()))
+            .flatten();
+        if let Some(target) = &going_on {
+            let held = act.dragged_nodes.get(&target.node);
+            let recent = held.is_some_and(|held| held.checked.elapsed() < DRAG_RECHECK);
+            if recent || write == LayoutWrite::DragEnd {
+                apply_layout_write(act, write, target.clone(), &msg, ctx);
+                return actix::fut::ready(()).boxed_local();
             }
-        }),
-    );
+        }
+        // Asked for only now: while anyone has the graph, a write to it copies the whole.
+        let graph = act.app_state.graph_service_addr.send(GetGraphData);
+        let graph = actix::fut::wrap_future::<_, SocketFlowServer>(graph.timeout(GRAPH_WAIT));
+        let done = graph.map(move |graph, act, ctx| {
+            // The supervisor answers with an empty graph when it cannot reach the real one.
+            let graph = graph.ok().and_then(Result::ok);
+            let graph = graph.filter(|graph| !graph.nodes.is_empty());
+            let page = page.as_deref();
+            let find = |graph: &GraphData, asked, page: Option<&str>| {
+                node_meant(graph, asked, page, act.pubkey.as_deref(), filter_enabled())
+            };
+            let found = match (graph, going_on) {
+                (Some(graph), Some(target)) => {
+                    let page = Some(target.page.as_str());
+                    Some(find(&graph, target.node, page).map(|_| target))
+                }
+                (Some(graph), None) => match find(&graph, asked, page) {
+                    None if write == LayoutWrite::Unpin => Some(own_pin(act, &graph, asked, page)),
+                    found => Some(found),
+                },
+                (None, Some(target)) => Some(Some(target)),
+                (None, None) => None,
+            };
+            let refusal = match found {
+                Some(Some(target)) => {
+                    if let Some(held) = act.dragged_nodes.get_mut(&target.node) {
+                        held.checked = Instant::now();
+                    }
+                    return apply_layout_write(act, write, target, &msg, ctx);
+                }
+                Some(None) => {
+                    let refusal = super::ws_auth::page_not_in_graph(&act.access);
+                    let lost = drag_under_way(&act.dragged_nodes, asked, page);
+                    refuse_layout_write(act, write, &msg, refusal, ctx);
+                    if let Some(lost) = lost {
+                        let_go(act, lost.node, true);
+                    }
+                    return;
+                }
+                None => super::ws_auth::graph_not_readable(&act.access),
+            };
+            refuse_layout_write(act, write, &msg, refusal, ctx);
+        });
+        done.boxed_local()
+    }));
 }
 
-/// Let go of whatever the caller may no longer hold, and say why. The rest of a
-/// refused drag is refused without repeating it for every frame.
+/// The page a caller pinned and does not see any more. Its number is one that nothing has if the
+/// page is gone: the pin ended with it then, and the caller is not told the difference.
+fn own_pin(
+    act: &SocketFlowServer,
+    graph: &GraphData,
+    asked: u32,
+    page: Option<&str>,
+) -> Option<Target> {
+    let page = act.app_state.own_pins.meant(&person(act), asked, page)?;
+    let there = graph.nodes.iter().find(|node| node.metadata_id == page);
+    Some(Target {
+        asked,
+        node: there.map_or(u32::MAX, |node| node.id),
+        page,
+    })
+}
+
+/// Whose pins these are. Only the development sign-in has no key.
+fn person(act: &SocketFlowServer) -> String {
+    act.pubkey.clone().unwrap_or_default()
+}
+
+/// End a drag that the client has not ended. It is told if the drag is `refused`; otherwise the
+/// next movement goes on with the same page.
+fn let_go(act: &mut SocketFlowServer, node: u32, refused: bool) {
+    if let Some(held) = act.dragged_nodes.remove(&node) {
+        act.ended_grabs.add(held.asked, Some(held.page), refused);
+    }
+    act.drag_last_update.remove(&node);
+    act.drag_pending.remove(&node);
+    release_holds(&act.app_state, act.hold_id, vec![node], false);
+}
+
+/// Do what an allowed message asks.
+fn apply_layout_write(
+    act: &mut SocketFlowServer,
+    write: LayoutWrite,
+    target: Target,
+    msg: &serde_json::Value,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    match write {
+        LayoutWrite::DragStart => handle_node_drag_start(act, target, msg, ctx),
+        LayoutWrite::DragUpdate => handle_node_drag_update(act, target, msg, ctx),
+        LayoutWrite::DragEnd => handle_node_drag_end(act, target, ctx),
+        LayoutWrite::Pin => handle_node_pin(act, target, msg, ctx),
+        LayoutWrite::Unpin => handle_node_unpin(act, target, ctx),
+    }
+}
+
+/// Let go of whatever the caller may no longer hold, and say why: once for each grab. The rest of
+/// a refused grab is dropped.
 fn refuse_layout_write(
     act: &mut SocketFlowServer,
     write: LayoutWrite,
@@ -282,18 +489,24 @@ fn refuse_layout_write(
     refusal: super::ws_auth::LayoutRefusal,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access)
-        && !act.dragged_nodes.is_empty()
-    {
-        let held = act.dragged_nodes.drain().collect();
-        act.drag_last_update.clear();
-        act.drag_pending.clear();
-        release_holds(&act.app_state, act.hold_id, held, false);
+    let asked = msg.get("data").and_then(parse_node_id);
+    let page = parse_page(msg);
+    let known = asked.and_then(|asked| act.ended_grabs.remains(asked, page));
+    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
+        let held: Vec<u32> = act.dragged_nodes.keys().copied().collect();
+        for node in held {
+            let_go(act, node, true);
+        }
     }
-    if write.continues_a_drag() && act.layout_refusal_told {
+    if let (Some(asked), false) = (asked, write.is_pin()) {
+        match write {
+            LayoutWrite::DragEnd => act.ended_grabs.forget(asked, page),
+            _ => act.ended_grabs.add(asked, page.map(String::from), true),
+        }
+    }
+    if write.continues_a_drag() && known == Some(Remains::Refused) {
         return;
     }
-    act.layout_refusal_told = true;
     warn!(
         "[Layout] {} refused for {}: role {}, needs {}",
         write.name(),
@@ -301,16 +514,11 @@ fn refuse_layout_write(
         refusal.role,
         refusal.requires
     );
-    let node_id = msg
-        .get("data")
-        .and_then(|d| d.get("nodeId"))
-        .and_then(|v| v.as_u64())
-        .filter(|id| *id <= u32::MAX as u64);
     let frame = serde_json::json!({
         "type": "layoutWriteRefused",
         "data": {
             "action": write.name(),
-            "nodeId": node_id,
+            "nodeId": asked,
             "role": refusal.role,
             "requires": refusal.requires,
             "message": refusal.message,
@@ -332,14 +540,16 @@ fn refuse_layout_write(
 /// ```
 fn handle_node_drag_start(
     act: &mut SocketFlowServer,
+    Target {
+        asked,
+        node: node_id,
+        page,
+    }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
     let Some(data) = msg.get("data") else {
         warn!("[Drag] nodeDragStart missing 'data' field");
-        return;
-    };
-    let Some(node_id) = parse_node_id(data) else {
         return;
     };
     let Some(pos) = parse_position(data, "nodeDragStart") else {
@@ -360,7 +570,8 @@ fn handle_node_drag_start(
         node_id, act.hold_id, pos[0], pos[1], pos[2]
     );
 
-    act.dragged_nodes.insert(node_id);
+    act.ended_grabs.forget(asked, Some(&page));
+    act.dragged_nodes.insert(node_id, Dragged::new(page, asked));
     act.drag_last_update.insert(node_id, Instant::now());
     act.drag_pending.remove(&node_id);
 
@@ -369,7 +580,7 @@ fn handle_node_drag_start(
 
     let ack = serde_json::json!({
         "type": "nodeDragStartAck",
-        "data": { "nodeId": node_id },
+        "data": { "nodeId": asked },
         "timestamp": chrono::Utc::now().timestamp_millis()
     });
     if let Ok(msg_str) = serde_json::to_string(&ack) {
@@ -397,13 +608,15 @@ fn handle_node_drag_start(
 /// ```
 fn handle_node_drag_update(
     act: &mut SocketFlowServer,
+    Target {
+        asked,
+        node: node_id,
+        page,
+    }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
     let Some(data) = msg.get("data") else {
-        return;
-    };
-    let Some(node_id) = parse_node_id(data) else {
         return;
     };
     let Some(pos) = parse_position(data, "nodeDragUpdate") else {
@@ -411,7 +624,7 @@ fn handle_node_drag_update(
     };
 
     // An update for a node we have no start for is an implicit start (a lost nodeDragStart).
-    let implicit_start = !act.dragged_nodes.contains(&node_id);
+    let implicit_start = !act.dragged_nodes.contains_key(&node_id);
     if implicit_start {
         debug!(
             "[Drag] dragUpdate for non-held node {}, treating as implicit drag start",
@@ -424,7 +637,7 @@ fn handle_node_drag_update(
             );
             return;
         }
-        act.dragged_nodes.insert(node_id);
+        act.dragged_nodes.insert(node_id, Dragged::new(page, asked));
         let timeout_ms = act.drag_timeout_ms;
         ctx.run_later(
             std::time::Duration::from_millis(timeout_ms + 100),
@@ -472,7 +685,7 @@ fn flush_pending_drag(
     node_id: u32,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    if !act.dragged_nodes.contains(&node_id) {
+    if !act.dragged_nodes.contains_key(&node_id) {
         act.drag_pending.remove(&node_id);
         return;
     }
@@ -496,17 +709,13 @@ fn flush_pending_drag(
 /// ```
 fn handle_node_drag_end(
     act: &mut SocketFlowServer,
-    msg: &serde_json::Value,
+    Target {
+        asked,
+        node: node_id,
+        page,
+    }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    let Some(data) = msg.get("data") else {
-        warn!("[Drag] nodeDragEnd missing 'data' field");
-        return;
-    };
-    let Some(node_id) = parse_node_id(data) else {
-        return;
-    };
-
     info!(
         "[Drag] nodeDragEnd: node_id={}, holder={}",
         node_id, act.hold_id
@@ -515,6 +724,7 @@ fn handle_node_drag_end(
     let last = act.drag_pending.remove(&node_id);
     act.dragged_nodes.remove(&node_id);
     act.drag_last_update.remove(&node_id);
+    act.ended_grabs.forget(asked, Some(&page));
 
     // Land the hand's last position, then release. Both go to the same actor in order.
     let holder = act.hold_id;
@@ -529,7 +739,7 @@ fn handle_node_drag_end(
 
     let ack = serde_json::json!({
         "type": "nodeDragEndAck",
-        "data": { "nodeId": node_id },
+        "data": { "nodeId": asked },
         "timestamp": chrono::Utc::now().timestamp_millis()
     });
     if let Ok(msg_str) = serde_json::to_string(&ack) {
@@ -547,6 +757,11 @@ fn handle_node_drag_end(
 /// ```
 fn handle_node_pin(
     act: &mut SocketFlowServer,
+    Target {
+        asked,
+        node: node_id,
+        page,
+    }: Target,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
@@ -554,13 +769,11 @@ fn handle_node_pin(
         warn!("[Pin] nodePin missing 'data' field");
         return;
     };
-    let Some(node_id) = parse_node_id(data) else {
-        return;
-    };
     let Some(pos) = parse_position(data, "nodePin") else {
         return;
     };
     info!("[Pin] nodePin: node_id={}", node_id);
+    act.app_state.own_pins.pinned(&person(act), &page, asked);
 
     let app_state = act.app_state.clone();
     let fut = async move {
@@ -577,7 +790,7 @@ fn handle_node_pin(
 
     let ack = serde_json::json!({
         "type": "nodePinAck",
-        "data": { "nodeId": node_id },
+        "data": { "nodeId": asked },
         "timestamp": chrono::Utc::now().timestamp_millis()
     });
     if let Ok(msg_str) = serde_json::to_string(&ack) {
@@ -594,18 +807,15 @@ fn handle_node_pin(
 /// ```
 fn handle_node_unpin(
     act: &mut SocketFlowServer,
-    msg: &serde_json::Value,
+    Target {
+        asked,
+        node: node_id,
+        page,
+    }: Target,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    let Some(data) = msg.get("data") else {
-        warn!("[Unpin] nodeUnpin missing 'data' field");
-        return;
-    };
-    let Some(node_id) = parse_node_id(data) else {
-        return;
-    };
-
-    info!("[Unpin] nodeUnpin: node_id={}", node_id);
+    info!("[Unpin] nodeUnpin: node_id={}", asked);
+    act.app_state.own_pins.unpinned(&page);
 
     let app_state = act.app_state.clone();
     let fut = async move {
@@ -622,7 +832,7 @@ fn handle_node_unpin(
 
     let ack = serde_json::json!({
         "type": "nodeUnpinAck",
-        "data": { "nodeId": node_id },
+        "data": { "nodeId": asked },
         "timestamp": chrono::Utc::now().timestamp_millis()
     });
     if let Ok(msg_str) = serde_json::to_string(&ack) {
@@ -638,7 +848,7 @@ fn check_drag_timeout(
     node_id: u32,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    if !act.dragged_nodes.contains(&node_id) {
+    if !act.dragged_nodes.contains_key(&node_id) {
         return;
     }
 
@@ -654,10 +864,7 @@ fn check_drag_timeout(
             "[Drag] Timeout: releasing node {} (no update for >{}ms)",
             node_id, act.drag_timeout_ms
         );
-        act.dragged_nodes.remove(&node_id);
-        act.drag_last_update.remove(&node_id);
-        act.drag_pending.remove(&node_id);
-        release_holds(&act.app_state, act.hold_id, vec![node_id], false);
+        let_go(act, node_id, false);
     } else {
         let timeout_ms = act.drag_timeout_ms;
         ctx.run_later(
@@ -672,15 +879,15 @@ fn check_drag_timeout(
 #[cfg(test)]
 mod drag_tests {
     use super::*;
-    use std::collections::HashSet;
+    use crate::actors::gpu::hold_registry::HoldRegistry;
 
     #[test]
     fn a_connection_may_hold_two_nodes_and_not_a_third() {
-        let mut held = HashSet::new();
+        let mut held = HashMap::new();
         assert!(may_hold(&held, 1));
-        held.insert(1);
+        held.insert(1, Dragged::new("a".into(), 1));
         assert!(may_hold(&held, 2), "the second hand");
-        held.insert(2);
+        held.insert(2, Dragged::new("b".into(), 2));
         assert!(!may_hold(&held, 3), "no third hand");
         assert!(
             may_hold(&held, 2),
@@ -694,6 +901,154 @@ mod drag_tests {
         assert_eq!(parse_position(&ok, "t"), Some([1.0, 2.0, 3.0]));
         let far = serde_json::json!({"position": {"x": 1.0e9, "y": 0.0, "z": 0.0}});
         assert_eq!(parse_position(&far, "t"), None);
+    }
+
+    /// Pages "a" (public), "b" (another person's) and "c" (public), numbered 0 to 2.
+    fn three_pages() -> GraphData {
+        let node = |id: u32, page: &str, metadata: &[(&str, &str)]| {
+            let mut node = Node::new_with_id(page.into(), None);
+            node.id = id;
+            node.metadata = metadata
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            node
+        };
+        GraphData {
+            nodes: vec![
+                node(0, "a", &[("public", "true")]),
+                node(1, "b", &[("public", "false"), ("owner_pubkey", "someone")]),
+                node(2, "c", &[("public", "true")]),
+            ],
+            ..GraphData::default()
+        }
+    }
+
+    fn number(
+        graph: &GraphData,
+        asked: u32,
+        page: Option<&str>,
+        pubkey: Option<&str>,
+        filter_on: bool,
+    ) -> Option<u32> {
+        node_meant(graph, asked, page, pubkey, filter_on).map(|target| target.node)
+    }
+
+    /// The hand holds page "a" as 40 and the other one page "b" as 7. Then the graph is loaded again.
+    fn two_hands(new_number: &[(u32, u32)]) -> (HashMap<u32, Dragged>, HoldRegistry) {
+        let mut engine = HoldRegistry::new();
+        engine.hold(1, 40, [0.0; 3], Instant::now());
+        engine.hold(1, 7, [0.0; 3], Instant::now());
+        engine.renumber(&new_number.iter().copied().collect(), Instant::now());
+        (
+            HashMap::from([(40, "a"), (7, "b")].map(|(n, p)| (n, Dragged::new(p.into(), n)))),
+            engine,
+        )
+    }
+
+    /// Moves the drag that the message goes on with, and gives the node that moved.
+    fn moved(
+        (dragged, engine): &mut (HashMap<u32, Dragged>, HoldRegistry),
+        asked: u32,
+        page: Option<&str>,
+    ) -> Option<u32> {
+        let node = drag_under_way(dragged, asked, page)?.node;
+        engine.hold(1, node, [5.0; 3], Instant::now());
+        let at = |(_, at): &(&u32, &glam::Vec3)| at.x == 5.0;
+        engine.positions().iter().find(at).map(|(&node, _)| node)
+    }
+
+    #[test]
+    fn a_drag_goes_on_with_its_page_when_the_graph_shrinks_or_numbers_swap() {
+        for new_number in [[(40, 3), (7, 2)], [(40, 7), (7, 40)]] {
+            for (asked, page) in [(40, None), (40, Some("a")), (new_number[0].1, Some("a"))] {
+                let node = moved(&mut two_hands(&new_number), asked, page);
+                assert_eq!(node, Some(new_number[0].1), "{asked} {page:?}");
+            }
+        }
+    }
+
+    /// Whatever has the old number now, private or not, stays where it is.
+    #[test]
+    fn a_drag_whose_page_is_gone_or_private_now_moves_nothing() {
+        for page in [None, Some("a")] {
+            let mut hands = two_hands(&[(7, 40)]);
+            assert_eq!(moved(&mut hands, 40, page), None);
+            assert_eq!(hands.1.held_count(), 1, "the other hand keeps its page");
+        }
+    }
+
+    /// The page in hand is removed, and "c" gets its number. The server has let go, and the client
+    /// still sends the old number.
+    #[test]
+    fn a_number_that_was_let_go_never_moves_the_page_that_has_it_now() {
+        let mut grabs = crate::handlers::socket_flow_handler::ended_grabs::EndedGrabs::default();
+        let mut graph = three_pages();
+        graph.nodes.remove(0);
+        graph.nodes[1].id = 0;
+        assert_eq!(number(&graph, 0, None, None, true), Some(0), "it is c's");
+        grabs.add(0, Some("a".into()), true);
+        assert_eq!(grabs.remains(0, None), Some(Remains::Refused));
+        // One that only timed out goes on by its page, and there is none.
+        grabs.add(0, Some("a".into()), false);
+        let Some(Remains::Paused(page)) = grabs.remains(0, None) else {
+            panic!("paused");
+        };
+        assert_eq!(number(&graph, 0, page.as_deref(), None, true), None);
+        grabs.forget(0, None);
+        assert_eq!(grabs.remains(0, None), None, "a new grab means c");
+    }
+
+    #[test]
+    fn a_message_for_a_page_not_in_hand_goes_on_with_no_drag() {
+        let (dragged, _) = two_hands(&[]);
+        assert_eq!(drag_under_way(&dragged, 40, Some("c")), None);
+        assert_eq!(drag_under_way(&dragged, 41, None), None);
+    }
+
+    #[test]
+    fn a_page_is_found_whatever_number_the_client_has_for_it() {
+        let graph = three_pages();
+        for asked in [0, 1, 2, 7, u32::MAX] {
+            assert_eq!(number(&graph, asked, Some("c"), None, true), Some(2));
+        }
+    }
+
+    #[test]
+    fn a_hidden_page_is_as_unknown_as_one_that_is_not_there() {
+        let graph = three_pages();
+        for asked in [0, 1, 2, 7] {
+            for page in ["b", "gone"] {
+                assert_eq!(number(&graph, asked, Some(page), None, true), None);
+                assert_eq!(number(&graph, asked, Some(page), Some("me"), true), None);
+            }
+            assert_eq!(
+                number(&graph, asked, Some("b"), Some("someone"), true),
+                Some(1)
+            );
+            assert_eq!(number(&graph, asked, Some("b"), None, false), Some(1));
+        }
+    }
+
+    /// A hidden page's number is no way round its name, and a number nobody has is answered alike.
+    #[test]
+    fn a_hidden_number_is_as_unknown_as_one_that_is_not_there() {
+        let graph = three_pages();
+        for asked in [1, 7] {
+            assert_eq!(number(&graph, asked, None, None, true), None);
+            assert_eq!(number(&graph, asked, None, Some("me"), true), None);
+        }
+        assert_eq!(number(&graph, 2, None, None, true), Some(2));
+        assert_eq!(number(&graph, 1, None, Some("someone"), true), Some(1));
+        assert_eq!(number(&graph, 1, None, None, false), Some(1));
+    }
+
+    #[test]
+    fn the_page_beside_the_number_is_optional() {
+        let with = |data| serde_json::json!({ "type": "nodePin", "data": data });
+        assert_eq!(parse_page(&with(serde_json::json!({"nodeId": 1}))), None);
+        let named = with(serde_json::json!({"nodeId": 1, "metadataId": "a"}));
+        assert_eq!(parse_page(&named), Some("a"));
     }
 
     #[test]

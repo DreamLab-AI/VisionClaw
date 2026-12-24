@@ -41,6 +41,7 @@ var _cpu_affinity := PackedInt32Array()
 # Memory cloud + route layers (XR WP6/WP7): a synthetic snapshot fed through the
 # real parse path and a relayed route through the real memoryRoute gate.
 # metadata/memory_cloud_rows = 0 turns them off (graph-only baseline).
+const CrowdView := preload("res://scripts/crowd_view.gd")
 const HeldView := preload("res://scripts/held_view.gd")
 const MemoryCloudLayer := preload("res://scripts/memory_cloud_layer.gd")
 const DEFAULT_MEMORY_ROWS := 6000
@@ -464,6 +465,8 @@ func _add_extras() -> void:
 			held.show_ray(hand, Transform3D(Basis.IDENTITY, Vector3(-0.18 if hand == 0 else 0.18, -0.3, -0.35)),
 				5.0, Color(0.35, 0.7, 1.0))
 		held.flush()
+	if pick.contains("avatars"):
+		anchor.add_child(CrowdView.new())
 	var avatar_scene := load("res://scenes/Avatar.tscn") as PackedScene
 	for i in (2 if pick.contains("avatars") else 0):
 		var av: Node3D = avatar_scene.instantiate()

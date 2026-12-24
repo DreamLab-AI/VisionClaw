@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 34ec1e7d4d18c9864d21982af9bbe9091e20a490
+verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -911,11 +911,19 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
+
+Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
 ## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
+
+Main with #120 and #121, and #122, are in. What this record describes has not changed.
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
@@ -934,3 +942,39 @@ The merge joins two sides that were each verified above. The only file outside t
 Main taken in after #125, which changes the headset client only.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
+
+Main taken in after #122, #125 and #127; no code of this record changed on both sides.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
+
+Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until its next action (ADR-2266, decision 8), as described above at `b7f975fce`. No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+Main is merged in, with the analytics that move with their pages. This branch changes no file of the record beyond what is described above.
+
+**The decision holds.** Checked by reading the diff.

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   VIRTUAL_AGENT_TTL_MS,
@@ -8,6 +10,10 @@ import {
   virtualWireId,
   VIRTUAL_ROLES,
   livePresence,
+  agentMarkerRadius,
+  worldPerPxAtUnit,
+  AGENT_MARKER_RADIUS,
+  AGENT_MARKER_MIN_PX,
 } from '../virtualAgents';
 
 const FLAG = 0x80000000;
@@ -50,7 +56,7 @@ describe('virtual agents (ADR-2142)', () => {
     expect(agentMarkerColour(0x82000001)).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it('keeps an agent present for 30 s after its last action and not a moment longer', () => {
+  it('keeps an agent present for its window after its last action and not a moment longer', () => {
     const seenAt = new Map<number, number>([[0x8000d001, 1000]]);
     expect(livePresence(0x8000d001, seenAt, 1000)).toBe(true);
     expect(livePresence(0x8000d001, seenAt, 1000 + VIRTUAL_AGENT_TTL_MS - 1)).toBe(true);
@@ -58,8 +64,23 @@ describe('virtual agents (ADR-2142)', () => {
     expect(livePresence(0x8000d002, seenAt, 1000)).toBe(false); // never seen
   });
 
-  it('is longer than the server keep-alive and the longest rest, so a resting agent stays', () => {
-    expect(VIRTUAL_AGENT_TTL_MS).toBe(30_000);
-    expect(VIRTUAL_AGENT_TTL_MS).toBeGreaterThan(26_000); // longest rest
+  // The last frame can be a whole keep-alive before the rest begins, and a rest sends none.
+  // Read from the server's source, so that a longer rest there fails here.
+  it('outlasts the longest silence of a resting demo agent, with room for lost frames', () => {
+    const director = readFileSync(resolve(__dirname, '../../../../../src/actors/agent_demo_director.rs'), 'utf8');
+    const ms = (name: string) => Number(new RegExp(`const ${name}: u64 = ([\\d_]+);`).exec(director)![1].replace(/_/g, ''));
+    const silence = ms('REST_MAX_MS') + ms('KEEPALIVE_MS');
+    expect(silence).toBe(31_000);
+    expect(livePresence(0x8000d001, new Map([[0x8000d001, 1000]]), 1000 + silence + 1000)).toBe(true);
+    expect(VIRTUAL_AGENT_TTL_MS).toBe(60_000); // the headset's, ADR-2266
+  });
+});
+
+describe('marker size', () => {
+  it('is its own radius near, and never under the least size on screen far away', () => {
+    const perPx = worldPerPxAtUnit(50, 768);
+    expect(agentMarkerRadius(100, perPx)).toBe(AGENT_MARKER_RADIUS);
+    expect(agentMarkerRadius(5000, perPx) / (5000 * perPx)).toBeCloseTo(AGENT_MARKER_MIN_PX);
+    expect(agentMarkerRadius(5000, worldPerPxAtUnit(undefined, 768))).toBe(AGENT_MARKER_RADIUS);
   });
 });

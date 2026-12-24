@@ -24,11 +24,17 @@ describe('spritePopulation', () => {
     ])).toBe('knowledge_graph');
   });
 
-  it('draws every gem when no population reaches knowledge-graph size', () => {
+  // The sprites mirrored the knowledge pages of a small graph while every gem was
+  // drawn as well: from afar a dull gem lay over the coloured dot of its own node.
+  it('hands the knowledge pages over in a small graph too, and leaves the others as gems', () => {
     expect(spritePopulation([
-      { mode: 'knowledge_graph', count: 840 },
+      { mode: 'knowledge_graph', count: 48 },
       { mode: 'ontology', count: 468 },
       { mode: 'agent', count: 0 },
+    ])).toBe('knowledge_graph');
+    expect(spritePopulation([
+      { mode: 'knowledge_graph', count: 0 },
+      { mode: 'ontology', count: 468 },
     ])).toBeNull();
   });
 

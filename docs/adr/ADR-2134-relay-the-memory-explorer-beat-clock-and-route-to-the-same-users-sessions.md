@@ -263,6 +263,12 @@ Main taken in after #125, which changes the headset client only.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
 
 `beat_pulse.gd`: tells the panel in two arguments what it told in three, and comments name the new place. What is relayed, and to whom, is untouched.

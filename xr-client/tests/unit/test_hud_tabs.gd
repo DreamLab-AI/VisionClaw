@@ -425,6 +425,15 @@ func test_a_long_notice_is_whole_and_clear_of_the_actions() -> void:
 	var box: Rect2 = hud._long.get_global_rect()
 	assert_lte(box.end.y, hud._mute.get_global_rect().position.y)
 	assert_gte(box.position.x, 0.0)
+	# The two about hulls the frame budget has no room for.
+	const Parity := preload("res://scripts/graph_parity.gd")
+	for hulls: String in [Parity.NO_ROOM, Parity.SOME_ROOM % [31, 32]]:
+		hud.flash_notice(hulls, 30.0)
+		hud._process(0.0)
+		await get_tree().process_frame
+		var where: Label = hud._long_text if hud._long.visible else hud._hint
+		assert_eq(where.text, "⚠ " + hulls)
+		assert_eq(where.get_line_count(), where.get_visible_line_count(), hulls)
 	hud.flash_notice("Short", 4.0)
 	hud._process(0.0)
 	assert_false(hud._long.visible)

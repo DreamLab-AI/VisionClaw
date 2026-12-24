@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: aa042c04b77c8f5b27a6c934673c4e0a0dc8e612
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -552,6 +552,18 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
+
+Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1d90ae013`, community numbers stay small)
+
+The number of a community that is gone is given again after ten runs (ADR-2206, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
@@ -564,8 +576,56 @@ The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull 
 
 **The decision holds.** Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
 
+## Re-verified 2026-12-24 (`2aba5fabe`, a round that gains nothing is not used)
+
+The community search keeps the grouping it had when a round gains nothing, and stops after a fixed number of looks. Main taken in.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
+
+Main taken in after #122, #125 and #127; no code of this record changed on both sides.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
+
+Text only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`PROTOCOL-registry.md` 0.1.40 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's changes. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
+
+`PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's 0.1.39, the page in hold and pin messages. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.

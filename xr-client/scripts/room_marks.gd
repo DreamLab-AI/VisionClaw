@@ -42,15 +42,13 @@ const SHELL := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_back;
 
-vec3 linear_of(vec3 srgb) {
-	return mix(srgb / 12.92, pow((srgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), srgb));
-}
+#include "res://materials/linear_colour.gdshaderinc"
 
 void fragment() {
 	// 0 in the middle of the ball as seen, 1 at its outline.
 	float out_from_middle = length(cross(NORMAL, VIEW));
 	// The colour, then a pale edge: some of the eight are nearly as dark as the scene.
-	ALBEDO = linear_of(mix(COLOR.rgb, vec3(0.95, 0.96, 0.98), smoothstep(0.93, 0.96, out_from_middle)));
+	ALBEDO = source_colour(mix(COLOR.rgb, vec3(0.95, 0.96, 0.98), smoothstep(0.93, 0.96, out_from_middle)), OUTPUT_IS_SRGB);
 	ALPHA = COLOR.a * mix(0.06, 1.0, smoothstep(0.72, 0.86, out_from_middle));
 }
 """
