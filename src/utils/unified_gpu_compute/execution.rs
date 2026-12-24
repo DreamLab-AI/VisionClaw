@@ -5098,12 +5098,12 @@ mod adr_2204_repulsion_gpu_tests {
             assert_eq!(cohesion_step(&mut g), now, "the same settings again");
             last = now;
         }
-        assert_eq!(
-            g.last_communities.len(),
-            0,
+        assert_eq!(g.last_communities.len(), N);
+        g.set_community_detector("bogus", 99.0, 0);
+        assert!(
+            g.last_communities.is_empty(),
             "other settings start from nothing"
         );
-        g.set_community_detector("bogus", 99.0, 0);
         assert_eq!(g.clustering_algorithm, "leiden");
         assert_eq!(g.clustering_resolution, 10.0);
         assert_eq!(g.clustering_iterations, 1);
