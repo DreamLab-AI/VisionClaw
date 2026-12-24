@@ -5,6 +5,7 @@ import { throttle } from 'lodash';
 import { graphDataManager, type GraphData, type Node } from '../managers/graphDataManager';
 // ADR-03 D7: graphWorkerProxy pin/unpin/position calls are server-authoritative now.
 // import { graphWorkerProxy } from '../managers/graphWorkerProxy';
+import { pageNameOf } from '../managers/dataManager/topology';
 import { createLogger } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteraction';
@@ -58,6 +59,7 @@ export const useGraphEventHandlers = (
           // The one drag frame: a JSON update for pin-at-position + fast-settle.
           graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
             nodeId: numericId,
+            metadataId: dragDataRef.current.page,
             position,
             timestamp: Date.now()
           });
@@ -99,6 +101,7 @@ export const useGraphEventHandlers = (
       ...dragDataRef.current,
       pointerDown: true,
       nodeId: node.id,
+      page: pageNameOf(node),
       instanceId: instanceId,
       startPointerPos: new THREE.Vector2(event.nativeEvent.offsetX, event.nativeEvent.offsetY),
       startTime: Date.now(),
@@ -152,6 +155,7 @@ export const useGraphEventHandlers = (
             if (graphDataManager.webSocketService?.isReady()) {
               graphDataManager.webSocketService.sendMessage('nodeDragStart', {
                 nodeId: numericId,
+                metadataId: drag.page,
                 position: {
                   x: drag.startNodePos3D.x,
                   y: drag.startNodePos3D.y,
@@ -170,6 +174,7 @@ export const useGraphEventHandlers = (
               const p = dragDataRef.current.currentNodePos3D;
               graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
                 nodeId: numericId,
+                metadataId: dragDataRef.current.page,
                 position: { x: p.x, y: p.y, z: p.z },
                 timestamp: Date.now()
               });
@@ -262,7 +267,8 @@ export const useGraphEventHandlers = (
           // Notify server of drag end so it can unpin the node and run final settle
           if (graphDataManager.webSocketService?.isReady()) {
             graphDataManager.webSocketService.sendMessage('nodeDragEnd', {
-              nodeId: numericId
+              nodeId: numericId,
+              metadataId: drag.page
             });
           }
         } catch (e) {

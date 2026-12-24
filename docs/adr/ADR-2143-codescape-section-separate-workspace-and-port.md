@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 261b929221834f53a783ea9097560489801ddab6
+verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -591,5 +591,23 @@ The community search keeps the grouping it had when a round gains nothing, and s
 ## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
 
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
+
+Text only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**
