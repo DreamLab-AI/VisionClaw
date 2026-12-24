@@ -15,8 +15,8 @@
 //! is good for one server and one room (ADR-2264). A server whose challenge lacks `sign_in` wants a
 //! signature that names none of them. It gets nothing at all.
 //!
-//! Inbound multi-avatar broadcast ("sibling") frames differ from the single
-//! `wire::encode` layout — see [`decode_sibling_frame`].
+//! The frame that brings the others' poses has a layout of its own, which
+//! [`visionclaw_xr_presence::room_frame`] describes and [`read_room_frame`] reads.
 
 // gdext's #[godot_api] expands to closures returning its own CallError
 // (176 bytes); that generated code is outside this crate's control.
@@ -28,14 +28,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::info;
-#[cfg(not(test))]
-use tracing::warn;
-
 use visionclaw_xr_presence::ports::SIGN_IN_NIP98;
-use visionclaw_xr_presence::wire::{encode, OPCODE_AVATAR_POSE};
 use visionclaw_xr_presence::{
-    AvatarId, AvatarMetadata, Did, HeadsetSays, Participant, ParticipantState, PoseFrame, RoomId,
-    Transform, WireError,
+    decode_room_frame, encode, AvatarId, AvatarMetadata, Did, HeadsetSays, Participant,
+    ParticipantState, PoseFrame, RoomFrame, RoomId, Transform, WireError,
 };
 
 use crate::ports::{CloseReason, Signer, SignerError, TransportError, WsMessage, WsTransport};
@@ -71,7 +67,7 @@ pub struct MemberDescriptor {
     pub display_name: String,
     #[serde(default)]
     pub model_uri: Option<String>,
-    /// Server-assigned stable id echoed in every sibling pose frame. `None`
+    /// Server-assigned stable id echoed in every room pose frame. `None`
     /// until the server announces it (see task: local_id↔avatar mapping).
     #[serde(default)]
     pub local_id: Option<u32>,
@@ -134,119 +130,25 @@ pub struct JoinedState {
     pub members: Vec<MemberDescriptor>,
 }
 
-// --- sibling (multi-avatar broadcast) frame ---------------------------------
+// --- the others' poses -------------------------------------------------------
 
-/// One peer pose inside a sibling broadcast frame, keyed by the server's
-/// `local_id` (the URN is delivered separately via room events).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SiblingPose {
-    pub local_id: u32,
-    pub frame: PoseFrame,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SiblingBatch {
-    pub broadcast_seq: u64,
-    pub room_id_u32: u32,
-    pub poses: Vec<SiblingPose>,
-}
-
-const SLOT_HEAD: u8 = 0b001;
-const SLOT_LEFT: u8 = 0b010;
-const SLOT_RIGHT: u8 = 0b100;
-const SIBLING_HEADER: usize = 1 + 8 + 4 + 2; // opcode + seq + room_u32 + count
-
-/// Decode the server's multi-avatar broadcast frame.
-///
-/// Layout (little-endian, `src/actors/presence_actor.rs::build_broadcast_frame`):
-/// ```text
-/// [u8 opcode=0x43][u64 broadcast_seq][u32 room_id][u16 user_count]
-/// per user: [u32 local_id][u64 timestamp_us][u8 mask][{28}*popcount(mask) transforms]
-/// ```
-/// `mask` bit0=head bit1=left_hand bit2=right_hand; head is always present.
-pub fn decode_sibling_frame(bytes: &[u8]) -> Result<SiblingBatch, PresenceError> {
-    if bytes.len() < SIBLING_HEADER {
-        return Err(PresenceError::Protocol(format!(
-            "sibling frame too short: {} < {}",
-            bytes.len(),
-            SIBLING_HEADER
-        )));
-    }
-    if bytes[0] != OPCODE_AVATAR_POSE {
-        return Err(PresenceError::Protocol(format!(
-            "sibling opcode 0x{:02x}, expected 0x{:02x}",
-            bytes[0], OPCODE_AVATAR_POSE
-        )));
-    }
-    let broadcast_seq = u64::from_le_bytes(bytes[1..9].try_into().unwrap());
-    let room_id_u32 = u32::from_le_bytes(bytes[9..13].try_into().unwrap());
-    let user_count = u16::from_le_bytes(bytes[13..15].try_into().unwrap()) as usize;
-
-    let mut cursor = SIBLING_HEADER;
-    let mut poses = Vec::with_capacity(user_count);
-    for _ in 0..user_count {
-        if cursor + 4 + 8 + 1 > bytes.len() {
-            return Err(PresenceError::Protocol(
-                "sibling user header truncated".into(),
-            ));
+/// Decode a room pose frame and keep what can be drawn. A pose with an unusable head goes: the
+/// head places the whole avatar. A hand that is unusable is left out of its pose.
+pub fn read_room_frame(bytes: &[u8]) -> Result<RoomFrame, WireError> {
+    let mut room = decode_room_frame(bytes)?;
+    room.poses.retain_mut(|pose| {
+        let frame = &mut pose.frame;
+        frame.left_hand = frame.left_hand.take().and_then(sanitize_transform);
+        frame.right_hand = frame.right_hand.take().and_then(sanitize_transform);
+        match sanitize_transform(frame.head) {
+            Some(head) => {
+                frame.head = head;
+                true
+            }
+            None => false,
         }
-        let local_id = u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().unwrap());
-        cursor += 4;
-        let timestamp_us = u64::from_le_bytes(bytes[cursor..cursor + 8].try_into().unwrap());
-        cursor += 8;
-        let mask = bytes[cursor];
-        cursor += 1;
-        if mask & SLOT_HEAD == 0 || mask & !(SLOT_HEAD | SLOT_LEFT | SLOT_RIGHT) != 0 {
-            return Err(PresenceError::Protocol(format!(
-                "bad sibling mask 0x{mask:02x}"
-            )));
-        }
-        let count = (mask & SLOT_HEAD != 0) as usize
-            + (mask & SLOT_LEFT != 0) as usize
-            + (mask & SLOT_RIGHT != 0) as usize;
-        let need = count * Transform::WIRE_SIZE;
-        if cursor + need > bytes.len() {
-            return Err(PresenceError::Protocol(
-                "sibling transforms truncated".into(),
-            ));
-        }
-        let head_raw = read_transform(&bytes[cursor..cursor + Transform::WIRE_SIZE]);
-        cursor += Transform::WIRE_SIZE;
-        let left_hand = if mask & SLOT_LEFT != 0 {
-            let t = read_transform(&bytes[cursor..cursor + Transform::WIRE_SIZE]);
-            cursor += Transform::WIRE_SIZE;
-            sanitize_transform(t)
-        } else {
-            None
-        };
-        let right_hand = if mask & SLOT_RIGHT != 0 {
-            let t = read_transform(&bytes[cursor..cursor + Transform::WIRE_SIZE]);
-            cursor += Transform::WIRE_SIZE;
-            sanitize_transform(t)
-        } else {
-            None
-        };
-        // Head drives the whole avatar transform; a poisoned head is unusable, so
-        // drop the entire pose rather than render an avatar at NaN/off-world.
-        let head = match sanitize_transform(head_raw) {
-            Some(h) => h,
-            None => continue,
-        };
-        poses.push(SiblingPose {
-            local_id,
-            frame: PoseFrame {
-                timestamp_us,
-                head,
-                left_hand,
-                right_hand,
-            },
-        });
-    }
-    Ok(SiblingBatch {
-        broadcast_seq,
-        room_id_u32,
-        poses,
-    })
+    });
+    Ok(room)
 }
 
 /// Hard-reject bound (metres) for a pose position component.
@@ -284,18 +186,6 @@ fn sanitize_transform(mut t: Transform) -> Option<Transform> {
         }
     }
     Some(t)
-}
-
-fn read_transform(slice: &[u8]) -> Transform {
-    let mut position = [0f32; 3];
-    let mut rotation = [0f32; 4];
-    for (i, chunk) in slice[..12].as_chunks::<4>().0.iter().enumerate() {
-        position[i] = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-    }
-    for (i, chunk) in slice[12..28].as_chunks::<4>().0.iter().enumerate() {
-        rotation[i] = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-    }
-    Transform { position, rotation }
 }
 
 // --- handshake client --------------------------------------------------------
@@ -469,7 +359,7 @@ pub enum PresenceInbound {
     AvatarLeft {
         avatar_id: String,
     },
-    Pose(SiblingBatch),
+    Pose(RoomFrame),
     Participants(Vec<Participant>),
     /// The server ended the session, or refused to begin it, and said why. `Disconnected` follows.
     Kicked(CloseReason),
@@ -737,15 +627,6 @@ impl PresenceClientNode {
             self.dispatch(ev);
         }
     }
-
-    /// Decode an explicit sibling frame (e.g. captured fixture) and emit poses.
-    #[func]
-    fn ingest_pose_bytes(&mut self, bytes: PackedByteArray) {
-        match decode_sibling_frame(bytes.as_slice()) {
-            Ok(batch) => self.emit_batch(&batch),
-            Err(e) => warn!(err = %e, "presence sibling decode failed"),
-        }
-    }
 }
 
 #[cfg(not(test))]
@@ -826,7 +707,7 @@ impl PresenceClientNode {
         );
     }
 
-    fn emit_batch(&mut self, batch: &SiblingBatch) {
+    fn emit_batch(&mut self, batch: &RoomFrame) {
         for pose in &batch.poses {
             let avatar_id = self
                 .roster
@@ -885,6 +766,7 @@ fn transform_of(pos: Vector3, rot: Quaternion) -> Transform {
 mod tests {
     use super::*;
     use crate::ports::fakes::{FakeSigner, FakeWsTransport};
+    use visionclaw_xr_presence::{encode_room_frame, OPCODE_AVATAR_POSE};
 
     const ADDRESS: &str = "http://192.0.2.7:4000/ws/presence";
 
@@ -1113,122 +995,14 @@ mod tests {
         assert_eq!(sent[0][0], OPCODE_AVATAR_POSE);
     }
 
-    fn build_sibling(poses: &[(u32, PoseFrame)]) -> Vec<u8> {
-        let mut out = vec![OPCODE_AVATAR_POSE];
-        out.extend_from_slice(&7u64.to_le_bytes()); // broadcast_seq
-        out.extend_from_slice(&0xAABBCCDDu32.to_le_bytes()); // room_id
-        out.extend_from_slice(&(poses.len() as u16).to_le_bytes());
-        for (local_id, f) in poses {
-            out.extend_from_slice(&local_id.to_le_bytes());
-            out.extend_from_slice(&f.timestamp_us.to_le_bytes());
-            let mut mask = SLOT_HEAD;
-            if f.left_hand.is_some() {
-                mask |= SLOT_LEFT;
-            }
-            if f.right_hand.is_some() {
-                mask |= SLOT_RIGHT;
-            }
-            out.push(mask);
-            push_transform(&mut out, &f.head);
-            if let Some(t) = &f.left_hand {
-                push_transform(&mut out, t);
-            }
-            if let Some(t) = &f.right_hand {
-                push_transform(&mut out, t);
-            }
-        }
-        out
-    }
-
-    fn push_transform(out: &mut Vec<u8>, t: &Transform) {
-        for v in t.position {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in t.rotation {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
+    fn room_frame(poses: &[(u32, PoseFrame)]) -> Vec<u8> {
+        let room = RoomId::parse("urn:visionclaw:room:sha256-12-aaaaaaaaaaaa").unwrap();
+        let poses: Vec<_> = poses.iter().map(|(id, frame)| (*id, frame)).collect();
+        encode_room_frame(7, &room, &poses).unwrap()
     }
 
     #[test]
-    fn sibling_single_head_only() {
-        let frame = PoseFrame {
-            timestamp_us: 42,
-            head: Transform {
-                position: [1.0, 2.0, 3.0],
-                rotation: [0.0, 0.0, 0.0, 1.0],
-            },
-            left_hand: None,
-            right_hand: None,
-        };
-        let bytes = build_sibling(&[(5, frame.clone())]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
-        assert_eq!(batch.broadcast_seq, 7);
-        assert_eq!(batch.room_id_u32, 0xAABBCCDD);
-        assert_eq!(batch.poses.len(), 1);
-        assert_eq!(batch.poses[0].local_id, 5);
-        assert_eq!(batch.poses[0].frame, frame);
-    }
-
-    #[test]
-    fn sibling_multi_user_mixed_masks() {
-        let t = Transform {
-            position: [0.5, 1.7, -0.3],
-            rotation: [0.0, 0.0, 0.0, 1.0],
-        };
-        let a = PoseFrame {
-            timestamp_us: 1,
-            head: t,
-            left_hand: Some(t),
-            right_hand: None,
-        };
-        let b = PoseFrame {
-            timestamp_us: 2,
-            head: t,
-            left_hand: Some(t),
-            right_hand: Some(t),
-        };
-        let bytes = build_sibling(&[(1, a.clone()), (2, b.clone())]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
-        assert_eq!(batch.poses.len(), 2);
-        assert_eq!(batch.poses[0].frame, a);
-        assert_eq!(batch.poses[1].frame, b);
-    }
-
-    #[test]
-    fn sibling_zero_users() {
-        let bytes = build_sibling(&[]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
-        assert!(batch.poses.is_empty());
-    }
-
-    #[test]
-    fn sibling_rejects_bad_opcode() {
-        let mut bytes = build_sibling(&[]);
-        bytes[0] = 0x42;
-        assert!(matches!(
-            decode_sibling_frame(&bytes),
-            Err(PresenceError::Protocol(_))
-        ));
-    }
-
-    #[test]
-    fn sibling_rejects_truncated() {
-        let frame = PoseFrame {
-            timestamp_us: 1,
-            head: Transform::identity(),
-            left_hand: None,
-            right_hand: None,
-        };
-        let bytes = build_sibling(&[(1, frame)]);
-        let truncated = &bytes[..bytes.len() - 10];
-        assert!(matches!(
-            decode_sibling_frame(truncated),
-            Err(PresenceError::Protocol(_))
-        ));
-    }
-
-    #[test]
-    fn sibling_drops_pose_with_nan_head() {
+    fn room_frame_drops_pose_with_nan_head() {
         let bad = PoseFrame {
             timestamp_us: 1,
             head: Transform {
@@ -1247,14 +1021,14 @@ mod tests {
             left_hand: None,
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, bad), (2, good.clone())]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
+        let bytes = room_frame(&[(1, bad), (2, good.clone())]);
+        let batch = read_room_frame(&bytes).unwrap();
         assert_eq!(batch.poses.len(), 1, "NaN-head pose must be dropped");
         assert_eq!(batch.poses[0].local_id, 2);
     }
 
     #[test]
-    fn sibling_drops_head_beyond_world_limit() {
+    fn room_frame_drops_head_beyond_world_limit() {
         let frame = PoseFrame {
             timestamp_us: 1,
             head: Transform {
@@ -1264,12 +1038,12 @@ mod tests {
             left_hand: None,
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, frame)]);
-        assert!(decode_sibling_frame(&bytes).unwrap().poses.is_empty());
+        let bytes = room_frame(&[(1, frame)]);
+        assert!(read_room_frame(&bytes).unwrap().poses.is_empty());
     }
 
     #[test]
-    fn sibling_clamps_head_position() {
+    fn room_frame_clamps_head_position() {
         let frame = PoseFrame {
             timestamp_us: 1,
             head: Transform {
@@ -1279,14 +1053,14 @@ mod tests {
             left_hand: None,
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, frame)]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
+        let bytes = room_frame(&[(1, frame)]);
+        let batch = read_room_frame(&bytes).unwrap();
         assert_eq!(batch.poses[0].frame.head.position[0], POSE_CLAMP_M);
         assert_eq!(batch.poses[0].frame.head.position[1], -POSE_CLAMP_M);
     }
 
     #[test]
-    fn sibling_renormalises_nonunit_head_quaternion() {
+    fn room_frame_renormalises_nonunit_head_quaternion() {
         let frame = PoseFrame {
             timestamp_us: 1,
             head: Transform {
@@ -1296,8 +1070,8 @@ mod tests {
             left_hand: None,
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, frame)]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
+        let bytes = room_frame(&[(1, frame)]);
+        let batch = read_room_frame(&bytes).unwrap();
         let q = batch.poses[0].frame.head.rotation;
         let norm = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
         assert!((norm - 1.0).abs() < 1e-4, "quaternion must be renormalised");
@@ -1305,7 +1079,7 @@ mod tests {
     }
 
     #[test]
-    fn sibling_drops_pose_with_degenerate_head_quaternion() {
+    fn room_frame_drops_pose_with_degenerate_head_quaternion() {
         let frame = PoseFrame {
             timestamp_us: 1,
             head: Transform {
@@ -1315,12 +1089,12 @@ mod tests {
             left_hand: None,
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, frame)]);
-        assert!(decode_sibling_frame(&bytes).unwrap().poses.is_empty());
+        let bytes = room_frame(&[(1, frame)]);
+        assert!(read_room_frame(&bytes).unwrap().poses.is_empty());
     }
 
     #[test]
-    fn sibling_drops_bad_hand_but_keeps_pose() {
+    fn room_frame_drops_bad_hand_but_keeps_pose() {
         let bad_hand = Transform {
             position: [f32::INFINITY, 0.0, 0.0],
             rotation: [0.0, 0.0, 0.0, 1.0],
@@ -1334,8 +1108,8 @@ mod tests {
             left_hand: Some(bad_hand),
             right_hand: None,
         };
-        let bytes = build_sibling(&[(1, frame)]);
-        let batch = decode_sibling_frame(&bytes).unwrap();
+        let bytes = room_frame(&[(1, frame)]);
+        let batch = read_room_frame(&bytes).unwrap();
         assert_eq!(batch.poses.len(), 1, "valid head keeps the pose");
         assert!(
             batch.poses[0].frame.left_hand.is_none(),

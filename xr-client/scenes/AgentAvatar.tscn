@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3 uid="uid://b3xragent01vc"]
+[gd_scene load_steps=7 format=3 uid="uid://b3xragent01vc"]
 
 ; Geometric agent embodiment (PRD-023 WP-9 M3, ADR-130 Decision 4, copresence
 ; brief §1). Minimal legible form — a crystal orb core, an explicit gaze cone,
@@ -36,11 +36,6 @@ cap_bottom = false
 [sub_resource type="QuadMesh" id="QuadMesh_billboard"]
 size = Vector2(0.3, 0.3)
 
-[sub_resource type="LabelSettings" id="LabelSettings_badge"]
-font_size = 64
-outline_size = 6
-outline_color = Color(0, 0, 0, 0.85)
-
 [node name="AgentAvatar" type="Node3D"]
 script = ExtResource("1_agent")
 
@@ -65,7 +60,7 @@ visible = false
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_pointer")
 
-[node name="Badge" type="Label3D" parent="."]
+[node name="Badge" type="Label3D" parent="." groups=["batched_text"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.31, 0)
 billboard = 1
 double_sided = true
@@ -73,4 +68,3 @@ no_depth_test = false
 fixed_size = false
 pixel_size = 0.0011
 text = ""
-label_settings = SubResource("LabelSettings_badge")

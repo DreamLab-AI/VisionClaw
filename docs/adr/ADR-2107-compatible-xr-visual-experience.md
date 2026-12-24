@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
+verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -289,3 +289,27 @@ Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`:
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
 **The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+Two uniforms no script set and no line of the shader read left `spatial_floor.gdshader`; `agent_avatar.gd` lost four functions nothing called; `hud.gd` lost two variables that were written and never read. Nothing a wearer sees changes by it. Labels, badges and names are drawn by `text_batch.gd` in one call, in place and in the same font.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+`agent_avatar.gd` marks its badge's task line as the one that fades when the wearer is near; that follows distance, not time, so reduced motion is untouched. `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `radial_menu.gd` renders only when something in it changes. `spatial_environment.gd`: links lose at most a quarter as they breathe, and nothing under Reduced motion. Both are calmer than before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". Nothing glows or moves by it.
+
+**The decision holds.** Checked by reading the diff.

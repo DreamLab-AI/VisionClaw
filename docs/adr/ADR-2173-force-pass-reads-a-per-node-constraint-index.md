@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
+verified_commit: 1aeb503164adc0b795542f0e4b2ee35ada0fae8d
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -235,5 +235,29 @@ A pin that ends frees its index on the device, a hold ends with physics off too,
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
+
+Only tests changed. What this record describes is as it was.
 
 **The decision holds.**

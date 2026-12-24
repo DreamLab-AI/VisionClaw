@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
+verified_commit: 34ec1e7d4d18c9864d21982af9bbe9091e20a490
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -827,6 +827,24 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`src/actors/presence_actor.rs` now encodes the room frame through `visionclaw_xr_presence::room_frame` instead of by hand. The crate split is what makes that possible, and the dependency already existed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`src/actors/agent_roster_feed.rs` and `agent_beam_actor.rs`: agents known only by their hub actions are named with the keep-alives (ADR-2266). No file moved, no crate boundary changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`agent_roster_feed.rs`: a keep-alive for an agent known only by its actions says how long it has been silent (ADR-2266). No crate boundary changed.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
@@ -859,6 +877,10 @@ Communities are contracted on the host in node order, and two clustering kernels
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
 ## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
@@ -868,5 +890,47 @@ Main with the linear, repeatable community detection (#118) is in; it does not t
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
+
+Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
+
+Main taken in after #125, which changes the headset client only.
 
 **The decision holds.**

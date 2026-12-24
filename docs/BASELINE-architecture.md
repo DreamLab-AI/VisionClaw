@@ -439,7 +439,7 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   `crates/visionclaw-actors`. Live tree runs from `src/`.
 - **BrokerActor never merged**; main uses a stateless ACSP producer + a
   cherry-picked storage-agnostic domain broker kernel (~936 LOC).
-- **GPU analytics Partial**: Louvain (`sigma_tot` race → converges ~0), DBSCAN
+- **GPU analytics Partial**: Louvain (`sigma_tot` race → converges ~0; on the host since 2026-12-24, ADR-2061), DBSCAN
   (border points → noise), PageRank (dangling-kernel block bound bug); LOF fixed.
   Node embeddings (legacy ADR-072) are effectively random (hash bag-of-characters).
 - **Sources-of-truth conflict**: Oxigraph (132) vs Pod write-master (050/052) vs

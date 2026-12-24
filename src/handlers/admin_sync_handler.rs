@@ -38,6 +38,8 @@ pub struct SyncStatisticsDto {
     pub duration_secs: f64,
     pub total_nodes: usize,
     pub total_edges: usize,
+    /// Different pages with one node id: only one page of each group is in the graph.
+    pub pages_sharing_a_node: Vec<Vec<String>>,
 }
 
 impl From<SyncStatistics> for SyncStatisticsDto {
@@ -51,6 +53,7 @@ impl From<SyncStatistics> for SyncStatisticsDto {
             duration_secs: stats.duration.as_secs_f64(),
             total_nodes: stats.total_nodes,
             total_edges: stats.total_edges,
+            pages_sharing_a_node: stats.pages_sharing_a_node,
         }
     }
 }

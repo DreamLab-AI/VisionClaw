@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -77,3 +77,9 @@ The sign-in of `/ws/presence` changes. Poses, their timer, the frame they are in
 `presence_handler.rs`: only the reasons of a refused sign-in. `presence.rs`: only a time limit in one test. Poses, their timer, the frame and the close codes are unchanged.
 
 **The decision holds.** Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (828 passed, 3 ignored) pass.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+The room frame has one encoder and decoder, `room_frame.rs`, used by the actor and by the headset. The actor keeps the pose itself and no longer a copy of its bytes. Who gets which pose, the timer and the ping are unchanged, and the frame is the same byte for byte: the golden file was recorded from the old writer, and an actor test holds the new one to it. In `Avatar.tscn` the two labels joined the group that is drawn in one call.
+
+**The decision holds.** Checked by reading the diff.

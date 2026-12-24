@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.4
+version: 0.1.5
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.5 (2026-12-24): stored node ids described; each sync reports different pages that share one. No id changes."
   - "0.1.4 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the urn:visionclaw:room:nip29-<32 hex> form, its single mint room_from_group() and room binding registry, and the urn:visionclaw:dataspace:<node-key-hex>:<space-id> grammar (the node key held by agentbox only; audit round 2 recorded). Current state, Invariants and verified_commit are untouched. Drafted against e74bcddc7."
   - "0.1.2 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
@@ -141,6 +142,12 @@ ADR-2070. An over-range ID is still masked (and therefore aliases another node),
 but it is never silent. Decode strips via `& NODE_ID_MASK` (`get_actual_node_id`, `:242-244`). This is
 an **ephemeral render-plane ID** — it maps to a durable `urn:visionclaw:kg:*` in
 the graph store, not the reverse.
+
+**Stored node id.** The store knows a page by a 31-bit hash of its slug (`NodeIdHasher::derive_id`), and each load gives
+it a wire number (ADR-2252, point 15). Two different pages can have one stored id: names that differ only in case,
+accents or punctuation, or a hash collision (about 2 % likely for one pair among 10,000 pages). Only one of them is in
+the graph then. Every sync looks for this over the whole corpus, logs it and names the pages in its answer
+(`pages_sharing_a_node`); renaming a page cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 

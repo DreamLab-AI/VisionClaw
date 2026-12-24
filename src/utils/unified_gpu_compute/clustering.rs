@@ -91,15 +91,6 @@ impl UnifiedGPUCompute {
         Ok(ids.into_iter().map(|id| id as u32).collect())
     }
 
-    /// Row offsets and column indices of the resident CSR (both directions of every edge).
-    pub fn adjacency(&self) -> Result<(Vec<i32>, Vec<i32>)> {
-        let _ctx = Context::new(self.device)
-            .map_err(|e| anyhow!("Failed to set CUDA context for edges: {}", e))?;
-        let offsets = safe_download(&self.edge_row_offsets, self.num_nodes + 1)?;
-        let entries = offsets[self.num_nodes].max(0) as usize;
-        Ok((offsets, safe_download(&self.edge_col_indices, entries)?))
-    }
-
     pub fn run_kmeans_clustering_with_metrics(
         &mut self,
         num_clusters: usize,
@@ -117,6 +108,11 @@ impl UnifiedGPUCompute {
                 self.max_clusters
             ));
         }
+
+        // K-means writes over the labels the cohesion force reads: no cohesion until the next step
+        // has the communities searched again.
+        self.community_count_active = 0;
+        self.last_cohesion_refresh_iter = None;
 
         let block_size = 256;
         let grid_size = (self.num_nodes as u32).div_ceil(block_size);
@@ -663,98 +659,5 @@ mod gpu_tests {
             let text = error.expect("must fail").to_string();
             assert!(text.contains("Clustering PTX module not loaded"), "{text}");
         }
-    }
-}
-
-#[cfg(test)]
-mod resolution_gpu_tests {
-    //! What the resolution setting does, on a graph with groups inside regions.
-    use super::super::community::modularity_at_resolution;
-    use super::*;
-    use crate::utils::ptx::{load_ptx_module_sync, PTXModule};
-
-    const REGIONS: usize = 4;
-    const GROUPS: usize = 5;
-    const SIZE: usize = 30;
-
-    /// 4 regions of 5 groups of 30 nodes: dense inside a group, thinner inside a region, sparse
-    /// between regions. Returns the symmetric CSR.
-    fn nested() -> (Vec<i32>, Vec<i32>, Vec<f32>) {
-        let n = REGIONS * GROUPS * SIZE;
-        let mut seed = 17u64;
-        let mut rows = vec![Vec::new(); n];
-        for a in 0..n {
-            for b in a + 1..n {
-                let p = if a / SIZE == b / SIZE {
-                    0.4
-                } else if a / (SIZE * GROUPS) == b / (SIZE * GROUPS) {
-                    0.05
-                } else {
-                    0.003
-                };
-                seed = seed
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                if ((seed >> 40) as f64 / (1u64 << 24) as f64) < p {
-                    rows[a].push(b as i32);
-                    rows[b].push(a as i32);
-                }
-            }
-        }
-        let mut offsets = vec![0i32];
-        let mut indices = Vec::new();
-        for row in &rows {
-            indices.extend_from_slice(row);
-            offsets.push(indices.len() as i32);
-        }
-        let weights = vec![1.0; indices.len()];
-        (offsets, indices, weights)
-    }
-
-    #[test]
-    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
-    fn each_resolution_gets_a_partition_that_is_good_at_that_resolution() {
-        let (offsets, indices, weights) = nested();
-        let n = offsets.len() - 1;
-        let degrees: Vec<f32> = offsets.windows(2).map(|w| (w[1] - w[0]) as f32).collect();
-        let m = indices.len() as f32 / 2.0;
-        let at = |labels: &[i32], g: f32| {
-            modularity_at_resolution(labels, &offsets, &indices, &weights, &degrees, m, g)
-        };
-        let groups: Vec<i32> = (0..n).map(|i| (i / SIZE) as i32).collect();
-        let regions: Vec<i32> = (0..n).map(|i| (i / (SIZE * GROUPS)) as i32).collect();
-        // Kept for the life of the process: releasing it would pull the primary context from
-        // under the tests that follow.
-        std::mem::forget(cust::quick_init().expect("CUDA device"));
-        let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
-        let clustering =
-            load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
-        let mut gpu =
-            UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
-                .expect("engine");
-        gpu.upload_edges_csr(&offsets, &indices, &weights)
-            .expect("edges");
-
-        let mut short = Vec::new();
-        for g in [0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0] {
-            for method in ["leiden", "louvain"] {
-                let (labels, count, q, ..) = if method == "leiden" {
-                    gpu.run_leiden_community_detection(100, g, 42)
-                } else {
-                    gpu.run_louvain_community_detection(100, g, 42)
-                }
-                .expect(method);
-                let (got, planted) = (at(&labels, g), at(&groups, g).max(at(&regions, g)));
-                println!(
-                    "SWEEP {method:7} resolution={g:<4} communities={count:<3} Q={q:.3} \
-                     Q_at_resolution={got:.3} best_planted={planted:.3}"
-                );
-                assert!((q - at(&labels, 1.0)).abs() < 1e-5, "Q is reported at 1");
-                if got < planted - 0.02 {
-                    short.push(format!("{method} at {g}: {got:.3} < {planted:.3}"));
-                }
-            }
-        }
-        assert!(short.is_empty(), "{short:#?}");
     }
 }

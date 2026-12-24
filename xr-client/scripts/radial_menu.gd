@@ -17,6 +17,7 @@ extends Node3D
 signal item_selected(action: String)
 
 const XRTheme := preload("res://scripts/xr_theme.gd")
+const RenderOnDemand := preload("res://scripts/hud_render_on_demand.gd")
 
 ## Items beyond this count trigger the rotating overflow window.
 const VISIBLE_LIMIT: int = 10
@@ -55,6 +56,8 @@ const OVERLAY_RENDER_PRIORITY := 20
 
 
 func _ready() -> void:
+	# Drawn again only when it changes, as the HUD is: a still or closed menu costs its canvas nothing.
+	RenderOnDemand.attach(_viewport)
 	($MenuPanel.material_override as StandardMaterial3D).albedo_texture = _viewport.get_texture()
 	XRTheme.lay_over($MenuPanel.material_override as StandardMaterial3D, OVERLAY_RENDER_PRIORITY)
 	# It takes every press aimed at it, wherever the HUD stands, so it is drawn over the HUD.
