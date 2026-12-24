@@ -7,8 +7,13 @@ const WIDTH_M := 0.62
 const FONT := 34
 const PIXEL := 0.00075
 const MARGIN_M := 0.02
-## The middle of its upper edge: under a menu in the middle of the view. It grows downwards.
-const TOP := Vector3(0.0, -0.2, -1.0)
+## The middle of its upper edge while it stands low: under a menu in the middle of the view. It
+## grows downwards from there.
+const TOP := Vector3(0.0, -0.3, -1.0)
+## The middle of its lower edge when it has to make way for what is pointed at.
+const HIGH := Vector3(0.0, 0.4, -1.0)
+const ABOVE_PANEL_M := 0.05
+const LOWEST_M := -0.5
 const RED := Color(1.0, 0.42, 0.38)
 const BLUE := Color(0.55, 0.80, 1.0)
 const AMBER := Color(1.0, 0.78, 0.40)
@@ -17,6 +22,8 @@ var _title: Label3D = null
 var _body: Label3D = null
 var _back: MeshInstance3D = null
 var _left: float = 0.0
+var _height_m: float = 0.0
+var _moved_up: bool = false     # until it goes: a card that jumps to and fro cannot be read
 
 
 func _init() -> void:
@@ -68,8 +75,34 @@ func show_text(title: String, body: String, colour: Color, seconds: float) -> vo
 	_body.position = Vector3(-WIDTH_M / 2.0, -th - gap, 0.001)
 	(_back.mesh as QuadMesh).size = Vector2(WIDTH_M, h) + Vector2.ONE * 2.0 * MARGIN_M
 	_back.position = Vector3(0.0, -h / 2.0, 0.0)
+	_height_m = h
 	_left = seconds
 	visible = true
+
+
+## On the upper edge of a panel `tall` metres high, in its plane and at its scale.
+func stand_on(panel: Node3D, tall: float) -> void:
+	global_transform = panel.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, tall * 0.5 + ABOVE_PANEL_M + _height_m, 0.0))
+
+
+## Low in the view, or high if one of `rays` (pointing along −Z) passes through it there.
+func stand_low(rays: Array[Transform3D]) -> void:
+	# A long one starts higher, to end within the view.
+	transform = Transform3D(Basis.IDENTITY, Vector3(TOP.x, maxf(TOP.y, LOWEST_M + _height_m), TOP.z))
+	for ray: Transform3D in rays:
+		_moved_up = _moved_up or _crossed_by(ray)
+	if _moved_up:
+		position = HIGH + Vector3.UP * _height_m
+
+
+func _crossed_by(ray: Transform3D) -> bool:
+	var to_card: Transform3D = global_transform.affine_inverse()
+	var from: Vector3 = to_card * ray.origin
+	var along: Vector3 = to_card.basis * -ray.basis.z
+	if absf(along.z) < 0.00001 or -from.z / along.z < 0.0:
+		return false
+	var at: Vector3 = from + along * (-from.z / along.z)
+	return absf(at.x) <= WIDTH_M / 2.0 + MARGIN_M and at.y <= MARGIN_M and at.y >= -_height_m - MARGIN_M
 
 
 # Label3D measures itself only when it is next drawn, so the font is asked, to break the
@@ -86,10 +119,11 @@ func text() -> String:
 
 func put_away() -> void:
 	visible = false
+	_moved_up = false
 
 
 func step(delta: float) -> void:
 	if visible and _left > 0.0:
 		_left -= delta
 		if _left <= 0.0:
-			visible = false
+			put_away()

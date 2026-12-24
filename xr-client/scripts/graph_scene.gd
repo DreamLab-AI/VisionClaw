@@ -1157,10 +1157,6 @@ const Z_COMPRESSION_FULL_3D: float = 1.0
 const LAYOUT_MODES: Array = ["forceDirected", "hierarchical", "radial", "spectral", "temporal", "clustered"]
 const LAYOUT_MODE_LABELS: Array = ["Force", "Hierarchical", "Radial", "Spectral", "Temporal", "Clustered"]
 var _layout_mode_idx: int = 0
-# Node ids this session's operator has pinned. A drag pins nothing (ADR-2169) and the headset
-# has no other way to pin, so nothing adds to it today. Unpin All releases them but only removes
-# each on its nodeUnpinAck so unacked ids can be retried. Dictionary used as a set (id → true) for O(1) add/dedupe.
-var _pinned_ids: Dictionary = {}
 # Physics values staged at PUT-dispatch time, keyed by the script member var name
 # → intended value. They are committed (applied to the member vars) ONLY when the
 # PUT returns 2xx in _on_physics_completed; a 401/timeout/500 discards them so the
@@ -1245,6 +1241,10 @@ const QB_DEBUG: bool = false
 var _radial: Node3D = null
 const QueryBuilderScript := preload("res://scripts/query_builder.gd")
 var _query := QueryBuilderScript.new()
+const NodeMenu := preload("res://scripts/node_menu.gd")
+var _node_menu := NodeMenu.new()
+const BackHistory := preload("res://scripts/back_history.gd")
+var _history := BackHistory.new()
 var _radial_ax_was_down: bool = false       # A/X edge-detect (open/close toggle)
 var _radial_pointer_controller: XRController3D = null  # controller aiming at the menu
 var _radial_trigger_was_down: bool = false  # menu-click edge-detect for a clean release
@@ -1302,7 +1302,7 @@ var _edge_readout_total: int = -1
 var _px_per_rad: float = 0.0
 var _px_per_rad_accum: float = 1.0
 const PX_PER_RAD_SEC: float = 1.0
-# ADR-2189 headset view preferences (Encode › Labels, System › Headset), persisted
+# ADR-2189 headset view preferences (Show › Labels & size, Settings › Comfort), persisted
 # in xr_prefs.cfg and applied in _apply_view_prefs.
 var _label_budget: int = LabelBudget.DEFAULT_BUDGET
 var _label_text_scale: float = 1.0
@@ -1310,7 +1310,7 @@ var _dwell_ms: int = 600
 var _haptics_on: bool = true
 # The arrangement's transform before any two-hand turn or scale (Fit restores it).
 var _arrangement_home: Transform3D = Transform3D.IDENTITY
-# Look › Edges: the share of each volume's edges to draw (Edges ±), applied to the
+# Show › Labels & size, Edges drawn: the share of each volume's edges to draw (Edges ±), applied to the
 # volumes' data-sized edge limit (ADR-2188 D2), so the readout counts what it hides.
 var _edge_share: float = 1.0
 const EDGE_SHARE_MIN: float = 0.05
@@ -1337,13 +1337,12 @@ var _relations_http: HTTPRequest = null
 var _expand_http: HTTPRequest = null
 var _radial_node_id: int = -1              # node the radial is currently open on
 var _radial_vol: StringName = OVERLAY_VOLUME  # and the volume that node was picked in
-var _radial_world_pos: Vector3 = Vector3.ZERO
 var _relations_cache: Dictionary = {}      # node_id -> Array[extra_item dict]
 
 # Wave 2, Feature 2 — search-and-teleport. A menu-button press on empty space opens
 # a "top labels" radial (top centrality); selecting glides the XROrigin so the node
 # sits TELEPORT_FRONT_M in front of the user, then pulse-highlights it.
-const TOP_LABELS_COUNT: int = 10
+const TOP_LABELS_COUNT: int = 12
 const TELEPORT_FRONT_M: float = 1.0
 const TELEPORT_GLIDE_SEC: float = 0.5
 const TELEPORT_PULSE_SEC: float = 1.2
@@ -1459,6 +1458,7 @@ func _ready() -> void:
 	# Instance the shared radial node menu (visual query builder + future expand).
 	var radial_scene: PackedScene = load(RADIAL_SCENE_PATH)
 	if radial_scene != null:
+		_node_menu.setup(self)
 		_radial = radial_scene.instantiate()
 		add_child(_radial)
 		if _radial.has_signal("item_selected"):
@@ -1815,7 +1815,11 @@ func enter_volume_space(vid: StringName) -> bool:
 	# The floor is the XR origin's height (locomotion can fly it off zero).
 	var origin: XROrigin3D = _find_xr_origin()
 	var floor_y := 0.0 if origin == null else origin.global_position.y
-	return _portals.enter(vid, pos, heading, floor_y)
+	var before: Dictionary = _place_now()
+	if not _portals.enter(vid, pos, heading, floor_y):
+		return false
+	_remember("entering %s" % str(VOLUME_BINDINGS.get(vid, {}).get("name", "the scanned scene")), before)
+	return true
 
 
 func leave_volume_space() -> bool:
@@ -1841,8 +1845,56 @@ func toggle_merged_splat_space() -> bool:
 	var heading := Vector3(0.0, 0.0, -1.0) if cam == null else -cam.global_transform.basis.z
 	var origin: XROrigin3D = _find_xr_origin()
 	var floor_y := 0.0 if origin == null else origin.global_position.y
-	return _portals.enter_merged(SplatVolumeScript.VOLUME_ID, MERGED_GUEST, _splat.stage(),
-			XrPrefs.merged_splat_scale(), pos, heading, floor_y)
+	var before: Dictionary = _place_now()
+	if not _portals.enter_merged(SplatVolumeScript.VOLUME_ID, MERGED_GUEST, _splat.stage(),
+			XrPrefs.merged_splat_scale(), pos, heading, floor_y):
+		return false
+	_remember("entering the scanned scene", before)
+	return true
+
+
+# --- Back ---------------------------------------------------------------------------
+
+func _place_now() -> Dictionary:
+	return {"origin": ($XROrigin3D as Node3D).transform, "ring": _arrangement.snapshot() if _arrangement != null else {},
+			"manual": _manual_transform, "entered": _portals.entered_id() if _portals != null else &""}
+
+
+# `what` was done to the wearer or the view, who stood as `before` says.
+func _remember(what: String, before: Dictionary) -> void:
+	_history.push(what, before["origin"], before["ring"], before["manual"], before["entered"])
+	_sync_back()
+
+
+func _sync_back() -> void:
+	if hud != null and hud.has_method("set_back"):
+		var e: Dictionary = _history.last(_portals.entered_id() if _portals != null else &"")
+		hud.set_back(str(e.get("what", "")), _history.size())
+
+
+## Undoes the last jump, Enter or Fit view, always in the dark. "" when it is under way, else why
+## it is not.
+func go_back() -> String:
+	var entered: StringName = _portals.entered_id() if _portals != null else &""
+	var e: Dictionary = _history.last(entered)
+	if e.is_empty():
+		return "There is nothing to go back to."
+	if _any_grab_id() != -1:
+		return "Let go of the node first."
+	var put_back := func() -> void:
+		_release_grab()
+		_teleport_active = false  # a glide under way would put the rig elsewhere
+		($XROrigin3D as Node3D).transform = e["origin"]
+		if e["entered"] == &"" and _arrangement != null:
+			_arrangement.restore(e["ring"])
+			_manual_transform = e["manual"]
+	if _portals == null:
+		put_back.call()
+	elif not (_portals.leave(put_back) if entered != e["entered"] else _portals.change_in_dark(put_back)):
+		return "Wait until the view has changed."
+	_history.pop()
+	_sync_back()
+	return ""
 
 
 ## Steps the merged space's viewer scale (`dir` −1 smaller, +1 larger) about where the
@@ -2279,7 +2331,7 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 # ADR-2188 D4: query variables are the headset's search hits (SEARCH_HIT bit).
 # Polled at the label cadence; the writer calls Rust only when the set changes.
 ## ADR-2189 headset-local controls: Fit (§3), the label budget and text size
-## (Encode › Labels), dwell and haptics (System › Headset; audit finding 13). Each
+## (Show › Labels & size), dwell and haptics (Settings › Comfort). Each
 ## is persisted in xr_prefs.cfg. Returns whether `action` was one of them.
 func _handle_view_pref(action: String) -> bool:
 	match action:
@@ -2320,7 +2372,7 @@ func _stored_label_budget() -> int:
 	return clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
 
 
-## Look › Edges (Edges ±): the share of each volume's edges asked for. Each source
+## Show › Labels & size, Edges drawn: the share of each volume's edges asked for. Each source
 ## re-reads its pair list at once; the "Edges N of M drawn" readout includes what
 ## the share leaves out.
 func _set_edge_share(share: float) -> void:
@@ -2338,6 +2390,7 @@ func _set_edge_share(share: float) -> void:
 ## content to its box. The physics layout is not touched. ADR-2180's fit scopes
 ## (focus body, both graphs, whole scene) are not built in XR.
 func fit_focused_volume() -> void:
+	_remember("fitting the view", _place_now())
 	_release_grab()  # the content rescales under the hand
 	_manual_transform = false
 	_two_hand_active = false
@@ -2376,7 +2429,7 @@ func _apply_view_prefs() -> void:
 	_sync_view_pref_hud()
 
 
-# Encode › Colour & size: the VisionClaw colour mode persists (ADR-2189 audit
+# Show › Colours: the VisionClaw colour mode persists (ADR-2189 audit
 # finding 13). Only for the VisionClaw backend: a Codescape switch re-applies that
 # backend's own palette (graph_parity apply_backend_palette).
 func _store_colour_mode() -> void:
@@ -2637,6 +2690,8 @@ func use_server() -> void:
 		conn.close()
 	_vc_conn.ws_base = _vc_base()
 	_cs_conn.ws_base = _cs_base()
+	_history.clear()
+	_sync_back()
 	if _voice != null:
 		_voice.server_changed()
 	_start.start_over()
@@ -2679,6 +2734,7 @@ func _on_volume_action(action: String) -> void:
 		if _arrangement != null and _volumes.has(front) and _any_grab_id() == -1:
 			if _box_grab_vid == front:
 				_end_box_grip()
+			_remember("bringing %s to the front" % VOLUME_BINDINGS[front]["name"], _place_now())
 			_bring_to_front(front)
 	_sync_hud_backend()
 	_refresh_controls_status()
@@ -2735,6 +2791,17 @@ func _on_hud_control(action: String) -> void:
 		return
 	if _handle_view_pref(action):
 		return
+	if action == "back":
+		var why: String = go_back()
+		if why != "":
+			hud.flash_notice(why, 4.0)
+		return
+	if action.begins_with("find_"):
+		_on_find(action)
+		return
+	if action == "query_edges":
+		_on_radial_item_selected("qb_toggle_edges")
+		return
 	# The arrangement half of Reset Layout is local and runs for every focused
 	# volume; the physics half below is gated on the focused connection.
 	if action == "reset_layout":
@@ -2754,8 +2821,7 @@ func _on_hud_control(action: String) -> void:
 	if action.begins_with("voice:"):
 		_voice.set_on(action.ends_with(":1"))
 		return
-	# Swarm roster rows emit "teleport:<wire id>" (hud.gd _mk_swarm_row); only the
-	# radial-menu path used to handle it, so a roster tap did nothing.
+	# A row of the Agents place.
 	if action.begins_with("teleport:"):
 		_teleport_to_node(int(action.substr(9)))
 		return
@@ -2805,7 +2871,7 @@ func _on_hud_control(action: String) -> void:
 			_post_radial({"mode": "typeTier", "transitionMs": 800})
 		"radial_ego":
 			if _radial_node_id < 0:
-				push_warning("GraphScene: Ego Focus needs a selected node — open a node's radial first")
+				push_warning("GraphScene: arranging round a node needs that node's menu")
 			else:
 				_post_radial({"mode": "ego", "focusNode": _radial_node_id, "transitionMs": 800})
 		"radial_off":
@@ -2824,8 +2890,6 @@ func _on_hud_control(action: String) -> void:
 			_request_fold(1)
 		"fold_minus":
 			_request_fold(-1)
-		"unpin_all":
-			_unpin_all()
 		"memory_cloud_toggle":
 			if _memory_cloud != null:
 				_memory_cloud.set_enabled(not _memory_cloud.is_enabled())
@@ -2884,30 +2948,26 @@ func _known_nodes() -> int:
 func _refresh_controls_status() -> void:
 	if hud == null:
 		return
-	if hud.has_method("set_controls_status"):
-		var busy: String = "  [busy]" if _physics_pending else ""
-		var dag: String = "on" if _dag_bias_on else "off"
-		var fold: String = "  [fold busy]" if _fold_pending else ""
-		var err: String = "" if _last_write_error.is_empty() else "\n⚠ " + _last_write_error
-		# "nodes drawn/known": the draw budget against every node the server sent, so a
-		# graph shown partially (only edge-endpoint nodes are drawn) is never mistaken
-		# for the whole graph.
-		hud.set_controls_status("repelK %.0f  restLen %.0f  edges %d%%  nodes drawn<=%d of %d  node×%.2f  dag %s/%.0f  z%.2f  fold L%d  pin %d  physics %s%s%s%s" % [
-			_repel_k, _rest_length, int(round(_edge_share * 100.0)), _node_budget, _known_nodes(), _node_size_factor,
-			dag, _dag_level_distance, _z_compression, _fold_level, _pinned_ids.size(),
-			_physics_state_text if not _physics_state_text.is_empty() else "…", busy, fold, err])
-	# Reflect the toggle/pin state on the button faces (press-only, no per-frame cost).
+	if hud.has_method("set_control_values"):
+		var doing: String = _physics_state_text if not _physics_state_text.is_empty() else "not known"
+		var err: String = "" if _last_write_error.is_empty() else "\nLast change refused: " + _last_write_error
+		# Drawn against every node the server sent, so that a graph shown in part is never
+		# mistaken for the whole.
+		hud.set_control_values({
+			"spread": _repel_k, "shells": _dag_level_distance, "gap": _plane_spacing,
+			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
+			"node_size": _node_size_factor, "edge_share": _edge_share,
+			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, repulsion %.0f, rest length %.0f, depth %.2f%s" % [
+				_known_nodes(), _node_budget, doing, _repel_k, _rest_length, _z_compression, err]})
+	# Press-only, no per-frame cost.
 	if hud.has_method("set_control_states"):
-		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, _pinned_ids.size(), not is_zero_approx(_plane_bias_k))
+		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k))
 	if hud.has_method("set_layout_mode_label"):
 		hud.set_layout_mode_label(LAYOUT_MODE_LABELS[_layout_mode_idx])
 	if hud.has_method("set_fold_state"):
 		hud.set_fold_state(_fold_level)
 	if hud.has_method("set_cycles_state"):
 		hud.set_cycles_state(_cycles_active(), _cycles_pending, _cycles_count)
-	# Populate the Pins tab list (cheap; press/ack-only, no per-frame cost).
-	if hud.has_method("set_pinned_ids"):
-		hud.set_pinned_ids(_pinned_ids.keys())
 
 
 # Fold ±: step the density ladder by `delta`, clamped [0,3]. GETs the server fold
@@ -2955,10 +3015,10 @@ func _request_fold(delta: int) -> void:
 # Comma-separated list of this session's pinned node ids (empty when none), for
 # the fold endpoint's ?pinned= param so pinned nodes are promoted, never folded.
 func _pinned_ids_csv() -> String:
-	if _pinned_ids.is_empty():
+	if _node_menu.pinned.is_empty():
 		return ""
 	var parts := PackedStringArray()
-	for id: int in _pinned_ids.keys():
+	for id: int in _node_menu.pinned.keys():
 		parts.push_back(str(id))
 	return ",".join(parts)
 
@@ -3178,26 +3238,6 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Unpin every node this session pinned. No HTTP: each unpin rides the
-# existing outbound graph socket through the Rust client's send_node_unpin, which
-# sends {"type":"nodeUnpin",...} to hand the node back to physics. A drag release
-# is not recorded here: the server unpins on release, so Unpin All only covers
-# explicit pins.
-func _unpin_all() -> void:
-	if _binary_client == null or not _binary_client.has_method("send_node_unpin"):
-		return
-	if not _gate_for_volume(_focused_volume, BackendCaps.PIN, "pins"):
-		_pinned_ids.clear()
-		_refresh_controls_status()
-		return
-	# Send an unpin for every tracked id but do NOT clear the set here: an id is
-	# removed only when its nodeUnpinAck arrives (see _on_graph_text). A
-	# disconnected/dropped send therefore keeps the id, so pressing Unpin All again
-	# retries the still-unacked ones.
-	for id: int in _pinned_ids.keys():
-		_binary_client.send_node_unpin(id)
-
-
 # Spread ±: compute the candidate params, and only COMMIT the tracked values if the
 # PUT actually dispatched — a busy/failed request must not drift repelK/restLength
 # away from what the server last received.
@@ -3245,7 +3285,7 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # Authorization headers for a physics write to `url` with `method` (upper-case).
 # Primary: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
 # the URL must be the exact request URL incl. query so the server's tag check
-# passes. This is the same signing path hud.gd's decide POST uses. Falls back to
+# passes. This is the same signing path hud_decisions.gd's decide POST uses. Falls back to
 # the legacy dev bearer (which the server takes as its own dev user) only when no
 # real secret was supplied — the dev flow. In release builds the dev bearer
 # 401s, so a real secret is mandatory there.
@@ -3322,6 +3362,7 @@ func _on_hud_join_requested(room_urn: String) -> void:
 	if room_urn != _room_urn:
 		_start.start_over()
 	_room_urn = room_urn
+	hud.set_room(room_urn)
 	_reset_reconnect_state()
 	_attempt_connect()
 
@@ -3380,6 +3421,8 @@ func connect_to_server(
 	_room_urn = room_urn
 	_display_name = display_name
 	_nostr_secret_hex = nostr_secret_hex
+	if hud != null and hud.has_method("set_room"):
+		hud.set_room(room_urn)
 	_reset_reconnect_state()
 	_attempt_connect()
 
@@ -3422,6 +3465,8 @@ func _clear_graph_mirror() -> void:
 	# mirror + selection here.
 	_selection_dirty = true
 	_topo_ids = {}
+	_node_menu.reset()
+	_relations_cache.clear()
 	# Back to "draw everything up to the ceiling" until the next topology sets the
 	# real budget.
 	_node_budget = NODE_SAFETY_CEILING
@@ -3676,10 +3721,12 @@ func _travel_to(floor_point: Vector3) -> void:
 		var step: Vector3 = floor_point - _find_xr_camera().global_position
 		_teleport_active = false  # a glide under way would put the rig back
 		origin.global_position += Vector3(step.x, 0.0, step.z)
+	var before: Dictionary = _place_now()
 	if _portals == null:
 		move.call()
-	else:
-		_portals.change_in_dark(move)
+	elif not _portals.change_in_dark(move):
+		return
+	_remember("moving across the floor", before)
 
 
 # Turns the user about their own head, `turns` steps to the right.
@@ -3809,10 +3856,11 @@ func _reparent_hud_to_world() -> void:
 # How far in front of the eyes a summoned panel stands, and how far below them.
 const HUD_SUMMON_M: float = 1.0
 const HUD_SUMMON_DROP_M: float = 0.1
-# Size and distance of a panel summoned by a bare hand: 0.55 m away, where a finger reaches it.
-const HUD_TOUCH_SCALE: float = 0.55
+# Size and distance of a panel summoned by a bare hand. Meta puts a surface to touch 42 to 46 cm
+# away; there the panel looks as large as from a metre, and a 64 px button is 32 mm high.
+const HUD_TOUCH_SCALE: float = 0.46
 # How near the panel's face a bare fist must close to pick it up.
-const HUD_HAND_GRAB_M: float = 0.1
+const HUD_HAND_GRAB_M: float = 0.08
 # How much wider and taller than itself the panel is to a pinch that would move the user.
 const HUD_MISS_MARGIN: float = 1.4
 # A panel centre within this angle of the view direction counts as seen.
@@ -4744,9 +4792,9 @@ func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: V
 
 
 ## Ends `hand`'s grab: nodeDragEnd on the held volume's connection, a release
-## pulse, and the hand's state cleared. Nothing is recorded in `_pinned_ids`: the
-## server unpins on release, so the node rejoins the simulation (explicit Pin and
-## Unpin All are unchanged). The other hand's grab is untouched.
+## pulse, and the hand's state cleared. Nothing is recorded in `_node_menu.pinned`: the
+## server unpins on release, so the node rejoins the simulation (a pin is
+## asked for in the node's menu). The other hand's grab is untouched.
 func _end_grab(hand: int, pulse: bool = true) -> void:
 	var node_id: int = _grab_id[hand]
 	if node_id == -1:
@@ -4857,7 +4905,7 @@ func despawn_agent(agent_id: String) -> void:
 	var handle: int = agent.get_meta("handle", 0)
 	_agent_by_handle.erase(handle)
 	_agents.erase(agent_id)
-	_agent_cases.erase(agent_id)
+	clear_agent_case(agent_id)
 	var idx: int = _agent_order.find(agent_id)
 	if idx != -1:
 		_agent_order.remove_at(idx)
@@ -4865,7 +4913,6 @@ func despawn_agent(agent_id: String) -> void:
 	agent.queue_free()
 	_last_solve_count = -1
 	_resolve_agent_arc()
-	_publish_case_count()
 
 
 ## An agent raised a broker case awaiting the operator's approval. Drives the
@@ -4878,18 +4925,21 @@ func set_agent_case(agent_id: String, case_id: String, summary: String) -> void:
 	var agent: Node3D = _agents[agent_id]
 	if agent.has_method("apply_signal"):
 		agent.apply_signal(agent_avatar_signal_approval_requested())
-	_publish_case_count()
+	if hud != null and hud.has_method("list_case"):
+		hud.list_case(case_id, summary)
 
 
 func clear_agent_case(agent_id: String) -> void:
 	if not _agent_cases.has(agent_id):
 		return
+	var case_id: String = str(_agent_cases[agent_id]["case_id"])
 	_agent_cases.erase(agent_id)
+	if hud != null and hud.has_method("forget_case"):
+		hud.forget_case(case_id)
 	if _agents.has(agent_id):
 		var agent: Node3D = _agents[agent_id]
 		if agent.has_method("apply_signal"):
 			agent.apply_signal(agent_avatar_signal_approval_granted())
-	_publish_case_count()
 
 
 static func agent_avatar_signal_approval_requested() -> int:
@@ -4898,11 +4948,6 @@ static func agent_avatar_signal_approval_requested() -> int:
 
 static func agent_avatar_signal_approval_granted() -> int:
 	return 3  # AgentSignal::ApprovalGranted
-
-
-func _publish_case_count() -> void:
-	if hud != null and hud.has_method("set_case_count"):
-		hud.set_case_count(_agent_cases.size())
 
 
 # Place agents on a forward arc in the social band via the Rust proxemics solver
@@ -4933,7 +4978,7 @@ func _resolve_agent_arc() -> void:
 	_last_solve_count = count
 
 
-# Swarm tab roster (ADR-140, Pillar 4 / P5). Built from the Rust agent registry
+# The roster of the Agents place (ADR-140, Pillar 4 / P5). Built from the Rust agent registry
 # (#[func]s agent_ids/agent_status/agent_target_node/agent_task) and pushed to the
 # HUD at the ~4 Hz label cadence, but only when the roster actually changed (a cheap
 # signature diff avoids rebuilding the row UI every tick). Agent wire ids ARE node
@@ -5171,9 +5216,8 @@ func _despawn_work_agent(wire_id: int) -> void:
 	var handle: int = agent.get_meta("handle", 0)
 	_agent_by_handle.erase(handle)
 	_agents.erase(sid)
-	_agent_cases.erase(sid)
+	clear_agent_case(sid)
 	agent.queue_free()
-	_publish_case_count()
 
 
 func _refresh_reduced_motion() -> void:
@@ -5412,21 +5456,22 @@ func _on_graph_text(json: String) -> void:
 		"layoutWriteRefused":
 			# The operator's role does not allow the drag or pin (ADR-2010): say why.
 			var refused: Variant = msg.get("data", {})
+			if typeof(refused) == TYPE_DICTIONARY and refused.get("nodeId") != null:
+				_node_menu.refused(int(refused["nodeId"]), str(refused.get("message", "")))
 			if typeof(refused) == TYPE_DICTIONARY and hud != null and hud.has_method("flash_notice"):
 				hud.flash_notice(str(refused.get("message", "Your role does not allow this.")))
 		"memoryRoute":
 			# Desktop query route relayed per session (WP7); the layer gates it.
 			if _memory_cloud != null:
 				_memory_cloud.apply_route_json(json)
-		"nodeUnpinAck":
-			# Server confirmed the release (position_updates.rs handle_node_unpin →
-			# {"type":"nodeUnpinAck","data":{"nodeId":N}}). Drop the id from the
-			# retry set only now; unacked ids stay so Unpin All can retry them.
+		"nodePinAck", "nodeUnpinAck":
 			var d: Variant = msg.get("data", {})
 			if typeof(d) == TYPE_DICTIONARY and d.has("nodeId"):
-				var nid: int = int(d["nodeId"])
-				if _pinned_ids.erase(nid):
-					_refresh_controls_status()
+				_node_menu.answered(int(d["nodeId"]), msg_type == "nodePinAck")
+		"broker:case_decided":
+			var done: Variant = msg.get("payload", {})
+			if typeof(done) == TYPE_DICTIONARY and hud != null and hud.has_method("forget_case"):
+				hud.forget_case(str(done.get("caseId", "")))
 
 
 func _handle_broker_new_case(payload: Dictionary) -> void:
@@ -5439,6 +5484,7 @@ func _handle_broker_new_case(payload: Dictionary) -> void:
 
 
 func _tick_reconnect(delta: float) -> void:
+	_node_menu.step()
 	# Each socket owns its own countdown; firing one reconnects only that socket
 	# so a pending graph reconnect can't tear down a live presence socket.
 	if _presence_reconnect_timer >= 0.0:
@@ -5677,8 +5723,8 @@ func _show_participants(people: Array) -> void:
 		_room_marks.name = "RoomMarks"
 		add_child(_room_marks)
 	_room_marks.show_people(people)
-	if hud != null and hud.has_method("set_people_at_desks"):
-		hud.set_people_at_desks(RoomMarks.desk_names(people, _own_did()))
+	if hud != null and hud.has_method("set_people"):
+		hud.set_people(RoomMarks.names_here(people, _own_did()))
 
 
 func _own_did() -> String:
@@ -6057,59 +6103,84 @@ func _open_radial_on_target(controller: XRController3D) -> void:
 	var node_id: int = int(hit["node_id"])
 	_radial_node_id = node_id
 	_radial_vol = vid
-	# Include any cached predicate-expansion items via the query builder's
-	# extra_items seam; a fresh relations fetch (below) repopulates when it lands.
-	var extra: Array = _relations_cache.get(node_id, [])
-	var items: Array = _query.build_node_menu_items(node_id, extra)
-	var world_pos: Vector3 = hit["world_pos"]
-	var cam: XRCamera3D = _find_xr_camera()
-	if cam != null:
-		# Float the panel slightly toward the user so it isn't buried in the node.
-		var to_cam: Vector3 = (cam.global_position - world_pos)
-		if to_cam.length() > 0.001:
-			world_pos += to_cam.normalized() * 0.15
-	_radial_world_pos = world_pos
-	_radial.open(items, world_pos)
-	# Face the user: the QuadMesh faces +Z, so aim -Z at the camera then flip.
-	if cam != null:
-		_radial.look_at(cam.global_position, Vector3.UP)
-		_radial.rotate_object_local(Vector3.UP, PI)
+	open_menu(_node_menu.items(node_id, _relations_cache.get(node_id)), hit["world_pos"], str(_binary_client.label_of(node_id)))
 	_pulse(controller, 0.3, 0.04)
-	# Kick a relations fetch so the ring gains "→ label (N)" expansion items.
 	_request_node_relations(node_id)
 
 
-# Feature 2 — open a "top labels" radial (top TOP_LABELS_COUNT nodes by centrality)
-# on empty space; selecting an item teleports to that node. Wand-friendly: no
-# keyboard needed. The panel floats 1.5 m in front of the controller.
+# How far away a menu stands at most, and how large it is a metre away: 36 degrees of view, at
+# any distance.
+const MENU_FAR_M: float = 2.0
+const MENU_SCALE: float = 1.1
+
+
+## Opens the menu at `at`, or on the way there when that is far off, facing the wearer and always
+## the same size to the eye. `title` is read whole on it.
+func open_menu(items: Array, at: Vector3, title: String) -> void:
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam == null:
+		_radial.open(items, at, title)
+		return
+	var eye: Vector3 = cam.global_position
+	var to: Vector3 = at - eye if at.distance_to(eye) > 0.01 else -cam.global_transform.basis.z
+	# A little nearer than the node, so that it is not buried in it.
+	var far: float = clampf(to.length() - 0.15, 0.45, MENU_FAR_M)
+	_radial.scale = Vector3.ONE
+	_radial.open(items, eye + to.normalized() * far, title)
+	_radial.look_at(eye, Vector3.UP)
+	_radial.rotate_object_local(Vector3.UP, PI)
+	_radial.scale = Vector3.ONE * far * MENU_SCALE
+
+
+# Menu on empty space: the best-connected nodes, to go to one without a keyboard.
 func _open_top_labels_radial(controller: XRController3D) -> void:
 	if _binary_client == null or not _binary_client.has_method("top_labels"):
 		return
-	var ids: PackedInt32Array = _binary_client.top_labels(TOP_LABELS_COUNT)
-	if ids.is_empty():
+	var items: Array = _top_names(TOP_LABELS_COUNT).map(func(n: Dictionary) -> Dictionary:
+		return {"label": n["label"], "action": "teleport:%d" % n["id"]})
+	if items.is_empty():
 		return
-	var items: Array = []
-	for i: int in range(ids.size()):
-		var nid: int = ids[i]
-		var label: String = str(_binary_client.label_of(nid))
-		if label.is_empty():
-			label = "Node %d" % nid
-		items.append({"label": "⌖ %s" % label, "action": "teleport:%d" % nid})
 	_radial_node_id = -1
-	var cam: XRCamera3D = _find_xr_camera()
-	var world_pos: Vector3 = controller.global_position - controller.global_transform.basis.z * 1.5
-	_radial_world_pos = world_pos
-	_radial.open(items, world_pos)
-	if cam != null:
-		_radial.look_at(cam.global_position, Vector3.UP)
-		_radial.rotate_object_local(Vector3.UP, PI)
+	open_menu(items, controller.global_position - controller.global_transform.basis.z * 1.5, "Go to one of the best-connected nodes")
 	_pulse(controller, 0.3, 0.04)
+
+
+func _top_names(most: int) -> Array:
+	var out: Array = []
+	for id: int in _binary_client.top_labels(most):
+		var label: String = str(_binary_client.label_of(id))
+		out.append({"id": id, "label": label if label != "" else "Node %d" % id})
+	return out
+
+
+# The panel's Find place: "find_top", "find_name:<text>", "find_go:<id>".
+func _on_find(action: String) -> void:
+	if _binary_client == null:
+		return
+	if action.begins_with("find_go:"):
+		var went: Array = _voice.go(int(action.substr(8)))
+		hud.flash_notice(went[0], 4.0)
+	elif action.begins_with("find_name:"):
+		var wanted: String = action.substr(10)
+		var found: Dictionary = _binary_client.find_named(wanted, _voice.searched_classes())
+		var rows: Array = []
+		for id: int in found["ids"]:
+			rows.append({"id": id, "label": str(_binary_client.label_of(id))})
+		var total: int = int(found["total"])
+		var status: String = "Nothing in the boxes shown is called “%s”. Try a part of the name." % wanted
+		if total > rows.size():
+			status = "“%s” is in %d names. These are the best; type more of the name for others." % [wanted, total]
+		elif total > 0:
+			status = "Found for “%s”. Press one to go to it." % wanted
+		hud.set_found_names(status, rows)
+	else:
+		var top: Array = _top_names(6)
+		hud.set_found_names("No graph has arrived yet." if top.is_empty() else "The best-connected nodes. Press one to go to it.", top)
 
 
 # --- Feature 1: predicate expansion in the node radial ----------------------
 
-# GET {base}/api/graph/node/{id}/relations. On success the ring is repopulated with
-# "→ label (N)" outgoing / "← label (N)" incoming items via the extra_items seam.
+# GET {base}/api/graph/node/{id}/relations, for the wheel's Relations.
 func _request_node_relations(node_id: int) -> void:
 	if _relations_http == null:
 		return
@@ -6124,28 +6195,16 @@ func _request_node_relations(node_id: int) -> void:
 
 
 func _on_relations_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
-		return
-	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return
-	var node_id: int = int(parsed.get("nodeId", parsed.get("node_id", _radial_node_id)))
-	var extra: Array = _build_expansion_items(parsed)
-	_relations_cache[node_id] = extra
-	# If the radial is still open on this node, repopulate the ring in place.
-	# BUGFIX (live): do NOT repopulate while a wand click is in progress on the
-	# menu. `_radial.open()` frees + rebuilds every Button; if that lands between the
-	# synthesized press and release of a trigger-click, the pressed button is
-	# destroyed and `item_selected` never fires — the "first mark doesn't persist"
-	# bug. Deferring the async relations repopulate until the trigger is released
-	# keeps the click intact. The items are cached, so the next open shows them.
-	if _radial != null and _radial.visible and _radial_node_id == node_id and not _radial_trigger_was_down:
-		var items: Array = _query.build_node_menu_items(node_id, extra)
-		_radial.open(items, _radial_world_pos)
-		var cam: XRCamera3D = _find_xr_camera()
-		if cam != null:
-			_radial.look_at(cam.global_position, Vector3.UP)
-			_radial.rotate_object_local(Vector3.UP, PI)
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8()) \
+			if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300 else null
+	var node_id: int = _radial_node_id
+	var known: Variant = "not available"
+	if parsed is Dictionary:
+		node_id = int(parsed.get("nodeId", parsed.get("node_id", _radial_node_id)))
+		known = _build_expansion_items(parsed)
+		_relations_cache[node_id] = known
+	if _radial != null and _radial_node_id == node_id and node_id >= 0:
+		_radial.refresh(_node_menu.items(node_id, _relations_cache.get(node_id, known)))
 
 
 # Build the radial expansion items from a relations response. Expected shape:
@@ -6167,7 +6226,7 @@ func _build_expansion_items(data: Dictionary) -> Array:
 			var count: int = int(rel.get("count", 0))
 			var label: String = str(rel.get("label", edge_type))
 			items.append({
-				"label": "%s %s (%d)" % [arrow, label, count],
+				"label": "%s  %s  (%d)" % [arrow, label, count],
 				"action": "expand:%s:%s" % [dir_key, edge_type],
 			})
 	return items
@@ -6244,6 +6303,7 @@ func _teleport_to_node(node_id: int) -> void:
 	if _any_grab_id() != -1:
 		_say_in_view("Let go of the node before travelling")
 		return
+	var before: Dictionary = _place_now()
 	if _reduced_motion and _portals != null:
 		if not _portals.change_in_dark(_teleport_cut.bind(node_id)):
 			return  # a room transition is under way
@@ -6252,6 +6312,7 @@ func _teleport_to_node(node_id: int) -> void:
 		_teleport_to = _teleport_target(origin, node_id)
 		_teleport_t = 0.0
 		_teleport_active = true
+	_remember("going to “%s”" % str(_binary_client.label_of(node_id)).left(40), before)
 	_start_teleport_pulse(node_id)
 
 
@@ -6353,8 +6414,8 @@ func _ray_hit_menu_uv(controller: XRController3D, panel: Node3D) -> Vector2:
 
 
 # Route a chosen radial action. Action grammar: "qb_mark:<id>", "qb_unmark:<id>",
-# "qb_execute", "qb_clear" (query builder); other prefixes belong to future
-# Wave-2 providers. The menu closes itself after emitting (radial_menu.gd).
+# "qb_toggle_edges" (query builder), and those of node_menu.gd. The menu closes itself before
+# it emits (radial_menu.gd).
 func _on_radial_item_selected(action: String) -> void:
 	if QB_DEBUG:
 		print("[QB] item_selected action='%s'" % action)
@@ -6364,11 +6425,17 @@ func _on_radial_item_selected(action: String) -> void:
 		_unmark_query_var(int(action.substr(10)))
 	elif action == "qb_toggle_edges":
 		_query.use_concrete_edges = not _query.use_concrete_edges
+		hud.set_query_edges(_query.use_concrete_edges)
 		_mark_query_dirty()  # pattern predicates changed → re-count
-	elif action == "qb_clear":
-		_clear_query()
-	elif action == "qb_execute":
-		_execute_query()
+	elif action.begins_with("open_page:"):
+		_open_node_document(int(action.substr(10)))
+	elif action.begins_with("relations:"):
+		var about: int = int(action.substr(10))
+		open_menu(_relations_cache.get(about, []), _radial.global_position, "Bring in what “%s” is joined to" % str(_binary_client.label_of(about)).left(60))
+	elif action.begins_with("pin:") or action.begins_with("unpin:"):
+		_node_menu.ask(int(action.get_slice(":", 1)), action.begins_with("pin:"))
+	elif action == "radial_ego":
+		_on_hud_control(action)
 	elif action.begins_with("expand:"):
 		# "expand:<direction>:<edgeType>" — Feature 1 predicate expansion.
 		var rest := action.substr(7)

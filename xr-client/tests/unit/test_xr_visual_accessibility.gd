@@ -1,5 +1,7 @@
 extends "res://addons/gut/test.gd"
 
+const XRTheme := preload("res://scripts/xr_theme.gd")
+
 func _hud() -> Node3D:
 	var hud: Node3D = load("res://scenes/HUD.tscn").instantiate()
 	add_child_autofree(hud)
@@ -7,24 +9,46 @@ func _hud() -> Node3D:
 	await get_tree().process_frame
 	return hud
 
-func test_header_status_does_not_intersect_approval_badge() -> void:
+func test_nothing_in_the_header_lies_over_anything_else() -> void:
 	var hud := await _hud()
-	var badge: Control = hud.get_node("HudViewport/HudControl/AcspIndicator")
-	assert_false(hud._fps_header.get_global_rect().intersects(badge.get_global_rect()),
-		"FPS remains visible beside the approval badge")
+	hud.set_people(["Ada, at a desk"])
+	hud.set_edge_readout("Edges 20 000 of 145 692 drawn")
+	hud.set_voice_live(true)
+	hud._on_connection_status(false)
+	await get_tree().process_frame
+	var header: Control = hud.get_node("HudViewport/HudControl/Root/Header")
+	assert_lte(header.get_combined_minimum_size().x, header.size.x + 1.0)
+	assert_lte(header.get_global_rect().end.x, 1280.0)
 
 func test_active_tab_uses_shape_and_surface_as_well_as_text_colour() -> void:
 	var hud := await _hud()
-	for tab in hud.section_ids():
-		hud._show_section(tab)
+	for tab: String in hud._tab_buttons:
+		hud.show_place(tab)
 		var active: Button = hud._tab_buttons[tab]
 		var active_box: StyleBoxFlat = active.get_theme_stylebox("normal")
 		assert_eq(active_box.border_width_bottom, 2, "selected tab has an explicit outline")
-		for other in hud.section_ids():
+		for other: String in hud._tab_buttons:
 			if other != tab:
 				var idle: Button = hud._tab_buttons[other]
 				assert_ne(active_box.bg_color, idle.get_theme_stylebox("normal").bg_color,
 					"selection remains visible without relying on text tint")
+
+# WCAG 2.1, 1.4.3 and Meta's accessibility page: 4.5 to 1 for text.
+func test_every_text_colour_reads_on_what_it_stands_on() -> void:
+	for text: Color in [XRTheme.TEXT, XRTheme.MUTED, XRTheme.CYAN, XRTheme.AMBER, preload("res://scripts/hud.gd").MIC_BADGE_COLOR]:
+		assert_gte(_contrast(text, XRTheme.INK), 4.5, "%s on the panel" % text.to_html())
+	var b := Button.new()
+	add_child_autofree(b)
+	b.theme = XRTheme.create()
+	XRTheme.apply_on(b, true)
+	var fill: Color = (b.get_theme_stylebox("normal") as StyleBoxFlat).bg_color
+	for text: Color in [XRTheme.TEXT, XRTheme.CYAN, XRTheme.AMBER, preload("res://scripts/hud.gd").MIC_BADGE_COLOR]:
+		assert_gte(_contrast(text, fill), 4.5, "%s on a control that is on" % text.to_html())
+
+func _contrast(a: Color, b: Color) -> float:
+	var la: float = a.srgb_to_linear().get_luminance()
+	var lb: float = b.srgb_to_linear().get_luminance()
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
 
 func test_document_overlay_remains_above_the_instrument_surface() -> void:
 	var hud := await _hud()
@@ -38,7 +62,7 @@ func test_comfort_controls_emit_intent_and_external_sync_is_silent() -> void:
 	watch_signals(hud)
 	hud.set_visual_comfort(true, false)
 	assert_signal_not_emitted(hud, "control_pressed")
-	hud._motion_toggle.button_pressed = false
+	hud.settings_pages.motion.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["visual_motion:0"])
-	hud._quality_toggle.button_pressed = true
+	hud.settings_pages.low_cost.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["visual_quality:1"])

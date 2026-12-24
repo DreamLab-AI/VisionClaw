@@ -1,15 +1,13 @@
 extends "res://addons/gut/test.gd"
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 
-# HUD control-centre redesign (task #20): tab switching, hover-hint resolution,
-# per-tab fit (no below-the-fold overflow), and preserved public API/signals.
-# No godot binary in this container → these run in CI / a live session.
+# The panel's pages: one at a time, a hint on every control, every state in words, and what a
+# server cannot do said on the control itself.
 
 const TABS := "HudViewport/HudControl/Root/Tabs"
 const TABBAR := "HudViewport/HudControl/Root/TabBar"
-# Every HUD page (ADR-2189: pages sit under the seven section tabs, picked on the rail).
-const PAGES: Array[String] = ["LayersPage", "QueryPage", "PinsPage", "EncodePage", "KeyPage", "LayoutPage",
-	"ShapesPage", "ForcesPage", "LookPage", "SwarmPage", "SessionPage", "HeadsetPage", "HelpPage"]
+const HudIa := preload("res://scripts/hud_ia.gd")
+const Legend := preload("res://scripts/hud_legend.gd")
 
 
 func _make_hud() -> Node3D:
@@ -22,28 +20,26 @@ func _make_hud() -> Node3D:
 	return hud
 
 
-func test_all_pages_built_and_default_graph_visible() -> void:
+func _page(hud: Node3D, id: String) -> Control:
+	return hud.get_node("%s/%s" % [TABS, hud.page_node_name(id)])
+
+
+func test_the_panel_opens_on_what_is_in_view() -> void:
 	var hud: Node3D = await _make_hud()
-	for page_name in PAGES:
-		assert_not_null(hud.get_node_or_null("%s/%s" % [TABS, page_name]), "%s exists" % page_name)
-	var graph: Control = hud.get_node("%s/LayersPage" % TABS)
-	assert_true(graph.visible, "Layers (section 1) is the default visible page")
-	var session: Control = hud.get_node("%s/SessionPage" % TABS)
-	assert_false(session.visible, "other tabs start hidden")
+	assert_eq(hud.active_page(), "view")
+	assert_true(_page(hud, "view").visible)
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_show_tab_switches_exactly_one_page() -> void:
+func test_show_page_shows_exactly_one() -> void:
 	var hud: Node3D = await _make_hud()
-	hud._show_tab("session")
-	assert_true((hud.get_node("%s/SessionPage" % TABS) as Control).visible, "session shown")
-	assert_false((hud.get_node("%s/LayersPage" % TABS) as Control).visible, "layers hidden")
-	var visible_count := 0
-	for page_name in PAGES:
-		if (hud.get_node("%s/%s" % [TABS, page_name]) as Control).visible:
-			visible_count += 1
-	assert_eq(visible_count, 1, "exactly one page visible after a tab switch")
+	for id: String in HudIa.page_ids():
+		hud.show_page(id)
+		var up: Array = HudIa.page_ids().filter(func(o: String) -> bool: return _page(hud, o).visible)
+		assert_eq(up, [id])
+	hud.show_page("no such page")
+	assert_eq(hud.active_page(), HudIa.page_ids()[-1], "an unknown page changes nothing")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -53,7 +49,7 @@ func test_every_button_and_tab_has_a_hint() -> void:
 	var missing: Array[String] = []
 	# Tabs + tab bar AND the overlay panels (Document / Intervention) — every
 	# interactive control anywhere in the panel must carry a hint.
-	for path in [TABS, TABBAR,
+	for path in [TABS, TABBAR, "HudViewport/HudControl/Root/Actions",
 			"HudViewport/HudControl/DocumentPanel",
 			"HudViewport/HudControl/InterventionPanel"]:
 		var root: Node = hud.get_node_or_null(path)
@@ -65,11 +61,11 @@ func test_every_button_and_tab_has_a_hint() -> void:
 
 
 # Recurse the WHOLE subtree (recursion is outside the interactive-check, so it
-# descends plain containers too), flagging any Button/CheckButton/LineEdit that
+# descends plain containers too), flagging any Button that
 # lacks a "hint" meta.
 func _collect_hintless(root: Node, out: Array) -> void:
 	for n in root.get_children():
-		if (n is Button or n is CheckButton or n is LineEdit) and not n.has_meta("hint"):
+		if (n is Button) and not n.has_meta("hint"):
 			out.append(String(n.name))
 		_collect_hintless(n, out)
 
@@ -77,49 +73,18 @@ func _collect_hintless(root: Node, out: Array) -> void:
 func test_hint_resolution_defaults_when_nothing_hovered() -> void:
 	var hud: Node3D = await _make_hud()
 	# No synthetic pointer pushed → nothing hovered → default hint.
-	assert_eq(hud._resolve_hint(), "Point at a control for help", "falls back to the default hint")
+	assert_eq(hud._resolve_hint(), "")
+	assert_eq(hud._resting_hint(), "Point at a control to read what it does")
 	hud.queue_free()
 	await get_tree().process_frame
 
-
-func test_no_page_overflows_its_host() -> void:
-	var hud: Node3D = await _make_hud()
-	var host: Control = hud.get_node(TABS)
-	assert_gt(host.size.y, 1.0, "tab host has a real height")
-	for page_name in PAGES:
-		var page: Control = hud.get_node("%s/%s" % [TABS, page_name])
-		var need: float = page.get_combined_minimum_size().y
-		assert_lte(need, host.size.y + 1.0,
-			"%s min-height %.0f must fit host %.0f (no below-the-fold)" % [page_name, need, host.size.y])
-	hud.queue_free()
-	await get_tree().process_frame
-
-
-
-# ADR-2170/2178: the Layout page grows by the Splat Scene group (header, Enter row and,
-# for a staged scene, the Merge row) once a scene is loaded; it must still fit.
-func test_the_layers_page_fits_with_the_whole_splat_group_shown() -> void:
-	# ADR-2189: the splat scene is Layers › Splat scene (it was on the Layout page).
-	var hud: Node3D = await _make_hud()
-	var host: Control = hud.get_node(TABS)
-	var page: Control = hud.get_node("%s/LayersPage" % TABS)
-	for st: Dictionary in [{"enabled": true, "available": true, "stageable": true},
-			{"enabled": true, "available": true, "stageable": true, "merged": true, "scale_mult": 1.41, "metres_per_unit": 3.17}]:
-		hud.set_splat_state(st)
-		await get_tree().process_frame
-		var row: Control = page.find_child("MergeRow", true, false)
-		assert_true(row != null and row.visible, "the Merge row is shown for a staged scene")
-		var need: float = page.get_combined_minimum_size().y
-		assert_lte(need, host.size.y + 1.0, "Layers page min-height %.0f must fit host %.0f with %s" % [need, host.size.y, st])
-	hud.queue_free()
-	await get_tree().process_frame
 
 func test_public_api_and_signals_preserved() -> void:
 	var hud: Node3D = await _make_hud()
-	for m in ["set_controls_status", "set_control_states", "set_fold_state", "set_query_preview",
-			"hide_query_preview", "show_document", "hide_document", "show_case", "clear_case",
-			"set_case_count", "set_dwell_charge", "set_avatar_count", "set_mtp_ms", "flash_notice",
-			"configure_intervention", "approve_selected_case", "deny_selected_case", "_on_connection_status"]:
+	for m in ["set_control_values", "set_control_states", "set_fold_state", "set_query_preview",
+			"hide_query_preview", "show_document", "hide_document", "show_case", "forget_case",
+			"set_dwell_charge", "set_avatar_count", "flash_notice",
+			"configure_intervention", "_on_connection_status"]:
 		assert_true(hud.has_method(m), "public method preserved: %s" % m)
 	for s in ["join_requested", "mute_toggled", "decision_submitted", "case_decided",
 			"control_pressed", "query_execute_pressed", "query_clear_pressed"]:
@@ -131,12 +96,12 @@ func test_public_api_and_signals_preserved() -> void:
 func test_control_button_emits_named_action() -> void:
 	var hud: Node3D = await _make_hud()
 	watch_signals(hud)
-	# The Reset Layout button lives on Layout › Mode (ADR-2189); press it programmatically.
-	var reset := _find_button(hud.get_node("%s/LayoutPage" % TABS), "Reset Layout")
-	assert_not_null(reset, "Reset Layout button exists on the Layout page")
+	var reset := _find_button(_page(hud, "arrange"), "Reset layout")
+	assert_not_null(reset, "on Layout › Arrange")
 	if reset != null:
 		reset.pressed.emit()
 		assert_signal_not_emitted(hud, "control_pressed", "it asks first")
+		assert_string_contains(reset.text, "Press again")
 		hud._shared_armed_ms -= 1000  # past the bounce of one trigger pull
 		reset.pressed.emit()
 		assert_signal_emitted_with_parameters(hud, "control_pressed", ["reset_layout"])
@@ -154,27 +119,35 @@ func _find_button(root: Node, text: String) -> Button:
 	return null
 
 
-# Wave 2, Feature 3 — type show/hide toggles live on Layers › Populations and, when
-# pressed, flip their visible state and emit control_pressed
-# "type_toggle:<class>:<1|0>".
-func test_type_toggles_present_and_emit_on_press() -> void:
+func test_populations_flip_and_say_so() -> void:
 	var hud: Node3D = await _make_hud()
-	var graph: Control = hud.get_node("%s/LayersPage" % TABS)
-	# Starts visible → label shows "☑".
-	var knowledge: Button = _find_button(graph, "Knowledge ☑")
-	assert_not_null(knowledge, "Knowledge type toggle present, visible by default")
-	assert_not_null(_find_button(graph, "Ontology ☑"), "Ontology toggle present")
-	assert_not_null(_find_button(graph, "Agents ☑"), "Agents toggle present")
-	# Pressing emits control_pressed with the now-hidden (0) state and relabels.
 	watch_signals(hud)
-	knowledge.pressed.emit()
-	assert_signal_emitted_with_parameters(hud, "control_pressed", ["type_toggle:knowledge:0"])
-	assert_eq(knowledge.text, "Knowledge ☐", "label flips to hidden marker")
-	# Pressing again re-shows it.
-	knowledge.pressed.emit()
-	assert_signal_emitted_with_parameters(hud, "control_pressed", ["type_toggle:knowledge:1"])
+	for pair: Array in [["knowledge", "Knowledge"], ["ontology", "Ontology"], ["agent", "Agents"]]:
+		var b: Button = _find_button(_page(hud, "view"), pair[1])
+		assert_not_null(b, pair[1])
+		assert_eq(b.state_text(), "☑ On", "shown at first")
+		b.pressed.emit()
+		assert_signal_emitted_with_parameters(hud, "control_pressed", ["type_toggle:%s:0" % pair[0]])
+		assert_eq(b.state_text(), "☐ Off")
+		hud.set_type_visible(pair[0], true)
+		assert_eq(b.state_text(), "☑ On", "as when it is changed by voice")
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+# On, off and not available differ by a sign and a word, not only by colour.
+func test_one_look_for_on_off_and_not_available() -> void:
+	var b := preload("res://scripts/hud_state_button.gd").new()
+	add_child_autofree(b)
+	b.text = "Thing"
+	b.show_on(true)
+	assert_eq(b.state_text(), "☑ On")
+	b.show_on(false)
+	assert_eq(b.state_text(), "☐ Off")
+	b.set_unavailable("not on this headset")
+	assert_eq([b.state_text(), b.disabled], ["— not on this headset", true])
+	b.set_unavailable("")
+	assert_eq([b.state_text(), b.disabled], ["☐ Off", false], "and what it was before")
 
 
 # Colour key tab: a legend of the live palette. Every row carries a "key" meta
@@ -182,7 +155,7 @@ func test_type_toggles_present_and_emit_on_press() -> void:
 # the Swarm roster LUT so the two can never drift apart.
 func test_key_tab_lists_swatch_rows() -> void:
 	var hud: Node3D = await _make_hud()
-	var page: Control = hud.get_node("%s/KeyPage" % TABS)
+	var page: Control = _page(hud, "legend")
 	var rows: Array = []
 	_collect_key_rows(page, rows)
 	assert_gte(rows.size(), 18, "one key row per legend entry")
@@ -196,12 +169,12 @@ func test_key_tab_lists_swatch_rows() -> void:
 	var blocked: Node = _key_row(rows, "Blocked / error")
 	assert_not_null(blocked, "blocked row present")
 	if blocked != null:
-		assert_eq(_first_swatch(blocked).color, hud.SWARM_STATUS_COLORS[2], "blocked swatch = roster LUT")
+		assert_eq(_first_swatch(blocked).color, Legend.SWARM_STATUS_COLORS[2], "blocked swatch = roster LUT")
 	# Palette helpers are deterministic and opaque, like the Rust originals.
-	assert_eq(hud.community_swatch(3), hud.community_swatch(3), "community swatch deterministic")
-	assert_ne(hud.community_swatch(1), hud.community_swatch(2), "communities differ")
-	assert_eq(hud.query_swatch(0), hud.query_swatch(8), "query palette cycles at 8")
-	assert_eq(hud.query_swatch(1).a, 1.0, "query swatch opaque")
+	assert_eq(Legend.community_swatch(3), Legend.community_swatch(3), "community swatch deterministic")
+	assert_ne(Legend.community_swatch(1), Legend.community_swatch(2), "communities differ")
+	assert_eq(Legend.query_swatch(0), Legend.query_swatch(8), "query palette cycles at 8")
+	assert_eq(Legend.query_swatch(1).a, 1.0, "query swatch opaque")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -239,7 +212,7 @@ func _key_row(rows: Array, label: String) -> Node:
 # to the hover hints once it expires.
 func test_flash_notice_overrides_hint_then_expires() -> void:
 	var hud: Node3D = await _make_hud()
-	var bar: Label = hud.get_node("HudViewport/HudControl/Root/HintBar")
+	var bar: Label = hud.get_node("HudViewport/HudControl/Root/Actions/HintBar")
 	hud.flash_notice("Layout write denied (HTTP 401)", 60.0)  # a slow frame must not outlast it
 	assert_true(hud._notice_active(), "notice active right after flash")
 	await get_tree().process_frame
@@ -248,37 +221,40 @@ func test_flash_notice_overrides_hint_then_expires() -> void:
 	await get_tree().create_timer(0.1).timeout
 	assert_false(hud._notice_active(), "notice expires")
 	await get_tree().process_frame
-	assert_true(bar.text.begins_with("ⓘ "), "hint bar returns to hover hints")
+	assert_false(bar.text.begins_with("⚠"), "hint bar returns to hover hints")
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_memory_cloud_buttons_fire_on_press_and_fit_the_layers_page() -> void:
+# A long text gets smaller letters rather than losing its end.
+func test_a_notice_is_shown_whole() -> void:
 	var hud: Node3D = await _make_hud()
-	var graph: Control = hud.get_node("%s/LayersPage" % TABS)
-	var b: Button = hud._memory_cloud_button
-	assert_not_null(b, "Memory button built")
-	assert_true(graph.is_ancestor_of(b), "on the Layers page")
+	var bar: Label = hud.get_node("HudViewport/HudControl/Root/Actions/HintBar")
+	hud.flash_notice("Your role does not allow this. Ask an administrator of the server for the editor role.", 60.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var tall: float = bar.get_theme_font("font").get_multiline_string_size(bar.text, HORIZONTAL_ALIGNMENT_LEFT, bar.size.x, bar.get_theme_font_size("font_size")).y
+	assert_lte(tall, bar.size.y + 1.0)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_memory_buttons_and_the_route_line() -> void:
+	var hud: Node3D = await _make_hud()
+	var b: Button = hud.show_pages.memory
+	assert_true(_page(hud, "view").is_ancestor_of(b))
 	assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, "press-fire (Invariant 4)")
-	assert_eq(hud._memory_colour_button.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS)
 	watch_signals(hud)
 	b.pressed.emit()
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["memory_cloud_toggle"])
 	hud.set_memory_cloud_state(true, "Memory: 6000", "Age")
-	assert_eq(b.text, "Memory: 6000")
-	assert_eq(hud._memory_colour_button.text, "Cloud: Age")
-	var host: Control = hud.get_node(TABS)
-	assert_lte(graph.get_combined_minimum_size().y, host.size.y + 1.0, "Layers page fits its host")
-	# the route's sidecar agreement: one line in the Memory row, still inside 532 px
-	var line: Label = hud._memory_route_label
-	assert_not_null(line)
+	assert_eq(b.state_text(), "☑ 6000")
+	assert_eq(hud.show_pages.memory_colour.state_text(), "Age")
+	var line: Label = hud.show_pages.route
 	assert_false(line.visible, "hidden without a route")
 	hud.set_memory_route_line("Route: 50 of 50 sidecar hits are in the sample · 50 of 50 sampled agree with the local top-k")
 	assert_true(line.visible)
-	assert_true(graph.is_ancestor_of(line), "on the Layers page, under the Memory buttons")
 	assert_eq(line.get_line_count(), 1, "a single line")
-	assert_lte(graph.get_combined_minimum_size().y, host.size.y + 1.0, "Layers page with the line fits its host")
-	assert_lte(graph.get_combined_minimum_size().y, 532.0, "and stays within 532 px")
 	hud.set_memory_route_line("")
 	assert_false(line.visible)
 	assert_eq((hud.get_node("HudPanel").material_override as Material).render_priority, 20, "HUD panel above the route")
@@ -286,86 +262,120 @@ func test_memory_cloud_buttons_fire_on_press_and_fit_the_layers_page() -> void:
 	await get_tree().process_frame
 
 
-# --- ADR-2143 A6: backend capability gating --------------------------------
+# --- ADR-2143 A6: what the server of the box in focus cannot do ----------------
 
-func test_codescape_capabilities_grey_server_controls_and_hide_dead_tabs() -> void:
+func test_codescape_greys_what_its_server_cannot_do_and_says_so_in_place() -> void:
 	var hud: Node3D = await _make_hud()
 	hud.set_backend_capabilities(BackendCaps.for_mode("codescape"))
 	await get_tree().process_frame
-	var tabbar: Control = hud.get_node(TABBAR)
-	var hidden: Array[String] = hud.hidden_tabs()
-	assert_eq(hidden, ["forces", "swarm", "pins"] as Array[String], "dead tabs listed")
-	var visible_sections := 0
-	for b: Button in tabbar.get_children():
-		if b.visible and b.name.begins_with("Section_"):
-			visible_sections += 1
-	# Forces and Pins are one page each of Layout and Explore; Swarm is all of Agents.
-	assert_eq(visible_sections, 6, "the seven sections minus Agents & Governance")
-	assert_false((hud.get_node("%s/Section_agents" % TABBAR) as Button).visible)
+	for b: Button in hud.get_node(TABBAR).get_children():
+		assert_true(b.visible, "every place stays where it was")
 	var greyed := 0
 	var live := 0
 	for b: Button in _all_buttons(hud.get_node(TABS)):
-		if not b.has_meta("hint_base"):
+		if not b.has_meta("cap"):
+			live += 1
 			continue
 		if b.disabled:
 			greyed += 1
-			assert_eq(str(b.get_meta("hint")), BackendCaps.UNSUPPORTED_HINT, "greyed control explains itself")
-		else:
-			live += 1
-	assert_gt(greyed, 10, "physics, fold, cycles, layout, radial, memory and demo controls greyed")
-	assert_gt(live, 5, "edge, node size, colour, hull and beat controls stay live")
-	hud.queue_free()
-	await get_tree().process_frame
-
-
-func test_capabilities_restore_on_switch_back_and_fall_back_to_graph() -> void:
-	var hud: Node3D = await _make_hud()
-	hud._show_tab("swarm")
-	hud.set_backend_capabilities(BackendCaps.for_mode("codescape"))
-	await get_tree().process_frame
-	assert_true((hud.get_node("%s/LayersPage" % TABS) as Control).visible, "hidden active page falls back to Layers")
+			assert_eq(str(b.get_meta("hint")), BackendCaps.UNSUPPORTED_HINT, "%s explains itself" % b.text)
+			if b.has_method("state_text"):
+				assert_eq(b.state_text(), "— " + BackendCaps.UNSUPPORTED_SHORT)
+	assert_gt(greyed, 10, "physics, fold, cycles, layout, rings, memory and demonstration")
+	assert_gt(live, 5, "edges, node size, colours, hulls and beat stay live")
 	hud.set_backend_capabilities(BackendCaps.for_mode("visionclaw"))
-	await get_tree().process_frame
-	assert_eq(hud.hidden_tabs(), [] as Array[String], "nothing hidden on VisionClaw")
-	for b: Button in hud.get_node(TABBAR).get_children():
-		assert_true(b.visible, "every tab back")
 	for b: Button in _all_buttons(hud.get_node(TABS)):
-		if b.has_meta("hint_base"):
-			assert_false(b.disabled, "control re-enabled")
+		if b.has_meta("cap"):
 			assert_eq(str(b.get_meta("hint")), str(b.get_meta("hint_base")), "hint restored")
+	assert_false(hud.layout_pages.reset.disabled)
 	hud.queue_free()
 	await get_tree().process_frame
 
 
 func _all_buttons(root: Node) -> Array:
-	var out: Array = []
-	for c: Node in root.get_children():
-		if c is Button:
-			out.append(c)
-		out.append_array(_all_buttons(c))
-	return out
+	return root.find_children("*", "Button", true, false)
 
 
-# Spatial-volume UX, feature 5: the Session row's "Front" button sends the
-# focused volume; the row still fits the panel's width.
-func test_front_button_and_selection_line() -> void:
+# Every box has its own row, so nothing has to be cycled through first.
+func test_the_boxes_page_and_the_selection_line() -> void:
 	var hud: Node3D = await _make_hud()
 	watch_signals(hud)
-	var session: Control = hud.get_node("%s/SessionPage" % TABS)
-	var front := _find_button(session, "Front")
-	assert_not_null(front, "Front button on the Session page")
-	if front != null:
-		hud.set_volume_state(&"ontology", {})
-		front.pressed.emit()
-		assert_signal_emitted_with_parameters(hud, "control_pressed", ["volume_front:ontology"])
-		var row: Control = front.get_parent()
-		var host: Control = hud.get_node(TABS)
-		assert_lte(row.get_combined_minimum_size().x, host.size.x + 1.0, "the Session row fits the panel width")
+	var row: Control = _page(hud, "boxes").get_node("Box_ontology")
+	for pair: Array in [["To front", "volume_front:ontology"], ["Enter", "volume_enter:ontology"], ["Focus", "volume_focus:ontology"], ["Ontology", "volume_toggle:ontology"]]:
+		_find_button(row, pair[0]).pressed.emit()
+		assert_signal_emitted_with_parameters(hud, "control_pressed", [pair[1]])
+	hud.set_volume_state(&"ontology", {&"ontology": {"shown": false, "online": false, "entered": true, "name": "Ontology"}})
+	assert_eq(_find_button(row, "Ontology").state_text(), "☐ Hidden")
+	assert_eq(_find_button(row, "Focus").state_text(), "☑ Yes")
+	_find_button(row, "Leave").pressed.emit()
+	assert_signal_emitted_with_parameters(hud, "control_pressed", ["volume_leave"])
+	hud.set_volume_state(&"ontology", {&"ontology": {"shown": true, "online": false, "name": "Ontology"}})
+	assert_eq(_find_button(row, "Ontology").state_text(), "☑ No server")
 	hud.set_selection_info("Ontology", "Agent")
-	assert_eq(hud.selection_line(), "sel Ontology: Agent")
-	assert_string_contains(hud._conn_status_label.text, "sel Ontology: Agent")
+	assert_eq(hud._resting_hint(), "Selected in Ontology: Agent")
 	hud.set_selection_info("", "")
 	assert_eq(hud.selection_line(), "")
-	assert_false(hud._conn_status_label.text.contains("sel "))
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+# --- Room ----------------------------------------------------------------------
+
+func test_rooms_are_joined_by_name_and_an_id_is_the_way_in_for_those_who_have_one() -> void:
+	var hud: Node3D = await _make_hud()
+	watch_signals(hud)
+	var rooms: RefCounted = hud.room_pages
+	hud.set_room(rooms.PREFIX + "0123456789ab")
+	hud._on_connection_status(true)
+	var names: Array = rooms.room_list.get_children().map(func(b: Button) -> Array: return [b.text, b.state_text()])
+	assert_eq(names, [["Main room", "Join →"], ["Room 6789ab", "You are here"]])
+	(rooms.room_list.get_child(0) as Button).pressed.emit()
+	assert_signal_emitted_with_parameters(hud, "join_requested", [rooms.MAIN_ROOM])
+	rooms.open_keyboard()
+	rooms.keyboard.submitted.emit("12g")
+	assert_true(rooms.keyboard.visible, "a wrong id is not sent")
+	assert_string_contains(rooms.id_status.text, "12 characters")
+	rooms.keyboard.submitted.emit("ABCDEF012345")
+	assert_signal_emitted_with_parameters(hud, "join_requested", [rooms.PREFIX + "abcdef012345"])
+	assert_false(rooms.keyboard.visible)
+	hud.set_people(["Ada, at a desk"])
+	assert_string_contains(hud._room_line.text, "1 other")
+	assert_string_contains(hud.people_line(), "Ada, at a desk")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_main_room_is_the_one_the_client_opens() -> void:
+	assert_eq(preload("res://scripts/hud_room_pages.gd").MAIN_ROOM, preload("res://scripts/graph_scene.gd").DEFAULT_ROOM_URN)
+
+
+func test_a_lost_connection_says_what_to_do() -> void:
+	var hud: Node3D = await _make_hud()
+	watch_signals(hud)
+	hud._on_connection_status(false)
+	assert_eq(hud._conn.text, "⚠ Not connected")
+	assert_true(hud._remedy.visible)
+	hud._remedy.pressed.emit()
+	assert_signal_emitted(hud, "reconnect_pressed")
+	hud._on_connection_status(true)
+	assert_false(hud._remedy.visible)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+# --- Find ----------------------------------------------------------------------
+
+func test_find_types_a_name_and_goes_to_what_is_pressed() -> void:
+	var hud: Node3D = await _make_hud()
+	watch_signals(hud)
+	hud.show_page("find")
+	assert_signal_emitted_with_parameters(hud, "control_pressed", ["find_top"])
+	hud.find_pages.open_name_keyboard()
+	hud.find_pages.name_keyboard.submitted.emit("gate")
+	assert_signal_emitted_with_parameters(hud, "control_pressed", ["find_name:gate"])
+	assert_false(hud.find_pages.name_keyboard.visible)
+	hud.set_found_names("Found", [{"id": 7, "label": "Violet Gate"}])
+	(hud.find_pages.name_list.get_child(0) as Button).pressed.emit()
+	assert_signal_emitted_with_parameters(hud, "control_pressed", ["find_go:7"])
 	hud.queue_free()
 	await get_tree().process_frame

@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Holds the client-side query being assembled before it is executed server-side
 ## against POST /api/graph/query/pattern (Phase A). This RefCounted owns ONLY the
-## pure state + the radial-menu item model, so it is unit-testable without the XR
+## pure state, so it is unit-testable without the XR
 ## scene: graph_scene.gd drives it and applies the visual side effects (recolour
 ## via BinaryProtocolClient.set_query_var, ?vN proximity badge).
 ##
@@ -18,14 +18,9 @@ extends RefCounted
 ## Must match render_store.rs::QUERY_PALETTE_LEN so palette indices agree.
 const QUERY_PALETTE_LEN: int = 8
 
-## Whether Execute is wired to a real effect. Phase D lands execute + semantic
-## planes end-to-end, so this is now TRUE (radial offers the Execute item; the HUD
-## button is enabled).
-const EXECUTE_ENABLED: bool = true
-
 ## When true, marked-marked edges contribute their concrete predicate to the
-## pattern; when false, every pattern edge is the "any" wildcard. Toggled from the
-## radial ("Edges: concrete/any"). Defaults to concrete now that the edge-type wire
+## pattern; when false, every pattern edge is the "any" wildcard. Toggled on
+## Find › Query ("Kind of edge"). Defaults to concrete now that the edge-type wire
 ## carries predicates (Phase D).
 var use_concrete_edges: bool = true
 
@@ -109,55 +104,6 @@ func clear() -> void:
 	_next_index = 1
 
 
-## Build the flat radial-menu item model for a right-click/A-button on `node_id`.
-##
-## This is the SHARED node context menu: it returns sections in a stable order so
-## the query-builder actions coexist with future Wave-2 expansion items. Each item
-## is a dict {label, action[, count]} exactly as radial_menu.gd consumes.
-##
-## Sections, in ring order:
-##   1. Variable section — "Mark as ?vN" or "Clear variable ?vN".
-##   2. `extra_items` — caller-supplied (e.g. Wave-2 "Expand: references (12)");
-##      passed through verbatim so this class never needs to know about them.
-##   3. Query section — "Execute query" / "Clear query" when a query is active.
-##
-## Action strings (parsed by graph_scene.gd::_on_radial_item_selected):
-##   "qb_mark:<id>", "qb_unmark:<id>", "qb_execute", "qb_clear".
-func build_node_menu_items(node_id: int, extra_items: Array = []) -> Array:
-	var items: Array = []
-	# 1. Variable section.
-	if is_marked(node_id):
-		items.append({
-			"label": "Clear variable %s" % var_name(node_id),
-			"action": "qb_unmark:%d" % node_id,
-		})
-	else:
-		items.append({
-			"label": "Mark as ?v%d" % _next_index,
-			"action": "qb_mark:%d" % node_id,
-		})
-	# 2. Future expansion / Wave-2 items (verbatim pass-through).
-	for it: Dictionary in extra_items:
-		items.append(it)
-	# 3. Query section (only once a query exists). Execute is gated on
-	# EXECUTE_ENABLED — never a menu item that no-ops.
-	if is_active():
-		items.append({
-			"label": "Edges: %s" % ("concrete" if use_concrete_edges else "any"),
-			"action": "qb_toggle_edges",
-		})
-		if EXECUTE_ENABLED:
-			items.append({
-				"label": "Execute query (%d var)" % var_count(),
-				"action": "qb_execute",
-			})
-		items.append({
-			"label": "Clear query",
-			"action": "qb_clear",
-		})
-	return items
-
-
 ## Derive the active pattern's triples from the visible-graph edge list.
 ##
 ## `edge_pairs` is the flat [src0,tgt0,src1,tgt1,…] directed pair list from
@@ -211,8 +157,8 @@ func build_pattern_payload(edge_pairs: PackedInt32Array, edge_types: PackedStrin
 
 
 ## One-line pattern summary for the HUD (call after derive_triples). E.g.
-## "3 vars · 2 edges".
+## "3 nodes marked, 2 edges between them".
 func pattern_summary() -> String:
 	var vc := var_count()
 	var ec := triples.size()
-	return "%d var%s · %d edge%s" % [vc, "" if vc == 1 else "s", ec, "" if ec == 1 else "s"]
+	return "%d node%s marked, %d edge%s between them" % [vc, "" if vc == 1 else "s", ec, "" if ec == 1 else "s"]

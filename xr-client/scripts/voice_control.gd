@@ -9,10 +9,10 @@ extends Node
 ## they alone see. Nothing said or heard is logged or stored.
 ##
 ## The control is a click of the right thumbstick or trackpad, or the button on the
-## Headset page, which a bare hand holds by pinching. The scene calls `interrupt` when it
+## Settings › Voice & beat, which a bare hand holds by pinching. The scene calls `interrupt` when it
 ## loses the wearer's attention; an interrupted press is dropped, never recognised.
 ##
-## While the wearer has muted the microphone (Mute, System › Connection) no press opens it.
+## While the wearer has muted the microphone (Mute, on every page of the panel) no press opens it.
 
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
@@ -33,8 +33,8 @@ const RETRY_MAX_SEC := 30.0
 const STICK_CENTRE := 0.3
 const READ_SEC := 6.0
 const HELP_SEC := 20.0
-const MUTED_TITLE := "Microphone muted"
-const MUTED_HELP := "Turn Mute off on System › Connection to be heard."
+const MUTED_TITLE := preload("res://scripts/xr_theme.gd").MIC_MUTED
+const MUTED_HELP := "Press Unmute on the panel to be heard."
 const CHOICE_DISTANCE_M := 1.0
 const CHOICE_RAISE_M := 0.1
 
@@ -67,7 +67,7 @@ func setup(scene: Node3D, hud: Node3D) -> void:
 	var xr: XRInterface = XRServer.find_interface("OpenXR")
 	if xr != null and xr.has_signal("user_presence_changed"):
 		xr.connect("user_presence_changed", _on_presence)
-	_show_state("Off. The microphone is not in use.")
+	_show_state("Voice is off.")
 
 
 func _on_presence(worn: bool) -> void:
@@ -97,7 +97,7 @@ func set_on(on: bool) -> void:
 		_show_state()
 		return
 	if not on:
-		turn_off("Off. The microphone is not in use.")
+		turn_off("Voice is off.")
 		return
 	if not _scene._nostr_secret_present:
 		_show_state("This headset has no key of its own, so the server cannot know who speaks.")
@@ -239,6 +239,7 @@ func step(delta: float, held: bool) -> void:
 		card_away()
 	if card != null:
 		card.step(delta)
+		_place_card()
 
 
 # A case on the panel wants the whole of the wearer's attention: nothing is recorded or
@@ -307,7 +308,7 @@ func _take_samples() -> void:
 		# Only now is anything heard, so only now is the wearer told to speak.
 		_utterance = link.start(mic.rate())
 		_held_sec = 0.0
-		_say("●  Listening", "Speak, then let go. For example: go to …", VoiceCard.RED, 0.0)
+		_say(preload("res://scripts/xr_theme.gd").MIC_ON, "Speak, then let go. For example: go to …", VoiceCard.RED, 0.0)
 		_scene._pulse(_scene.right_controller, 0.3, 0.04)
 	link.push(frames)
 
@@ -426,8 +427,20 @@ func _heard(text: String) -> void:
 		"clear_selection":
 			does = ["Selection cleared." if _scene._sel_node >= 0 else "Nothing was selected.", true]
 			_scene.clear_volume_selection()
-		"reset_view":
-			does = _reset_view(vids)
+		"fit_view":
+			does = _fit_view(vids)
+		"back":
+			var why: String = _scene.go_back()
+			does = ["Going back.", true] if why == "" else [why, false]
+		"mute":
+			_hud.mute_toggled.emit(true)
+			does = ["%s. %s" % [MUTED_TITLE, MUTED_HELP], true]
+		"show":
+			does = _show(str(command["what"]), bool(command["on"]))
+		"place":
+			_hud.show_page(str(command["page"]))
+			_scene.summon_hud()
+			does = ["It is on the panel.", true]
 		"labels":
 			does = _labels(bool(command["on"]))
 		"next_volume":
@@ -436,7 +449,11 @@ func _heard(text: String) -> void:
 		"volume":
 			does = _switch(vids[int(command["index"])])
 		"help":
-			_say("You can say", help_text(), VoiceCard.BLUE, HELP_SEC)
+			if _scene._hud_in_view():
+				_hud.show_page("help")
+				_say("You can say", "The list is on the panel, under Help.", VoiceCard.BLUE)
+			else:
+				_say("You can say", help_text(), VoiceCard.BLUE, HELP_SEC)
 			return
 	# Names on offer stay to be read for as long as they are.
 	var seconds: float = 0.0 if kind == "find" and not _choices.is_empty() else READ_SEC
@@ -459,7 +476,7 @@ func _visible_volumes() -> Array[StringName]:
 
 
 # The node classes of the VisionClaw volumes on show.
-func _searched_classes() -> int:
+func searched_classes() -> int:
 	var mask: int = 0
 	for vid: StringName in _visible_volumes():
 		if _scene.VOLUME_BINDINGS[vid]["conn"] == &"visionclaw":
@@ -472,41 +489,34 @@ func _searched_classes() -> int:
 func _find(name_said: String) -> Array:
 	_forget_choices()
 	var client: RefCounted = _scene._vc_conn.client
-	var found: Dictionary = client.find_named(name_said, _searched_classes())
+	var found: Dictionary = client.find_named(name_said, searched_classes())
 	var ids: PackedInt32Array = found["ids"]
 	if ids.is_empty():
 		return ["No node of that name in the volumes shown.", false]
 	if found["sure"]:
-		return _go(ids[0])
+		return go(ids[0])
 	var items: Array = []
 	for i: int in ids.size():
 		var label: String = str(client.label_of(ids[i]))
 		_choices.append({"id": ids[i], "label": label})
-		items.append({"label": "%d  %s" % [i + 1, label], "action": "voice_choice:%d" % i})
-	if not _open_menu(items):
-		_choices.clear()
-		return ["Several nodes match. Say more of the name.", false]
+		items.append({"label": "%d   %s" % [i + 1, label], "action": "voice_choice:%d" % i})
 	var total: int = int(found["total"])
-	var many: String = "%d nodes match" % total if total > 1 else "Did you mean this"
+	var many: String = "%d nodes match" % total if total > 1 else "Did you mean this?"
 	if total > ids.size():
 		many += "; these are the best %d" % ids.size()
-	# In full here: the menu's buttons are short.
-	var names := PackedStringArray(["%s. Point at one, or hold and say its number:" % many])
-	for i: int in _choices.size():
-		names.append("%d   %s" % [i + 1, _short(_choices[i]["label"])])
-	return ["\n".join(names), true]
+	if not _open_menu(items, many):
+		_choices.clear()
+		return ["Several nodes match. Say more of the name.", false]
+	return ["%s. Point at one, or hold and say its number." % many.trim_suffix("?"), true]
 
 
-func _open_menu(items: Array) -> bool:
+func _open_menu(items: Array, title: String) -> bool:
 	var cam: XRCamera3D = _scene._find_xr_camera()
 	if cam == null or _scene._radial == null:
 		return false
 	var at: Vector3 = cam.global_position - cam.global_transform.basis.z * CHOICE_DISTANCE_M + Vector3.UP * CHOICE_RAISE_M
 	_scene._radial_node_id = -1
-	_scene._radial_world_pos = at
-	_scene._radial.open(items, at)
-	_scene._radial.look_at(cam.global_position, Vector3.UP)
-	_scene._radial.rotate_object_local(Vector3.UP, PI)
+	_scene.open_menu(items, at, title)
 	return true
 
 
@@ -539,12 +549,12 @@ func _choose(index: int) -> Array:
 	_forget_choices()
 	# The graph may have been sent anew since, with other numbers for its nodes.
 	var client: RefCounted = _scene._vc_conn.client
-	if str(client.label_of(chosen["id"])) != chosen["label"] or not client.can_find(chosen["id"], _searched_classes()):
+	if str(client.label_of(chosen["id"])) != chosen["label"] or not client.can_find(chosen["id"], searched_classes()):
 		return ["That node is no longer there.", false]
-	return _go(chosen["id"])
+	return go(chosen["id"])
 
 
-func _go(id: int) -> Array:
+func go(id: int) -> Array:
 	var vid: StringName = _scene._volume_of_node(id)
 	_scene.select_volume_node(vid, &"visionclaw", id)
 	var label: String = _short(str(_scene._vc_conn.client.label_of(id)))
@@ -567,11 +577,27 @@ func _travel(id: int) -> String:
 	return "" if moving else "There is no way there from here."
 
 
-func _reset_view(vids: Array[StringName]) -> Array:
+func _fit_view(vids: Array[StringName]) -> Array:
 	if vids.is_empty():
 		return ["No volume is in view.", false]
 	_scene.fit_focused_volume()
-	return ["View reset.", true]
+	return ["The view is fitted. Say “go back” to undo it.", true]
+
+
+# As the buttons of Show › In view.
+func _show(what: String, on: bool) -> Array:
+	var called: String = {"agent": "Agents", "memory": "Memory"}.get(what, what.capitalize())
+	if what == "memory":
+		if _scene._memory_cloud == null:
+			return ["There is no memory to show.", false]
+		if _scene._memory_cloud.is_enabled() != on:
+			_scene._on_hud_control("memory_cloud_toggle")
+			if _scene._memory_cloud.is_enabled() != on:
+				return ["Memory is not to be had from this server.", false]
+	else:
+		_scene._on_hud_control("type_toggle:%s:%d" % [what, 1 if on else 0])
+		_hud.set_type_visible(what, on)
+	return ["%s shown." % called if on else "%s hidden." % called, true]
 
 
 func _open_document() -> Array:
@@ -582,7 +608,7 @@ func _open_document() -> Array:
 	var label: String = str(_scene._vc_conn.client.label_of(_scene._sel_node))
 	_scene._open_node_document(_scene._sel_node)
 	# A name with no letters or digits of the page service's kind has no page address.
-	if not _hud.document_panel.visible or _hud._doc_title != label:
+	if not _hud.document_panel.visible or _hud.document.title != label:
 		return ["There is no page for that node.", false]
 	return ["Opening the page of %s." % _short(label), true]
 
@@ -618,7 +644,26 @@ func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC)
 	if card == null:
 		card = VoiceCard.new()
 		cam.add_child(card)
+	# Muted, every card says so: the panel, which shows it on each page, may be out of sight.
+	if _muted and not (title + body).contains(MUTED_TITLE):
+		body += ("\n" if body != "" else "") + MUTED_TITLE
 	card.show_text(title, body, colour, seconds)
+	_place_card()
+
+
+# Never over the panel or what is pointed at: above the panel's edge while that is in view, else
+# low in the view, and up out of the way of a ray that passes through it there.
+func _place_card() -> void:
+	if not card.visible:
+		return
+	if _scene._hud_in_view():
+		card.stand_on(_hud.get_node("HudPanel"), _scene.HUD_QUAD_H)
+		return
+	var rays: Array[Transform3D] = []
+	for c: XRController3D in [_scene.left_controller, _scene.right_controller]:
+		if _scene._hand_tracked(c):
+			rays.append(c.global_transform)
+	card.stand_low(rays)
 
 
 ## Whether the card is in view. The scene counts no approval while it is.

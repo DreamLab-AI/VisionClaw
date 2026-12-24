@@ -84,12 +84,12 @@ static func name_of(person: Dictionary) -> String:
 	return AvatarScript.shown_name(given, did)
 
 
-## The people at desks, for the Session page. Avatars show who is here in a headset.
-static func desk_names(people: Array, own_did: String) -> PackedStringArray:
-	var out := PackedStringArray()
+## Everybody else in the room, for the panel's Room place: "Ada, at a desk".
+static func names_here(people: Array, own_did: String) -> Array[String]:
+	var out: Array[String] = []
 	for p: Dictionary in people:
-		if p.get("surface", "") == "desk":
-			out.append("you" if own_did != "" and str(p["did"]) == own_did else name_of(p))
+		if own_did == "" or str(p["did"]) != own_did:
+			out.append("%s, %s" % [name_of(p), "at a desk" if p.get("surface", "") == "desk" else "in a headset"])
 	return out
 
 

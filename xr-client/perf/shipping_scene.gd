@@ -166,9 +166,11 @@ func _use(view: String) -> void:
 		h.point_at("open", eye.global_position + ahead * 3.0, eye.transform)
 	if not scene._radial.visible:
 		scene._open_top_labels_radial(scene.right_controller)
+	scene._radial.scale = Vector3.ONE
 	scene._radial.global_position = eye.global_position + ahead * 1.2
 	scene._radial.look_at(eye.global_position, Vector3.UP)
 	scene._radial.rotate_object_local(Vector3.UP, PI)
+	scene._radial.scale = Vector3.ONE * 1.2 * scene.MENU_SCALE
 
 
 func _in_use() -> bool:

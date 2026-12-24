@@ -522,7 +522,7 @@ func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "http://192.0.2.7:3001")
 	await _start("wss://127.0.0.1:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud._conn_status_label.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
 
 
 func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
@@ -531,7 +531,7 @@ func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "https://192.0.2.7:3001")
 	await _start("ws://192.0.2.7:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud._conn_status_label.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
 
 
 func test_no_message_suggests_giving_up_encryption() -> void:
@@ -581,8 +581,8 @@ func test_approval_after_try_now_is_still_announced() -> void:
 	_press("Try now")
 	_scene._on_presence_connection_changed(true)
 	assert_string_contains(_scene.hud._notice_text, "let in")
-	assert_does_not_have(_scene.hud._conn_status_label.text.split(" "), "approval)")
-	assert_false(_scene.hud._conn_status_label.text.contains("waiting"), _scene.hud._conn_status_label.text)
+	assert_does_not_have(_scene.hud.settings_pages.server_line.text.split(" "), "approval)")
+	assert_false(_scene.hud.settings_pages.server_line.text.contains("waiting"), _scene.hud.settings_pages.server_line.text)
 
 
 func test_a_room_refused_at_the_door_is_asked_again_slowly() -> void:

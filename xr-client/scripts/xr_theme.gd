@@ -8,6 +8,8 @@ const LINE := Color("375774")
 const TEXT := Color("edf5ff")
 const MUTED := Color("adbed2")
 const CYAN := Color("79dfef")
+## A thing that waits for the wearer or needs care; always with a word or a sign.
+const AMBER := Color("ffc45c")
 ## Open Sans SemiBold plus every symbol the HUD shows (fonts/build_hud_font.py).
 ## Godot's default font lacks the arrows, shapes and check boxes, and each
 ## missing glyph came from a fallback font with its own texture, breaking the
@@ -21,6 +23,12 @@ static func press_fire(b: BaseButton) -> BaseButton:
 	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	return b
 
+
+## What the microphone does, in the same words and signs wherever it is said. "Idle": it may open,
+## for the beat or while the talk control is held, and does not hear now.
+const MIC_ON := "● Mic on"
+const MIC_IDLE := "☐ Mic idle"
+const MIC_MUTED := "× Muted"
 
 static func box(fill: Color, border: Color, radius: int = 10, width: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -38,68 +46,38 @@ static func create() -> Theme:
 	var t := Theme.new()
 	t.default_font = load(FONT_PATH) as Font
 	t.default_font_size = 28
-	for kind in ["Label", "Button", "CheckButton", "LineEdit", "RichTextLabel"]:
+	for kind in ["Label", "Button", "RichTextLabel"]:
 		t.set_color("font_color", kind, TEXT)
 		t.set_color("font_hover_color", kind, TEXT)
 		t.set_color("font_focus_color", kind, TEXT)
 		t.set_color("font_pressed_color", kind, TEXT)
 		t.set_color("font_disabled_color", kind, MUTED)
-	for kind in ["Button", "CheckButton"]:
-		t.set_stylebox("normal", kind, box(SURFACE, LINE))
-		t.set_stylebox("hover", kind, box(RAISED, CYAN, 10, 2))
-		t.set_stylebox("pressed", kind, box(Color("24495d"), CYAN, 10, 2))
-		t.set_stylebox("disabled", kind, box(INK, Color("27374b")))
-		var focus := box(Color.TRANSPARENT, CYAN, 10, 3)
-		focus.draw_center = false
-		t.set_stylebox("focus", kind, focus)
+	t.set_stylebox("normal", "Button", box(SURFACE, LINE))
+	t.set_stylebox("hover", "Button", box(RAISED, CYAN, 10, 2))
+	t.set_stylebox("pressed", "Button", box(Color("24495d"), CYAN, 10, 2))
+	t.set_stylebox("disabled", "Button", box(INK, Color("27374b")))
+	var focus := box(Color.TRANSPARENT, CYAN, 10, 3)
+	focus.draw_center = false
+	t.set_stylebox("focus", "Button", focus)
 	t.set_stylebox("panel", "Panel", box(INK, LINE, 14))
 	t.set_stylebox("panel", "PanelContainer", box(INK, LINE, 14))
-	t.set_stylebox("normal", "LineEdit", box(INK, LINE))
-	t.set_stylebox("focus", "LineEdit", box(INK, CYAN, 10, 2))
-	t.set_color("caret_color", "LineEdit", CYAN)
-	t.set_color("font_placeholder_color", "LineEdit", MUTED)
-	t.set_color("selection_color", "LineEdit", Color("305b73"))
 	t.set_color("default_color", "RichTextLabel", TEXT)
 	# [b] uses the same face (headings carry the accent colour instead): a
 	# separate bold face is a second glyph texture and splits the text batch.
 	t.set_font("normal_font", "RichTextLabel", t.default_font)
 	t.set_font("bold_font", "RichTextLabel", t.default_font)
-	# HSlider (the radial menu's overflow ring): a 14 px track with the filled
-	# part in cyan, and a 36 px grabber, so the value reads at arm's length.
-	var track := box(SURFACE, LINE, 7)
-	track.content_margin_top = 7
-	track.content_margin_bottom = 7
-	t.set_stylebox("slider", "HSlider", track)
-	t.set_stylebox("grabber_area", "HSlider", box(Color("2f6f86"), CYAN, 7))
-	t.set_stylebox("grabber_area_highlight", "HSlider", box(Color("3a879f"), CYAN, 7))
-	var knob := grabber_texture(36, TEXT, CYAN)
-	t.set_icon("grabber", "HSlider", knob)
-	t.set_icon("grabber_highlight", "HSlider", knob)
-	t.set_icon("grabber_disabled", "HSlider", knob)
-	var separator := StyleBoxLine.new()
-	separator.color = LINE
-	separator.thickness = 1
-	t.set_stylebox("separator", "HSeparator", separator)
 	return t
 
-## A filled disc with a ring, `size` px across: the slider grabber. Built once
-## per theme (no image file to import).
-static func grabber_texture(size: int, fill: Color, ring: Color) -> ImageTexture:
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var c: float = (float(size) - 1.0) * 0.5
-	var r: float = float(size) * 0.5
-	for y in size:
-		for x in size:
-			var d: float = Vector2(float(x) - c, float(y) - c).length()
-			var a: float = clampf(r - d, 0.0, 1.0)   # 1 px anti-aliased edge
-			var col: Color = ring if d > r - 4.0 else fill
-			img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
-	return ImageTexture.create_from_image(img)
 
 static func apply_tab(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("normal", box(
 		Color("24495d") if selected else INK, CYAN if selected else LINE, 10, 2 if selected else 1))
 	button.add_theme_color_override("font_color", TEXT if selected else MUTED)
+
+
+## The box of a control that is on: brighter, with a double edge. Off, the theme's own.
+static func apply_on(button: Button, is_on: bool) -> void:
+	button.add_theme_stylebox_override("normal", box(Color("24495d"), CYAN, 10, 2) if is_on else box(SURFACE, LINE))
 
 
 ## Draw order of what the wearer reads and touches (render_priority): panels

@@ -30,29 +30,19 @@ func test_show_case_reveals_panel_with_case_id():
 	var title: Label = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/CaseTitle")
 	var summary: Label = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/CaseSummary")
 	assert_true(panel.visible, "a queued case reveals the panel")
-	assert_true(title.text.contains("case-42"), "panel names the case")
+	assert_string_contains(title.text, "your decision")
+	assert_string_contains(title.get_meta("hint"), "case-42", "its id is what pointing at it says")
 	assert_true(summary.text.contains("Foo"), "panel shows the case summary")
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_clear_case_hides_panel():
+func test_later_hides_the_card_and_decides_nothing():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-1", "x")
-	hud.clear_case()
+	hud.decisions.put_off()
 	var panel: PanelContainer = hud.get_node("HudViewport/HudControl/InterventionPanel")
 	assert_false(panel.visible, "clearing a case hides the panel")
-	hud.queue_free()
-	await get_tree().process_frame
-
-
-func test_acsp_indicator_tracks_open_case_count():
-	var hud: Node3D = await _make_hud()
-	hud.set_case_count(3)
-	var label: Label = hud.get_node("HudViewport/HudControl/AcspIndicator/AcspLabel")
-	assert_true(label.text.contains("3"), "ambient ACSP indicator shows the open-case count")
-	hud.set_case_count(0)
-	assert_true(label.text.contains("0"), "count clears back to zero")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -61,7 +51,7 @@ func test_approve_emits_decision_intent():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-7", "approve me")
 	watch_signals(hud)
-	hud.approve_selected_case()
+	hud.decisions._submit_decision("approve")
 	assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-7", "approve"])
 	hud.queue_free()
 	await get_tree().process_frame
@@ -71,7 +61,7 @@ func test_deny_emits_reject_intent():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-8", "deny me")
 	watch_signals(hud)
-	hud.deny_selected_case()
+	hud.decisions._submit_decision("reject")
 	assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-8", "reject"])
 	hud.queue_free()
 	await get_tree().process_frame
@@ -88,12 +78,12 @@ func _buttons(hud: Node3D) -> Array[Button]:
 # Shows a case that has been up long enough to be read.
 func _show(hud: Node3D, case_id: String, summary: String) -> void:
 	hud.show_case(case_id, summary)
-	hud._card_shown_ms -= hud.CARD_SETTLE_MS
+	hud.decisions._card_shown_ms -= hud.decisions.CARD_SETTLE_MS
 
 
 # Make the armed press old enough to be answered by a deliberate second one.
 func _settle(hud: Node3D) -> void:
-	hud._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
+	hud.decisions._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
 
 
 func test_one_press_on_approve_decides_nothing_and_the_second_decides():
@@ -191,7 +181,7 @@ func test_an_unanswered_confirmation_lapses():
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_settle(hud)
-	hud._confirm_timer.timeout.emit()
+	hud.decisions._confirm_timer.timeout.emit()
 	assert_eq(_buttons(hud)[0].text, "Approve", "the button is plain again")
 	_buttons(hud)[0].pressed.emit()
 	assert_signal_not_emitted(hud, "decision_submitted", "a late press starts again")
@@ -202,7 +192,7 @@ func test_an_unanswered_confirmation_lapses():
 func test_decision_without_case_is_a_noop():
 	var hud: Node3D = await _make_hud()
 	watch_signals(hud)
-	hud.approve_selected_case()  # no case selected
+	hud.decisions._submit_decision("approve")  # no case selected
 	assert_signal_not_emitted(hud, "decision_submitted", "no case → no decision")
 	hud.queue_free()
 	await get_tree().process_frame
@@ -231,7 +221,7 @@ func test_panel_says_decisions_are_signed_by_your_own_signer():
 	hud.show_case("case-9", "x")
 	var notice: Label = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/AttributionNotice")
 	assert_true(notice.visible, "the signing notice shows with the case")
-	assert_eq(notice.text, hud.HEADSET_DECISION_NOTICE)
+	assert_eq(notice.text, hud.decisions.HEADSET_DECISION_NOTICE)
 	assert_true(notice.text.contains("your own signer"), "says the human's signer signs")
 	assert_true(notice.text.contains("never reaches this headset"), "says the key stays on the signer")
 	hud.queue_free()
@@ -240,10 +230,10 @@ func test_panel_says_decisions_are_signed_by_your_own_signer():
 
 func test_signer_decision_body_claims_no_identity_and_carries_only_the_humans_reasoning():
 	var hud: Node3D = await _make_hud()
-	assert_eq(hud.signer_decision_body("approve", ""), {"action": "approve", "reasoning": ""},
+	assert_eq(hud.decisions.signer_decision_body("approve", ""), {"action": "approve", "reasoning": ""},
 		"no pubkey, no template reasoning")
-	hud.set_decision_reasoning("I read the cited notes.")
-	assert_eq(hud._decision_reasoning, "I read the cited notes.")
+	hud.decisions.set_decision_reasoning("I read the cited notes.")
+	assert_eq(hud.decisions._decision_reasoning, "I read the cited notes.")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -251,16 +241,16 @@ func test_signer_decision_body_claims_no_identity_and_carries_only_the_humans_re
 func test_reasoning_keyboard_submission_reaches_the_decision_reasoning():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-9", "reason about me")
-	hud.open_reasoning_keyboard()
-	assert_true(hud._reasoning_keyboard_box.visible, "the keyboard opens inside the panel")
+	hud.decisions.open_reasoning_keyboard()
+	assert_true(hud.decisions._keyboard.visible, "the keyboard opens inside the panel")
 	for k: String in ["o", "k", "space", "n", "o", "w"]:
-		hud._on_reasoning_key(k)
-	assert_eq(hud._decision_reasoning, "", "nothing is set until Done")
-	hud._on_reasoning_key("enter")
-	assert_eq(hud._decision_reasoning, "ok now")
-	assert_eq(hud.signer_decision_body("approve", hud._decision_reasoning)["reasoning"], "ok now")
-	assert_false(hud._reasoning_keyboard_box.visible, "Done closes the keyboard")
-	assert_true(hud._reasoning_label.text.contains("ok now"), "the panel shows the reasoning")
+		hud.decisions._keyboard.press(k)
+	assert_eq(hud.decisions._decision_reasoning, "", "nothing is set until Done")
+	hud.decisions._keyboard.press("enter")
+	assert_eq(hud.decisions._decision_reasoning, "ok now")
+	assert_eq(hud.decisions.signer_decision_body("approve", hud.decisions._decision_reasoning)["reasoning"], "ok now")
+	assert_false(hud.decisions._keyboard.visible, "Done closes the keyboard")
+	assert_true(hud.decisions._reasoning_label.text.contains("ok now"), "the panel shows the reasoning")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -268,12 +258,12 @@ func test_reasoning_keyboard_submission_reaches_the_decision_reasoning():
 func test_reasoning_keyboard_cancel_keeps_the_previous_reasoning():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-10", "x")
-	hud.set_decision_reasoning("kept")
-	hud.open_reasoning_keyboard()
-	hud._on_reasoning_key("backspace")
-	hud._on_reasoning_key("cancel")
-	assert_eq(hud._decision_reasoning, "kept")
-	assert_false(hud._reasoning_keyboard_box.visible)
+	hud.decisions.set_decision_reasoning("kept")
+	hud.decisions.open_reasoning_keyboard()
+	hud.decisions._keyboard.press("backspace")
+	hud.decisions._keyboard.press("cancel")
+	assert_eq(hud.decisions._decision_reasoning, "kept")
+	assert_false(hud.decisions._keyboard.visible)
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -281,14 +271,14 @@ func test_reasoning_keyboard_cancel_keeps_the_previous_reasoning():
 func test_reasoning_written_for_one_case_is_not_sent_with_another():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-13", "x")
-	hud.set_decision_reasoning("about thirteen")
+	hud.decisions.set_decision_reasoning("about thirteen")
 	hud.show_case("case-13", "x, amended")
-	assert_eq(hud._decision_reasoning, "about thirteen", "the same case keeps it")
-	hud.open_reasoning_keyboard()
+	assert_eq(hud.decisions._decision_reasoning, "about thirteen", "the same case keeps it")
+	hud.decisions.open_reasoning_keyboard()
 	hud.show_case("case-14", "y")
-	assert_eq(hud._decision_reasoning, "")
-	assert_false(hud._reasoning_typing, "nor does a half-typed one go on")
-	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
+	assert_eq(hud.decisions._decision_reasoning, "")
+	assert_false(hud.decisions._keyboard.visible, "nor does a half-typed one go on")
+	assert_true(hud.decisions._reasoning_label.text.contains("No reasoning written"))
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -296,26 +286,26 @@ func test_reasoning_written_for_one_case_is_not_sent_with_another():
 func test_reasoning_label_says_when_none_is_set_and_clears_after_a_decision():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-11", "x")
-	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
-	hud.set_decision_reasoning("because")
-	assert_true(hud._reasoning_label.text.contains("because"))
-	hud._pending_case_id = "case-11"
-	hud._finish_signer_decision(true)
-	assert_eq(hud._decision_reasoning, "", "reasoning is cleared once the decision ends")
-	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
+	assert_true(hud.decisions._reasoning_label.text.contains("No reasoning written"))
+	hud.decisions.set_decision_reasoning("because")
+	assert_true(hud.decisions._reasoning_label.text.contains("because"))
+	hud.decisions._pending_case_id = "case-11"
+	hud.decisions._finish_signer_decision(true)
+	assert_eq(hud.decisions._decision_reasoning, "", "reasoning is cleared once the decision ends")
+	assert_true(hud.decisions._reasoning_label.text.contains("No reasoning written"))
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_reasoning_keyboard_does_not_open_without_a_case_and_clear_case_closes_it():
+func test_reasoning_keyboard_does_not_open_without_a_case_and_later_closes_it():
 	var hud: Node3D = await _make_hud()
-	hud.open_reasoning_keyboard()
-	assert_false(hud._reasoning_keyboard_box.visible, "no case, no keyboard")
+	hud.decisions.open_reasoning_keyboard()
+	assert_false(hud.decisions._keyboard.visible, "no case, no keyboard")
 	hud.show_case("case-12", "x")
-	hud.open_reasoning_keyboard()
-	hud.clear_case()
-	assert_false(hud._reasoning_keyboard_box.visible)
-	assert_false(hud._reasoning_typing)
+	hud.decisions.open_reasoning_keyboard()
+	hud.decisions.put_off()
+	assert_false(hud.decisions._keyboard.visible)
+	assert_false(hud.decisions._keyboard.visible)
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -323,16 +313,16 @@ func test_reasoning_keyboard_does_not_open_without_a_case_and_clear_case_closes_
 func test_signer_states_are_shown_honestly():
 	var hud: Node3D = await _make_hud()
 	var awaiting := '{"state":"awaiting_signer","request_id":"r1"}'
-	assert_true(hud.signer_state_notice(202, awaiting).contains("Awaiting your signer"))
-	assert_false(hud.signer_state_is_final(202, awaiting), "awaiting keeps polling")
+	assert_true(hud.decisions.signer_state_notice(202, awaiting).contains("Awaiting your signer"))
+	assert_false(hud.decisions.signer_state_is_final(202, awaiting), "awaiting keeps polling")
 	var applied := '{"state":"applied","attributed":true,"approver_label":"human"}'
-	assert_true(hud.signer_state_notice(200, applied).contains("applied"))
-	assert_true(hud.signer_state_is_final(200, applied))
-	assert_true(hud.signer_state_notice(200, '{"state":"refused","code":"decision_signer_not_approver","error":"not on the roster"}').contains("not on the roster"))
-	assert_true(hud.signer_state_notice(200, '{"state":"timed_out"}').contains("stays open"))
-	assert_true(hud.signer_state_notice(403, '{"code":"device_not_paired"}').contains("not paired"))
-	assert_true(hud.signer_state_notice(422, '{"code":"rationale_required"}').contains("rationale"))
-	assert_true(hud.signer_state_is_final(403, ""), "an error ends the request")
+	assert_true(hud.decisions.signer_state_notice(200, applied).contains("applied"))
+	assert_true(hud.decisions.signer_state_is_final(200, applied))
+	assert_true(hud.decisions.signer_state_notice(200, '{"state":"refused","code":"decision_signer_not_approver","error":"not on the roster"}').contains("not on the roster"))
+	assert_true(hud.decisions.signer_state_notice(200, '{"state":"timed_out"}').contains("stays open"))
+	assert_true(hud.decisions.signer_state_notice(403, '{"code":"device_not_paired"}').contains("not paired"))
+	assert_true(hud.decisions.signer_state_notice(422, '{"code":"rationale_required"}').contains("rationale"))
+	assert_true(hud.decisions.signer_state_is_final(403, ""), "an error ends the request")
 	hud.queue_free()
 	await get_tree().process_frame
 
@@ -340,11 +330,11 @@ func test_signer_states_are_shown_honestly():
 func test_a_pairing_code_is_shown_with_the_device_key():
 	var hud: Node3D = await _make_hud()
 	var ok := '{"device_pubkey":"ab","device_code":"ABCD2345","expires_in_secs":300}'
-	var notice: String = hud.pairing_code_notice(201, ok)
+	var notice: String = hud.decisions.pairing_code_notice(201, ok)
 	assert_true(notice.contains("ABCD-2345"), notice)
 	assert_true(notice.contains("5 minutes"), notice)
-	assert_true(hud.pairing_code_notice(401, "").contains("Could not get a pairing code"))
-	assert_true(hud.pairing_code_notice(201, "{}").contains("Could not get a pairing code"))
+	assert_true(hud.decisions.pairing_code_notice(401, "").contains("Could not get a pairing code"))
+	assert_true(hud.decisions.pairing_code_notice(201, "{}").contains("Could not get a pairing code"))
 	hud.queue_free()
 	await get_tree().process_frame
 

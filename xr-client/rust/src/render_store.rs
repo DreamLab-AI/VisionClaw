@@ -206,12 +206,12 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
 
 /// Community id 0, which means no community (the server numbers them from 1): neutral
 /// grey, so a graph with none computed does not look like thousands of them. The HUD's Key
-/// repeats the colour (`KEY_NO_COMMUNITY` in hud.gd).
+/// repeats the colour (`KEY_NO_COMMUNITY` in hud_legend.gd).
 pub const NO_COMMUNITY_RGB: [f32; 3] = [0.55, 0.58, 0.62];
 
 /// Deterministic community colour: a golden-ratio hue walk keyed by community, grey for
 /// community 0 (see [`NO_COMMUNITY_RGB`]), warm red blend for anomalies. The hue product
-/// is done in f64 to match GDScript's double-precision `float` (`hud.gd::community_swatch`).
+/// is done in f64 to match GDScript's double-precision `float` (`hud_legend.gd::community_swatch`).
 pub fn community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
     let rgb = if community_id == 0 {
         NO_COMMUNITY_RGB
@@ -331,7 +331,7 @@ fn edge_transform12(a: [f32; 3], b: [f32; 3], radius: f32) -> Option<[f32; 12]> 
 /// so these are DERIVED: an inbound `0x23` action ⇒ `WORKING`; the JSON `state`
 /// channel (`AgentStateUpdate.status` string + `current_task`) refines it via
 /// [`RenderStore::set_agent_status`]. Codes are stable for the halo colour LUT
-/// and the Swarm-tab roster dot.
+/// and the Agents roster dot.
 pub const AGENT_IDLE: u8 = 0;
 pub const AGENT_WORKING: u8 = 1;
 pub const AGENT_BLOCKED: u8 = 2;
@@ -1072,7 +1072,7 @@ impl RenderStore {
         self.agent_expiries_total
     }
 
-    /// Number of live agents in the registry (Swarm-tab roster size / diagnostics).
+    /// Number of live agents in the registry (Agents roster size / diagnostics).
     pub fn agent_count(&self) -> usize {
         self.agent_registry.len()
     }
@@ -1082,7 +1082,7 @@ impl RenderStore {
         self.agent_actions_total
     }
 
-    /// Sorted list of live agent ids (stable roster order for the Swarm tab / tests).
+    /// Sorted list of live agent ids (stable roster order for the Agents place / tests).
     /// ADR-2135: an applied `0x23` action credits the vertex of its target's
     /// population (the node's wire-flag class: knowledge or ontology) to the
     /// acting agent's drift. Agent or unknown targets credit nothing.

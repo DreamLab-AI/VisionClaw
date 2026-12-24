@@ -138,10 +138,10 @@ func test_the_scene_shows_who_is_at_a_desk_and_forgets_them_with_the_connection(
 	]))
 	assert_eq(scene._room_marks.marks.size(), 1)
 	assert_string_contains(hud.people_line(), "Ada")
-	assert_false("Bob" in hud.people_line(), "Bob has an avatar")
+	assert_string_contains(hud.people_line(), "Bob, in a headset")
 	scene._presence_client.emit_signal("connection_changed", false)
 	assert_eq(scene._room_marks.marks.size(), 0)
-	assert_eq(hud.people_line(), "")
+	assert_false("Ada" in hud.people_line(), hud.people_line())
 
 
 func test_joining_again_starts_with_nobody() -> void:
@@ -152,7 +152,7 @@ func test_joining_again_starts_with_nobody() -> void:
 	scene._presence_ws_url = "ws://127.0.0.1:1/ws/presence"
 	scene._connect_presence()
 	assert_eq(scene._room_marks.marks.size(), 0)
-	assert_eq(scene.hud.people_line(), "")
+	assert_false("Ada" in scene.hud.people_line())
 
 
 func test_only_nodes_of_the_knowledge_graph_are_shared() -> void:

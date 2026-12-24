@@ -3,6 +3,8 @@ extends "res://addons/gut/test.gd"
 # The HUD starts behind the user. A long press on Menu brings it in front; a document or
 # an approval gives a cue when it is out of view; nothing moves the panel by itself.
 
+const HudIa := preload("res://scripts/hud_ia.gd")
+
 var _tracker: XRControllerTracker
 
 
@@ -89,19 +91,20 @@ func test_the_cue_ages_out() -> void:
 func test_no_rail_button_reaches_the_page() -> void:
 	var hud: Node3D = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
 	add_child_autofree(hud)
-	for tab: String in hud.TAB_ORDER:
-		hud._show_tab(tab)
+	for id: String in HudIa.page_ids():
+		hud.show_page(id)
 		await get_tree().process_frame
-		for b: Button in hud._rail_buttons:
+		for b: Button in hud._rail_buttons.values() + hud._tab_buttons.values():
 			if b.visible:
-				assert_lte(b.position.x + b.size.x, float(hud.RAIL_W), "%s: '%s' stays on the rail" % [tab, b.text])
+				if b in hud._rail_buttons.values():
+					assert_lte(b.position.x + b.size.x, float(hud.RAIL_W), "%s: '%s' stays on the rail" % [id, b.text])
 				assert_lte(b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x, b.size.x, "'%s' is not cut" % b.text)
 
 
 func test_the_help_page_tells_the_truth_about_release_and_lists_the_gestures() -> void:
 	var hud: Node3D = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
 	add_child_autofree(hud)
-	var text: String = hud._cheat_sheet_bbcode()
+	var text: String = hud.settings_pages.help_text.text
 	assert_false(text.contains("Pins the node"), "release rejoins the physics (ADR-2169)")
-	for want: String in ["rejoins the physics", "link between boxes", "Move the box", "Resize the box", "Focus that box", "teleport", "Bring this panel"]:
+	for want: String in ["rejoins the physics", "link between boxes", "Move the box", "Resize the box", "Focus that box", "Go to the ring on the floor", "WHAT CAN BE SAID", "Bring this panel"]:
 		assert_string_contains(text, want)

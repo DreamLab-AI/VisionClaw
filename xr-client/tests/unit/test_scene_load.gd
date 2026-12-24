@@ -269,62 +269,20 @@ func test_avatar_lod_level_culled_hides_avatar():
 # HUD unit tests
 # ---------------------------------------------------------------------------
 
-func test_hud_set_avatar_count():
-	var packed: PackedScene = load("res://scenes/HUD.tscn")
-	var hud: Node3D = packed.instantiate()
-	add_child(hud)
+func test_the_about_page_says_how_many_are_here_and_whether_it_is_connected():
+	var hud: Node3D = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
+	add_child_autofree(hud)
 	await get_tree().process_frame
-
 	hud.set_avatar_count(5)
-	assert_eq(hud._avatar_count, 5, "avatar count stored")
-
-	# Let _process run to update the label.
-	await get_tree().process_frame
-
-	var debug_stats: Label = hud.get_node("HudViewport/HudControl/Root/Tabs/SessionPage/DebugStats")
-	assert_true(debug_stats.text.contains("Avatars: 5"), "debug stats must show avatar count")
-
-	hud.queue_free()
-	await get_tree().process_frame
-
-
-func test_hud_set_mtp_ms():
-	var packed: PackedScene = load("res://scenes/HUD.tscn")
-	var hud: Node3D = packed.instantiate()
-	add_child(hud)
-	await get_tree().process_frame
-
-	hud.set_mtp_ms(12.5)
-	assert_almost_eq(hud._mtp_ms, 12.5, 0.01, "mtp_ms stored")
-
-	await get_tree().process_frame
-
-	var debug_stats: Label = hud.get_node("HudViewport/HudControl/Root/Tabs/SessionPage/DebugStats")
-	assert_true(debug_stats.text.contains("MTP: 12.5ms"), "debug stats must show MTP value")
-
-	hud.queue_free()
-	await get_tree().process_frame
-
-
-func test_hud_connection_status():
-	var packed: PackedScene = load("res://scenes/HUD.tscn")
-	var hud: Node3D = packed.instantiate()
-	add_child(hud)
-	await get_tree().process_frame
-
 	hud._on_connection_status(true)
+	hud.show_page("about")
 	await get_tree().process_frame
-
-	var debug_stats: Label = hud.get_node("HudViewport/HudControl/Root/Tabs/SessionPage/DebugStats")
-	assert_true(debug_stats.text.contains("Net: OK"), "connected status shows OK")
-
+	assert_string_contains(hud.settings_pages.stats.text, "5 in headsets here")
+	assert_string_contains(hud.settings_pages.stats.text, "· connected")
 	hud._on_connection_status(false)
+	hud.show_page("about")
 	await get_tree().process_frame
-
-	assert_true(debug_stats.text.contains("Net: OFF"), "disconnected status shows OFF")
-
-	hud.queue_free()
-	await get_tree().process_frame
+	assert_string_contains(hud.settings_pages.stats.text, "not connected")
 
 
 # The scene dials a server that is not there, and the refusal, which comes when the other thread

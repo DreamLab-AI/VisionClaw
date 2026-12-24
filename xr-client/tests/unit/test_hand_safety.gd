@@ -674,11 +674,11 @@ func _button(root: Node, text: String) -> Button:
 	return null
 
 
-func test_reset_layout_and_unpin_all_take_a_second_press() -> void:
+func test_reset_layout_takes_a_second_press() -> void:
 	var scene: Node3D = await _make_scene()
 	var said := []
 	scene.hud.control_pressed.connect(func(a: String) -> void: said.append(a))
-	for spec: Array in [["Reset Layout", "reset_layout"], ["Unpin All", "unpin_all"]]:
+	for spec: Array in [["Reset layout", "reset_layout"]]:
 		said.clear()
 		var b: Button = _button(scene.hud, spec[0])
 		assert_not_null(b, spec[0])

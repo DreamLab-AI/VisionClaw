@@ -152,19 +152,19 @@ static func set_merged_splat_scale(mult: float) -> int:
 
 # --- ADR-2189 view preferences (headset-local; nothing here reads the desktop's
 # deleted xr.* settings) ------------------------------------------------------
-## Encode › Labels: the ranked label budget (ADR-2188 D5) and node-label text scale.
+## Show › Labels & size: the ranked label budget (ADR-2188 D5) and node-label text scale.
 const KEY_LABEL_BUDGET := "label_budget"
 const KEY_LABEL_TEXT_SCALE := "label_text_scale"
-## System › Headset: gaze-dwell time in ms (selection arbiter band 400–800) and haptics.
+## Settings › Comfort: gaze-dwell time in ms (selection arbiter band 400–800) and haptics.
 const KEY_DWELL_MS := "dwell_ms"
 const KEY_HAPTICS := "haptics"
-## Look › Animation / System › Performance comfort toggles (audit finding 13), and the
-## VisionClaw colour mode (Encode › Colour & size: 0 domain, 1 community, 2 codescape).
+## Settings › Comfort: reduce motion and low-cost visuals, and the
+## VisionClaw colour mode (Show › Colours: 0 domain, 1 community, 2 codescape).
 const KEY_REDUCED_MOTION := "reduced_motion"
 const KEY_LOW_COST := "low_cost_visuals"
-## System › Headset: the room behind the graph (ADR-2246). Off by default.
+## Settings › Comfort: the room behind the graph (ADR-2246). Off by default.
 const KEY_PASSTHROUGH := "passthrough"
-## System › Connection: Mute. Kept, so that a wearer who muted the headset finds it muted.
+## Mute, on every page. Kept, so that a wearer who muted the headset finds it muted.
 const KEY_MIC_MUTED := "mic_muted"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
