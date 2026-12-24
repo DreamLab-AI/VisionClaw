@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
+verified_commit: ff8f29576a662c0d78b4c87eec984be7ac162160
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -97,7 +97,7 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+## Re-verified 2026-12-24 (`ff8f29576`, the headset's menus)
 
 `connection_guide.gd` changes a comment. The connection panel is opened from Settings › Server.
 

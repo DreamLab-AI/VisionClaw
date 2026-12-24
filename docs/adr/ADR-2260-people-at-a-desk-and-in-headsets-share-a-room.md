@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6c7e96ec29755c564e107f652b71c32ff7b6aa8f
+verified_commit: ff8f29576a662c0d78b4c87eec984be7ac162160
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -79,8 +79,8 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`6c7e96ec2`, the headset's menus)
+## Re-verified 2026-12-24 (`ff8f29576`, the headset's menus)
 
-`room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. Marks and what is told to the room are untouched.
+`room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. The node whose menu is open gets a ring among the marks, seen by the wearer only. Other people's marks and what is told to the room are untouched.
 
 **The decision holds.** Checked by reading the diff.
