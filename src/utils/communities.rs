@@ -19,6 +19,7 @@
 //! communities found, node by node again, which mends what the first levels got wrong.
 
 use std::collections::VecDeque;
+use std::thread::JoinHandle;
 
 /// A weighted graph in CSR form, with every link in both directions.
 #[derive(Clone, Copy)]
@@ -34,6 +35,53 @@ impl<'a> Links<'a> {
         let to = self.indices[row.clone()].iter();
         to.zip(&self.weights[row])
             .map(|(&to, &w)| (to as usize, f64::from(w)))
+    }
+}
+
+/// The arrays behind [`Links`], for a search that must not keep the engine waiting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedLinks {
+    pub offsets: Vec<i32>,
+    pub indices: Vec<i32>,
+    pub weights: Vec<f32>,
+}
+
+impl OwnedLinks {
+    pub fn view(&self) -> Links<'_> {
+        Links {
+            offsets: &self.offsets,
+            indices: &self.indices,
+            weights: &self.weights,
+        }
+    }
+}
+
+/// A detection on a thread of its own. Dropping it lets the thread finish unheard; it never holds
+/// up the end of the process.
+#[derive(Debug)]
+pub struct Search(JoinHandle<Communities>);
+
+impl Search {
+    /// Start [`detect`] on `links`.
+    pub fn start(
+        links: OwnedLinks,
+        resolution: f32,
+        leiden: bool,
+        max_rounds: u32,
+    ) -> std::io::Result<Self> {
+        std::thread::Builder::new()
+            .name("communities".into())
+            .spawn(move || detect(links.view(), resolution, leiden, max_rounds))
+            .map(Self)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// What was found, waiting for it if need be. `None` if the search panicked.
+    pub fn finish(self) -> Option<Communities> {
+        self.0.join().ok()
     }
 }
 
@@ -363,8 +411,145 @@ pub fn detect(graph: Links<'_>, resolution: f32, leiden: bool, max_rounds: u32) 
     }
 }
 
+/// The one search beside a layout. A thread cannot be stopped, so a search whose result is no
+/// longer wanted keeps its place until it is done: never two at once.
+#[derive(Default)]
+pub struct Aside(Option<(Search, bool)>);
+
+impl Aside {
+    pub fn is_searching(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// No search is running: none was started, or the one under way is done.
+    pub fn is_idle(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|(search, _)| search.is_finished())
+    }
+
+    /// Hold `search`. Only when not [`Self::is_searching`].
+    pub fn begin(&mut self, search: Search) {
+        debug_assert!(self.0.is_none(), "one search at a time");
+        self.0 = Some((search, true));
+    }
+
+    /// What the search under way will find is for other nodes.
+    pub fn give_up(&mut self) {
+        if let Some((_, wanted)) = &mut self.0 {
+            *wanted = false;
+        }
+    }
+
+    /// Clear a finished search. `Some` if its result is still wanted: what it found, or `None`
+    /// if it panicked.
+    pub fn done(&mut self) -> Option<Option<Communities>> {
+        if self.0.is_none() || !self.is_idle() {
+            return None;
+        }
+        let (search, wanted) = self.0.take()?;
+        let found = search.finish();
+        wanted.then_some(found)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    fn pair() -> OwnedLinks {
+        OwnedLinks {
+            offsets: vec![0, 1, 2, 2],
+            indices: vec![1, 0],
+            weights: vec![1.0, 1.0],
+        }
+    }
+
+    fn begun(links: OwnedLinks, resolution: f32, leiden: bool, rounds: u32) -> Aside {
+        let mut aside = Aside::default();
+        aside.begin(Search::start(links, resolution, leiden, rounds).expect("thread"));
+        aside
+    }
+
+    fn wait(aside: &Aside) {
+        while !aside.is_idle() {
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_wanted_search_is_handed_over_once() {
+        let mut aside = Aside::default();
+        assert!(!aside.is_searching() && aside.is_idle());
+        aside.give_up();
+        assert!(aside.done().is_none());
+        // Given up while idle: the next search is still wanted.
+        aside.begin(Search::start(pair(), 1.0, true, 10).expect("thread"));
+        wait(&aside);
+        assert!(aside.is_searching(), "not yet collected");
+        let found = aside.done().expect("wanted").expect("no panic");
+        assert_eq!(found.labels, [0, 0, 1]);
+        assert!(!aside.is_searching());
+        assert!(aside.done().is_none());
+    }
+
+    #[test]
+    fn a_given_up_search_keeps_its_place_and_hands_nothing_over() {
+        // Large enough to be still under way at the next line.
+        let n = 200_000i32;
+        let offsets = (0..=n).map(|i| 2 * i).collect();
+        let indices = (0..n)
+            .flat_map(|i| [(i + 1) % n, (i + n - 1) % n])
+            .collect();
+        let weights = vec![1.0; 2 * n as usize];
+        let ring = OwnedLinks {
+            offsets,
+            indices,
+            weights,
+        };
+        let mut aside = begun(ring, 1.0, true, 100);
+        aside.give_up();
+        assert!(aside.done().is_none());
+        assert!(aside.is_searching(), "no second search beside it");
+        wait(&aside);
+        assert!(aside.done().is_none());
+        assert!(!aside.is_searching());
+    }
+
+    #[test]
+    fn a_wanted_search_that_panics_says_so() {
+        let mut broken = pair();
+        broken.indices = vec![i32::MAX, i32::MAX];
+        let mut aside = begun(broken, 1.0, true, 10);
+        wait(&aside);
+        assert!(matches!(aside.done(), Some(None)));
+        assert!(!aside.is_searching());
+    }
+
+    #[test]
+    fn a_search_aside_takes_its_settings() {
+        // Two triangles and one link between them.
+        let ends: [&[i32]; 6] = [&[1, 2], &[0, 2], &[0, 1, 3], &[2, 4, 5], &[3, 5], &[3, 4]];
+        let links = || {
+            let mut offsets = vec![0];
+            let mut indices = Vec::new();
+            for row in ends {
+                indices.extend_from_slice(row);
+                offsets.push(indices.len() as i32);
+            }
+            let weights = vec![1.0; indices.len()];
+            OwnedLinks {
+                offsets,
+                indices,
+                weights,
+            }
+        };
+        for (resolution, groups) in [(1.0, 2), (0.01, 1), (20.0, 6)] {
+            let mut aside = begun(links(), resolution, true, 10);
+            wait(&aside);
+            let found = aside.done().expect("wanted").expect("no panic");
+            assert_eq!(found.sizes.len(), groups, "resolution {resolution}");
+        }
+    }
+
     use super::*;
 
     /// A graph from undirected links.
@@ -685,5 +870,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_search_aside_finds_the_same_and_survives_a_panic() {
+        let graph = random(2000, 4, 50, 0.7, 11);
+        let owned = OwnedLinks {
+            offsets: graph.offsets.clone(),
+            indices: graph.indices.clone(),
+            weights: graph.weights.clone(),
+        };
+        let search = Search::start(owned.clone(), 1.0, true, 100).expect("thread");
+        assert_eq!(search.finish(), Some(detect(graph.links(), 1.0, true, 100)));
+        let broken = OwnedLinks {
+            indices: vec![i32::MAX; owned.indices.len()],
+            ..owned
+        };
+        let search = Search::start(broken, 1.0, true, 100).expect("thread");
+        assert_eq!(search.finish(), None);
     }
 }
