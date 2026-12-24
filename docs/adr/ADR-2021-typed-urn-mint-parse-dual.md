@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -199,3 +199,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. No identifier is minted or parsed differently. The decision holds. Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+`is_empty` in the graph repository and the sync changes mint and parse no identifier.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). No identifier is minted or parsed differently.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). No identifier is minted or parsed differently.
+
+**The decision holds.**

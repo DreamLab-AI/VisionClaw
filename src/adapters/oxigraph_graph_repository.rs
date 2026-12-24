@@ -863,6 +863,21 @@ impl KnowledgeGraphRepository for OxigraphGraphRepository {
         self.get_graph().await.map_err(kg_err)
     }
 
+    async fn is_empty(&self) -> KgResult<bool> {
+        let ask = format!(
+            "{p}ASK {{ VALUES ?g {{ <{GRAPH_KNOWLEDGE}> <{GRAPH_AGENT}> }} \
+             GRAPH ?g {{ ?s vc:nodeId ?id }} }}",
+            p = Self::PROLOGUE,
+        );
+        match self.store.query(ask.as_str()).map_err(access) {
+            Ok(QueryResults::Boolean(any)) => Ok(!any),
+            Ok(_) => Err(KnowledgeGraphRepositoryError::DatabaseError(
+                "ASK did not answer yes or no".into(),
+            )),
+            Err(e) => Err(kg_err(e)),
+        }
+    }
+
     async fn save_graph(&self, graph: &GraphData) -> KgResult<()> {
         self.clear_graph().await?;
         if !graph.nodes.is_empty() {

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -332,3 +332,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. The inclusion gate is unchanged, and the list now follows it. The decision holds. Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+The file service asks whether the graph is empty instead of loading it. The inclusion gate and the parser are untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). The inclusion gate and the parser are untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). The inclusion gate and the parser are untouched.
+
+**The decision holds.**

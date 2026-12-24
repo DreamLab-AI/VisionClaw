@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -348,3 +348,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. What is written, and when it commits, is unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+The `:assert` rebuild also runs in an ordinary sync while the store holds no class, so a new install gets its ontology; there is nothing to lose then. Once there are classes only a forced sync rebuilds. The store is flushed after each sync. `saved-layout.json` is a cache and is not backed up (ADR-2252).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+This refines the note above. Instead of one marker for the store, each corpus class given is recorded, so a page the first sync could not read gets its class later, and a deleted class stays deleted until a forced sync. Only a forced sync clears.
+
+**The decision holds.**

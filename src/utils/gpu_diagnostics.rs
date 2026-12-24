@@ -13,23 +13,6 @@ pub fn validate_ptx_content(ptx_content: &str) -> Result<(), String> {
         return Err("PTX content missing .target directive".to_string());
     }
 
-    let required_kernels = [
-        "build_grid_kernel",
-        "compute_cell_bounds_kernel",
-        "force_pass_kernel",
-        "integrate_pass_kernel",
-        "relaxation_step_kernel",
-    ];
-
-    for kernel in &required_kernels {
-        if !ptx_content.contains(kernel) {
-            warn!(
-                "PTX validation: missing expected kernel function: {}",
-                kernel
-            );
-        }
-    }
-
     info!(
         "PTX validation successful: {} bytes, contains required directives",
         ptx_content.len()
