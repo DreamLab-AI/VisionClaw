@@ -421,9 +421,9 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   put out; every other loss is retried.
 
 ### People at desks (ADR-2260, proposed)
-- **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a soft ball round each node somebody
-  holds or has selected, in their colour, with their name over it. The ball is wider than its node and drawn over whatever is in front of it.
-  A node this headset does not draw has no mark. The Session page's Room row names the people at desks.
+- **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a shell round each node somebody
+  holds or has selected, clear in the middle and edged in their colour and a pale line, with their name over it. It is a little wider than
+  its node and drawn over whatever is in front of it. A node this headset does not draw, or of a type switched off on the HUD, has no mark. The Session page's Room row names the people at desks.
 - **Telling.** `_share_state` offers the selection, the held nodes and the head five times a second, and only a change is sent. Only nodes
   of the VisionClaw graph count, since another backend's ids would name other nodes. The head is placed in the nearest graph volume's content space.
 - **Older servers.** Nothing is sent until the server has sent a `participants`, because an older one closes on any text.

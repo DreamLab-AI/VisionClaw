@@ -248,10 +248,10 @@ Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participa
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
 | `roomJoin` | client → server | `room` (room URN), `name?` | needs a key proved at the upgrade; admission as for `/ws/presence` |
-| `roomState` | client → server | `selected?` (`u32`), `held?` (at most 2 `u32`) | the whole state each time; ignored outside a room |
+| `roomState` | client → server | `selected?` (`u32`), `held?` (at most 2 `u32`) | the whole state each time; ignored outside a room; passed to the room at most ten times a second, the newest winning |
 | `roomLeave` | client → server | none | |
 | `roomJoined` | server → client | `room` | |
-| `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it |
+| `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it; a seat the connection had is given up |
 | `roomLeft` | server → client | `reason`: `left`, `not_admitted`, `replaced`, `signed_out`, `unavailable` | |
 | `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?` | everybody else in the room; replaces the last list; sent when it changes |
 | `roomHeads` | server → client | `heads[]`: `did`, `position` `[x,y,z]` in display space | headset users only; replaces the last |
