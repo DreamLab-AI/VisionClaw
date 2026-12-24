@@ -1009,6 +1009,36 @@ async fn addressing_an_agent_names_the_speaker() {
     );
 }
 
+/// Nothing acts on a typed command that names no agent, or names one badly, so
+/// the answer is an error that says why. It is never reported as processed.
+#[actix_web::test]
+async fn a_command_that_names_no_agent_is_refused_plainly() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for (frame, said) in [
+        (
+            json!({"type": "voice_command", "text": "spawn a coder agent"}),
+            "names no agent",
+        ),
+        (
+            json!({"type": "voice_command", "text": "stop the swarm"}),
+            "names no agent",
+        ),
+        (
+            json!({"type": "voice_command", "text": "status", "actorDid": "did:nostr:nonsense"}),
+            "not a valid did:nostr",
+        ),
+    ] {
+        ws.send(M::Text(frame.to_string())).await.unwrap();
+        let reply = wait_text(&mut ws, said).await;
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["type"], "error", "{reply}");
+    }
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+}
+
 // ---- 5. Every socket route -------------------------------------------------
 
 struct Route {

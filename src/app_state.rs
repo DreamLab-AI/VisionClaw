@@ -24,7 +24,7 @@ use crate::actors::ontology_actor::OntologyActor;
 use crate::actors::GPUManagerActor;
 use crate::actors::{
     AgentBeamActor, AgentMonitorActor, ClientCoordinatorActor, MetadataActor,
-    OptimizedSettingsActor, TaskOrchestratorActor, WorkspaceActor,
+    OptimizedSettingsActor, TaskOrchestratorActor,
 };
 use crate::config::feature_access::FeatureAccess;
 use crate::config::AppFullSettings;
@@ -220,7 +220,6 @@ pub struct GraphQueryHandlers {
 #[derive(Clone, Default)]
 pub struct PhysicsSubsystem {
     pub force_compute: Option<Addr<gpu::ForceComputeActor>>,
-    pub stress_major: Option<Addr<gpu::StressMajorizationActor>>,
     pub constraint: Option<Addr<gpu::ConstraintActor>>,
 }
 
@@ -234,19 +233,15 @@ pub struct GraphSubsystem {
 impl PhysicsSubsystem {
     /// Check if any physics actors are initialized
     pub fn is_initialized(&self) -> bool {
-        self.force_compute.is_some() || self.stress_major.is_some() || self.constraint.is_some()
+        self.force_compute.is_some() || self.constraint.is_some()
     }
 
     /// Get count of active actors
     pub fn active_count(&self) -> usize {
-        [
-            self.force_compute.is_some(),
-            self.stress_major.is_some(),
-            self.constraint.is_some(),
-        ]
-        .iter()
-        .filter(|&&x| x)
-        .count()
+        [self.force_compute.is_some(), self.constraint.is_some()]
+            .iter()
+            .filter(|&&x| x)
+            .count()
     }
 }
 
@@ -272,7 +267,6 @@ pub struct AppState {
     /// ForceComputeActor address - populated asynchronously after GPU initialization
     /// Use `get_gpu_compute_addr().await` to access this safely
     pub gpu_compute_addr: Arc<RwLock<Option<Addr<gpu::ForceComputeActor>>>>,
-    pub stress_majorization_addr: Option<Addr<gpu::StressMajorizationActor>>,
 
     // Phase 7: Decomposed GPU subsystems (direct access, bypassing GPUManagerActor)
     pub physics: PhysicsSubsystem,
@@ -346,7 +340,6 @@ pub struct AppState {
     /// The shared agents demo (ADR-2142): one director whose action frames reach every client.
     pub agent_demo_addr: Addr<crate::actors::AgentDemoDirector>,
     pub agent_monitor_addr: Addr<AgentMonitorActor>,
-    pub workspace_addr: Addr<WorkspaceActor>,
     pub ontology_actor_addr: Option<Addr<OntologyActor>>,
     pub github_client: Arc<GitHubClient>,
     pub content_api: Arc<ContentAPI>,
@@ -1178,9 +1171,6 @@ impl AppState {
 
         if let Some(ref _gpu_addr) = gpu_manager_addr {}
 
-        info!("[AppState::new] Starting WorkspaceActor");
-        let workspace_addr = WorkspaceActor::new().start();
-
         info!("[AppState::new] Starting OntologyActor");
         let ontology_actor_addr = {
             let mut ontology_actor = OntologyActor::new();
@@ -1326,7 +1316,6 @@ impl AppState {
         // These will receive GPU context via the event bus when GPUManagerActor initializes
         let physics = PhysicsSubsystem {
             force_compute: None,
-            stress_major: None,
             constraint: None,
         };
 
@@ -1382,14 +1371,6 @@ impl AppState {
             graph_service_addr,
             gpu_manager_addr,
             gpu_compute_addr, // Now Arc<RwLock<Option<...>>>, populated asynchronously
-            // ADR-2053: always None. This was the second slot of the tuple removed
-            // above and was already a literal `None` before that change — a comment
-            // there claimed the actor "will be available after GPU initialization",
-            // which never happened because nothing ever assigned it. It is kept as a
-            // field only because the readiness inventory below reports on it; the
-            // real StressMajorizationActor is a PhysicsSupervisor child.
-            stress_majorization_addr: None,
-
             // Phase 7: Decomposed subsystems
             physics,
             graph_ops,
@@ -1423,7 +1404,6 @@ impl AppState {
             client_manager_addr,
             agent_demo_addr,
             agent_monitor_addr,
-            workspace_addr,
             ontology_actor_addr,
             github_client,
             content_api,
@@ -1492,14 +1472,6 @@ impl AppState {
                 present: gpu_compute_present,
                 severity: Severity::Info,
                 reason: "Initialized asynchronously after GPU manager starts".to_string(),
-            });
-
-            report.add(ValidationItem {
-                name: "stress_majorization_addr".to_string(),
-                expected: false,
-                present: self.stress_majorization_addr.is_some(),
-                severity: Severity::Info,
-                reason: "Initialized after GPU manager starts".to_string(),
             });
         }
 
@@ -1654,10 +1626,6 @@ impl AppState {
 
     pub fn get_metadata_addr(&self) -> &Addr<MetadataActor> {
         &self.metadata_addr
-    }
-
-    pub fn get_workspace_addr(&self) -> &Addr<WorkspaceActor> {
-        &self.workspace_addr
     }
 
     pub fn get_ontology_actor_addr(&self) -> Option<&Addr<OntologyActor>> {

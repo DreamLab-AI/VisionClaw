@@ -13,7 +13,7 @@ DDD: it draws the lines along which the codebase splits into the **8 workspace
 crates** of the hexagonal architecture (`visionclaw-contracts`, `-domain`,
 `-protocol`, `-adapters`, `-gpu`, `-ontology`, `-actors`, `-xr-presence`; see
 [ADR-090](../archive/adr/ADR-090-hexagonal-crate-modularisation.md)). Contexts talk to each
-other through **9 ports and 12 adapters**, and through **44 hexser handlers**
+other through **7 ports and 10 adapters**, and through **44 hexser handlers**
 (19 `DirectiveHandler` + 25 `QueryHandler`) invoked directly — there is **no CQRS
 message bus** ([ADR-089](../archive/adr/ADR-089-cqrs-bus-removal.md)).
 

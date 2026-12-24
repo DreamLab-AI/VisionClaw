@@ -10,7 +10,6 @@ pub mod pagination;
 pub mod protected_settings;
 pub mod ragflow_chat;
 pub mod simulation_params;
-pub mod workspace;
 
 pub use canonical_entity::{CanonicalEntity, EntityKind, OutboundLink};
 pub use edge::{Edge, SemanticEdgeType};

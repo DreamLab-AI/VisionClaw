@@ -36,11 +36,11 @@ flowchart TB
         P3["OntologyRepository"]
         P4["InferenceEngine"]
         P5["SettingsRepository"]
-        P6["PhysicsSimulator / GpuPhysicsAdapter"]
-        P7["SemanticAnalyzer / GpuSemanticAnalyzer"]
+        P6["PhysicsSimulator"]
+        P7["SemanticAnalyzer"]
     end
 
-    subgraph Driven["Driven Side — Adapters (12)"]
+    subgraph Driven["Driven Side — Adapters (10)"]
         OXI["Oxigraph repositories<br/>(graph + ontology)"]
         SQL["SQLite repositories<br/>(settings + enrichment)"]
         GPU["CUDA / Actix bridges<br/>(physics + semantic)"]
@@ -122,9 +122,9 @@ Query handlers follow the same shape minus the validation and event steps: const
 
 ---
 
-## The 9 ports
+## The 7 ports
 
-Ports are `#[async_trait]` traits that are `Send + Sync`, so the binary shares each implementation as `Arc<dyn Port>` across Actix worker threads. Three legacy ports plus two webxr-local ports live in `src/ports/`; the remaining four are canonical in `crates/visionclaw-domain/src/ports/` and re-exported through `src/ports/mod.rs` for backwards-compatible call sites.
+Ports are `#[async_trait]` traits that are `Send + Sync`, so the binary shares each implementation as `Arc<dyn Port>` across Actix worker threads. Three legacy ports plus two webxr-local ports live in `src/ports/`; the remaining two are canonical in `crates/visionclaw-domain/src/ports/` and re-exported through `src/ports/mod.rs` for backwards-compatible call sites.
 
 | # | Port trait | Purpose | Defined in |
 |---|---|---|---|
@@ -135,12 +135,10 @@ Ports are `#[async_trait]` traits that are `Send + Sync`, so the binary shares e
 | 5 | `SettingsRepository` | Config persistence, batch ops, physics profiles | `src/ports/settings_repository.rs` |
 | 6 | `InferenceEngine` | OWL reasoning: infer axioms, consistency, entailments | `visionclaw-domain` |
 | 7 | `OntologyRepository` | OWL class/property/axiom storage and validation | `visionclaw-domain` |
-| 8 | `GpuPhysicsAdapter` | GPU force compute, layout, device management | `visionclaw-domain` |
-| 9 | `GpuSemanticAnalyzer` | GPU PageRank, clustering, pathfinding, embeddings | `visionclaw-domain` |
 
 ---
 
-## The 12 adapters
+## The 10 adapters
 
 Adapters live in `src/adapters/` (some extracted into `crates/visionclaw-adapters/` with thin shim re-exports per ADR-090). They are constructed in `app_state.rs` / `main.rs` and injected into handlers as trait objects. A test double for any port is an in-memory struct with no change to the layers above it.
 
@@ -152,12 +150,10 @@ Adapters live in `src/adapters/` (some extracted into `crates/visionclaw-adapter
 | `SqliteEnrichmentRepository` | enrichment-proposal lifecycle store | SQLite (`data/enrichment.sqlite3`) |
 | `ActorGraphRepository` | `GraphRepository` | Actix message bridge to `GraphStateActor` |
 | `WhelkInferenceEngine` | `InferenceEngine` | Whelk-rs OWL 2 EL reasoner |
-| `GpuSemanticAnalyzerAdapter` | `GpuSemanticAnalyzer` | CUDA kernels |
-| `ActixPhysicsAdapter` | `GpuPhysicsAdapter` | Actor wrapper over CUDA |
 | `ActixSemanticAdapter` | `SemanticAnalyzer` | Actor wrapper |
 | `PhysicsOrchestratorAdapter` | `PhysicsSimulator` | Actor coordination |
 
-The two remaining adapters are the implicit Actix transport bridges — an HTTP route adapter and a WebSocket broadcast adapter — that translate between actix-web / WebSocket frames and application calls; they bring the count to 12. The `ActorGraphRepository` is the interesting one: it satisfies the `GraphRepository` port by sending Actix messages to `GraphStateActor`, letting non-actor handler code reach live, actor-owned graph state through the standard port interface rather than reaching into the actor directly.
+The two remaining adapters are the implicit Actix transport bridges — an HTTP route adapter and a WebSocket broadcast adapter — that translate between actix-web / WebSocket frames and application calls; they bring the count to 10. The `ActorGraphRepository` is the interesting one: it satisfies the `GraphRepository` port by sending Actix messages to `GraphStateActor`, letting non-actor handler code reach live, actor-owned graph state through the standard port interface rather than reaching into the actor directly.
 
 The graph store is an **embedded Oxigraph** RDF triple store with **SQLite** for settings and enrichment proposals (ADR-2004). The former Neo4j / Bolt / Cypher adapters were deleted; there is no external database and no database browser UI.
 

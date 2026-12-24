@@ -1,0 +1,47 @@
+---
+id: ADR-2247
+title: Withdraw features that no screen offers
+date: 2026-12-23
+decision_status: accepted
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
+relates: [ADR-2189, ADR-2238]
+owner: jjohare
+review_trigger: "Someone asks for one of these features, or a caller reports a 410."
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class: source+test
+acceptance_boundary: "Route and socket tests, the client suite and a production build. Not established: whether anybody outside this repository called the withdrawn addresses."
+---
+
+# ADR-2247 — Withdraw features that no screen offers
+
+## Context
+Several features had code and tests but no way for a person to reach them. Browser voice had a
+button no page mounted. Saved workspaces had server routes and no screen, and any Editor could change anyone's.
+Webcam parallax was blocked by the page's own security policy. Tagged voice commands always answered that the
+feature was deprecated while reporting success. The `/api/physics` addresses drove a private stand-in with a
+"Simulated GPU" and reported success without touching the layout; nothing here called them. Stress layout sent its
+request to an actor that always refused it, so it never moved a node. The owner approved their removal on 2026-12-23.
+
+## Decision
+1. The code is deleted and listed in ADR-2238 with the commit that holds it.
+2. A withdrawn address keeps answering, with `410 Gone`, the code `feature_withdrawn` and a sentence. It does
+   not pretend to work and does not vanish into a 404.
+3. The stress fields of the analytics reply, its bit in the GPU parameters and its stored settings stay, unused.
+4. Stored settings and saved files keep their format and are left where they are.
+5. `/ws/speech` stays. A typed command that names no agent, or names one badly, is refused with the reason.
+6. The Status chip no longer reports on voice, because the page has none (amends ADR-2189 section 4).
+7. Raw research output and duplicate media leave the tree; ADR-2238 says how to read them.
+
+## Consequences
+The page loads no speech or face-tracking code. Bringing browser voice back starts with choosing a speech
+recogniser, since the one the server expects is not started by anything here.
+
+## Verification
+`retired_handler.rs` tests the old workspace, physics and stress-layout addresses. `tests/speech_socket_auth.rs` tests the refused
+commands over a real socket and that a command to a named agent still goes through.

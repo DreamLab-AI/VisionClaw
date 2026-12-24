@@ -20,9 +20,9 @@ How the running system is layered, from the CUDA force engine up to the browser 
 | Page | What it explains |
 |------|------------------|
 | [System Overview](system-overview.md) | End-to-end tour — how a vault page becomes a GPU-laid-out node in the browser and on Quest 3. The 10,000-foot map. |
-| [Backend Architecture](backend-architecture.md) | The hexagonal Rust core — 8 workspace crates, 9 ports / 12 adapters, 44 hexser handlers (19 directive + 25 query), no CQRS bus. |
+| [Backend Architecture](backend-architecture.md) | The hexagonal Rust core — 8 workspace crates, 7 ports / 10 adapters, 44 hexser handlers (19 directive + 25 query), no CQRS bus. |
 | [Backend CQRS Pattern](backend-cqrs-pattern.md) | The directive/query handler split and why the CQRS message bus was removed (ADR-089) in favour of direct dispatch. |
-| [Actor Hierarchy](actor-hierarchy.md) | The 45 Actix actors (19 service + 16 GPU + 10 WebSocket session) and how messages flow between supervisors. |
+| [Actor Hierarchy](actor-hierarchy.md) | The 43 Actix actors (18 service + 15 GPU + 10 WebSocket session) and how messages flow between supervisors. |
 | [Client Architecture](client-architecture.md) | The TypeScript/React client (465 files, 16 feature modules), WebGL/WebGPU rendering, and the binary position pipeline. |
 | [Control Center](control-center.md) | The glass-overlay settings UI — macro dials, semantic groups, the frozen dot-path registry, and the command-palette reveal flow — that replaced the docked `IntegratedControlPanel`. |
 | [Physics GPU Engine](physics-gpu-engine.md) | The 82 CUDA kernels across 9 source files; force-directed layout on the GPU. |

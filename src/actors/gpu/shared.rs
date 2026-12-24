@@ -1,9 +1,7 @@
 //! Shared data structures and utilities for GPU actors
 
 use super::cuda_stream_wrapper::SafeCudaStream;
-use actix::Addr;
 use cudarc::driver::CudaDevice;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +15,7 @@ pub use crate::utils::unified_gpu_compute::{SimParams, UnifiedGPUCompute};
 
 // Import the child actors for address storage
 // use super::{GPUResourceActor, ForceComputeActor, ClusteringActor,
-//            AnomalyDetectionActor, StressMajorizationActor, ConstraintActor};
+//            AnomalyDetectionActor, ConstraintActor};
 
 #[derive(Debug, Clone)]
 pub struct GPUResourceMetrics {
@@ -58,7 +56,6 @@ pub enum GPUOperation {
     VelocityUpdate,
     Clustering,
     AnomalyDetection,
-    StressMajorization,
     OntologyConstraints,
 }
 
@@ -186,133 +183,6 @@ impl Default for GPUState {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StressMajorizationSafety {
-    pub max_displacement_threshold: f32,
-
-    pub max_position_magnitude: f32,
-
-    pub max_consecutive_failures: u32,
-
-    pub convergence_threshold: f32,
-
-    pub max_stress_threshold: f32,
-
-    pub consecutive_failures: u32,
-    pub last_stress_values: Vec<f32>,
-    pub last_displacement_values: Vec<f32>,
-    pub total_runs: u64,
-    pub successful_runs: u64,
-    pub total_computation_time_ms: u64,
-    pub is_emergency_stopped: bool,
-    pub last_emergency_stop_reason: String,
-}
-
-impl StressMajorizationSafety {
-    pub fn new() -> Self {
-        Self {
-            max_displacement_threshold: 1000.0,
-            max_position_magnitude: 5000.0,
-            max_consecutive_failures: 3,
-            convergence_threshold: 0.01,
-            max_stress_threshold: 1e6,
-
-            consecutive_failures: 0,
-            last_stress_values: Vec::with_capacity(10),
-            last_displacement_values: Vec::with_capacity(10),
-            total_runs: 0,
-            successful_runs: 0,
-            total_computation_time_ms: 0,
-            is_emergency_stopped: false,
-            last_emergency_stop_reason: String::new(),
-        }
-    }
-
-    pub fn is_safe_to_run(&self) -> bool {
-        !self.is_emergency_stopped && self.consecutive_failures < self.max_consecutive_failures
-    }
-
-    pub fn record_failure(&mut self, reason: String) {
-        self.consecutive_failures += 1;
-        self.total_runs += 1;
-        if self.consecutive_failures >= self.max_consecutive_failures {
-            self.is_emergency_stopped = true;
-            self.last_emergency_stop_reason = reason;
-        }
-    }
-
-    pub fn record_success(&mut self, computation_time_ms: u64) {
-        self.consecutive_failures = 0;
-        self.total_runs += 1;
-        self.successful_runs += 1;
-        self.total_computation_time_ms += computation_time_ms;
-    }
-
-    pub fn record_iteration(&mut self, stress: f32, displacement: f32, _converged: bool) {
-        self.last_stress_values.push(stress);
-        if self.last_stress_values.len() > 10 {
-            self.last_stress_values.remove(0);
-        }
-
-        self.last_displacement_values.push(displacement);
-        if self.last_displacement_values.len() > 10 {
-            self.last_displacement_values.remove(0);
-        }
-
-        if stress > self.max_stress_threshold {
-            self.record_failure(format!("Stress exceeded threshold: {}", stress));
-        }
-
-        if displacement > self.max_displacement_threshold {
-            self.record_failure(format!("Displacement exceeded threshold: {}", displacement));
-        }
-    }
-
-    pub fn clamp_position(&self, position: &[f32; 3]) -> [f32; 3] {
-        let magnitude = (position[0].powi(2) + position[1].powi(2) + position[2].powi(2)).sqrt();
-        if magnitude > self.max_position_magnitude {
-            let scale = self.max_position_magnitude / magnitude;
-            [
-                position[0] * scale,
-                position[1] * scale,
-                position[2] * scale,
-            ]
-        } else {
-            *position
-        }
-    }
-
-    pub fn get_stats(
-        &self,
-    ) -> crate::actors::gpu::stress_majorization_actor::StressMajorizationStats {
-        crate::actors::gpu::stress_majorization_actor::StressMajorizationStats {
-            stress_value: 0.0,
-            iterations_performed: self.total_runs as u32,
-            converged: !self.is_emergency_stopped,
-            computation_time_ms: self
-                .total_computation_time_ms
-                .checked_div(self.successful_runs)
-                .unwrap_or(0),
-        }
-    }
-
-    pub fn reset_safety_state(&mut self) {
-        self.consecutive_failures = 0;
-        self.is_emergency_stopped = false;
-        self.last_emergency_stop_reason.clear();
-    }
-
-    pub fn should_disable(&self) -> bool {
-        self.is_emergency_stopped
-    }
-}
-
-impl Default for StressMajorizationSafety {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SharedGPUContext {
     pub async fn acquire_gpu_access_qos(
         &self,
@@ -362,7 +232,6 @@ impl SharedGPUContext {
             GPUOperation::ForceComputation => false,
             GPUOperation::PositionUpdate | GPUOperation::VelocityUpdate => true,
             GPUOperation::Clustering | GPUOperation::AnomalyDetection => false,
-            GPUOperation::StressMajorization => false,
             GPUOperation::OntologyConstraints => false,
         }
     }
@@ -481,10 +350,6 @@ impl GPUState {
                         GPUOperation::AnomalyDetection
                     )
                     | (
-                        GPUOperation::StressMajorization,
-                        GPUOperation::StressMajorization
-                    )
-                    | (
                         GPUOperation::OntologyConstraints,
                         GPUOperation::OntologyConstraints
                     )
@@ -515,21 +380,4 @@ impl GPUState {
     pub fn is_gpu_overloaded(&self) -> bool {
         self.concurrent_access_count > 5 && self.get_average_utilization() > 80.0
     }
-}
-
-/// Child actor addresses for all GPU actors managed by PhysicsOrchestratorActor
-#[derive(Clone)]
-pub struct ChildActorAddresses {
-    pub resource_actor: Addr<super::GPUResourceActor>,
-    pub force_compute_actor: Addr<super::ForceComputeActor>,
-    pub clustering_actor: Addr<super::ClusteringActor>,
-    pub anomaly_detection_actor: Addr<super::AnomalyDetectionActor>,
-    pub stress_majorization_actor: Addr<super::StressMajorizationActor>,
-    pub constraint_actor: Addr<super::ConstraintActor>,
-    pub ontology_constraint_actor: Addr<super::OntologyConstraintActor>,
-
-    // P2 GPU Analytics Actors
-    pub pagerank_actor: Addr<super::PageRankActor>,
-    pub shortest_path_actor: Addr<super::ShortestPathActor>,
-    pub connected_components_actor: Addr<super::ConnectedComponentsActor>,
 }

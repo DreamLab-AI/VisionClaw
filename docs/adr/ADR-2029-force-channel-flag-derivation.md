@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -305,3 +305,9 @@ The merged tree of the revamp branches. `src/utils/unified_gpu_compute/execution
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

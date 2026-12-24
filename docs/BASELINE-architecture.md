@@ -179,7 +179,7 @@ its children in `start_children` and owns the position-broadcast path:
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
 `AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
 frames), plus `OntologyActor`, `MetadataActor`,
-`OptimizedSettingsActor`, `WorkspaceActor`,
+`OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).
@@ -210,7 +210,7 @@ Refactored from a "God Actor" into a coordinator that spawns four subsystem
 supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
 
 - `ResourceSupervisor` → `GPUResourceActor` (GPU init, timeouts).
-- `PhysicsSupervisor` → `ForceComputeActor`, `StressMajorizationActor`,
+- `PhysicsSupervisor` → `ForceComputeActor`,
   `ConstraintActor` / `OntologyConstraintActor`. (`SemanticForcesActor` was removed under
   ADR-2140: the semantic forces are the `physics.semantic` settings group, applied by
   `ForceComputeActor`.)

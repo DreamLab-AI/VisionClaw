@@ -14,13 +14,13 @@
 //!          |                |                |                |
 //!   GPUResourceActor   +----+----+      +----+----+      +----+----+
 //!                      |    |    |      |    |    |      |         |
-//!                   Force Stress Constraint Cluster Anomaly PageRank ShortestPath ConnComp
+//!                   Force     Constraint Cluster Anomaly PageRank ShortestPath ConnComp
 //! ```
 //!
 //! ### Subsystem Supervisors
 //!
 //! - **ResourceSupervisor**: Manages GPU initialization with timeout handling
-//! - **PhysicsSupervisor**: Force computation, stress majorization, constraints
+//! - **PhysicsSupervisor**: Force computation, constraints
 //! - **AnalyticsSupervisor**: Clustering, anomaly detection, PageRank
 //! - **GraphAnalyticsSupervisor**: Shortest path, connected components
 //!
@@ -57,7 +57,6 @@ pub mod physics_bounds;
 pub mod physics_restore;
 pub mod shared;
 pub mod shortest_path_actor;
-pub mod stress_majorization_actor;
 
 // Supervisor actors
 pub mod analytics_supervisor;
@@ -81,7 +80,6 @@ pub use ontology_constraint_actor::OntologyConstraintActor;
 pub use pagerank_actor::PageRankActor;
 pub use shared::{GPUContext, SharedGPUContext, UnifiedGPUCompute};
 pub use shortest_path_actor::ShortestPathActor;
-pub use stress_majorization_actor::StressMajorizationActor;
 
 // Supervisor exports
 pub use analytics_supervisor::AnalyticsSupervisor;

@@ -21,9 +21,6 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData as ServiceGraphData;
 use visionclaw_domain::models::metadata::{FileMetadata, MetadataStore};
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::models::workspace::{
-    CreateWorkspaceRequest, UpdateWorkspaceRequest, Workspace, WorkspaceFilter, WorkspaceQuery,
-};
 use visionclaw_domain::types::{BinaryNodeData, Vec3Data};
 
 // ---------------------------------------------------------------------------
@@ -213,84 +210,4 @@ pub struct AutoBalanceNotification {
 #[rtype(result = "Result<Vec<AutoBalanceNotification>, String>")]
 pub struct GetAutoBalanceNotifications {
     pub since_timestamp: Option<i64>,
-}
-
-// ---------------------------------------------------------------------------
-// Workspace Actor Messages
-// ---------------------------------------------------------------------------
-
-#[derive(Message)]
-#[rtype(result = "Result<visionclaw_domain::models::workspace::WorkspaceListResponse, String>")]
-pub struct GetWorkspaces {
-    pub query: WorkspaceQuery,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<Workspace, String>")]
-pub struct GetWorkspace {
-    pub workspace_id: String,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<Workspace, String>")]
-pub struct CreateWorkspace {
-    pub request: CreateWorkspaceRequest,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<Workspace, String>")]
-pub struct UpdateWorkspace {
-    pub workspace_id: String,
-    pub request: UpdateWorkspaceRequest,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct DeleteWorkspace {
-    pub workspace_id: String,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<bool, String>")]
-pub struct ToggleFavoriteWorkspace {
-    pub workspace_id: String,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct ArchiveWorkspace {
-    pub workspace_id: String,
-    pub archive: bool,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<usize, String>")]
-pub struct GetWorkspaceCount {
-    pub filter: Option<WorkspaceFilter>,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct LoadWorkspaces;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct SaveWorkspaces;
-
-#[derive(Message)]
-#[rtype(result = "()")]
-pub struct WorkspaceStateChanged {
-    pub workspace: Workspace,
-    pub change_type: WorkspaceChangeType,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum WorkspaceChangeType {
-    Created,
-    Updated,
-    Deleted,
-    Favorited,
-    Unfavorited,
-    Archived,
-    Unarchived,
 }

@@ -794,16 +794,6 @@ async fn main() -> std::io::Result<()> {
 
     let validation_service = web::Data::new(validation_handler::ValidationService::new());
 
-    // Initialize PhysicsService so POST /api/physics/reset and related endpoints work.
-    // ActixPhysicsAdapter wraps PhysicsOrchestratorActor; the actor addr is populated
-    // lazily by the adapter's own initialization path.
-    let physics_service = {
-        use visionclaw_server::adapters::actix_physics_adapter::ActixPhysicsAdapter;
-        use visionclaw_server::application::PhysicsService;
-        let adapter = Arc::new(tokio::sync::RwLock::new(ActixPhysicsAdapter::new()));
-        web::Data::new(Arc::new(PhysicsService::new(adapter)))
-    };
-
     let bind_address = std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "0.0.0.0".to_string());
     let port = std::env::var("SYSTEM_NETWORK_PORT")
         .ok()
@@ -1058,7 +1048,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(app_state_data.settings_addr.clone()))
             .app_data(web::Data::new(app_state_data.metadata_addr.clone()))
             .app_data(web::Data::new(app_state_data.client_manager_addr.clone()))
-            .app_data(web::Data::new(app_state_data.workspace_addr.clone()))
             .app_data(web::Data::new(schema_service.clone()))
             .app_data(web::Data::new(nl_query_service.clone()))
             // Jev option (off by default; VISIONCLAW_JEV=1 to enable).
@@ -1073,7 +1062,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(decision_service.clone()))
             .app_data(settings_repo_data.clone())
             .app_data(validation_service.clone())
-            .app_data(physics_service.clone())
             // PRD-008 — XR presence handler (Quest 3 native APK)
             .app_data(presence_handler_state.clone())
             .app_data(memory_cloud_data.clone());

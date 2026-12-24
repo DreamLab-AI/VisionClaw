@@ -21,15 +21,12 @@ pub use visionclaw_domain::ports::gpu_semantic_analyzer::PathfindingResult;
 
 // --- graph_messages ---
 pub use graph_messages::{
-    AddEdge, AddNode, AddNodesFromMetadata, ArchiveWorkspace, AutoBalanceNotification,
-    BuildGraphFromMetadata, CreateWorkspace, DeleteWorkspace, GetAutoBalanceNotifications,
-    GetGraphData, GetGraphStateActor, GetMetadata, GetNodeIdMapping, GetNodeMap, GetNodePositions,
-    GetNodeTypeArrays, GetWorkspace, GetWorkspaceCount, GetWorkspaces, InitializeActor,
-    LoadWorkspaces, NodeIdMapping, NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode,
-    RemoveNodeByMetadata, RequestGraphUpdate, SaveWorkspaces, ToggleFavoriteWorkspace,
-    UpdateGraphData, UpdateMetadata, UpdateNodeFromMetadata, UpdateNodePosition,
-    UpdateNodePositions, UpdateNodeTypeArrays, UpdateWorkspace, WorkspaceChangeType,
-    WorkspaceStateChanged,
+    AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
+    GetAutoBalanceNotifications, GetGraphData, GetGraphStateActor, GetMetadata, GetNodeIdMapping,
+    GetNodeMap, GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping,
+    NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata,
+    RequestGraphUpdate, UpdateGraphData, UpdateMetadata, UpdateNodeFromMetadata,
+    UpdateNodePosition, UpdateNodePositions, UpdateNodeTypeArrays,
 };
 
 // --- physics_messages ---
@@ -41,7 +38,6 @@ pub use physics_messages::{
     // Phase 5 (ADR-01 D9): event emission only
     ClampKind,
     ComputeForces,
-    ConfigureStressMajorization,
     CurrentPositionsSnapshot,
     DeviceConstraintCounts,
     EmitPhysicsEvent,
@@ -66,8 +62,6 @@ pub use physics_messages::{
     GetPhysicsStats,
     // Settlement telemetry (honest convergence readout)
     GetSettlementState,
-    GetStressMajorizationConfig,
-    GetStressMajorizationStats,
     HierarchyLevels,
     HoldNodes,
     InitialLayout,
@@ -83,7 +77,6 @@ pub use physics_messages::{
     PinNodePositions,
     PositionSnapshot,
     RecalculateHierarchy,
-    RegenerateSemanticConstraints,
     ReleaseHolder,
     ReleaseNodes,
     RemoveConstraints,
@@ -92,7 +85,6 @@ pub use physics_messages::{
     ResetGPUInitFlag,
     // Layout reset
     ResetPositions,
-    ResetStressMajorizationSafety,
     SetAdvancedGPUContext,
     SetAppGpuComputeAddr,
     SetComputeMode,
@@ -110,9 +102,7 @@ pub use physics_messages::{
     StopSimulation,
     StoreAdvancedGPUContext,
     StoreGPUComputeAddress,
-    StressMajorizationConfig,
     SubscribeForceComputeReplaced,
-    TriggerStressMajorization,
     UpdateClusteringParams,
     UpdateConstraintData,
     UpdateConstraints,
@@ -121,7 +111,6 @@ pub use physics_messages::{
     UpdateGPUPositions,
     UpdateOntologyConstraintBuffer,
     UpdateSimulationParams,
-    UpdateStressMajorizationParams,
     UpdateVisualAnalyticsParams,
     UploadConstraintsToGPU,
     UploadPositions,

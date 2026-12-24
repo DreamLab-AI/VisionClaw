@@ -8,11 +8,9 @@
 //! - `oxigraph_ontology_repository` — OWL ontology persistence over Oxigraph quad-store
 //! - `whelk_inference_engine` — EL reasoning via horned-owl + whelk-rs
 //! - `provenance_writer` — ADR-049 assertion-version quad builders, pure `state_at`, state-at SPARQL builders
-//! - `messages` — Actix actor message types for GPU adapter bridging
 //!
 //! ## What stayed in webxr (blocked on actor extraction — ADR-090 Realisation)
 //! - `actor_graph_repository` — depends on `crate::actors::graph_state_actor`
-//! - `actix_physics_adapter` — depends on `crate::actors::physics_orchestrator_actor`
 //! - `oxigraph_graph_repository` — depends on `crate::actors::graph_actor` + socket_flow_messages
 //!
 //! `gpu_semantic_analyzer` and `sqlite_settings_repository` were unblocked by Phase 1b
@@ -31,7 +29,6 @@ pub use whelk_inference_engine::WhelkInferenceEngine;
 // GraphData/Node/Edge, GpuPhysicsAdapter, GpuSemanticAnalyzer, OntologyRepository).
 pub mod corpus_history;
 pub mod legacy_v2;
-pub mod messages;
 pub mod oxigraph_ontology_repository;
 pub mod provenance_writer;
 pub mod temporal_export;

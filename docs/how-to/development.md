@@ -186,20 +186,15 @@ src/
 ├── ports/                       # Hexagonal architecture: port trait definitions
 │   ├── graph_repository.rs      # Graph persistence trait
 │   ├── ontology_repository.rs   # Ontology storage trait
-│   ├── physics_simulator.rs     # Physics simulation trait
-│   ├── gpu_physics_adapter.rs   # GPU physics computation trait
 │   └── inference_engine.rs      # OWL inference engine trait
 │
 ├── adapters/                    # Concrete port implementations
 │   ├── graph_repository.rs      # OxigraphGraphRepository (embedded RDF store)
 │   ├── sqlite_settings_repository.rs # SQLite-backed settings persistence
-│   ├── actix_physics_adapter.rs # Actix actor-based physics
-│   ├── mod.rs                   # OxigraphOntologyRepository + whelk_inference_engine (inline modules)
-│   └── gpu_semantic_analyzer.rs # GPU-accelerated semantic adapter
+│   └── mod.rs                   # OxigraphOntologyRepository + whelk_inference_engine (inline modules)
 │
 ├── handlers/                    # HTTP and WebSocket request handlers
 │   ├── graph_state_handler.rs   # Graph CRUD
-│   ├── physics_handler.rs       # Physics parameter endpoints
 │   ├── ontology_handler.rs      # Ontology management
 │   ├── socket_flow_handler.rs   # Binary WebSocket stream
 │   ├── speech_socket_handler.rs # Voice/STT/TTS socket
@@ -652,7 +647,7 @@ export interface StartSimulationResponse {
 }
 
 // DON'T: implicit any
-const data = await fetch('/api/physics/start').then(r => r.json()); // avoid
+const data = await fetch('/api/settings/physics').then(r => r.json()); // avoid
 ```
 
 ---

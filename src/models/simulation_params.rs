@@ -74,7 +74,6 @@ pub struct SimParams {
     pub lof_score_min: f32,
     pub lof_score_max: f32,
     pub weight_precision_multiplier: f32,
-    // Stress majorization params live in StressMajorizationActor; not in GPU SimParams.
     /// Gravity pull toward origin. Added at end to preserve repr(C) layout.
     pub gravity: f32,
 

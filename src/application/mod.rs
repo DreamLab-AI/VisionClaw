@@ -1,6 +1,6 @@
 // src/application/mod.rs
 //! Application layer: the CQRS queries and directives that handlers use for the graph and
-//! ontology domains, and the physics service.
+//! ontology domains.
 //!
 //! Handlers here reach storage and actors only through ports. Settings, physics parameters and
 //! knowledge-graph edits have no query or directive types: those handlers use the repository or
@@ -8,7 +8,6 @@
 
 pub mod graph;
 pub mod ontology;
-pub mod physics_service;
 
 // Re-export ontology domain
 pub use ontology::{
@@ -30,8 +29,6 @@ pub use graph::{
     GetEquilibriumStatus, GetEquilibriumStatusHandler, GetGraphData, GetGraphDataHandler,
     GetNodeMap, GetNodeMapHandler, GetPhysicsState, GetPhysicsStateHandler,
 };
-
-pub use physics_service::PhysicsService;
 
 // ADR-2066: the Phase 7 `InferenceService` (formerly `inference_service`) was
 // never constructed anywhere — dead code alongside `src/handlers/inference_handler.rs`

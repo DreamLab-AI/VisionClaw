@@ -30,7 +30,6 @@ fn try_dev_bypass(req: &HttpRequest) -> Option<AuthenticatedUser> {
         return Some(AuthenticatedUser {
             pubkey: crate::utils::auth::DEV_MODE_PUBKEY.to_string(),
             is_power_user: true,
-            may_pin: true,
         });
     }
     let auth = req
@@ -51,7 +50,6 @@ fn try_dev_bypass(req: &HttpRequest) -> Option<AuthenticatedUser> {
         return Some(AuthenticatedUser {
             pubkey: crate::utils::auth::DEV_TOKEN_USER.to_string(),
             is_power_user: true,
-            may_pin: true,
         });
     }
     None
@@ -73,30 +71,17 @@ pub struct AuthenticatedUser {
     /// `POWER_USER_PUBKEYS` with no stored role counts as Admin; a stored role
     /// always wins over the list.
     pub is_power_user: bool,
-    /// Whether the role may change the shared layout (Editor or above), which
-    /// includes pinning: the answer the socket gives (`ws_auth::may_write_graph`).
-    pub may_pin: bool,
 }
 
 impl AuthenticatedUser {
     /// The caller behind a verified `pubkey`, with the rights of its role.
     async fn with_role(pubkey: String, nostr_service: &NostrService) -> Self {
-        let access = effective_access_level(&pubkey, nostr_service).await;
-        let is_power_user = access.has_permission(&AccessLevel::PowerUser);
-        let may_pin = access.has_permission(&AccessLevel::WriteGraph);
+        let is_power_user = effective_access_level(&pubkey, nostr_service)
+            .await
+            .has_permission(&AccessLevel::PowerUser);
         Self {
             pubkey,
             is_power_user,
-            may_pin,
-        }
-    }
-
-    /// `403` unless the caller's role is Editor or above.
-    pub fn require_may_pin(&self) -> Result<(), ActixError> {
-        if self.may_pin {
-            Ok(())
-        } else {
-            Err(ErrorForbidden("Pinning nodes needs the Editor role"))
         }
     }
 
@@ -288,14 +273,12 @@ mod tests {
         let power_user = AuthenticatedUser {
             pubkey: "test_pubkey".to_string(),
             is_power_user: true,
-            may_pin: true,
         };
         assert!(power_user.require_power_user().is_ok());
 
         let regular_user = AuthenticatedUser {
             pubkey: "test_pubkey".to_string(),
             is_power_user: false,
-            may_pin: false,
         };
         let refusal = regular_user.require_power_user().unwrap_err();
         assert_eq!(

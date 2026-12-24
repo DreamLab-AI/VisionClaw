@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3ffdfe35c20ee80846e55eedf9617119fcda53a9
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -61,3 +61,9 @@ until an Owner is named. `RBAC_DEFAULT_ROLE=editor` restores the old behaviour. 
 `tests/unsigned_write_paths_auth.rs` runs the real routes under the real gate: every fact-changing route
 refuses an Owner by default, and the reads, queries and reloads beside them do not. Unit tests in
 `rbac_gate.rs`, `ws_auth.rs` and `security_profile.rs` cover export, pinning and the profiles.
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The REST routes that pinned a node went with the unused `/api/physics` group (ADR-2247), so pinning is on `/wss` only, under the same role rule.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

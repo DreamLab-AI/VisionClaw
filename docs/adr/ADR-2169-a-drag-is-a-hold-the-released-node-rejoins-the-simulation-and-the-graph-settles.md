@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -205,6 +205,12 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 **The decision holds.**
 
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-23 (initial layout while physics is off)
 
 ADR-2241 (proposed): with physics off, a graph that was never laid out first gets one initial layout.
@@ -226,9 +232,14 @@ The held-node change and the kernel clean-up from main now stand beside the init
 
 **The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
+
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
-`position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
 
 **The decision holds.**
 

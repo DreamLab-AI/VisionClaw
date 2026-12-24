@@ -4491,7 +4491,6 @@ mod hold_spring_overlay_gpu_tests {
 #[cfg(test)]
 mod layout_balance_gpu_tests {
     use super::*;
-    use cust::memory::CopyDestination;
     use visionclaw_domain::types::PhysicsSettings;
 
     const COMMUNITIES: usize = 12;

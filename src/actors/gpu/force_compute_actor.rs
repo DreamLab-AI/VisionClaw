@@ -4043,62 +4043,6 @@ impl Handler<UploadConstraintsToGPU> for ForceComputeActor {
     }
 }
 
-impl Handler<TriggerStressMajorization> for ForceComputeActor {
-    type Result = Result<(), String>;
-
-    fn handle(
-        &mut self,
-        _msg: TriggerStressMajorization,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        Err("Stress majorization should be handled by StressMajorizationActor".to_string())
-    }
-}
-
-impl Handler<GetStressMajorizationStats> for ForceComputeActor {
-    type Result =
-        Result<crate::actors::gpu::stress_majorization_actor::StressMajorizationStats, String>;
-
-    fn handle(
-        &mut self,
-        _msg: GetStressMajorizationStats,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        Err(
-            "Stress majorization stats should be retrieved from StressMajorizationActor"
-                .to_string(),
-        )
-    }
-}
-
-impl Handler<ResetStressMajorizationSafety> for ForceComputeActor {
-    type Result = Result<(), String>;
-
-    fn handle(
-        &mut self,
-        _msg: ResetStressMajorizationSafety,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        Err(
-            "Stress majorization safety reset should be handled by StressMajorizationActor"
-                .to_string(),
-        )
-    }
-}
-
-impl Handler<UpdateStressMajorizationParams> for ForceComputeActor {
-    type Result = Result<(), String>;
-
-    fn handle(
-        &mut self,
-        _msg: UpdateStressMajorizationParams,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        info!("ForceComputeActor: UpdateStressMajorizationParams received (forwarding to StressMajorizationActor would be done by GPUManagerActor)");
-        Ok(())
-    }
-}
-
 impl Handler<PerformGPUClustering> for ForceComputeActor {
     type Result = Result<Vec<crate::handlers::api_handler::analytics::Cluster>, String>;
 
@@ -4322,76 +4266,6 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         );
 
         Ok(())
-    }
-}
-
-/// Handler for ConfigureStressMajorization message
-impl Handler<ConfigureStressMajorization> for ForceComputeActor {
-    type Result = Result<(), String>;
-
-    fn handle(
-        &mut self,
-        msg: ConfigureStressMajorization,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        info!("ForceComputeActor: ConfigureStressMajorization received");
-
-        // Store stress majorization configuration in unified params
-        // These parameters affect graph layout optimization
-        if let Some(learning_rate) = msg.learning_rate {
-            info!("  Setting learning_rate: {:.3}", learning_rate);
-            // Apply learning rate to temperature for optimization
-            self.unified_params.temperature = learning_rate * 100.0;
-        }
-
-        if let Some(momentum) = msg.momentum {
-            info!("  Setting momentum: {:.3}", momentum);
-            // Momentum affects velocity damping
-            self.unified_params.damping = 1.0 - momentum;
-        }
-
-        if let Some(max_iterations) = msg.max_iterations {
-            info!("  Setting max_iterations: {}", max_iterations);
-            // This would be used by stress majorization algorithm
-            // For now, we log it as it affects the optimization convergence
-        }
-
-        if let Some(auto_run_interval) = msg.auto_run_interval {
-            info!("  Setting auto_run_interval: {} frames", auto_run_interval);
-            // Auto-run interval affects periodic layout optimization
-        }
-
-        info!("ForceComputeActor: Stress majorization configuration applied");
-        Ok(())
-    }
-}
-
-/// Handler for GetStressMajorizationConfig message
-impl Handler<GetStressMajorizationConfig> for ForceComputeActor {
-    type Result = Result<StressMajorizationConfig, String>;
-
-    fn handle(
-        &mut self,
-        _msg: GetStressMajorizationConfig,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        info!("ForceComputeActor: GetStressMajorizationConfig received");
-
-        // Return current stress majorization configuration based on unified params
-        let config = StressMajorizationConfig {
-            learning_rate: self.unified_params.temperature / 100.0,
-            momentum: 1.0 - self.unified_params.damping,
-            max_iterations: 100,                        // Default value
-            auto_run_interval: 60,                      // Default: every 60 frames
-            current_stress: 0.0,                        // Would be computed from current layout
-            converged: self.stability_iterations > 600, // Converged after stability
-            iterations_completed: self.gpu_state.iteration_count as usize,
-        };
-
-        info!("ForceComputeActor: Returning stress majorization config (learning_rate: {:.3}, momentum: {:.3})",
-              config.learning_rate, config.momentum);
-
-        Ok(config)
     }
 }
 

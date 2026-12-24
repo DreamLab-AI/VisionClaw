@@ -286,8 +286,7 @@ paragraph are those of the older kernel.
 - **`ENABLE_TEMPORAL_COHERENCE` (bit 3) and `ENABLE_STRESS_MAJORIZATION` (bit 5)** are
   **reserved bits, not a divergence** (ADR-2060). They are declared but are not live GPU
   force channels — `derive_dispatch_feature_flags` never sets either, and stress
-  majorization is CPU-side (`simulation_params.rs:77`, "Stress majorization params live in
-  StressMajorizationActor; not in GPU SimParams"). The bit positions are part of the
+  layout itself was removed (ADR-2247). The bit positions are part of the
   frozen 212-byte ABI and are deliberately not reclaimed: doing so would be a wire-visible
   change for no benefit.
 - **Analytics outputs are code-fixed but not output-validated** — *Partially resolved —

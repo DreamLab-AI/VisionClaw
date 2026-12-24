@@ -929,7 +929,6 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/anomaly/detect` | Yes | Run GPU LOF/Z-score structural anomaly detection |
 | POST | `/api/analytics/anomaly/toggle` | Yes | Toggle agent-health anomaly heuristic |
 | POST | `/api/analytics/sssp/compute` \| `/toggle` | Yes | SSSP compute / toggle (the toggle writes the stored physics document; read it back with `GET /api/analytics/sssp/status`) |
-| POST | `/api/analytics/stress-majorization/trigger` \| `/reset-safety` \| `/params` \| `/configure` | Yes | Stress-majorization layout control |
 | POST | `/api/analytics/feature-flags` | Yes | Update feature flags |
 | POST | `/api/analytics/pagerank/compute` | Yes | Run PageRank |
 | POST | `/api/analytics/pagerank/clear` | Yes | Clear PageRank cache |
@@ -942,7 +941,7 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | GET | `/api/analytics/anomaly/current` \| `/anomaly/config` | No | Current anomalies / anomaly config |
 | GET | `/api/analytics/insights` \| `/insights/realtime` | No | AI insights |
 | GET | `/api/analytics/sssp/status` | No | SSSP status |
-| GET | `/api/analytics/stress-majorization/stats` \| `/config` | No | Stress-majorization stats/config |
+| any | `/api/analytics/stress-majorization/*` | as before | Withdrawn: answers 410 (ADR-2247) |
 | GET | `/api/analytics/dashboard-status` \| `/health-check` \| `/feature-flags` | No | Dashboard/health/feature-flag reads |
 | GET | `/api/analytics/pagerank/result` | No | Last PageRank result |
 | GET | `/api/analytics/ws` (upgrade) | Yes | GPU analytics WebSocket |
@@ -1405,86 +1404,11 @@ Configured in `constraints_handler.rs`.
 | POST | `/api/constraints/validate` | Yes | Validate constraint set |
 | POST | `/api/constraints/generate` | No | Generate from ontology (see Ontology Physics section) |
 
-### Workspace API — `/api/workspace/*`
+### Workspace API — withdrawn
 
-Configured in `workspace_handler.rs`. All endpoints require authentication (Nostr session or Bearer token via `RequireAuth` middleware). Rate limit: 60 requests/minute per authenticated user.
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/workspace/list` | List workspaces with pagination and filtering |
-| POST | `/api/workspace/create` | Create a new workspace |
-| GET | `/api/workspace/count` | Count workspaces matching current filter |
-| GET | `/api/workspace/{id}` | Get a single workspace by ID |
-| PUT | `/api/workspace/{id}` | Update workspace metadata |
-| DELETE | `/api/workspace/{id}` | Soft-delete workspace (sets `status = deleted`, data retained) |
-| POST | `/api/workspace/{id}/favorite` | Toggle favourite status |
-| POST | `/api/workspace/{id}/archive` | Archive or unarchive workspace |
-
-**List query parameters** (`GET /api/workspace/list`):
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `page` | integer | Page number (default: 0) |
-| `page_size` | integer | Results per page (default: 20) |
-| `sort_by` | string | `name \| lastAccessed \| createdAt \| updatedAt` |
-| `sort_direction` | string | `asc \| desc` |
-| `status` | string | Filter by status: `active \| archived` |
-| `type` | string | Filter by type: `personal \| team \| public` |
-| `search` | string | Text search across name and description |
-
-**Create body** (`POST /api/workspace/create`):
-
-```json
-{
-  "name": "string",
-  "description": "string",
-  "type": "personal | team | public",
-  "settings": {
-    "autoSave": true,
-    "syncEnabled": false,
-    "collaborationEnabled": false,
-    "backupEnabled": true,
-    "maxMembers": 10
-  }
-}
-```
-
-**Update body** (`PUT /api/workspace/{id}`) — all fields optional:
-
-```json
-{
-  "name": "string",
-  "description": "string",
-  "type": "personal | team | public",
-  "settings": { }
-}
-```
-
-**Workspace model**:
-
-```typescript
-interface Workspace {
-  id: string;
-  name: string;
-  description: string;
-  type: 'personal' | 'team' | 'public';
-  status: 'active' | 'archived';
-  memberCount: number;
-  lastAccessed: Date;
-  createdAt: Date;
-  updatedAt: Date;
-  favorite: boolean;
-  settings?: {
-    autoSave: boolean;
-    syncEnabled: boolean;
-    collaborationEnabled: boolean;
-    backupEnabled: boolean;
-    maxMembers: number;
-  };
-}
-```
-
-**Soft delete**: `DELETE /api/workspace/{id}` sets `status = deleted` and retains all data. Deleted workspaces do not appear in list results by default but can be recovered by an admin. This differs from the constraints `DELETE` which performs a hard delete.
+Every address under `/api/workspace` answers `410 Gone` with the code
+`feature_withdrawn` (ADR-2247). The gate still applies first: a write needs the
+Editor role.
 
 ---
 

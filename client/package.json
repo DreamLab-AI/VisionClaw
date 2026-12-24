@@ -22,7 +22,6 @@
     "security:check": "node scripts/block-test-packages.cjs && npm audit"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "0.10.21",
     "@radix-ui/react-collapsible": "1.1.12",
     "@radix-ui/react-dialog": "1.1.15",
     "@radix-ui/react-dropdown-menu": "2.1.16",
