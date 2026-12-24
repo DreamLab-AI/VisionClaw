@@ -392,3 +392,19 @@ Only when and where the layout engine is built changed: the supervisor's is wait
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
 **The decision holds.**
+
+## Amendment — 2026-12-24: the community detector's settings
+
+`clusteringAlgorithm`, `clusteringResolution` and `clusteringIterations` escaped decisions 2 and 3: the
+route stored any value and the engine quietly used another.
+
+- The route refuses an algorithm other than `leiden` or `louvain`, a resolution outside 0.1–10 and
+  iterations outside 1–1000. The engine reads the same constants (`physics_bounds.rs`).
+- A document stored before this can still hold such a value. It becomes what the engine runs for it when
+  the next physics edit is stored; otherwise it would make every later edit of any setting fail.
+- The engine records when detection last ran for this graph and these settings. It used to read that from
+  the number of communities, so a graph with a single community, and a detection that failed, were detected
+  again on every step, which almost stopped the layout of 10,000 nodes.
+
+Tests: `a_single_community_is_detected_once` (GPU; fails with the old rule),
+`detector_settings_are_bounded_and_stored_ones_repaired`.
