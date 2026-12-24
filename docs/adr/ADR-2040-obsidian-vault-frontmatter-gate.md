@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -360,5 +360,11 @@ When a page leaves the corpus, its class now goes together with the record that 
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**

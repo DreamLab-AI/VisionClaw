@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -376,5 +376,11 @@ When a page leaves the corpus, its class now goes together with the record that 
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -218,3 +218,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo
 `Cargo.lock`: `visionclaw-xr-presence` uses `serde_json`, already locked, in its tests. The `ontomark-compile` entry is unchanged.
 
 **The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
+
+**The decision holds.**

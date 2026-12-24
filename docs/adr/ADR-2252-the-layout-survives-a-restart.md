@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -110,5 +110,11 @@ Only tests in the engine and its supervisor changed since the last check.
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**

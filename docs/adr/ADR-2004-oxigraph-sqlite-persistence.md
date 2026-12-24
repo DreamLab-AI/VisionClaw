@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -401,5 +401,11 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 Start-up no longer reads the whole graph twice to log a node count, and the store is flushed after each sync. The one store, opened once, and the per-writer SQLite files are as decided.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**

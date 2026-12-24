@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6fde3c088125ad241bc3fc0b58931eae9178a4f7
+verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -276,5 +276,11 @@ Governed changes in `bd1b49b28..94ec690d8`:
 `provenance_stays_append_only_after_a_restore` is back in `crates/visionclaw-backup/tests/restore_roundtrip.rs`, so CI runs it; this replaces what the note for `94ec690d8` says about its place. It writes four records from `crates/visionclaw-adapters/tests/fixtures/provenance_records.nq`, and `tests/provenance_records.rs` in the adapters crate fails unless that file is exactly what the server's writer makes. Its assertions are unchanged. Both tests pass.
 
 **The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
 **The decision holds.**
