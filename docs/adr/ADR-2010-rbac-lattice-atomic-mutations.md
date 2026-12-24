@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 93dc5f4b5f716e6d654d981d3582b3774efd79d1
+verified_commit: fbe0625bc9ac951638b375eb67e61853fc138269
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -308,5 +308,11 @@ ADR-2245 changes one rule stated above: pinning needs the Editor role, not the `
 ## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
 
 Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
+
+The cited tests hide the card unless the run asks for it; the cited code is unchanged.
 
 **The decision holds.**
