@@ -7,7 +7,7 @@ import { loadGraphNow } from '../store/websocket/graphReload';
 /** Says that the graph on screen may be an old one, once loading the present one has failed. */
 export const GraphStaleNotice: React.FC = () => {
   const { inDoubt, failures, retrying } = useGraphDoubt();
-  // Without a connection ConnectionWarning says so, in the same place.
+  // Without a connection ConnectionWarning says so.
   const connected = useWebSocketStore((s) => s.isConnected);
   if (!inDoubt || failures === 0 || !connected) return null;
 
@@ -15,7 +15,7 @@ export const GraphStaleNotice: React.FC = () => {
     <div
       role="status"
       // h-auto: base.css makes every direct child div of #root full height.
-      className="fixed h-auto top-2 right-2 z-40 flex items-center space-x-2 max-w-sm px-2.5 py-1.5 bg-orange-800 text-white rounded-md text-xs pointer-events-auto"
+      className="fixed h-auto top-2 left-1/2 -translate-x-1/2 z-40 flex items-center space-x-2 max-w-md px-2.5 py-1.5 bg-orange-800 text-white rounded-md text-xs pointer-events-auto"
     >
       <span>
         The graph shown may be out of date: loading the present one failed.
