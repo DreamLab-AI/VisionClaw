@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -246,3 +246,9 @@ Analytics are kept with the numbering they belong to and move with their pages.
 `docs/DATA-authority-erasure.md` joins main's text on withdrawn pages with this branch's, that the graph is never built from the mirror. Who may see a node has not changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.

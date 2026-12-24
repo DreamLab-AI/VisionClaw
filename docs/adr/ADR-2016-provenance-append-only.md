@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
+verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -369,3 +369,9 @@ Results carry the numbering they were worked out for; values move with their pag
 `src/services/ontology_mutation_service.rs` is removed (ADR-2267), so it is off the governed paths and the emission site this record names there is gone with it. `emit_activity_nonfatal` in `provenance_emitter.rs` has no production caller left. The path that remains, `DecisionService`, writes its provenance through the proposal spine; `a_recorded_decision_has_a_queryable_provenance_chain` reads it back. `oxigraph_ontology_repository.rs` changes in a comment only.
 
 **The append-only decision holds.** Checked by reading the diff and by that test.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. This branch has removed `ontology_mutation_service.rs` (ADR-2267, see the note above); in `oxigraph_ontology_repository.rs` main adds the numbering field to graphs. Provenance is still only appended.
+
+**The decision holds.** Checked by comparing the changes of each side.
