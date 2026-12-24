@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
+verified_commit: c7a4b36ae2c8a2dc796c8e77b7aaa01d8887e244
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -191,5 +191,11 @@ Only when and where the layout engine is built changed: the supervisor's is wait
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
 **The decision holds.**
