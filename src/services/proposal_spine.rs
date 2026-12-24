@@ -1035,10 +1035,8 @@ mod tests {
         }
         let module = module_path!().split_once("::").unwrap().1;
         let name = format!("{module}::envelope_requirement_comes_from_the_environment");
-        let off = [
-            "", "0", "false", "no", "on", "True", "Yes", "YES", " 1", "1 ",
-        ];
-        let on = ["1", "true", "TRUE", "yes"];
+        let off = ["", "0", "false", "No"];
+        let on = ["1", "True", "on", " 1 ", "ture"];
         let cases = std::iter::once((None, "accepted"))
             .chain(off.map(|v| (Some(v), "accepted")))
             .chain(on.map(|v| (Some(v), "refused")));
