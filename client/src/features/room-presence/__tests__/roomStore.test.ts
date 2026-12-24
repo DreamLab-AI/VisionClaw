@@ -83,8 +83,13 @@ describe('the shared room', () => {
     expect(room().status).toBe('out');
     expect(room().notice).toMatch(/not admitted/);
     inside();
+    roomFrame(others);
+    roomFrame({ type: 'roomHeads', data: { heads: [{ did: ADA, position: [1, 2, 3] }] } });
     roomFrame({ type: 'roomLeft', data: { reason: 'replaced' } });
     expect(room().notice).toMatch(/another window/);
+    // Put out of the room, so nobody's mark stays on the screen.
+    expect(room().participants).toEqual([]);
+    expect(room().heads.size).toBe(0);
     sent = [];
     roomSocketChanged(true);
     expect(sent).toEqual([]);

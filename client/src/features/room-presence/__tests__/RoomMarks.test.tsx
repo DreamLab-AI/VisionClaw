@@ -54,9 +54,13 @@ describe('the marks in the graph', () => {
   });
 
   it('leaves nothing behind when the graph goes', () => {
-    const view = render(marks([]));
+    const dropped = vi.spyOn(THREE.SpriteMaterial.prototype, 'dispose');
+    const view = render(marks(['1', '2']));
+    view.rerender(marks([]));
     expect(useRoomStore.getState().offView.size).toBe(2);
     view.unmount();
+    // Two marks, a ring and a name each.
+    expect(dropped).toHaveBeenCalledTimes(4);
     expect(useRoomStore.getState().offView.size).toBe(0);
     focusInRoom({ node: 1 });
     expect(flights()).toBe(0);

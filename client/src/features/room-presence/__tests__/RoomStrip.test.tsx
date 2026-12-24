@@ -136,8 +136,9 @@ describe('RoomStrip', () => {
     hear('roomJoined', { room: DEFAULT_ROOM });
     h.open = false;
     act(() => h.status.forEach((l) => l(false)));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Nor is the leaving queued, to be sent late: the server has ended the seat with the socket.
     h.sent = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     h.open = true;
     act(() => h.status.forEach((l) => l(true)));
     expect(h.sent).toEqual([]);
