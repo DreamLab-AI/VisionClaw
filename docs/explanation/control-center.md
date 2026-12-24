@@ -313,9 +313,11 @@ carries — rebuilt in the modern glass primitives, **not** by importing the old
 widgets — four sections:
 
 - **Connection telemetry** — WebSocket / metadata / MCP state, live inbound
-  frame rate, the graph-type populations, ontology rigour (classes / axioms /
-  inferred edges / active GPU forces), and the settings-sync telltale (all the
-  data sources the deleted `SystemHealthIndicator` surfaced).
+  frame rate, the graph-type populations (agents are not graph nodes and are
+  counted in their own section), ontology rigour (classes / axioms / inferred
+  edges / active GPU forces), and the settings-sync telltale (all the data
+  sources the deleted `SystemHealthIndicator` surfaced). A person whose settings
+  the server does not take (signed out, viewer, editor) reads that instead.
 - **Agents summary** — count / links / active / tokens from `useBotsData`, with a
   *Manage* link to the Agent Ops surface. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a53af14d46faf924b950855b272a8fdac45c7fa5
+verified_commit: 628f51b633ca1eabbfee1810f15c89c87fbbba2d
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -55,3 +55,7 @@ Main's shown path (`HIGHLIGHT_PATH`) and this record's receding nodes had both t
 Point 2 said the selected node has a ring in front of everything. It had none with glow switched off, nor when it was in a population drawn as gems (ontology or agents beside a larger knowledge body), because the ring rode on the sprite population's glow. The ring is now planned apart from the glow (`haloPlan.ts`): the selected and the hovered node have it in every population and under every `nodes.bloomScope`. `off` still removes every glow. A node no population draws has no ring. Checked by `haloPlan.test.ts` and software-rendered captures; not on a real GPU.
 
 Point 6 also covers the Agents and shared-room panels: they are marked as covering the canvas, so labels and a framed selection stay out from under them.
+
+## Re-verified 2026-12-24 (`628f51b63`)
+
+`OverviewNodes.tsx`: the ring and glow are also planned again when the members of a population change at the same count (before, only a new count was seen), and nothing is allocated per frame to find that out. What has a ring or a glow is unchanged. **The decision holds.** Checked by reading the diff; the client suite passed.
