@@ -391,7 +391,7 @@ func _ctrl_at(hand: int) -> XRController3D:
 
 func _ctrl_float(controller: Node3D, action: StringName) -> float:
 	var xc := controller as XRController3D
-	if xc == null or not xc.get_is_active():
+	if not _hand_tracked(xc):
 		return 0.0
 	return xc.get_float(action)
 
@@ -418,9 +418,11 @@ func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 	return LinkPicker.pick(origin, dir, _link_layer)
 
 
-# Whether `controller` is tracking (split out so tests can script it).
+# Whether `controller` is tracking (split out so tests can script it). `get_is_active`
+# stays true for a controller that has lost tracking: its ray is then wherever it last was,
+# so nothing it presses or holds counts.
 func _hand_tracked(controller: XRController3D) -> bool:
-	return controller != null and controller.get_is_active()
+	return controller != null and controller.get_is_active() and controller.get_has_tracking_data()
 
 
 # Steps both hands' trigger and grip squeezes. First in the frame, so every reader
@@ -3791,7 +3793,7 @@ func _update_hud_grab() -> void:
 	if hud == null:
 		return
 	if _hud_grab_controller != null:
-		var grip_now: float = _hud_grab_controller.get_float("grip")
+		var grip_now: float = _ctrl_float(_hud_grab_controller, &"grip")
 		if grip_now < 0.5:
 			_hud_grab_controller = null
 		else:
@@ -4053,7 +4055,7 @@ func _update_two_hand_manip(_delta: float) -> void:
 	# A node grab uses the trigger and the HUD grab uses a single grip; either one
 	# taking a hand blocks the two-hand gesture (and vice versa).
 	var eligible: bool = lc != null and rc != null and two_hand_eligible(
-		lc.get_is_active(), rc.get_is_active(), _any_grab_id(),
+		_hand_tracked(lc), _hand_tracked(rc), _any_grab_id(),
 		_hud_grab_controller != null, _box_grab_ctrl != null, _ring_locked())
 	if _two_hand_active:
 		# End when either grip relaxes below the release threshold, a wand drops
@@ -4285,7 +4287,7 @@ func _update_interaction() -> void:
 
 	_targeted_now = false
 	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null or not controller.get_is_active():
+		if not _hand_tracked(controller):
 			continue
 		var hand: int = _hand_of(controller)
 		# One node per hand: a hand that holds one does not evaluate a second.
@@ -4566,7 +4568,7 @@ func _end_grab(hand: int, pulse: bool = true) -> void:
 
 
 func _controller_trigger(controller: XRController3D) -> float:
-	if controller == null or not controller.get_is_active():
+	if not _hand_tracked(controller):
 		return 0.0
 	return controller.get_float("trigger")
 
@@ -4616,7 +4618,7 @@ func _ensure_controller_rays() -> void:
 		if ray == null:
 			ray = make_aim_ray(RAY_LENGTH)
 			controller.add_child(ray)
-		var active: bool = controller.get_is_active()
+		var active: bool = _hand_tracked(controller)
 		ray.visible = active and (_hands == null or _hands.shows_ray(_hand_of(controller)))
 		if active:
 			var cur_mat := ray.material_override as StandardMaterial3D
@@ -5473,7 +5475,7 @@ func _send_own_pose() -> void:
 			head.origin, head.basis.get_rotation_quaternion(),
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
-			left_controller.get_is_active(), right_controller.get_is_active())
+			_hand_tracked(left_controller), _hand_tracked(right_controller))
 
 
 # --- people at desks, and what everybody points at (ADR-2260) ---
