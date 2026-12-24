@@ -1988,11 +1988,6 @@ impl MemoryRoute {
     }
 
     #[func]
-    fn held_render_priority(&self) -> i32 {
-        HELD_RENDER_PRIORITY
-    }
-
-    #[func]
     fn overlay_render_priority(&self) -> i32 {
         OVERLAY_RENDER_PRIORITY
     }

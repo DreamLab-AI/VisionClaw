@@ -28,7 +28,7 @@
 //! c0.z,c1.z,c2.z,o.z]`.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 // Per-frame pack plans (CPU budget): a child module so it reaches the store's
 // private state without widening any visibility.
@@ -40,53 +40,6 @@ pub use pack::{
     LINK_RADIUS_M, LINK_STRIDE, LINK_VOL_DRAWABLE, LINK_VOL_HIDDEN, LINK_VOL_UNMAPPED,
 };
 
-/// One `search_labels` match. `Ord` is defined so that a GREATER value is a WORSE
-/// result (higher rank tier, then lower centrality, then larger id) — a max-heap
-/// of these therefore has the worst-so-far on top, which is exactly what a bounded
-/// top-k keep-the-best-`max` selection pops. `into_sorted_vec()` then yields the
-/// survivors best-first.
-#[derive(Clone, Copy)]
-struct LabelHit {
-    /// 0 = prefix match, 1 = substring match (lower is better).
-    rank: u8,
-    centrality: f32,
-    id: u32,
-}
-
-impl LabelHit {
-    /// Worse-than ordering: bigger rank is worse; for equal rank, lower centrality
-    /// is worse; for equal centrality, larger id is worse (stable tie-break).
-    fn worseness(&self, other: &Self) -> Ordering {
-        self.rank
-            .cmp(&other.rank)
-            .then_with(|| {
-                // lower centrality = worse = "greater" in this ordering.
-                other
-                    .centrality
-                    .partial_cmp(&self.centrality)
-                    .unwrap_or(Ordering::Equal)
-            })
-            .then_with(|| self.id.cmp(&other.id))
-    }
-}
-
-impl Ord for LabelHit {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.worseness(other)
-    }
-}
-impl PartialOrd for LabelHit {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl PartialEq for LabelHit {
-    fn eq(&self, other: &Self) -> bool {
-        self.worseness(other) == Ordering::Equal
-    }
-}
-impl Eq for LabelHit {}
-
 /// Proximity-label metadata for one node (kept small — no full metadata map).
 #[derive(Default, Clone)]
 struct NodeMeta {
@@ -94,9 +47,6 @@ struct NodeMeta {
     /// slugified label when empty).
     meta_id: String,
     label: String,
-    /// Lowercased `label`, precomputed at `set_meta` time so keystroke-driven
-    /// `search_labels` never re-lowercases every label per call.
-    label_lower: String,
     node_type: String,
     detail: String,
     /// Byte count from `metadata.file_size` (page / ontology_node carry it; 0 when
@@ -254,10 +204,9 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-/// Community id 0: neutral grey, so a graph with none computed does not look like
-/// thousands of them. The server sends 0 for "none" and also for the first community a
-/// run finds, and nothing on the wire tells the two apart. The HUD's Key repeats the
-/// colour (`KEY_NO_COMMUNITY` in hud.gd).
+/// Community id 0, which means no community (the server numbers them from 1): neutral
+/// grey, so a graph with none computed does not look like thousands of them. The HUD's Key
+/// repeats the colour (`KEY_NO_COMMUNITY` in hud.gd).
 pub const NO_COMMUNITY_RGB: [f32; 3] = [0.55, 0.58, 0.62];
 
 /// Deterministic community colour: a golden-ratio hue walk keyed by community, grey for
@@ -387,6 +336,9 @@ pub const AGENT_IDLE: u8 = 0;
 pub const AGENT_WORKING: u8 = 1;
 pub const AGENT_BLOCKED: u8 = 2;
 pub const AGENT_DONE: u8 = 3;
+/// Known only by its actions, and silent since the last one: it may wait for its user, still
+/// work, or have gone (ADR-2266).
+pub const AGENT_NO_WORD: u8 = 4;
 
 /// Map a server status STRING (free-form `String` on the wire — see
 /// `src/services/agent_visualization_protocol.rs`) onto the derived 4-channel
@@ -407,12 +359,13 @@ pub fn agent_status_code(status: &str) -> u8 {
 /// Status halo colour (Pillar 3) for an agent node, keyed by the derived status
 /// code. Applied in `build_node_buffer` (overriding the community colour) and used
 /// by the Swarm roster dot (P5): idle = calm slate, working = the beam's green,
-/// blocked = the beam's amber-red, done = cool cyan-white.
+/// blocked = the beam's amber-red, done = cool cyan-white. No word = a greyer slate.
 pub fn agent_status_color(status: u8) -> [f32; 4] {
     match status {
         AGENT_WORKING => [0.30, 0.90, 0.72, 1.0],
         AGENT_BLOCKED => [1.0, 0.35, 0.20, 1.0],
         AGENT_DONE => [0.60, 0.85, 1.0, 1.0],
+        AGENT_NO_WORD => [0.62, 0.60, 0.72, 1.0],
         _ => [0.50, 0.58, 0.68, 1.0], // idle / unknown
     }
 }
@@ -450,7 +403,7 @@ pub struct AgentRec {
     pub target_node_id: u32,
     /// Last `AgentActionType` (0 Query..5 Transform); tints the beam later.
     pub action_type: u8,
-    /// Derived status channel (`AGENT_IDLE|WORKING|BLOCKED|DONE`).
+    /// Derived status channel (`AGENT_IDLE|WORKING|BLOCKED|DONE|NO_WORD`).
     pub status: u8,
     /// Wire timestamp of the last action (server ms, `% u32::MAX` — may wrap).
     pub last_action_ts: u32,
@@ -465,6 +418,11 @@ pub struct AgentRec {
     pub expired: bool,
     /// Current task line from the JSON `state` channel (empty until it arrives).
     pub task: String,
+    /// With `AGENT_NO_WORD`: the store clock at the agent's last action. Kept as a moment, so
+    /// the minutes run on between frames.
+    pub silent_since_ms: f64,
+    /// The store clock ([`RenderStore::set_clock_ms`]) when a frame last named this agent.
+    pub heard_ms: f64,
     /// Display name from a `0x23` state frame (ADR-2142 amendment: real agents have
     /// no graph node to take a label from). Empty until one arrives.
     pub name: String,
@@ -501,6 +459,11 @@ pub fn ts_is_newer(candidate: u32, reference: u32) -> bool {
 /// drops its beam. Thirty seconds is well beyond the action cadence but short
 /// enough that a disconnected agent stops claiming to be working.
 pub const AGENT_EVIDENCE_TTL_MS: u32 = 30_000;
+
+/// How long an agent that no frame names stays on show (ADR-2266). The server names every agent
+/// it holds, finished ones too, every 5 s, so one that has been silent this long has gone and
+/// its `retired` frame was never received, or its producer sends none.
+pub const AGENT_SILENCE_TTL_MS: f64 = 60_000.0;
 
 #[derive(Default)]
 pub struct RenderStore {
@@ -945,6 +908,7 @@ impl RenderStore {
         self.touch();
         let key = source_agent_id & NODE_ID_MASK;
         let rec = self.agent_registry.entry(key).or_default();
+        rec.heard_ms = self.clock_ms;
 
         // Reordered completion / replayed action: an action older than the newest
         // evidence must not flip a reported completion back to WORKING.
@@ -1029,6 +993,7 @@ impl RenderStore {
         self.touch();
         let key = agent_id & NODE_ID_MASK;
         let rec = self.agent_registry.entry(key).or_default();
+        rec.heard_ms = self.clock_ms;
         let known = rec.target_node_id != 0 || rec.last_action_ts != 0 || rec.last_state_ts != 0;
         if known && timestamp != rec.evidence_ts() && !ts_is_newer(timestamp, rec.evidence_ts()) {
             self.agent_states_stale = self.agent_states_stale.saturating_add(1);
@@ -1073,6 +1038,23 @@ impl RenderStore {
             self.touch();
         }
         demoted
+    }
+
+    /// Remove the agents no frame has named for [`AGENT_SILENCE_TTL_MS`], whatever their status,
+    /// and return their ids (ADR-2266). It goes by the local store clock and not by the frames'
+    /// timestamps, so one producer with a fast clock cannot make the others' agents vanish.
+    pub fn retire_silent_agents(&mut self) -> Vec<u32> {
+        let now = self.clock_ms;
+        let silent: Vec<u32> = self
+            .agent_registry
+            .iter()
+            .filter(|(_, rec)| now - rec.heard_ms > AGENT_SILENCE_TTL_MS)
+            .map(|(&id, _)| id)
+            .collect();
+        if !silent.is_empty() {
+            self.retire_agents(&silent);
+        }
+        silent
     }
 
     /// Total actions dropped as out of order since construction (ADR-2034 probe).
@@ -1205,11 +1187,41 @@ impl RenderStore {
         true
     }
 
+    /// After an applied `working` state frame that says the agent's last action was `quiet_s`
+    /// seconds ago: nobody knows that it works, so it is shown as silent and not as at work.
+    /// Any later action or state frame without that word ends it.
+    pub fn set_agent_silent(&mut self, agent_id: u32, quiet_s: u32) {
+        let now = self.clock_ms;
+        if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
+            if rec.status == AGENT_WORKING {
+                rec.status = AGENT_NO_WORD;
+                let since = now - f64::from(quiet_s) * 1_000.0;
+                // A frame that was longer under way must not turn the minutes back.
+                if (since - rec.silent_since_ms).abs() > 5_000.0 {
+                    rec.silent_since_ms = since;
+                }
+            }
+        }
+    }
+
+    /// What an agent's badge and roster row say it is doing: its task, or how long nothing has
+    /// been heard from it.
+    pub fn agent_line(&self, agent_id: u32) -> String {
+        match self.agent_rec(agent_id) {
+            Some(rec) if rec.status == AGENT_NO_WORD => {
+                let minutes = ((self.clock_ms - rec.silent_since_ms) / 60_000.0).floor();
+                format!("no word for {} min", minutes.max(1.0))
+            }
+            Some(rec) => rec.task.clone(),
+            None => String::new(),
+        }
+    }
+
     /// Remove agents from the registry outright (record + anchor). This is the
-    /// explicit lifecycle end for agents that will not come back — the demo
-    /// director retires its synthetic ids on Stop — as opposed to
-    /// [`expire_stale_agents`](Self::expire_stale_agents), which only demotes a
-    /// live status. Returns how many records were actually removed.
+    /// lifecycle end for agents that will not come back: a `retired` frame, a stopped
+    /// demo, or a long silence ([`retire_silent_agents`](Self::retire_silent_agents)).
+    /// [`expire_stale_agents`](Self::expire_stale_agents) only demotes a live status.
+    /// Returns how many records were actually removed.
     pub fn retire_agents(&mut self, ids: &[u32]) -> usize {
         self.touch();
         let mut removed = 0usize;
@@ -1495,8 +1507,8 @@ impl RenderStore {
     /// Map a ranked id list to its visible representatives under the active fold
     /// plan: drop L1-hidden ids, replace a folded member with its representative,
     /// and dedup while preserving order. Identity (and allocation-free clone of
-    /// order) when no fold is active. Used by `search_labels` / `nodes_near` so a
-    /// folded member can never be a search-teleport or proximity-label target at an
+    /// order) when no fold is active. Used by `nodes_near` so a
+    /// folded member can never be a proximity-label target at an
     /// invisible position — the caller lands on the visible representative instead.
     fn canonical_visible(&self, ids: Vec<u32>) -> Vec<u32> {
         if self.fold_hidden.is_empty() && self.fold_remap.is_empty() {
@@ -1594,7 +1606,6 @@ impl RenderStore {
         detail: String,
     ) {
         self.touch();
-        let label_lower = label.to_lowercase();
         // Preserve any file_size already recorded (set_file_size can land before or
         // after the label metadata) so re-setting the label doesn't zero it.
         let file_size = self.meta.get(&node_id).map(|m| m.file_size).unwrap_or(0);
@@ -1603,7 +1614,6 @@ impl RenderStore {
             NodeMeta {
                 meta_id,
                 label,
-                label_lower,
                 node_type,
                 detail,
                 file_size,
@@ -1650,88 +1660,12 @@ impl RenderStore {
         }
     }
 
-    /// Centrality for a node id (0.0 if unknown) — used to rank label search hits.
+    /// Centrality for a node id (0.0 if unknown) — used to rank the nodes a spoken name matches.
     fn centrality_of(&self, node_id: u32) -> f32 {
         self.id_index
             .get(&node_id)
             .map(|&s| self.centrality[s])
             .unwrap_or(0.0)
-    }
-
-    /// Case-insensitive label search over the node metadata. Ranking:
-    /// prefix matches (label starts with `query`) rank before substring matches;
-    /// within each tier, higher centrality ranks first (stable id order breaks
-    /// remaining ties). Empty `query` or `max == 0` returns an empty vec.
-    /// Returns at most `max` node ids.
-    pub fn search_labels(&self, query: &str, max: usize) -> Vec<u32> {
-        if max == 0 {
-            return Vec::new();
-        }
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
-            return Vec::new();
-        }
-        // Canonicalise + dedup DURING selection so `max` bounds unique VISIBLE
-        // results, not raw member matches: several folded members of one group must
-        // not eat the quota and starve other reps. Each matching id is resolved to
-        // its visible representative (hidden dropped); the best-ranked hit per
-        // representative is kept in a map, then a bounded top-k selects `max` of the
-        // deduped reps. When no fold is active the canonical id is the id itself, so
-        // this degrades to the previous per-node behaviour.
-        let mut best: HashMap<u32, LabelHit> = HashMap::new();
-        for (&id, meta) in &self.meta {
-            let hay = &meta.label_lower;
-            if hay.is_empty() {
-                continue;
-            }
-            let rank = if hay.starts_with(&needle) {
-                0u8
-            } else if hay.contains(&needle) {
-                1u8
-            } else {
-                continue;
-            };
-            // Resolve to the visible representative; drop a hidden match (or a match
-            // whose representative is hidden).
-            if self.fold_hidden.contains(&id) {
-                continue;
-            }
-            let canon = self.fold_target(id);
-            if self.fold_hidden.contains(&canon)
-                || self.type_excluded(canon)
-                || self.is_filtered_out(canon)
-            {
-                continue;
-            }
-            // Rank/centrality reflect the matching node; the returned id is `canon`
-            // so tie-breaks stay stable on the representative id.
-            let hit = LabelHit {
-                rank,
-                centrality: self.centrality_of(id),
-                id: canon,
-            };
-            best.entry(canon)
-                .and_modify(|cur| {
-                    if hit.worseness(cur) == Ordering::Less {
-                        *cur = hit;
-                    }
-                })
-                .or_insert(hit);
-        }
-        // Bounded top-k over the deduped representatives (worst on top).
-        let mut heap: BinaryHeap<LabelHit> = BinaryHeap::with_capacity(max + 1);
-        for hit in best.into_values() {
-            if heap.len() < max {
-                heap.push(hit);
-            } else if let Some(worst) = heap.peek() {
-                if hit.worseness(worst) == Ordering::Less {
-                    heap.pop();
-                    heap.push(hit);
-                }
-            }
-        }
-        // into_sorted_vec yields ascending by Ord (= best-first here).
-        heap.into_sorted_vec().into_iter().map(|h| h.id).collect()
     }
 
     /// Whether the node has a place and no fold, type switch or filter hides it.
@@ -3509,116 +3443,6 @@ mod tests {
     }
 
     #[test]
-    fn search_labels_ranks_prefix_over_substring() {
-        let mut s = RenderStore::new();
-        // "Graph" is a prefix match; "Knowledge Graph" only a substring match.
-        s.set_meta(
-            1,
-            "".into(),
-            "Knowledge Graph".into(),
-            "page".into(),
-            "".into(),
-        );
-        s.set_meta(
-            2,
-            "".into(),
-            "Graph Theory".into(),
-            "page".into(),
-            "".into(),
-        );
-        let hits = s.search_labels("graph", 10);
-        assert_eq!(
-            hits,
-            vec![2, 1],
-            "prefix match ranks before substring match"
-        );
-    }
-
-    #[test]
-    fn search_labels_is_case_insensitive() {
-        let mut s = RenderStore::new();
-        s.set_meta(1, "".into(), "OntoLogy".into(), "page".into(), "".into());
-        assert_eq!(s.search_labels("ONTOLOGY", 10), vec![1]);
-        assert_eq!(s.search_labels("onto", 10), vec![1]);
-        assert_eq!(s.search_labels("LOG", 10), vec![1]); // substring, mixed case
-    }
-
-    #[test]
-    fn search_labels_ties_break_by_centrality_desc() {
-        let mut s = RenderStore::new();
-        // Both prefix matches; centrality (from position upserts) orders them.
-        s.set_meta(1, "".into(), "Node Alpha".into(), "page".into(), "".into());
-        s.set_meta(2, "".into(), "Node Beta".into(), "page".into(), "".into());
-        s.set_meta(3, "".into(), "Node Gamma".into(), "page".into(), "".into());
-        s.upsert(1, [0.0; 3], 0, 0.0, 0.2);
-        s.upsert(2, [0.0; 3], 0, 0.0, 0.9);
-        s.upsert(3, [0.0; 3], 0, 0.0, 0.5);
-        assert_eq!(s.search_labels("node", 10), vec![2, 3, 1]);
-    }
-
-    #[test]
-    fn search_labels_respects_cap_and_empty_query() {
-        let mut s = RenderStore::new();
-        for i in 1..=5u32 {
-            s.set_meta(i, "".into(), format!("Item {i}"), "page".into(), "".into());
-        }
-        assert_eq!(s.search_labels("item", 2).len(), 2, "capped at max");
-        assert!(s.search_labels("", 10).is_empty(), "empty query → no hits");
-        assert!(
-            s.search_labels("   ", 10).is_empty(),
-            "whitespace query → no hits"
-        );
-        assert!(s.search_labels("item", 0).is_empty(), "max 0 → no hits");
-        assert!(s.search_labels("nonexistent", 10).is_empty());
-    }
-
-    #[test]
-    fn search_labels_bounded_topk_keeps_the_best_not_arbitrary() {
-        // Many matches, small cap: the bounded heap must return the globally best
-        // `max`, independent of HashMap iteration order. Two prefix matches (best
-        // tier) plus several substring matches; max=2 must return exactly the two
-        // prefix hits, ranked by centrality desc.
-        let mut s = RenderStore::new();
-        s.set_meta(1, "".into(), "Graph Alpha".into(), "page".into(), "".into()); // prefix
-        s.set_meta(2, "".into(), "Graph Beta".into(), "page".into(), "".into()); // prefix
-        for i in 3..=12u32 {
-            s.set_meta(
-                i,
-                "".into(),
-                format!("A Knowledge Graph {i}"),
-                "page".into(),
-                "".into(),
-            ); // substring
-        }
-        s.upsert(1, [0.0; 3], 0, 0.0, 0.3);
-        s.upsert(2, [0.0; 3], 0, 0.0, 0.9);
-        // give a substring match high centrality — must STILL lose to prefix tier.
-        s.upsert(5, [0.0; 3], 0, 0.0, 1.0);
-        let hits = s.search_labels("graph", 2);
-        assert_eq!(
-            hits,
-            vec![2, 1],
-            "top-2 = the two prefix matches, centrality desc"
-        );
-    }
-
-    #[test]
-    fn search_labels_uses_cached_lowercase() {
-        // set_meta caches label_lower; a match on mixed case proves the cache is
-        // populated and used (not the raw label).
-        let mut s = RenderStore::new();
-        s.set_meta(
-            1,
-            "".into(),
-            "MixedCaseLabel".into(),
-            "page".into(),
-            "".into(),
-        );
-        assert_eq!(s.search_labels("mixedcase", 5), vec![1]);
-        assert_eq!(s.search_labels("CASELABEL", 5), vec![1]);
-    }
-
-    #[test]
     fn fold_plan_hides_members_and_badges_representative() {
         let mut s = RenderStore::new();
         for i in 1..=4u32 {
@@ -3774,34 +3598,19 @@ mod tests {
     }
 
     #[test]
-    fn search_and_nodes_near_canonicalise_through_fold() {
+    fn names_and_nodes_near_canonicalise_through_fold() {
         let mut s = RenderStore::new();
-        for id in [1u32, 2, 3] {
+        for (id, name) in [(1u32, "Alder"), (2, "Birch"), (3, "Cedar")] {
             s.upsert(id, [id as f32, 0.0, 0.0], 0, 0.0, 0.0);
-            s.set_meta(
-                id,
-                "".into(),
-                format!("Node {id}"),
-                "page".into(),
-                "".into(),
-            );
+            s.set_meta(id, "".into(), name.into(), "page".into(), "".into());
         }
         // Fold 2 → rep 1; hide 3.
         s.set_fold_plan(&[3], &[2], &[1]);
-        // Searching a folded member's label resolves to its visible representative.
-        assert_eq!(
-            s.search_labels("Node 2", 10),
-            vec![1],
-            "member → representative"
-        );
-        // A hidden node is never a search target.
-        assert!(
-            s.search_labels("Node 3", 10).is_empty(),
-            "hidden excluded from search"
-        );
-        // The representative itself still matches directly.
-        assert_eq!(s.search_labels("Node 1", 10), vec![1]);
-        // nodes_near canonicalises the same way: a query at the member's position
+        // A spoken name means a node that is on screen as itself.
+        assert_eq!(s.find_named("alder", |_| true).ids, [1]);
+        assert!(s.find_named("birch", |_| true).ids.is_empty(), "folded");
+        assert!(s.find_named("cedar", |_| true).ids.is_empty(), "hidden");
+        // nodes_near: a query at the member's position
         // returns the representative, and the hidden node never appears.
         let near = s.nodes_near([2.0, 0.0, 0.0], 5.0, 10);
         assert!(near.contains(&1), "member's neighbourhood resolves to rep");
@@ -3829,43 +3638,6 @@ mod tests {
             "query var 2 not hidden, not folded"
         );
         assert_eq!(s.badge_of(1), 1, "only member 3 folded into rep 1");
-    }
-
-    #[test]
-    fn search_cap_applies_to_unique_visible_representatives() {
-        // Regression: several folded members of one group, all matching, must not
-        // eat the search quota and starve other visible representatives.
-        let mut s = RenderStore::new();
-        for id in [1u32, 2, 3, 4, 10, 11] {
-            s.upsert(id, [0.0, 0.0, 0.0], 0, 0.0, 0.0);
-        }
-        // Members 2,3 carry the HIGHEST centralities — under the old cap-then-fold
-        // path they'd win both raw slots and collapse to a single rep, returning
-        // just [1] and starving nodes 10/11.
-        s.upsert(1, [0.0; 3], 0, 0.0, 0.50); // rep, modest centrality
-        s.upsert(2, [0.0; 3], 0, 0.0, 0.99);
-        s.upsert(3, [0.0; 3], 0, 0.0, 0.98);
-        s.upsert(10, [0.0; 3], 0, 0.0, 0.70);
-        s.upsert(11, [0.0; 3], 0, 0.0, 0.60);
-        for (id, name) in [
-            (1u32, "Match Rep"),
-            (2, "Match A"),
-            (3, "Match B"),
-            (4, "Match C"),
-            (10, "Match X"),
-            (11, "Match Y"),
-        ] {
-            s.set_meta(id, "".into(), name.into(), "page".into(), "".into());
-        }
-        s.set_fold_plan(&[], &[2, 3, 4], &[1, 1, 1]); // 2,3,4 → rep 1
-                                                      // max=2 must return TWO distinct visible reps: rep 1 (best member centrality
-                                                      // 0.99) and node 10 (0.70) — NOT two members of the same fold.
-        let hits = s.search_labels("match", 2);
-        assert_eq!(
-            hits,
-            vec![1, 10],
-            "cap bounds unique visible reps, not raw members"
-        );
     }
 
     #[test]
@@ -3899,6 +3671,46 @@ mod tests {
             NODE_STRIDE
         );
         assert_eq!(s.badge_of(1), 2, "cleared query var re-folds into rep");
+    }
+
+    #[test]
+    fn a_silent_agent_says_for_how_long_and_an_action_ends_it() {
+        let mut s = RenderStore::new();
+        s.set_clock_ms(5_000_000.0);
+        s.record_agent_action(7, 42, 0, 1_000, "Which gate?");
+        assert_eq!(s.agent_line(7), "Which gate?");
+        assert!(s.apply_agent_state_frame(7, 42, "working", "Which gate?", "coder", 2_000));
+        s.set_agent_silent(7, 60);
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_NO_WORD);
+        assert_eq!(s.agent_rec(7).unwrap().target_node_id, 42, "on its node");
+        assert_eq!(s.agent_line(7), "no word for 1 min");
+        assert!(!RenderStore::beam_active(AGENT_NO_WORD));
+        // The minutes run on between the frames, and the next one agrees with them.
+        s.set_clock_ms(5_000_000.0 + 11.0 * 60_000.0);
+        assert_eq!(s.agent_line(7), "no word for 12 min");
+        s.apply_agent_state_frame(7, 42, "working", "Which gate?", "coder", 3_000);
+        s.set_agent_silent(7, 12 * 60);
+        assert_eq!(s.agent_line(7), "no word for 12 min");
+        s.record_agent_action(7, 43, 0, 4_000, "Gate 3");
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_WORKING);
+        assert_eq!(s.agent_line(7), "Gate 3");
+        // A finished agent is finished, whatever else the frame says.
+        s.apply_agent_state_frame(7, 43, "done", "", "", 5_000);
+        s.set_agent_silent(7, 600);
+        assert_eq!(s.agent_rec(7).unwrap().status, AGENT_DONE);
+        assert_eq!(s.agent_line(99), "");
+    }
+
+    #[test]
+    fn any_community_number_has_a_colour_of_its_own() {
+        let colours: Vec<_> = [1, 7, 90_001, u32::MAX - 1, u32::MAX]
+            .map(|id| community_color(id, 0.0))
+            .to_vec();
+        for (i, c) in colours.iter().enumerate() {
+            assert!(c.iter().all(|v| (0.0..=1.0).contains(v)));
+            assert_ne!(c[..3], NO_COMMUNITY_RGB);
+            assert!(colours[..i].iter().all(|other| other != c));
+        }
     }
 
     #[test]
@@ -4977,6 +4789,43 @@ mod tests {
         assert!(!rec.expired);
         assert_eq!(rec.status, AGENT_WORKING);
         assert_eq!(rec.target_node_id, 22);
+    }
+
+    #[test]
+    fn an_agent_nothing_names_any_more_leaves_the_headset() {
+        let mut s = RenderStore::new();
+        s.set_clock_ms(1_000.0);
+        s.record_agent_action(5, 20, 0, 1_000, "");
+        s.set_agent_state_at(6, "done", "", 1_000);
+        s.set_agent_state_at(7, "working", "", 1_000);
+        s.set_agent_anchors(&[5], &[[1.0, 0.0, 0.0]]);
+
+        s.set_clock_ms(1_000.0 + AGENT_SILENCE_TTL_MS);
+        assert!(s.retire_silent_agents().is_empty(), "not a moment early");
+        // A repeat of old news is no evidence of work, but the agent is there.
+        assert!(!s.set_agent_state_at(7, "working", "", 900));
+
+        s.set_clock_ms(1_001.0 + AGENT_SILENCE_TTL_MS);
+        let mut gone = s.retire_silent_agents();
+        gone.sort_unstable();
+        assert_eq!(gone, [5, 6], "at work or finished");
+        assert_eq!(s.agent_ids(), [7]);
+        assert_eq!(s.agent_anchor(5), None);
+        // One that comes back is embodied again.
+        assert!(s.record_agent_action(5, 20, 0, 2_000, ""));
+        assert_eq!(s.agent_ids(), [5, 7]);
+    }
+
+    /// One producer's timestamps an hour ahead must not empty the room.
+    #[test]
+    fn a_fast_producer_clock_retires_nobody() {
+        let mut s = RenderStore::new();
+        s.set_clock_ms(1_000.0);
+        s.record_agent_action(5, 20, 0, 1_000, "");
+        s.record_agent_action(6, 20, 0, 3_601_000, "");
+        s.expire_stale_agents(3_601_000, AGENT_EVIDENCE_TTL_MS);
+        assert!(s.retire_silent_agents().is_empty());
+        assert_eq!(s.agent_ids(), [5, 6]);
     }
 
     // --- ADR-2135 agent drift -------------------------------------------------

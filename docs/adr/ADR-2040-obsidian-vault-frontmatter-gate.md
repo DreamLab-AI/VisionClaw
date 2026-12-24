@@ -383,6 +383,18 @@ The markdown mirror was filled once and did not follow the corpus afterwards. Th
 - **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not.
 - **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone.
 
-A page edited after it was mirrored is therefore not served until the mirror is filled again. The gate itself is unchanged.
+A page edited after it was mirrored is therefore not served until the mirror is emptied and filled again; a restart alone does not refill it. The gate itself is unchanged.
 
-**The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. No server was run against a real or faked GitHub for this note.
+Known limits, found by the independent review:
+
+- When two pages share one flat name, the mirror's list can name one page while the file holds the other's text. Such a copy is not served, but it is not deleted either.
+- One page that cannot be read on every sync stops all deletion, and nothing in the log says so.
+- Until a sync has seen a change at the source, the server serves what it last knew.
+
+**The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. The independent review ran real servers against a faked GitHub: pages made private, deleted, edited and renamed answered as unknown ones after the sync, after a restart and after a full sync, for every role and signed out.
+
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
+**The decision holds.**

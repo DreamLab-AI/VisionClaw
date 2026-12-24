@@ -720,6 +720,25 @@ mod tests {
         assert!(group_points(&comm, HullSource::Off, 32).is_empty());
     }
 
+    /// The server's numbers stay with a group for as long as it lives, so they have gaps and
+    /// say nothing of size.
+    #[test]
+    fn community_numbers_may_have_gaps_and_any_order() {
+        let mut pts = blob(0, 7, 5, 0.0);
+        pts.extend(blob(0, u32::MAX, 9, 50.0));
+        pts.extend(blob(0, 90_001, 7, 100.0));
+        let keys: Vec<HullKey> = group_points(&pts, HullSource::Communities, 2)
+            .into_iter()
+            .map(|g| g.0)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![HullKey::Community(u32::MAX), HullKey::Community(90_001)]
+        );
+        let (a, b) = (hull_color(keys[0]), hull_color(keys[1]));
+        assert!(a != b && a.iter().chain(&b).all(|c| (0.0..=1.0).contains(c)));
+    }
+
     #[test]
     fn grouping_drops_small_clusters_ranks_by_size_and_caps() {
         let mut pts = Vec::new();

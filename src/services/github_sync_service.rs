@@ -107,6 +107,9 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
+    /// Different pages of the corpus that have one node id, a group for each such node. Only one
+    /// page of a group can be in the graph; renaming the others brings them in.
+    pub pages_sharing_a_node: Vec<Vec<String>>,
 }
 
 /// Build a graph node directly from a canonical entity.
@@ -390,6 +393,7 @@ impl GitHubSyncService {
             assert_digest: None,
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
+            pages_sharing_a_node: Vec::new(),
         };
         Quarantine::global().clear();
 
@@ -451,6 +455,13 @@ impl GitHubSyncService {
             files.len()
         );
         let vault_ctx = visionclaw_domain::vault::VaultContext::new(&vault_index, &base_paths);
+        stats.pages_sharing_a_node =
+            visionclaw_ontology::services::canonical_iri::identities_sharing_a_node(
+                files.iter().filter_map(|f| vault_ctx.identity_of(&f.path)),
+            );
+        for pages in &stats.pages_sharing_a_node {
+            warn!("These pages have one node id, so only one of them can be in the graph; rename the others: {pages:?}");
+        }
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks

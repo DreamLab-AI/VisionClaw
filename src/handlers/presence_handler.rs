@@ -147,7 +147,7 @@ struct MemberDescriptor {
     did: String,
     display_name: String,
     model_uri: Option<String>,
-    /// Transport id this member's poses are tagged with in 0x43 sibling frames.
+    /// Transport id this member's poses are tagged with in 0x43 room frames.
     local_id: u32,
 }
 

@@ -1533,31 +1533,6 @@ __global__ void init_random_states_kernel(
 }
 
 /**
- * Compute node degrees for modularity calculation
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each thread computes degree for one node
- */
-__global__ void compute_node_degrees_kernel(
-    const int* __restrict__ edge_row_offsets,
-    const float* __restrict__ edge_weights,
-    float* __restrict__ node_degrees,
-    const int num_nodes)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-    
-    int start_edge = edge_row_offsets[idx];
-    int end_edge = edge_row_offsets[idx + 1];
-    
-    float degree = 0.0f;
-    for (int i = start_edge; i < end_edge; ++i) {
-        degree += edge_weights[i];
-    }
-    
-    node_degrees[idx] = degree;
-}
-
-/**
  * Count community sizes after label propagation
  * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
  * Each thread processes one node and atomically updates community counts
