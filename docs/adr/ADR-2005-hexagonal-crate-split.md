@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
+verified_commit: b34a12f82b69903d1eb4c7e7f59344000368bf3e
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -994,3 +994,9 @@ Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until i
 Main is merged in, with the analytics that move with their pages. This branch changes no file of the record beyond what is described above.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
+
+Main merged; the cited code holds.
+
+**The decision holds.**
