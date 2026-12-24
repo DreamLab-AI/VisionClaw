@@ -78,7 +78,7 @@
     "postcss": "8.5.23",
     "prettier": "3.5.3",
     "tailwindcss": "4.1.7",
-    "terser": "5.44.1",
+    "terser": "5.51.4",
     "ts-node": "10.9.2",
     "typescript": "5.9.3",
     "vite": "6.4.6",
