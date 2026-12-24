@@ -986,10 +986,14 @@ var _grab_dist: Array[float] = [1.0, 1.0]
 var _grab_lateral: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _grab_target: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 # A press on a node selects it at once, but the server hears of a drag only once the hand
-# has meant it: the trigger kept in for DRAG_ARM_SEC, or the node carried DRAG_SLOP_M.
+# has meant it: the trigger kept in for DRAG_ARM_SEC, or the node carried past the slop.
 # Until then nothing on the shared graph changes.
 const DRAG_ARM_SEC: float = 0.3
 const DRAG_SLOP_M: float = 0.05
+# Far off, a tremble of the hand is more than DRAG_SLOP_M, so there it is an angle.
+const DRAG_SLOP_DEG: float = 2.0
+# A hold outlives a loss of tracking this short, as a bare hand's does (hand_gesture.rs LOSS_GRACE_S).
+const GRAB_BLINK_SEC: float = 0.15
 var _grab_sent: Array[bool] = [true, true]
 var _grab_age: Array[float] = [0.0, 0.0]
 var _grab_from: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  # where the hand had it on the press
@@ -4605,7 +4609,8 @@ func _drive_grab(hand: int, ray_origin: Vector3, ray_dir: Vector3, hand_basis: V
 	var conn: Node = _conn_for_volume(vid)
 	if not _grab_sent[hand]:
 		_grab_age[hand] += delta
-		if _grab_age[hand] < DRAG_ARM_SEC and hand_world.distance_to(_grab_from[hand]) < DRAG_SLOP_M:
+		var slop: float = maxf(DRAG_SLOP_M, _grab_dist[hand] * tan(deg_to_rad(DRAG_SLOP_DEG)))
+		if _grab_age[hand] < DRAG_ARM_SEC and hand_world.distance_to(_grab_from[hand]) < slop:
 			return
 		if _refuse_held_by_another(hand, vid, node_id):
 			_end_grab(hand, false)

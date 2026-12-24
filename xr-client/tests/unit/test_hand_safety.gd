@@ -82,6 +82,33 @@ func test_keeping_the_trigger_in_or_moving_the_node_starts_the_drag() -> void:
 	await _free(scene)
 
 
+# A pull of the trigger tilts the wand by a degree or so. That is 5 cm at 3 m.
+func test_a_trembling_click_on_a_far_node_moves_nothing() -> void:
+	var scene: Node3D = await _make_scene()
+	var s := _spied(scene)
+	var at: Vector3 = s[0][5]
+	var from: Vector3 = at + ((Vector3(0.0, 1.4, 0.0) - at) * Vector3(1, 0, 1)).normalized() * 3.5
+	_aim(scene, RIGHT, from, at)
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene)
+	assert_eq(scene._grab_id[RIGHT], 5, "precondition")
+	for i: int in 10:
+		_aim(scene, RIGHT, from, at + Vector3.UP * (0.085 if i % 2 == 0 else -0.085))  # 1.4 degrees
+		_tick(scene)
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq((s[1] as DragSpy).calls, [])
+	_aim(scene, RIGHT, from, at)
+	scene._dc_last_id[RIGHT] = -1
+	_trigger(RIGHT, 0.9)
+	_tick(scene)
+	_aim(scene, RIGHT, from, at + Vector3.UP * 0.2)
+	_tick(scene)
+	assert_eq((s[1] as DragSpy).kinds().count("start"), 1, "carried well past the tremble, it goes at once")
+	await _free(scene)
+
+
 # --- the headset taken off, or its own menu up ------------------------------------------
 
 class RoomSpy:
