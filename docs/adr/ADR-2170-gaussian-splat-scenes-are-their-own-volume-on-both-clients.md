@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [crates/visionclaw-splat, src/handlers/splat_handler.rs, client/src/features/splats, xr-client/rust/src/frame_budget.rs, xr-client/rust/src/splat_governor.rs, xr-client/rust/src/splat_sort.rs, xr-client/rust/src/splat_loader.rs, xr-client/materials/splat.gdshader, xr-client/scripts/splat_volume.gd]
 owner: jjohare
 review_trigger: The first splat frame on either client, any three.js bump past 0.183, a Spark release with WebGPURenderer support (sparkjsdev/spark#394), or the first headset session with `XR_SPLATS=1`.
@@ -188,5 +188,11 @@ Governed-path changes since `7bd25427e`: `frame_budget.rs`, `splat_governor.rs` 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `splat_volume.gd` lost one variable that was written and never read. Tiers, sorting and the splat account are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`frame_budget.rs`: a far node costs one triangle and the caps carry `tris_minimum`. The splat account is untouched.
 
 **The decision holds.** Checked by reading the diff.

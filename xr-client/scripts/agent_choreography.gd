@@ -168,6 +168,7 @@ func pose(id: String) -> Dictionary:
 		"has_target": a["has_target"], "target_id": a["target_id"], "target_world": a["target_world"],
 		"working": (phase == PH_ARRIVE or phase == PH_WORK) and int(a["status"]) != ST_NO_WORD,
 		"no_word": int(a["status"]) == ST_NO_WORD,
+		"blocked": int(a["status"]) == ST_BLOCKED,
 		"done": phase == PH_EDGE or phase == PH_REST,
 	}
 

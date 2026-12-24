@@ -949,7 +949,8 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	if FileAccess.file_exists(file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	assert_false(XrPrefs.starts_muted(), "no file yet: the first start")
-	for content: String in ["[xr]\nmic_muted=tr", "", "[xr]\nmic_muted=\"no\""]:
+	for content: String in ["[xr]\nmic_muted=tr", "", "[xr]\nmic_muted=\"no\"",
+			"[xr]\nhaptics=true\nmic_mu", "[xr]\nhaptics=true\n"]:
 		var f := FileAccess.open(file, FileAccess.WRITE)
 		f.store_string(content)
 		f.close()
@@ -975,6 +976,88 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	next._presence_client.close()
 	next.queue_free()
 	await get_tree().process_frame
+
+
+# Each length the file can be cut to, muted and not.
+func test_a_settings_file_cut_short_anywhere_never_starts_unmuted_by_mistake() -> void:
+	var file := "user://mute_cut.cfg"
+	XrPrefs.path_override = file
+	for muted: bool in [true, false]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+		XrPrefs.set_flag(XrPrefs.KEY_HAPTICS, true)
+		assert_false(XrPrefs.starts_muted(), "a setting saved on the first day mutes nobody")
+		XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, muted)
+		XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 500)
+		assert_false(FileAccess.file_exists(file + ".new"), "put in its place")
+		var whole: String = FileAccess.get_file_as_string(file)
+		var said: int = whole.find("mic_muted=%s" % muted) + ("mic_muted=%s" % muted).length()
+		assert_gt(said, 20)
+		for n: int in whole.length():
+			var f := FileAccess.open(file, FileAccess.WRITE)
+			f.store_string(whole.left(n))
+			f.close()
+			if muted or n < said:
+				assert_true(XrPrefs.starts_muted(), whole.left(n))
+	# Godot names each file it cannot read.
+	for e: Object in get_errors():
+		if e.contains_text("ConfigFile parse error"):
+			e.handled = true
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file)
+
+
+func test_every_kind_of_damage_to_the_settings_file_starts_muted() -> void:
+	var file := "user://mute_kinds.cfg"
+	XrPrefs.path_override = file
+	var whole := "[xr]\n\nmic_muted=false\nhaptics=true\n"
+	var kinds := {
+		"empty": PackedByteArray(), "zeros": PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]),
+		"noise": PackedByteArray([0xff, 0xfe, 0x5b, 0x91, 0x0a, 0x3d, 0x80]),
+		"other text": "not a settings file".to_utf8_buffer(), "only a line end": "\n".to_utf8_buffer(),
+		"no section": "mic_muted=false\n".to_utf8_buffer(), "another section": "[xrr]\nmic_muted=false\n".to_utf8_buffer(),
+		"the key damaged": whole.replace("mic_muted", "mic_mu#ed").to_utf8_buffer(),
+		"the value damaged": whole.replace("false", "fal5e").to_utf8_buffer(),
+		"a number": whole.replace("false", "0").to_utf8_buffer(), "a text": whole.replace("false", "\"false\"").to_utf8_buffer(),
+		"nothing": whole.replace("mic_muted=false", "mic_muted=").to_utf8_buffer(),
+		"null": whole.replace("false", "null").to_utf8_buffer(),
+		"a later line damaged": (whole + "dwell_ms=[[").to_utf8_buffer(),
+		"zeros after it": whole.to_utf8_buffer() + PackedByteArray([0, 0, 0, 0]) + "x=(".to_utf8_buffer(),
+	}
+	for kind: String in kinds:
+		var f := FileAccess.open(file, FileAccess.WRITE)
+		f.store_buffer(kinds[kind])
+		f.close()
+		assert_true(XrPrefs.starts_muted(), kind)
+	for e: Object in get_errors():
+		if e.contains_text("ConfigFile parse error") or e.contains_text("Unicode") or e.contains_text("UTF-8"):
+			e.handled = true
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file)
+
+
+func test_a_write_cut_short_leaves_the_old_settings_whole() -> void:
+	var file := "user://mute_write.cfg"
+	XrPrefs.path_override = file
+	XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
+	XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 500)
+	var whole: String = FileAccess.get_file_as_string(file)
+	# The power goes while the next one is written.
+	var f := FileAccess.open(file + ".new", FileAccess.WRITE)
+	f.store_string(whole.left(9))
+	f.close()
+	assert_eq(FileAccess.get_file_as_string(file), whole)
+	assert_true(XrPrefs.starts_muted())
+	assert_eq(XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, false), OK, "what is left of it is in nobody's way")
+	assert_false(XrPrefs.starts_muted())
+	# The disk refuses the new file.
+	whole = FileAccess.get_file_as_string(file)
+	DirAccess.make_dir_absolute(file + ".new")
+	assert_ne(XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true), OK, "and the caller is told")
+	assert_eq(FileAccess.get_file_as_string(file), whole)
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(file + ".new")
+	DirAccess.remove_absolute(file)
 
 
 func test_the_beat_lets_go_of_the_device_itself() -> void:
