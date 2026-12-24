@@ -82,6 +82,39 @@ pub const MAX_REPULSION_DIST: Bound = (10.0, 5000.0);
 /// Raw cluster-force coefficient (`cluster_strength`). Canonical default 0.0 (opt-in).
 pub const CLUSTER_STRENGTH: Bound = (0.0, 0.02);
 
+/// Community detectors the cohesion force can run (`clustering_algorithm`). The first is the default.
+pub const CLUSTERING_ALGORITHMS: [&str; 2] = ["leiden", "louvain"];
+
+/// Modularity resolution of community detection (`clustering_resolution`). Canonical default 1.0.
+pub const CLUSTERING_RESOLUTION: Bound = (0.1, 10.0);
+
+/// Passes of community detection (`clustering_iterations`). Canonical default 50.
+pub const CLUSTERING_ITERATIONS: Bound = (1.0, 1000.0);
+
+/// The known detector of that name, whatever its case.
+pub fn detector(name: &str) -> Option<&'static str> {
+    CLUSTERING_ALGORITHMS
+        .into_iter()
+        .find(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// What the engine runs for detector settings that may be out of range. The settings route refuses
+/// such values; stored documents can still hold them.
+pub fn usable_detector(
+    algorithm: &str,
+    resolution: f32,
+    iterations: u32,
+) -> (&'static str, f32, u32) {
+    (
+        detector(algorithm).unwrap_or(CLUSTERING_ALGORITHMS[0]),
+        resolution.clamp(CLUSTERING_RESOLUTION.0, CLUSTERING_RESOLUTION.1),
+        iterations.clamp(
+            CLUSTERING_ITERATIONS.0 as u32,
+            CLUSTERING_ITERATIONS.1 as u32,
+        ),
+    )
+}
+
 /// SSSP rest-length adjustment strength (`sssp_alpha`). Canonical default 1.5.
 pub const SSSP_ALPHA: Bound = (0.0, 5.0);
 
@@ -280,6 +313,8 @@ mod tests {
             ("bounds_size", BOUNDS_SIZE),
             ("max_repulsion_dist", MAX_REPULSION_DIST),
             ("cluster_strength", CLUSTER_STRENGTH),
+            ("clustering_resolution", CLUSTERING_RESOLUTION),
+            ("clustering_iterations", CLUSTERING_ITERATIONS),
             ("sssp_alpha", SSSP_ALPHA),
             ("iterations", ITERATIONS),
         ] {

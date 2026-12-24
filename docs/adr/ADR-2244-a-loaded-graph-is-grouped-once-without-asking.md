@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
+verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -72,5 +72,11 @@ The first eight seconds of a graph whose physics is off may now be spent in its 
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
 **The decision holds.**

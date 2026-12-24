@@ -209,8 +209,10 @@ pub struct UnifiedGPUCompute {
     /// Frames between Louvain label refreshes. Labels are topology-driven and
     /// expensive (host round-trips); centroids recompute every frame regardless.
     pub cohesion_refresh_interval: u32,
-    /// Iteration index of the last Louvain label refresh (force-step counter).
-    pub last_cohesion_refresh_iter: i32,
+    /// Force step of the last community detection for this graph and these detector settings,
+    /// `None` if there was none yet. Not the same as `community_count_active == 0`: a graph can
+    /// have a single community.
+    pub last_cohesion_refresh_iter: Option<i32>,
 
     pub lof_scores: DeviceBuffer<f32>,
     pub local_densities: DeviceBuffer<f32>,
@@ -555,7 +557,7 @@ impl UnifiedGPUCompute {
             clustering_resolution: 1.0,
             clustering_iterations: 50,
             cohesion_refresh_interval: COHESION_REFRESH_INTERVAL,
-            last_cohesion_refresh_iter: 0,
+            last_cohesion_refresh_iter: None,
 
             lof_scores,
             local_densities,

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 84591dca94cb74c4630378346c05789af26abcba
+verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -102,3 +102,9 @@ Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused sc
 ## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
 
 Since the last stamp, `execution.rs` changed in one test comment only. The relation law is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+**The decision holds.**
