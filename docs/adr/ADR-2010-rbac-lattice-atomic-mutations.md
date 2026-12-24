@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 77a5d2b56888104b3b734a8090382218544d4de5
+verified_commit: e2598329daa13fa1d02a9ea97e87c4d40aca4273
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -326,5 +326,11 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 ## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
 
 A drag under way is found by the number the client used for it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
 
 **The decision holds.**
