@@ -120,7 +120,9 @@ const DECIDE_TIMEOUT_SEC: float = 10.0
 ## trigger is pulled (ADR-2033) and a slipped ray cannot slide off to cancel. The
 ## second press counts from CONFIRM_MIN_GAP_MS (sooner is one trigger bouncing)
 ## until CONFIRM_SECONDS after the first.
-const CONFIRM_MIN_GAP_MS: int = 400
+## A press sooner than that starts the wait again, so no run of quick presses adds up.
+## Longer than a double-click may take (graph_scene.gd DOUBLE_CLICK_SEC).
+const CONFIRM_MIN_GAP_MS: int = 600
 const CONFIRM_SECONDS: float = 6.0
 
 var _avatar_count: int = 0
@@ -144,6 +146,12 @@ var _signer_request_id: String = ""
 var _confirm_outcome: String = ""
 var _confirm_armed_ms: int = 0
 var _confirm_timer: Timer = null
+# The card can open under a ray that is busy with something else: a key, a button, a double-click.
+const CARD_SETTLE_MS: int = 800
+var _card_shown_ms: int = 0
+var _card_covered: bool = false
+## Why no decision may be made just now, or "". GraphScene knows what the wearer can see.
+var decision_blocked: Callable = Callable()
 # Likewise for the buttons that change the graph for everyone and cannot be undone.
 var _shared_armed: Button = null
 var _shared_armed_text: String = ""
@@ -1962,6 +1970,7 @@ func _action_btn(text: String, action: String, hint: String, again: String = "")
 func _second_press(b: Button, again: String) -> bool:
 	if _shared_armed == b:
 		if Time.get_ticks_msec() - _shared_armed_ms < CONFIRM_MIN_GAP_MS:
+			_shared_armed_ms = Time.get_ticks_msec()
 			return false
 		_disarm_shared()
 		return true
@@ -2120,6 +2129,7 @@ func _execute_enabled() -> bool:
 func _show_tab(id: String) -> void:
 	if not _pages.has(id):
 		return
+	_disarm_shared()
 	_active_tab = id
 	var sid: String = HudIa.section_of_page(id)
 	if sid != "":
@@ -2192,9 +2202,14 @@ func active_page() -> String:
 func _refresh_overlay_shield() -> void:
 	if _root == null:
 		return
-	var overlay_up := (document_panel != null and document_panel.visible) \
-		or (intervention_panel != null and intervention_panel.visible) \
+	var covered := (document_panel != null and document_panel.visible) \
 		or _overlays.any(func(o: Control) -> bool: return o.visible)
+	if _card_covered and not covered:
+		_card_shown_ms = Time.get_ticks_msec()  # an approval card under it is now in reach
+	_card_covered = covered
+	var overlay_up := covered or (intervention_panel != null and intervention_panel.visible)
+	if overlay_up:
+		_disarm_shared()
 	_root.visible = not overlay_up
 
 
@@ -2361,8 +2376,12 @@ func set_control_states(hierarchy_on: bool, is_flat: bool, pinned_count: int, pl
 	if _flat_toggle_button != null:
 		_flat_toggle_button.text = "View: Flat" if is_flat else "View: 3D"
 		_flat_toggle_button.add_theme_color_override("font_color", ACCENT if is_flat else IDLE)
-	if _unpin_all_button != null and _unpin_all_button != _shared_armed:
-		_unpin_all_button.text = "Unpin All (%d)" % pinned_count if pinned_count > 0 else "Unpin All"
+	if _unpin_all_button != null:
+		var face: String = "Unpin All (%d)" % pinned_count if pinned_count > 0 else "Unpin All"
+		if _unpin_all_button == _shared_armed:
+			_shared_armed_text = face
+		else:
+			_unpin_all_button.text = face
 	if _pins_count_label != null:
 		_pins_count_label.text = "%d pinned" % pinned_count
 
@@ -2877,6 +2896,7 @@ func _on_deny_pressed() -> void:
 func _press_decision(outcome: String) -> void:
 	if _confirm_outcome == outcome:
 		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
+			_confirm_armed_ms = Time.get_ticks_msec()
 			return
 		_disarm_confirmation()
 		_submit_decision(outcome)

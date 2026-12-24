@@ -19,7 +19,7 @@ const MAX_CHARS: int = 200
 const ENTRY_MIN_W: float = 1100.0
 const KEY_H: float = 56.0
 # As the HUD's approval buttons: the second press must be another press, and soon.
-const CONFIRM_MIN_GAP_MS: int = 400
+const CONFIRM_MIN_GAP_MS: int = 600
 const CONFIRM_SECONDS: float = 6.0
 # A screen can take another's place under a finger or a ray that is pressing already.
 const SETTLE_MS: int = 800
@@ -267,6 +267,7 @@ func _submit() -> void:
 func _twice(button: Button, again: String) -> bool:
 	if _armed == button:
 		if Time.get_ticks_msec() - _armed_ms < CONFIRM_MIN_GAP_MS:
+			_armed_ms = Time.get_ticks_msec()
 			return false
 		disarm()
 		return true
