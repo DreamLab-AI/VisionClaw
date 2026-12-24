@@ -40,6 +40,28 @@ impl Caller {
         }
     }
 
+    /// The present graph.
+    pub async fn graph(&self) -> Result<Arc<GraphData>, String> {
+        (self.graph)().await
+    }
+
+    /// What this caller sees now, if that is not everything.
+    ///
+    /// The supervisor answers with an empty graph when it cannot reach the graph actor, so an empty
+    /// graph never counts as everything.
+    pub async fn partial_view(&self) -> Result<Option<Arc<GraphData>>, String> {
+        let graph = self.graph().await?;
+        Ok(match (self.gate)(&graph, self.pubkey.as_deref()) {
+            Some(gate) => Some(gate.view().clone()),
+            None => graph.nodes.is_empty().then_some(graph),
+        })
+    }
+
+    /// Whether nothing is hidden from this caller now.
+    pub async fn sees_everything(&self) -> Result<bool, String> {
+        Ok(self.partial_view().await?.is_none())
+    }
+
     /// [`whole_or_view`] for this caller.
     pub async fn whole_or_view<T>(
         &self,
@@ -60,11 +82,14 @@ mod tests {
     use actix::Actor;
     use actix_web::HttpResponse;
     use serde_json::json;
+    use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::node::Node;
 
     use super::*;
     use crate::actors::gpu::analytics_telemetry::ExecutionPath;
-    use crate::actors::gpu::connected_components_actor::ConnectedComponentsResult;
+    use crate::actors::gpu::connected_components_actor::{
+        ConnectedComponentsResult, ConnectedComponentsStats,
+    };
     use crate::actors::gpu::shortest_path_actor::{APSPResult, SSSPResult};
     use crate::handlers::api_handler::analytics::gpu_routes::{
         gpu_result_fixture, pagerank_fixture,
@@ -73,6 +98,7 @@ mod tests {
     };
     use crate::handlers::api_handler::analytics::{
         answer_communities, pagerank_handlers as pagerank, pathfinding as path,
+        performance_handlers as perf,
     };
     use crate::handlers::graph_access::node_gate_for_graph_with;
 
@@ -230,8 +256,94 @@ mod tests {
     #[actix_rt::test]
     async fn a_path_by_sssp_is_judged_after_the_run() {
         let r = request(json!({ "sourceId": 0, "targetId": 0, "algorithm": "sssp" }));
-        let graph = two(1, false);
-        is_judged_after_the_run(async |c, gpu| path::answer_path_by_sssp(c, gpu, &graph, &r).await)
-            .await;
+        is_judged_after_the_run(async |c, gpu| path::answer_path_by_sssp(c, gpu, &r).await).await;
+    }
+
+    /// The start is looked up in one reading of the graph and the run judged by a later one. New
+    /// numbers in between would let the run start at another page.
+    #[actix_rt::test]
+    async fn a_path_is_refused_if_the_numbers_changed_before_the_run() {
+        let r = request(json!({ "sourceId": 0, "targetId": 0, "algorithm": "sssp" }));
+        let readings = Cell::new(0);
+        let caller = Caller {
+            graph: Box::new(move || {
+                readings.set(readings.get() + 1);
+                let numbering = if readings.get() == 1 { 1 } else { 2 };
+                Box::pin(std::future::ready(Ok(two(numbering, false))))
+            }),
+            pubkey: None,
+            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+        };
+        let stub = gpu(|| ()).start();
+        let response = path::answer_path_by_sssp(&caller, Some(&routes(&stub)), &r).await;
+        assert_eq!(response.expect("a reply").status(), 503);
+    }
+
+    /// An anonymous caller of a server with this graph.
+    fn anyone_on(graph: Arc<GraphData>) -> Caller {
+        Caller {
+            graph: Box::new(move || Box::pin(std::future::ready(Ok(graph.clone())))),
+            pubkey: None,
+            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+        }
+    }
+
+    /// The engine lays out the whole graph. Its size minus what one sees is the number of hidden
+    /// pages.
+    #[actix_rt::test]
+    async fn the_size_of_the_layout_is_that_of_what_the_caller_sees() {
+        let edges = |graph: Arc<GraphData>| {
+            let mut graph = Arc::unwrap_or_clone(graph);
+            graph.nodes.push(graph.nodes[0].clone());
+            graph.nodes[2].id = 2;
+            graph.edges = vec![Edge::new(0, 1, 1.0), Edge::new(0, 2, 1.0)];
+            Arc::new(graph)
+        };
+        for (graph, nodes, entries) in [
+            (edges(two(1, false)), 3, 4),
+            (edges(two(1, true)), 2, 2),
+            (Arc::default(), 0, 0),
+        ] {
+            let engine = perf::physics_stats_fixture(3, 4);
+            let told = perf::stats_for(&anyone_on(graph), engine).await.unwrap();
+            assert_eq!(
+                (told.nodes_count, told.edges_count, told.num_edges),
+                (nodes, entries, entries)
+            );
+            assert_eq!(told.iteration_count, 412, "not a size: as the engine says");
+        }
+    }
+
+    #[actix_rt::test]
+    async fn without_a_graph_no_size_is_told() {
+        let caller = Caller {
+            graph: Box::new(|| Box::pin(std::future::ready(Err("no graph".to_string())))),
+            ..anyone_on(Arc::default())
+        };
+        let engine = perf::physics_stats_fixture(3, 4);
+        assert!(perf::stats_for(&caller, engine).await.is_err());
+    }
+
+    #[actix_rt::test]
+    async fn the_number_of_components_is_for_those_who_see_everything() {
+        let stats = ConnectedComponentsStats {
+            total_computations: 3,
+            avg_computation_time_ms: 1.0,
+            avg_num_components: 4.0,
+            last_num_components: 5,
+        };
+        for (graph, hidden) in [
+            (two(1, false), false),
+            (two(1, true), true),
+            // The graph actor could not be reached.
+            (Arc::default(), true),
+        ] {
+            let caller = anyone_on(graph);
+            let told = path::components_stats_for(&caller, &stats).await.unwrap();
+            assert_eq!(told["total_computations"], 3);
+            for key in ["avg_num_components", "last_num_components"] {
+                assert_eq!(told.get(key).is_none(), hidden, "{key}");
+            }
+        }
     }
 }

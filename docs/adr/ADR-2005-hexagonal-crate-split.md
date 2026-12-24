@@ -1025,4 +1025,8 @@ The cited code holds.
 
 The cited code holds with the five parts together.
 
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
+The cited code holds.
+
 **The decision holds.**

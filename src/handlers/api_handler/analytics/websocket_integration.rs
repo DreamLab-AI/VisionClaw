@@ -7,6 +7,10 @@ use std::time::Instant;
 
 use crate::app_state::AppState;
 use crate::handlers::api_handler::analytics::{ANOMALY_STATE, CLUSTERING_TASKS};
+use crate::handlers::graph_access::node_gate_for_graph;
+
+use super::caller::Caller;
+use super::performance_handlers::stats_for;
 
 const MIN_UPDATE_INTERVAL_MS: u64 = 100;
 const MAX_UPDATE_INTERVAL_MS: u64 = 60_000;
@@ -95,20 +99,28 @@ impl Default for SubscriptionPreferences {
 pub struct GpuAnalyticsWebSocket {
     client_id: String,
     app_state: actix_web::web::Data<AppState>,
+    /// Who opened the socket; `None` is anonymous.
+    pubkey: Option<String>,
     subscription_prefs: SubscriptionPreferences,
     last_gpu_metrics: Option<GpuMetricsUpdate>,
     heartbeat: Instant,
 }
 
 impl GpuAnalyticsWebSocket {
-    pub fn new(app_state: actix_web::web::Data<AppState>) -> Self {
+    pub fn new(app_state: actix_web::web::Data<AppState>, pubkey: Option<String>) -> Self {
         Self {
             client_id: uuid::Uuid::new_v4().to_string(),
             app_state,
+            pubkey,
             subscription_prefs: SubscriptionPreferences::default(),
             last_gpu_metrics: None,
             heartbeat: Instant::now(),
         }
+    }
+
+    /// The caller, for what a message may tell them.
+    fn caller(&self) -> Caller {
+        Caller::of(&self.app_state, self.pubkey.as_deref(), node_gate_for_graph)
     }
 
     fn send_message(
@@ -128,6 +140,7 @@ impl GpuAnalyticsWebSocket {
 
         let app_state = self.app_state.clone();
         let client_id = self.client_id.clone();
+        let caller = self.caller();
 
         let fut = async move {
             // GPU compute address is now Arc<RwLock<Option<...>>> - use async accessor
@@ -137,6 +150,7 @@ impl GpuAnalyticsWebSocket {
                     .await
                 {
                     Ok(Ok(stats)) => {
+                        let stats = stats_for(&caller, stats).await.ok()?;
                         let metrics = GpuMetricsUpdate {
                             gpu_utilization: 75.0,
                             memory_usage_percent: (1000_f32 * 0.5) / 8192.0 * 100.0,
@@ -180,8 +194,11 @@ impl GpuAnalyticsWebSocket {
         }
 
         let client_id = self.client_id.clone();
+        let caller = self.caller();
 
         let fut = async move {
+            // A run covers the whole graph, so its number of clusters counts hidden ones too.
+            let sees_everything = caller.sees_everything().await.unwrap_or(false);
             let tasks = CLUSTERING_TASKS.lock().await;
             let mut progress_updates = Vec::new();
 
@@ -192,7 +209,11 @@ impl GpuAnalyticsWebSocket {
                         method: task.method.clone(),
                         progress: task.progress,
                         status: task.status.clone(),
-                        clusters_found: task.clusters.as_ref().map(|c| c.len()),
+                        clusters_found: task
+                            .clusters
+                            .as_ref()
+                            .filter(|_| sees_everything)
+                            .map(|c| c.len()),
                         estimated_completion: if task.status == "running" {
                             Some(chrono::Utc::now().timestamp_millis() as u64 + 30000)
                         } else {
@@ -293,16 +314,6 @@ impl GpuAnalyticsWebSocket {
                             "Check GPU health and restart compute service if needed".to_string(),
                         );
                         urgency_level = "medium";
-                    }
-
-                    if stats.total_force_calculations > 500000 {
-                        insights.push(format!(
-                            "Processing large graph with {} force calculations",
-                            stats.total_force_calculations
-                        ));
-                        recommendations.push(
-                            "Consider using batch processing for better performance".to_string(),
-                        );
                     }
                 }
             }
@@ -514,5 +525,6 @@ pub async fn gpu_analytics_websocket(
         Ok(admission) => admission,
         Err(refused) => return Ok(refused),
     };
-    admission.start(GpuAnalyticsWebSocket::new(app_state), &req, stream)
+    let pubkey = admission.identity.as_ref().map(|i| i.pubkey.clone());
+    admission.start(GpuAnalyticsWebSocket::new(app_state, pubkey), &req, stream)
 }
