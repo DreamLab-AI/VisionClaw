@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -236,3 +236,9 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The `ontomark-compile` entry and `Cargo.lock` are unchanged by it.
+
+**The decision holds.** Checked by reading the diff.

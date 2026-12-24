@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -84,3 +84,9 @@ The weakness recorded above is closed: the room sign-in names the address dialle
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
 **The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`transport.rs`: a server that is busy or saw the answer too late is retried like a lost connection; other refusals are still retried once a minute. The signed upgrade is shared with the voice socket, from main. `connection_guide.gd`: the room's refusal stays on the notice line when the graph connects. How a certificate is judged is untouched.
+
+**The decision holds.** Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass. No headset was used.

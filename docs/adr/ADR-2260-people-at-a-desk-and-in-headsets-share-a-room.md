@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -52,5 +52,11 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
+
+**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
 
 **The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.

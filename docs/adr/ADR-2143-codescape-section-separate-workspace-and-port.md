@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -531,5 +531,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `docs/PROTOCOL-registry.md` says more about the held-speech socket on VisionClaw's side: the frame allowance, and what a malformed utterance frame does. Codescape is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`docs/PROTOCOL-registry.md` now carries both changes of version 0.1.35, the room sign-in (now 0.1.36) and held speech. Both are on VisionClaw's sockets; Codescape's section and the position wire are untouched.
 
 **The decision holds.** Checked by reading the diff.

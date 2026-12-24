@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -71,3 +71,9 @@ Poses, their timer, the pings and the one session of a key in a headset are unto
 The sign-in of `/ws/presence` changes. Poses, their timer, the frame they are in and the close codes do not.
 
 **The decision holds.** Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (808 passed, 3 ignored) pass.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`presence_handler.rs`: only the reasons of a refused sign-in. `presence.rs`: only a time limit in one test. Poses, their timer, the frame and the close codes are unchanged.
+
+**The decision holds.** Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (828 passed, 3 ignored) pass.

@@ -368,7 +368,8 @@ a dial waits for the wearer instead of retrying when their answer is needed. A r
 event that names the address it dialled, the room it wants and the server's challenge
 (`NostrSigner::sign_room_entry`). Address and room never come from the server. A server
 that asks for the older signature is sent nothing, and the wearer reads that it is too
-old. A refused sign-in (4401) is shown with the server's reason. Both are retried once a minute.
+old. A refused sign-in (4401) is shown with the server's reason. Both are retried once a minute,
+except a server that is busy or saw the answer too late, which is tried again like a lost connection.
 
 ### Deploy ceremony (desktop OpenXR)
 The verified way onto a headset today is not the APK — it is the Compatibility

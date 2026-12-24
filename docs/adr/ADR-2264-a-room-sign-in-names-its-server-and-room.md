@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 05ef698391af91bd78f0a2ac4be277fa66bfc924
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -47,9 +47,10 @@ relates: [ADR-2002, ADR-2022, ADR-2074, ADR-2157, ADR-2205, ADR-2233, ADR-2236, 
 Run on 2026-12-24 at the `verified_commit`.
 
 - **The attack**: `tests/presence_relay.rs`, with a dishonest server between a headset and an honest server, telling the truth about its address or lying in `Host` or `X-Forwarded-Host`. Against `db00436f9` it entered the room every time, both with the tests' client and with the headset's own code in a process of its own (`live_handshake`). It is refused every time here.
-- `tests/presence_sign_in.rs` (9), over real sockets: another room; another connection's challenge, a repeated answer, a late one, clocks two minutes off; another person's key; the old form; each way to reach the server by its own address (LAN, https at a tunnel, nginx dropping the port, default port, capitals, IPv6, the machine itself), and thirteen that are not its own; no key and no signed event in the log. The verifier's unit tests cover each missing, doubled or wrong tag.
+- `tests/presence_sign_in.rs` (9), over real sockets: another room; another connection's challenge, a repeated answer, a late one, clocks two minutes off; another person's key; the old form; each way to reach the server by its own address (LAN, https at a tunnel, nginx dropping the port, default port, capitals, IPv6, the machine itself), and fifteen that are not its own; no key and no signed event in the log. The verifier's unit tests cover each missing, doubled or wrong tag.
 - `xr-client/rust/tests/room_sign_in.rs`: a server that offers other addresses and rooms to sign; one that is too old and is sent nothing; a refusal that reaches the wearer.
-- The headset built from `db00436f9` against this server is closed with 4401 and the reason; this headset against that server signs nothing and reports `OldServer`.
-- Server library 2,305 passed (49 ignored), `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 58, presence crate 94, headset Rust 808 passed (3 ignored), GUT headless 934 of 937 (3 pending), and the headset's library builds for `aarch64-linux-android`.
+- The headset built from `db00436f9` against this server is closed with 4401 and the reason; this headset against that server signs nothing and reports `OldServer`. Run by the author; the review did not repeat it.
+- Review: faults planted in the checks of server, headset and scripts are each caught by a test, but for one: removing the handler's own check that a challenge is answered once, which the one-use event already covers. The real headset's voice upgrade and room sign-in were both accepted by one server.
+- On the merge with main, with no GPU visible: server library 2,324 passed (52 ignored), `presence_sign_in` 9, `presence_relay` 1 and the real headset's variant 1, `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 69, presence crate 94, headset Rust 828 passed (3 ignored), GUT headless 979 of 982 (3 pending, needing GL), and the headset's library builds for `aarch64-linux-android`.
 
 **Partial**: no headset, deployed server or real proxy has run this. The proxies are represented by the headers that `nginx.dev.conf` and `nginx.production.conf` set.
