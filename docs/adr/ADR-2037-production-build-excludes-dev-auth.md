@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a97aa64ca5bd2cc497ced0c16a2f7a788f442bad
+verified_commit: 4109ef8bbfdea5a72f1c7dced1092103ee92ac33
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -362,5 +362,11 @@ The first start-up check refuses the same variables as the profile check.
 ## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
 
 Point 2 amended; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4109ef8bb`, on the candidate)
+
+The cited code holds.
 
 **The decision holds.**

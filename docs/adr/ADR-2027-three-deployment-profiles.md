@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2ff6a68c456893839e156ef41b9d01c89a65af65
+verified_commit: 4109ef8bbfdea5a72f1c7dced1092103ee92ac33
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -622,6 +622,12 @@ Point 2 amended; the cited code holds.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`297f12a08`, the candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4109ef8bb`, on the candidate)
 
 The cited code holds.
 
