@@ -137,6 +137,17 @@ func test_the_scene_shows_who_is_at_a_desk_and_forgets_them_with_the_connection(
 	assert_eq(hud.people_line(), "")
 
 
+func test_joining_again_starts_with_nobody() -> void:
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child_autofree(scene)
+	scene._on_participants_changed(JSON.stringify([{"did": ADA, "name": "Ada", "surface": "desk", "selected": 7}]))
+	# A closed loopback port: only what the scene forgets before it dials is in question.
+	scene._presence_ws_url = "ws://127.0.0.1:1/ws/presence"
+	scene._connect_presence()
+	assert_eq(scene._room_marks.marks.size(), 0)
+	assert_eq(scene.hud.people_line(), "")
+
+
 func test_only_nodes_of_the_knowledge_graph_are_shared() -> void:
 	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
 	add_child_autofree(scene)
