@@ -303,9 +303,9 @@ pub fn verify_page(
         Err(StampFault::Malformed(e)) => {
             return invalid("its latest decision stamp is malformed", e)
         }
-        Err(StampFault::ChangedSince { detail, .. }) => {
+        Err(StampFault::Mismatch { detail, .. }) => {
             return invalid(
-                "it changed after its latest decision stamp was written",
+                "it does not match its latest decision stamp",
                 detail,
             )
         }

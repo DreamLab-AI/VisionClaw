@@ -334,10 +334,10 @@ const ExpandRelationsButton: React.FC<{ nodeId: string; label: string }> = ({ no
 
 const NOT_RECORDED = 'not recorded';
 
-/** What the last sync read from the page's approval stamp (ADR-2267). It does not check signatures, so no wording says "verified". */
+/** What the last sync read from the page's approval stamp (ADR-2267). It does not check signatures, so no wording says that a page is approved. */
 const APPROVAL: Record<string, string> = {
-  approval_claimed: 'approved, signatures not checked',
-  changed_since_approval: 'changed since approval',
+  approval_claimed: 'approval claimed, not verified',
+  approval_mismatch: 'does not match its approval stamp',
   never_approved: 'never approved',
   unconfirmed: 'stamp cannot be confirmed',
 };

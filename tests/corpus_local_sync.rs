@@ -14,7 +14,9 @@ use visionclaw_server::adapters::{
 };
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::ports::OntologyRepository;
-use visionclaw_server::services::corpus_source::LocalDirectorySource;
+use visionclaw_server::services::corpus_source::{
+    CorpusPage, CorpusSource, LocalDirectorySource, SourceDescriptor,
+};
 use visionclaw_server::services::github_sync_service::{GitHubSyncService, SyncStatistics};
 
 /// Twenty pages: sixteen published pages wired into a wikilink ring, and four
@@ -1145,7 +1147,7 @@ async fn a_sync_reports_the_approval_state_of_each_published_page() {
     assert_eq!(
         (
             counts.approval_claimed,
-            counts.changed_since_approval,
+            counts.approval_mismatch,
             counts.unconfirmed
         ),
         (1, 1, 1),
@@ -1157,7 +1159,7 @@ async fn a_sync_reports_the_approval_state_of_each_published_page() {
     let graph = h.kg_repo.load_graph().await.unwrap();
     let state = |label: &str| state_of(&graph, label);
     assert_eq!(state("Stands").as_deref(), Some("approval_claimed"));
-    assert_eq!(state("Edited").as_deref(), Some("changed_since_approval"));
+    assert_eq!(state("Edited").as_deref(), Some("approval_mismatch"));
     assert_eq!(state("Broken").as_deref(), Some("unconfirmed"));
     assert_eq!(state("Alpha").as_deref(), Some("never_approved"));
     assert_eq!(state("Page 00").as_deref(), Some("never_approved"));
@@ -1177,15 +1179,40 @@ async fn a_sync_reports_the_approval_state_of_each_published_page() {
     std::fs::write(&stands, text + "Edited by hand.\n").unwrap();
     let again = h.service.sync_graphs().await.expect("second sync");
     let counts = again.approvals.unwrap();
-    assert_eq!(
-        (counts.changed_since_approval, counts.never_approved),
-        (1, 0)
-    );
+    assert_eq!((counts.approval_mismatch, counts.never_approved), (1, 0));
     let graph = h.kg_repo.load_graph().await.unwrap();
     assert_eq!(
         state_of(&graph, "Stands").as_deref(),
-        Some("changed_since_approval")
+        Some("approval_mismatch")
     );
+}
+
+/// A key that leaves the roster confirms nothing any more, and an ordinary sync
+/// notices. A roster that does not load for once changes no state.
+#[actix_rt::test]
+async fn a_changed_roster_judges_every_page_again() {
+    let h = harness().await;
+    write_page(&h, "ontology/attribution.yaml", &roster_yaml());
+    let page = "---\ntype: Class\ntitle: Stands\nresource: urn:ngm:class:stands\npublic: true\ndomain: data\nquality: 0.35\n---\n\nFixture.\n";
+    write_page(&h, "knowledge/Stands.md", &approved("Stands", page));
+    let sync = || async {
+        let stats = h.service.sync_graphs().await.expect("sync");
+        assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+        let graph = h.kg_repo.load_graph().await.unwrap();
+        (state_of(&graph, "Stands"), stats.skipped_files)
+    };
+    let claimed = Some("approval_claimed".to_string());
+    assert_eq!(sync().await.0, claimed);
+    let (state, skipped) = sync().await;
+    assert!(state == claimed && skipped > 0, "nothing changed");
+
+    write_page(&h, "ontology/attribution.yaml", "principals: 3\n");
+    let (state, skipped) = sync().await;
+    assert!(state == claimed && skipped > 0, "it did not load");
+
+    write_page(&h, "ontology/attribution.yaml", "principals: []\n");
+    assert_eq!(sync().await, (Some("unconfirmed".to_string()), 0));
+    assert!(sync().await.1 > 0, "read again once");
 }
 
 /// The check reports; it cannot fail a sync. A roster that does not load leaves
@@ -1203,4 +1230,84 @@ async fn a_roster_that_does_not_load_costs_only_the_approval_states() {
     assert_eq!(stats.approvals, None);
     let graph = h.kg_repo.load_graph().await.unwrap();
     assert_eq!(state_of(&graph, "Alpha"), None);
+}
+
+/// The vault seen as a source that has no roster to give, as GitHub is.
+struct NoRoster(LocalDirectorySource);
+
+#[async_trait::async_trait]
+impl CorpusSource for NoRoster {
+    fn describe(&self) -> SourceDescriptor {
+        self.0.describe()
+    }
+    fn base_paths(&self) -> &[String] {
+        self.0.base_paths()
+    }
+    async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+        self.0.list_pages().await
+    }
+    async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
+        self.0.list_pages_under(prefix).await
+    }
+    async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+        self.0.fetch_page(page).await
+    }
+}
+
+#[actix_rt::test]
+async fn a_source_without_a_roster_confirms_no_stamp_and_the_answer_says_so() {
+    let mut h = harness().await;
+    write_page(&h, "ontology/attribution.yaml", &roster_yaml());
+    let page = "---\ntype: Class\ntitle: Stands\nresource: urn:ngm:class:stands\npublic: true\ndomain: data\nquality: 0.35\n---\n\nFixture.\n";
+    write_page(&h, "knowledge/Stands.md", &approved("Stands", page));
+    h.service = GitHubSyncService::new(
+        Arc::new(NoRoster(LocalDirectorySource::new(
+            h.vault.path(),
+            vec!["knowledge".into(), "working".into()],
+        ))),
+        h.kg_repo.clone() as Arc<dyn KnowledgeGraphRepository>,
+        h.onto_repo.clone(),
+        h.sync_db.clone(),
+        h.engine.clone(),
+    );
+    let stats = h.service.sync_graphs().await.expect("sync");
+    assert_eq!(stats.approvals.expect("counted").unconfirmed, 1);
+    let graph = h.kg_repo.load_graph().await.unwrap();
+    assert_eq!(state_of(&graph, "Stands").as_deref(), Some("unconfirmed"));
+
+    // The route's answer carries the same counts.
+    let answer = serde_json::to_value(
+        visionclaw_server::handlers::admin_sync_handler::SyncStatisticsDto::from(stats),
+    )
+    .unwrap();
+    assert_eq!(answer["approvals"]["unconfirmed"], 1);
+}
+
+#[actix_rt::test]
+async fn a_twin_read_again_to_take_over_a_node_is_counted_once() {
+    let h = harness().await;
+    write_page(
+        &h,
+        "knowledge/Twin.md",
+        "---\npublic: true\n---\n\nKnowledge.\n",
+    );
+    write_page(
+        &h,
+        "working/Twin.md",
+        "---\nvisibility: public\n---\n\nWorking.\n",
+    );
+    h.service.sync_graphs().await.expect("sync");
+    write_page(
+        &h,
+        "knowledge/Twin.md",
+        "---\npublic: false\n---\n\nWithdrawn.\n",
+    );
+    write_page(
+        &h,
+        "working/Twin.md",
+        "---\nvisibility: public\n---\n\nWorking, edited.\n",
+    );
+    let stats = h.service.sync_graphs().await.expect("second sync");
+    assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    assert_eq!(stats.approvals.expect("counted").never_approved, 1);
 }

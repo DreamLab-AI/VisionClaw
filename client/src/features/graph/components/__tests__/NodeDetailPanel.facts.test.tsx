@@ -56,8 +56,8 @@ describe('NodeDetailPanel facts', () => {
   });
 
   it.each([
-    ['approval_claimed', 'approved, signatures not checked'],
-    ['changed_since_approval', 'changed since approval'],
+    ['approval_claimed', 'approval claimed, not verified'],
+    ['approval_mismatch', 'does not match its approval stamp'],
     ['never_approved', 'never approved'],
     ['unconfirmed', 'stamp cannot be confirmed'],
   ])('says what the last sync read from the approval stamp: %s', (state, words) => {

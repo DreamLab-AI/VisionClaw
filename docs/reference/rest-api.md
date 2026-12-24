@@ -1164,16 +1164,17 @@ Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the
 `statistics.approvals` (optional, ADR-2267) counts the published pages this run read, by what the offline check of their decision stamp says:
 
 ```json
-"approvals": { "approval_claimed": 1, "changed_since_approval": 1, "never_approved": 17, "unconfirmed": 1 }
+"approvals": { "approval_claimed": 1, "approval_mismatch": 1, "never_approved": 17, "unconfirmed": 1 }
 ```
 
 - An incremental run counts only the pages it read; `?force_full=true` counts them all.
 - Pages that are not published are left out, so the counts do not reveal them.
-- `approval_claimed` is a claim. The check reads no signature; `vault verify` does.
+- `approval_claimed`, shown as "approval claimed, not verified": the stamp matches the page's text and names a human of the roster. The check reads no signature; `vault verify` does. The stamp binds neither file name nor identity, so a copied or renamed page keeps it.
+- `approval_mismatch`, shown as "does not match its approval stamp": the stamp names a human of the roster but not this text. The page may have been edited, or only its line ends, or it was never approved and the stamp was typed by hand or pasted from another page.
 - `unconfirmed` is a stamp that is malformed or names no human of `ontology/attribution.yaml`. A GitHub corpus supplies no roster, so every stamped page is `unconfirmed` there.
 - The field is absent when the roster exists but does not load.
 
-Each page's own state is the node metadata key `approval_state`. A page stored before this field existed has none until a sync reads it again, and a changed roster takes effect the same way. The check refuses and hides nothing.
+Each page's own state is the node metadata key `approval_state`. A page stored before this field existed gets one at the next sync, and after a change of the roster the next sync reads every page again. Neither clears the graph. The check refuses and hides nothing.
 
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 

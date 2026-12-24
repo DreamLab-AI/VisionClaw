@@ -42,7 +42,11 @@ were checked only by the `vault verify` command.
    outcome of the offline stamp check on its node, `approval_state`, and the sync's answer
    counts them, `approvals`. No page is refused, hidden or changed by it.
 5. **An approval is shown as a claim.** The check reads no signature, so the state is
-   `approval_claimed` and the panel says "approved, signatures not checked".
+   `approval_claimed` and the panel says "approval claimed, not verified". The stamp matches
+   the text and binds neither file name nor identity: a copied or renamed page keeps it.
+   A stamp that does not match the text gives `approval_mismatch`, "does not match its
+   approval stamp". It does not say that the page was ever approved: the stamp may be typed
+   by hand or pasted from another page, and a change of line ends is enough.
 6. **A held-back page is not counted.** Its state is on its node, under the node's visibility.
 
 ### Removed
@@ -62,14 +66,16 @@ were checked only by the `vault verify` command.
 
 - A stale mirror cannot put old pages into an empty store. Until the first sync ends, a new
   server shows an empty graph.
-- A mirror that failed to fill is tried again at the next start. Before, the seed wrote a
-  `metadata.json` that made later starts skip it.
+- A mirror whose fill failed as a whole is tried again at the next start. Before, the seed wrote
+  a `metadata.json` that made later starts skip it. If only some pages or a folder failed, the
+  list holds the others and passes as complete, so a start does not try those again.
 - The server is degraded at start only if the store cannot be read, no longer because the
   mirror directory cannot be written.
 - **Nothing removes a withdrawn page from the mirror.** The code that did had no caller.
   Whether the mirror and its route should stay is the owner's to decide.
-- A page stored before this change has no `approval_state` until a sync reads it again
-  (`POST /api/admin/sync?force_full=true` reads all). A changed roster takes effect the same way.
+- The roster counts as part of the publication rule: when it changes, the next sync reads every
+  page again, without clearing the graph. The first sync after this change does so too, which
+  gives the pages stored before it their state. A roster that does not load changes nothing.
 - A GitHub corpus supplies no roster, so its stamped pages are `unconfirmed`.
 
 ## Verification

@@ -66,9 +66,12 @@ const BATCH_SIZE: usize = 50;
 const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 
 /// Sync-database key holding the publication rule the stored graph was judged
-/// by: [`PUBLICATION_RULE`] and the corpus vocabulary's version. When either
-/// changes, a sync reads every page again, changed or not.
+/// by: [`PUBLICATION_RULE`], the corpus vocabulary's version and its roster. When
+/// one changes, a sync reads every page again, changed or not.
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
+
+/// What comes before the roster's digest in the recorded rule.
+const ROSTER_PART: &str = ";roster=";
 
 /// Names the current publication rule. Change it with any change to which
 /// pages are public, or stored nodes keep the old answer until their page is
@@ -121,7 +124,7 @@ const APPROVAL_STATE_KEY: &str = "approval_state";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ApprovalCounts {
     pub approval_claimed: usize,
-    pub changed_since_approval: usize,
+    pub approval_mismatch: usize,
     pub never_approved: usize,
     pub unconfirmed: usize,
 }
@@ -130,7 +133,7 @@ impl ApprovalCounts {
     fn add(&mut self, state: ApprovalState) {
         *match state {
             ApprovalState::Claimed => &mut self.approval_claimed,
-            ApprovalState::ChangedSince => &mut self.changed_since_approval,
+            ApprovalState::Mismatch => &mut self.approval_mismatch,
             ApprovalState::Never => &mut self.never_approved,
             ApprovalState::Unconfirmed => &mut self.unconfirmed,
         } += 1;
@@ -523,12 +526,21 @@ impl GitHubSyncService {
         // Which pages are public is decided by the rule as well as by the page,
         // so a new rule re-reads every page. The store is NOT cleared for it:
         // a clear also drops governed classes and agent nodes.
-        let publication_rule = format!(
-            "{PUBLICATION_RULE};vocabulary={:?}",
+        // The approval states follow the roster, so it is part of the rule: when a
+        // key leaves it, the pages it approved are read again.
+        let rule = format!(
+            "{PUBLICATION_RULE};vocabulary={:?}{ROSTER_PART}",
             vocabulary.as_ref().map(|v| v.version)
         );
+        let digest = roster.as_ref().map(|roster| roster.digest());
+        // Recorded without a digest while the roster does not load, so that the
+        // pages read meanwhile get their state once it does.
+        let publication_rule = format!("{rule}{}", digest.as_deref().unwrap_or_default());
         let rule_changed = match self.sync_db.get_sync_config(PUBLICATION_RULE_KEY).await {
-            Ok(stored) => stored.as_deref() != Some(publication_rule.as_str()),
+            Ok(stored) => match digest {
+                Some(_) => stored.as_deref() != Some(publication_rule.as_str()),
+                None => !stored.is_some_and(|stored| stored.starts_with(&rule)),
+            },
             Err(e) => {
                 warn!("Failed to read the recorded publication rule: {}", e);
                 true
