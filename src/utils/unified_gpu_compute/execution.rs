@@ -1965,7 +1965,7 @@ mod grid_gpu_tests {
             g.stream.synchronize().expect("sync");
             Some(g.get_node_positions().expect("positions"))
         };
-        let (a, b) = (run(RepulsionPath::Grid), run(RepulsionPath::AllPairs)) else {
+        let (Some(a), Some(b)) = (run(RepulsionPath::Grid), run(RepulsionPath::AllPairs)) else {
             return;
         };
         let worst = [(&a.0, &b.0), (&a.1, &b.1), (&a.2, &b.2)]
