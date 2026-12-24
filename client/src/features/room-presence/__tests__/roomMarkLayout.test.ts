@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headMarks, nodeMarks, ringSize } from '../roomMarkLayout';
+import { headMarks, nodeMarks, offViewNodes, ringSize } from '../roomMarkLayout';
 import type { Participant } from '../roomStore';
 
 const did = (c: string) => `did:nostr:${c.repeat(64)}`;
@@ -34,5 +34,20 @@ describe('marks in the graph', () => {
     const heads = new Map([...at].map(([k, v]) => [k, [...v] as [number, number, number]]));
     const people = [person('a', { surface: 'headset' }), person('b', { surface: 'headset' }), person('c', { surface: 'headset' }), person('a', {})];
     expect(headMarks(people, heads, did('b')).map((m) => m.key)).toEqual([did('a')]);
+  });
+
+  it('tells two people of one name apart in words, not by colour alone', () => {
+    const marks = nodeMarks([person('a', { name: 'Sam', selected: 7 }), person('b', { name: 'Sam', selected: 7 }), person('c', { name: 'Kim', selected: 7 })]);
+    expect(marks.map((m) => m.name)).toEqual(['Sam aaaa', 'Sam bbbb', 'Kim']);
+    // One person at a desk and in a headset is not two.
+    expect(nodeMarks([person('a', { name: 'Sam', selected: 7 }), person('a', { name: 'Sam', surface: 'headset', selected: 8 })]).map((m) => m.name))
+      .toEqual(['Sam', 'Sam']);
+    const heads = new Map<string, [number, number, number]>([[did('a'), [1, 2, 3]]]);
+    expect(headMarks([person('a', { name: 'Sam', surface: 'headset' }), person('b', { name: 'Sam' })], heads, null)[0].name).toBe('Sam aaaa');
+  });
+
+  it('knows which pointed-at nodes this view does not draw', () => {
+    const people = [person('a', { selected: 7, held: [8] }), person('b', { selected: 9 })];
+    expect([...offViewNodes(people, (node) => node === 8)].sort()).toEqual([7, 9]);
   });
 });

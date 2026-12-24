@@ -765,7 +765,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
           by action type, opacity fades in → holds → out over duration_ms.
           Radius/opacity are control-centre Agents → Behaviour knobs. */}
       <VirtualAgentMarkers />
-      <RoomMarks nodeIdToIndexMap={nodeIdToIndexMap} nodePositionsRef={nodePositionsRef} />
+      <RoomMarks nodeIdToIndexMap={nodeIdToIndexMap} nodePositionsRef={nodePositionsRef} renderedNodeIds={renderedNodeIds} />
 
       <TransientBeamsLayer
         resolveAgentPosition={resolveAgentPosition}

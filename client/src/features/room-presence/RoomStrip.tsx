@@ -55,6 +55,7 @@ const Dot: React.FC<{ did: string; size: number }> = ({ did, size }) => (
 
 const Person: React.FC<{ person: Participant; own: boolean; labels: ReadonlyMap<number, string> }> = ({ person, own, labels }) => {
   const head = useRoomStore((s) => s.heads.get(person.did));
+  const offView = useRoomStore((s) => s.offView);
   const held = person.held.find((id) => labels.has(id));
   const node = held ?? (person.selected !== null && labels.has(person.selected) ? person.selected : undefined);
   const pointsAtAny = person.held.length > 0 || person.selected !== null;
@@ -63,9 +64,11 @@ const Person: React.FC<{ person: Participant; own: boolean; labels: ReadonlyMap<
   if (held !== undefined) doing = `Holds ${labels.get(held)}`;
   else if (node !== undefined) doing = `Selected ${labels.get(node)}`;
   else if (pointsAtAny) doing = 'On a node not in your view';
+  const hidden = node !== undefined && offView.has(node);
+  if (hidden) doing += ', hidden in your view';
 
   let target: RoomFocus | null = null;
-  if (node !== undefined) target = { node };
+  if (node !== undefined && !hidden) target = { node };
   else if (person.surface === 'headset' && head) target = { position: head };
 
   const name = own ? 'You' : personName(person.name, person.did, person.surface);

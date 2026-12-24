@@ -16,13 +16,15 @@ import { graphDataManager } from '../graph/managers/graphDataManager';
 import { nodeEncoding } from '../graph/state/nodeEncoding';
 import { nostrAuth } from '../../services/nostrAuthService';
 import { inkOn, PALE } from './personLook';
-import { headMarks, nodeMarks, ringSize } from './roomMarkLayout';
+import { headMarks, nodeMarks, offViewNodes, ringSize } from './roomMarkLayout';
 import { ROOM_FOCUS_EVENT, type RoomFocus } from './roomFocus';
 import { useRoomStore } from './roomStore';
 
 interface Props {
   nodeIdToIndexMap: ReadonlyMap<string, number>;
   nodePositionsRef: React.RefObject<Float32Array | null>;
+  /** The nodes the graph draws now. A node left out of it has a position but nothing there to mark. */
+  renderedNodeIds: ReadonlySet<string>;
 }
 
 const RING_STEP_PX = 9;
@@ -166,7 +168,7 @@ function useDrawn<M>(marks: readonly M[], look: (m: M) => string, make: (m: M) =
 const at = new THREE.Vector3();
 const up = new THREE.Vector3();
 
-export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef }) => {
+export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef, renderedNodeIds }) => {
   const participants = useRoomStore((s) => s.participants);
   const heads = useRoomStore((s) => s.heads);
   const camera = useThree((s) => s.camera);
@@ -190,8 +192,16 @@ export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef 
   const rings = useDrawn(marks, markLook, (m) => drawn(ringTexture(m.colour, m.held, false), m.name, m.colour, ringTexture(m.colour, m.held, true)));
   const visorsDrawn = useDrawn(visors, visorLook, (v) => drawn(visorTexture(v.colour), v.name, v.colour));
 
-  const indexOf = (node: number): number | undefined =>
-    nodeIdToIndexMap.get(graphDataManager.reverseNodeIds.get(node) ?? String(node));
+  const keyOf = (node: number): string => graphDataManager.reverseNodeIds.get(node) ?? String(node);
+  const indexOf = (node: number): number | undefined => nodeIdToIndexMap.get(keyOf(node));
+  const offView = useMemo(
+    () => offViewNodes(participants, (node) => !nodeIdToIndexMap.has(keyOf(node)) || renderedNodeIds.has(keyOf(node))),
+    [participants, renderedNodeIds, nodeIdToIndexMap],
+  );
+  useEffect(() => {
+    useRoomStore.setState({ offView });
+  }, [offView]);
+  useEffect(() => () => useRoomStore.setState({ offView: new Set() }), []);
   const radiusOf = (node: number): number => {
     const size = nodeEncoding.sizes[indexOf(node) ?? -1];
     return size > 0 ? size * UNIT_RADIUS : NODE_RADIUS;
@@ -199,7 +209,7 @@ export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef 
   const placeOf = (node: number, out: THREE.Vector3): boolean => {
     const i = indexOf(node);
     const positions = nodePositionsRef.current;
-    if (i === undefined || !positions || i * 3 + 2 >= positions.length) return false;
+    if (i === undefined || offView.has(node) || !positions || i * 3 + 2 >= positions.length) return false;
     out.set(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
     return true;
   };

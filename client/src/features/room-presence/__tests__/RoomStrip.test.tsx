@@ -55,7 +55,7 @@ beforeEach(() => {
   h.user = { pubkey: 'b'.repeat(64) };
   h.authListeners = []; h.messages = []; h.status = []; h.sent = [];
   localStorage.clear();
-  useRoomStore.setState({ status: 'out', notice: null, participants: [], heads: new Map() });
+  useRoomStore.setState({ status: 'out', notice: null, participants: [], heads: new Map(), offView: new Set() });
 });
 
 describe('RoomStrip', () => {
@@ -189,5 +189,20 @@ describe('RoomStrip', () => {
       window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: { nodeId: '7', metadata: { node_type: 'agent' } } }));
     });
     expect(h.sent).toEqual([['roomState', { selected: null, held: [] }]]);
+  });
+
+  it('offers no way to a node this view does not draw', () => {
+    const went: unknown[] = [];
+    const onFocus = (e: Event) => went.push((e as CustomEvent).detail);
+    window.addEventListener(ROOM_FOCUS_EVENT, onFocus);
+    render(<RoomStrip />);
+    joinRoom();
+    hear('roomParticipants', { participants: [{ did: ADA, name: 'Ada', surface: 'desk', selected: 7 }] });
+    act(() => useRoomStore.setState({ offView: new Set([7]) }));
+    const ada = screen.getByRole('button', { name: /^Ada.*Selected Orbital mechanics, hidden in your view/ }) as HTMLButtonElement;
+    expect(ada.disabled).toBe(true);
+    fireEvent.click(ada);
+    expect(went).toEqual([]);
+    window.removeEventListener(ROOM_FOCUS_EVENT, onFocus);
   });
 });

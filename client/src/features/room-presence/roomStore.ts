@@ -37,6 +37,8 @@ interface RoomState {
   notice: string | null;
   participants: Participant[];
   heads: ReadonlyMap<string, Position>;
+  /** Pointed-at nodes that this view has but does not draw: filtered, collapsed or switched off. */
+  offView: ReadonlySet<number>;
 
   join(room: string, name: string): void;
   leave(): void;
@@ -119,6 +121,7 @@ export const useRoomStore = create<RoomState>((set, get) => {
     status: 'out',
     room: DEFAULT_ROOM,
     notice: null,
+    offView: new Set<number>(),
     ...NOBODY,
 
     join: (room, name) => {

@@ -1,5 +1,5 @@
 /** Which marks the others in the room get in the graph. Pure, so it can be tested without a canvas. */
-import { personColour, personName } from './personLook';
+import { personColour, personName, shortKey } from './personLook';
 import type { Participant, Position } from './roomStore';
 
 export interface NodeMark {
@@ -20,8 +20,31 @@ export interface HeadMark {
   name: string;
 }
 
+/**
+ * Each person's name as their marks show it. Two people who are called alike get the end of their
+ * key too, since there are only eight colours.
+ */
+function markNames(participants: readonly Participant[]): (p: Participant) => string {
+  const keys = new Map<string, Set<string>>();
+  for (const p of participants) {
+    const name = personName(p.name, p.did, p.surface);
+    keys.set(name, (keys.get(name) ?? new Set()).add(p.did));
+  }
+  return (p) => {
+    const name = personName(p.name, p.did, p.surface);
+    return (keys.get(name)?.size ?? 0) > 1 ? `${name} ${shortKey(p.did)}` : name;
+  };
+}
+
+/** The nodes somebody points at that `drawn` says are not on screen. */
+export function offViewNodes(participants: readonly Participant[], drawn: (node: number) => boolean): Set<number> {
+  const pointed = participants.flatMap((p) => (p.selected === null ? p.held : [...p.held, p.selected]));
+  return new Set(pointed.filter((node) => !drawn(node)));
+}
+
 /** One mark for each person and node; a node both held and selected is held. */
 export function nodeMarks(participants: readonly Participant[]): NodeMark[] {
+  const nameOf = markNames(participants);
   const used = new Map<number, number>();
   return participants.flatMap((p) => {
     const nodes = new Set(p.held);
@@ -34,7 +57,7 @@ export function nodeMarks(participants: readonly Participant[]): NodeMark[] {
         node,
         held: p.held.includes(node),
         colour: personColour(p.did),
-        name: personName(p.name, p.did, p.surface),
+        name: nameOf(p),
         slot,
       };
     });
@@ -60,9 +83,10 @@ export function headMarks(
   heads: ReadonlyMap<string, Position>,
   self: string | null,
 ): HeadMark[] {
+  const nameOf = markNames(participants);
   return participants.flatMap((p) => {
     const position = p.surface === 'headset' && p.did !== self ? heads.get(p.did) : undefined;
     if (!position) return [];
-    return [{ key: p.did, position, colour: personColour(p.did), name: personName(p.name, p.did, p.surface) }];
+    return [{ key: p.did, position, colour: personColour(p.did), name: nameOf(p) }];
   });
 }
