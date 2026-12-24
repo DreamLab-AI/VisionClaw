@@ -120,6 +120,10 @@ func _stand(view: String) -> void:
 	eye.global_position = Vector3(0.0, 1.6, 0.0)
 	eye.look_at(middle)
 	scene.hud.global_position = Vector3(0.0, 1.0, 40.0)      # behind, as when it is put away
+	# Edges fade almost out every 36 s. Held at their brightest, two runs give like pictures;
+	# they are drawn, and counted, the same at any brightness.
+	for m: ShaderMaterial in scene._beat.pulse_materials():
+		m.set_shader_parameter("breathe_depth", 0.0)
 	if view == "panel":
 		scene.summon_hud()
 	elif scene._volumes.has(StringName(view)):
@@ -183,7 +187,7 @@ func _parts() -> Dictionary:
 	var parts := {
 		"avatars": scene._avatars.values(), "agents": scene._agents.values(),
 		"agent_effects": [scene.get_node("AgentEffectsRoot"), scene.agent_multi],
-		"text": [scene._text_batch], "voice_card": [scene._voice.card],
+		"text": [scene.get("_text_batch")], "voice_card": [scene._voice.card],
 		"panel": [scene.hud], "memory_cloud": [scene._memory_cloud],
 		"surroundings": [scene.get_node("SpatialEnvironment")],
 	}
