@@ -6442,7 +6442,6 @@ mod constraint_schedule_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn switching_the_ontology_source_off_and_on_leaves_the_user_set_on_the_device() {
-        std::env::set_var("VISIONCLAW_GPU_TESTS_REQUIRED", "1");
         let (_c, mut g) = engine().expect("a CUDA device");
         let mut actor = ForceComputeActor::headless();
         let s = settings();

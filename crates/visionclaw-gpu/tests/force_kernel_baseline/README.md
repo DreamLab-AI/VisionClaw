@@ -39,9 +39,8 @@ CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=<gpu> CUDA_ARCH=<sm> \
 - Add `--nocapture` to see the per-fixture error ratios, the bitwise-match counts, the
   determinism table and the size of each expected-failure departure.
 
-A host with no CUDA driver or no device prints `SKIPPED` and passes the as-implemented
-tests, unless `VISIONCLAW_GPU_TESTS_REQUIRED=1` or the variable above is set. Any other failure fails the test, including a PTX load or JIT failure.
-Everything is `#[ignore]`d, so a CPU-only `cargo test` stays green.
+Everything is `#[ignore]`d, so a plain `cargo test` runs none of it. With `--ignored` a missing
+driver or device fails the tests, as does a PTX load or JIT failure.
 
 ### Regenerating goldens
 

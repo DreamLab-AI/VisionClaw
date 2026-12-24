@@ -1,5 +1,5 @@
 // PTX cold-start smoke tests
-// Without a CUDA device they skip, or fail if one is required (`visionclaw_gpu::test_device`).
+// They skip in a run that does not ask for the GPU (`visionclaw_gpu::test_device`).
 // Validates that PTX loads, Module::from_ptx succeeds, and required kernels exist.
 // Also sanity-checks UnifiedGPUCompute::new for a tiny graph.
 
