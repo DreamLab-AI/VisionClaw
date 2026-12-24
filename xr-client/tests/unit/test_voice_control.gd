@@ -1057,14 +1057,20 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	if FileAccess.file_exists(file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	assert_false(XrPrefs.starts_muted(), "no file yet: the first start")
-	for content: String in ["[xr]\nmic_muted=tr", "", "[xr]\nmic_muted=\"no\""]:
+	assert_false(XrPrefs.mute_is_a_guess())
+	for case: Array in [
+			# content, muted, and whether the wearer is told that it is a guess
+			["[xr]\nhaptics=true", false, false], ["[other]\na=1", false, false],
+			["[xr]\nmic_muted=true", true, false], ["[xr]\nmic_muted=false", false, false],
+			["", true, true], ["[xr]\nmic_muted=tr", true, true],
+			["[xr]\nmic_muted=0", true, true], ["[xr]\nmic_muted=\"no\"", true, true]]:
 		var f := FileAccess.open(file, FileAccess.WRITE)
-		f.store_string(content)
+		f.store_string(case[0])
 		f.close()
-		assert_true(XrPrefs.starts_muted(), content)
-		assert_true(XrPrefs.mute_is_a_guess(), content)
+		assert_eq(XrPrefs.starts_muted(), case[1], case[0])
+		assert_eq(XrPrefs.mute_is_a_guess(), case[2], case[0])
 	# Godot names the damaged file in the log each time it is read.
-	for i: int in 3:
+	for i: int in 2:
 		assert_engine_error("ConfigFile parse error")
 	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(next)
@@ -1076,6 +1082,30 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 	assert_false(XrPrefs.mute_is_a_guess())
 	XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, false)
 	assert_false(XrPrefs.starts_muted(), "until the wearer says otherwise")
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	for conn: Node in next._conns.values():
+		conn.close()
+	next._presence_client.close()
+	next.queue_free()
+	await get_tree().process_frame
+
+
+func test_an_upgrade_that_never_chose_mute_is_neither_muted_nor_told_anything() -> void:
+	var file := "user://mute_never.cfg"
+	XrPrefs.path_override = file
+	var f := FileAccess.open(file, FileAccess.WRITE)
+	f.store_string("[xr]\nhaptics=true")
+	f.close()
+	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(next)
+	await get_tree().process_frame
+	assert_false(next.hud._muted)
+	assert_false("could not be read" in next.hud._notice_text, next.hud._notice_text)
+	assert_false(next._hud_cue != null and "muted" in next._hud_cue.text)
+	assert_false(next._beat.mic_on(), "nor does anything open the microphone")
+	assert_false(next._voice.is_on())
+	assert_false(XrPrefs.has_value(XrPrefs.KEY_MIC_MUTED), "still never chosen")
 	XrPrefs.path_override = ""
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	for conn: Node in next._conns.values():

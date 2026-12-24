@@ -217,21 +217,22 @@ static func get_flag(key: String, fallback: bool) -> bool:
 	return fallback
 
 
-## Whether the headset starts muted: as it was left, and muted when the file is there but what
-## it said cannot be read. Somebody who had muted it must not be heard because a file broke.
+## Whether the headset starts muted: as it was left, not muted if Mute was never chosen, and muted
+## when what was chosen cannot be read. Somebody who had muted it must not be heard because a
+## file broke.
 static func starts_muted() -> bool:
+	return mute_is_a_guess() or get_flag(KEY_MIC_MUTED, false)
+
+
+## Whether what was chosen about Mute cannot be read: the file is damaged, or says something
+## else than yes or no. An empty file is damaged too, since the client never writes one.
+static func mute_is_a_guess() -> bool:
 	if not _view_prefs_live() or not FileAccess.file_exists(path()):
 		return false
 	var cfg := ConfigFile.new()
-	if cfg.load(path()) != OK or not cfg.has_section(SECTION):
+	if FileAccess.get_file_as_bytes(path()).is_empty() or cfg.load(path()) != OK:
 		return true
-	var v: Variant = cfg.get_value(SECTION, KEY_MIC_MUTED, false)
-	return v if typeof(v) == TYPE_BOOL else true
-
-
-## Whether that is because the file is damaged.
-static func mute_is_a_guess() -> bool:
-	return starts_muted() and not get_flag(KEY_MIC_MUTED, false)
+	return typeof(cfg.get_value(SECTION, KEY_MIC_MUTED, false)) != TYPE_BOOL
 
 
 static func set_flag(key: String, on: bool) -> int:
