@@ -919,7 +919,7 @@ func _build_layout_page() -> VBoxContainer:
 	page.add_child(_group_header("Forces"))
 	var g1 := _grid(3)
 	g1.add_child(_action_btn("Reset Layout", "reset_layout", "Volumes back to the ring and default size; re-randomise positions & reset physics, for everyone (press twice)",
-			"Press again to reset for everyone"))
+			"Press again to reset"))
 	g1.add_child(_action_btn("Spread +", "spread_plus", "Push nodes apart (increase repulsion)"))
 	g1.add_child(_action_btn("Spread -", "spread_minus", "Pull nodes together (decrease repulsion)"))
 	page.add_child(g1)
