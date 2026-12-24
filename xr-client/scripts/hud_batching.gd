@@ -21,6 +21,9 @@ extends Node
 ##
 ## Laid-out ColorRect swatches move to the same background layer (z -1).
 ##
+## Each size of the font has a glyph texture of its own, so a name at 28 px beside a state at 24 px
+## would split the text at every button. Each size therefore has its own z too (`_layer`).
+##
 ## Controls added later, and styleboxes overridden later (xr_theme.apply_tab on
 ## a tab switch), are converted when they appear. `enabled = false` turns the
 ## pass off (A/B tests of layout).
@@ -127,10 +130,32 @@ func _walk(n: Node) -> void:
 	# text batch twice per row.
 	if n is ColorRect and n.get_parent() is Container and (n as ColorRect).z_index == 0:
 		(n as ColorRect).z_index = -1
+	if n is Label or n is Button:
+		(n as Control).z_index = _layer(n) - _layer_of_parent(n)
 	if not n.child_entered_tree.is_connected(_on_node_added):
 		n.child_entered_tree.connect(_on_node_added)
 	for c in n.get_children():
 		_walk(c)
+
+
+# Which text is drawn together: the main size first, then the size of states, then the small ones.
+static func _layer(text: Node) -> int:
+	match (text as Control).get_theme_font_size("font_size"):
+		28:
+			return 0
+		24:
+			return 1
+	return 2
+
+
+# z adds up from parent to child: the layer that `n` inherits from the button it is in.
+static func _layer_of_parent(n: Node) -> int:
+	var up: Node = n.get_parent()
+	while up is Control:
+		if up is Label or up is Button:
+			return _layer(up)
+		up = up.get_parent()
+	return 0
 
 
 func _on_node_added(n: Node) -> void:
@@ -179,6 +204,7 @@ func _convert(c: Control) -> void:
 		c.focus_exited.connect(bg.queue_redraw)
 		# a later override (tab switch restyle) brings a flat box back: convert again
 		c.theme_changed.connect(_convert.bind(c), CONNECT_DEFERRED)
+	bg.z_index = -1 - (_layer(c) if c is Label or c is Button else 0)
 	for st in styles:
 		bg.styles[st] = styles[st]
 	bg.queue_redraw()

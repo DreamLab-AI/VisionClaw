@@ -27,7 +27,6 @@ func setup(prompt: String, done: String, done_hint: String, extra: Button = null
 	entry.name = "Entry"
 	entry.custom_minimum_size = Vector2(0, KEY_H)
 	entry.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	entry.clip_text = true
 	entry.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	entry.set_meta(HINT_META, "What you are typing")
 	add_child(entry)

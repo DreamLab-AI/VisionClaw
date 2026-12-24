@@ -36,11 +36,11 @@ func label(text: String, hint: String = "", font_size: int = 0) -> Label:
 	return l
 
 
-## A label that takes the width it is given and cuts what is over.
+## A label that takes the width it is given and cuts what is over. Not by clip_text: a clip region
+## splits every canvas batch.
 func line(text: String, hint: String = "", font_size: int = 0) -> Label:
 	var l := label(text, hint, font_size)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.clip_text = true
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return l
 

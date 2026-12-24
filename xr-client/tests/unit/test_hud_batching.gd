@@ -83,7 +83,7 @@ func test_backgrounds_follow_control_state() -> void:
 	assert_not_null(btn)
 	var bg: Control = btn.get_node("HudBg")
 	assert_not_null(bg, "a background node per boxed control")
-	assert_eq(bg.z_index, -1, "drawn in the background layer")
+	assert_eq(btn.z_index + bg.z_index, -1, "drawn in the background layer")
 	assert_eq(bg.mouse_filter, Control.MOUSE_FILTER_IGNORE, "never steals the wand pointer")
 	assert_eq(bg.state_name(), "normal")
 	btn.disabled = true
@@ -170,4 +170,31 @@ func test_a_control_freed_before_its_deferred_walk_logs_no_error() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	assert_engine_error_count(0, "no deferred walk on a freed node")
+	hud.queue_free()
+
+
+# Text of one size is one batch only if nothing of another size, and no clip region, comes between.
+func test_text_of_each_size_has_a_layer_of_its_own_above_every_box() -> void:
+	var hud := await _hud()
+	hud.show_page("view")
+	await wait_process_frames(2)
+	var layer_of: Dictionary = {}
+	var clipped: int = 0
+	for c: Control in hud.get_node("HudViewport/HudControl/Root").find_children("*", "Control", true, false):
+		if not (c is Label or c is Button):
+			continue
+		var z: int = 0
+		var up: Node = c
+		while up is CanvasItem:
+			z += (up as CanvasItem).z_index
+			up = up.get_parent()
+		var px: int = mini(c.get_theme_font_size("font_size"), 28)
+		px = px if px in [28, 24] else 22
+		assert_eq(z, int(layer_of.get_or_add(px, z)), "%s at %d px" % [c.get_path(), px])
+		var bg := c.get_node_or_null("HudBg") as Control
+		if bg != null:
+			assert_eq(z + bg.z_index, -1, "its box is under all text")
+		clipped += int(c is Label and (c as Label).clip_text)
+	assert_eq(layer_of.size(), 3)
+	assert_eq(clipped, 1, "the help line")
 	hud.queue_free()

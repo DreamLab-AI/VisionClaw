@@ -299,7 +299,8 @@ keyboard in `hud_keyboard.gd`. `hud_widgets.gd` makes the controls and knows whi
   the reasoning of a decision. For memory a Scope key picks where to search: all of it or one of the
   snapshot's eight most-sampled namespaces, `project-state` first when present, because a global top 50 lands in the
   thinly sampled reference corpus (live 2026-10-08: 0 of 50 in the sample). See *Memory search from the headset* below.
-- **Its cost.** It is drawn again only when a control redraws. While it is out of view nothing in it
+- **Its cost.** Seven to fifteen draw calls when it is drawn (`perf/hud_draw_calls.gd`): boxes in one batch, then text in one batch for
+  each size, which `hud_batching.gd` puts on a layer of its own, since each size has its own glyph texture. It is drawn again only when a control redraws. While it is out of view nothing in it
   changes by itself: the running figures are read only while Settings › About shows them, every two seconds.
 - **ACTION_MODE_BUTTON_PRESS everywhere.** Every action button, tab button,
   switch and radial-menu item fires on *press*, not release. Buttons built in
