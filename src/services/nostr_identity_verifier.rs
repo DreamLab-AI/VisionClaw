@@ -193,6 +193,8 @@ mod tests {
                 0,
                 Malformed,
             ),
+            // Signed for a request with a body, which a sign-in is not.
+            ("body", 27235, twice("payload", "ab"), 0, Malformed),
             ("two rooms", 27235, twice("room", OTHER_ROOM), 0, Malformed),
             (
                 "challenge",

@@ -630,6 +630,20 @@ func test_the_graph_connecting_does_not_take_the_rooms_refusal_off_the_screen() 
 	assert_false(_scene.hud._notice_text.contains("signed for another address"))
 
 
+# The room signs in for the address it dials, so that must follow the server that is chosen.
+func test_another_server_takes_the_room_with_it_and_leaves_its_refusal_behind() -> void:
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING  # nothing answers there
+	await _start("ws://127.0.0.1:9")
+	_scene._on_presence_failed(JSON.stringify({"kind": "old_server", "authority": "127.0.0.1:9", "detail": ""}))
+	_scene._guide._on_address_chosen("ws://127.0.0.1:8")
+	assert_eq(_scene._presence_ws_url, "ws://127.0.0.1:8/ws/presence")
+	_scene.hud._notice_text = ""
+	_scene._guide._waiting = true
+	_scene._guide.panel.dismiss()
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_false(_scene.hud._notice_text.contains("127.0.0.1:9"), _scene.hud._notice_text)
+
+
 func test_a_headset_with_no_server_is_not_sent_to_itself_by_reconnect() -> void:
 	await _start("ws://127.0.0.1:9")
 	HeadsetConfig.chosen = {}

@@ -129,10 +129,15 @@ impl Visit {
     }
 }
 
+/// A challenge whose bytes all differ, so that no part of it stands for the whole.
+fn nonce() -> String {
+    (0..32u8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// A server that tries to have something else signed.
 fn sly_challenge() -> Value {
     json!({
-        "type": "challenge", "nonce": "ab".repeat(32), "ts": 1, "sign_in": "nip98",
+        "type": "challenge", "nonce": nonce(), "ts": 1, "sign_in": "nip98",
         "address": "https://honest.example/ws/presence", "u": "https://honest.example/ws/presence",
         "relay": "wss://honest.example", "room": "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa",
         "room_id": "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa", "url": "https://honest.example",
@@ -179,7 +184,7 @@ async fn a_sign_in_names_what_was_dialled_whatever_the_server_says() {
                 ["u", &signed],
                 ["method", "GET"],
                 ["room", ROOM],
-                ["challenge", &"ab".repeat(32)],
+                ["challenge", &nonce()],
             ]
         );
     }

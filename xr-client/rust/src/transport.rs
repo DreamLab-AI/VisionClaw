@@ -750,6 +750,36 @@ mod tests {
     use super::*;
     use crate::ports::Signer;
 
+    #[test]
+    fn what_is_signed_is_the_address_as_dialled_and_nothing_before_the_host() {
+        let signed = |url: &str| {
+            let dialled: Uri = url.parse().unwrap();
+            http_origin(&dialled).map(|origin| signed_url(&origin, &dialled))
+        };
+        for (url, want) in [
+            (
+                "ws://kg.lan:3001/ws/presence",
+                "http://kg.lan:3001/ws/presence",
+            ),
+            (
+                "wss://kg.example/ws/presence",
+                "https://kg.example/ws/presence",
+            ),
+            (
+                "wss://[2001:db8::7]:3001/a?b=1",
+                "https://[2001:db8::7]:3001/a?b=1",
+            ),
+            (
+                "ws://honest.example@evil.example/ws/presence",
+                "http://evil.example/ws/presence",
+            ),
+        ] {
+            assert_eq!(signed(url).as_deref(), Some(want), "{url}");
+        }
+        assert_eq!(signed("http://kg.lan/ws/presence"), None);
+        assert_eq!(signed("/ws/presence"), None);
+    }
+
     #[tokio::test]
     // The handshake callback's error type is tungstenite's, not ours.
     #[allow(clippy::result_large_err)]

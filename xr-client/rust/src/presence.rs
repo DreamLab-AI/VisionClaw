@@ -1025,7 +1025,12 @@ mod tests {
                 .send(WsMessage::Text(challenge.to_string()))
                 .await
                 .unwrap();
-            let err = client.handshake("alice".into(), None).await.unwrap_err();
+            // A headset that answered would wait for more; fail rather than hang.
+            let answer = client.handshake("alice".into(), None);
+            let err = tokio::time::timeout(std::time::Duration::from_secs(5), answer)
+                .await
+                .expect("it gives up at once")
+                .unwrap_err();
             assert_eq!(matches!(err, PresenceError::OldServer), !known, "{err}");
             assert!(transport.sent_text.lock().unwrap().is_empty());
             assert!(transport.sent_binary.lock().unwrap().is_empty());
