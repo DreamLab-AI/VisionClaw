@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 31a4379bca8ae03b8dc62dc4cf73b3b16b0aa7c7
+verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -150,5 +150,11 @@ Main with #120 and #121 is in. What this record describes has not changed.
 ## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
 
 Main with #120 and #121, and #122, are in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
 
 **The decision holds.**
