@@ -7,6 +7,7 @@ import { AcspCaseQueue } from '../features/control-center/governance/AcspCaseQue
 import { HeadsetSignerPairing } from '../features/control-center/governance/HeadsetSignerPairing';
 import { KpiPanel } from '../features/control-center/kpi/KpiPanel';
 import { PeopleAndRoles } from '../features/people-and-roles/PeopleAndRoles';
+import { RoomStrip } from '../features/room-presence/RoomStrip';
 
 /**
  * Places the canvas and the surfaces over it. It subscribes to nothing, so a slider
@@ -65,7 +66,7 @@ const MainLayout: React.FC = () => {
         <PeopleAndRoles />
       </div>
 
-      {/* Right: status (outermost), then KPIs. */}
+      {/* Right: status (outermost), then KPIs, then who shares the room. */}
       <div className="cc-corner cc-corner--right" data-testid="corner-right">
         {/* Unified system-status surface: connection telemetry, agent summary,
             the SpacePilot connect + secure-context guidance, the layout mode and
@@ -78,6 +79,8 @@ const MainLayout: React.FC = () => {
             Augmentation Ratio + Trust Variance computed live; Mesh Velocity +
             HITL Precision render "awaiting data source". */}
         <KpiPanel />
+
+        <RoomStrip />
       </div>
 
       {/* OntologyPanel is accessed via the control panel's ontology tab, not rendered as overlay */}

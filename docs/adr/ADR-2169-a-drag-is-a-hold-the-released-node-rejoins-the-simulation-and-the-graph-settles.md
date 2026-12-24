@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
+verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -249,6 +249,12 @@ On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who 
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`types.rs`: a socket that stops also gives up its seat in a room. Its holds are released as before. The room is told what a person holds by that person's client and takes no part in a hold.
+
+**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 Node positions are saved and restored by page identity (ADR-2252). Holds, release and settling are unchanged. A frozen layout now reports rest whatever the pause latch says.
@@ -284,3 +290,9 @@ Since the last stamp, `execution.rs` changed in one test comment only. The merge
 The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). Holds, release and settling are unchanged here.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
+
+**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.

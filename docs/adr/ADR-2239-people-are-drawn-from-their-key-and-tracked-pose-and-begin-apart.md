@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -52,3 +52,15 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 `presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). How people are drawn and placed is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`presence.rs`: a new inbox item, signal and call for what people point at. How people are drawn and where they begin is untouched, and the desktop now gives a key the same colour, held by a fixture both clients' tests read.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`avatar.gd` takes invisible and reordering characters out of the name on a plate, and calls a name that draws nothing no name. The look, the badge and the starting places are untouched; the name still identifies.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.

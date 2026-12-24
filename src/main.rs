@@ -824,6 +824,9 @@ async fn main() -> std::io::Result<()> {
                 visionclaw_server::services::role_store::global_role_store(),
             ),
         ),
+        node_sight: std::sync::Arc::new(visionclaw_server::services::node_sight::GraphNodeSight(
+            app_state_data.graph_service_addr.clone(),
+        )),
     });
     info!("[ws-presence] XR presence registry + verifier initialised at /ws/presence");
 

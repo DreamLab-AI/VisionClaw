@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 6249f865393037e3cfb953151e12ce4395b1fd34
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -390,3 +390,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `docs/SECURITY-profiles.md` gains the row for `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). The replay cache is untouched.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
+
+`docs/SECURITY-profiles.md` gains a line on what people in a room are told of each other's selections. What it says of replay and signed requests is unchanged, and a desk joins a room with no signature of its own.
+
+**The decision holds.** Checked by reading the diff.

@@ -116,6 +116,7 @@ server decodes and both clients assert against a golden frame.
 | `authenticate` | upgrade an unauthenticated session in place |
 | `nodeDragStart` / `nodeDragUpdate` / `nodeDragEnd` | hold / move / release a node; the released node rejoins the simulation (ADR-2169) |
 | `nodePin` / `nodeUnpin` | explicit lasting pin / clear it (ADR-2169) |
+| `roomJoin` / `roomState` / `roomLeave` | take a seat in a presence room, say what this user has selected and holds, give the seat up ([ADR-2260](../adr/ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md), proposed) |
 
 Unknown types are logged and ignored; malformed JSON returns a
 `{"type":"error"}` frame.
@@ -247,7 +248,7 @@ nonce; the recovered `did` must equal the claimed one. On success the server
 replies `{"type":"joined", ...}` with the current room roster, transitions the
 session to the `Joined` phase, and begins forwarding pose frames. After the
 handshake, **binary** frames are pose updates and **JSON** frames are room
-events (join/leave).
+events (join/leave). The one text a joined client may send is `participant_state`; any other closes the session with 4400.
 
 ### Limits and close codes
 
@@ -292,12 +293,16 @@ Each pose frame is followed by a `Ping` that carries its `broadcast_seq` as eigh
 Answer pings as the WebSocket standard says, and nothing more is needed; every library does. A client that has
 fallen behind is passed over until it answers, and then gets the newest poses, not the ones it missed.
 
+`participants` lists everybody else, at desks and in headsets, with the node each holds or has selected if this
+member may see it (ADR-2260, proposed). A client that understands it answers with `participant_state` and is then
+sent each change; one that does not gets this single frame and should ignore it.
+
 Positions are metres in the room frame described in
 [`XR-client.md`](../XR-client.md#people-in-the-same-room-adr-2237).
 
 ### Who may enter a room
 
-A room holds at most `PRESENCE_MAX_MEMBERS_PER_ROOM` members (default 32; a value that is not a
+A room holds at most `PRESENCE_MAX_MEMBERS_PER_ROOM` people, at desks and in headsets together (default 32; a value that is not a
 positive number means the default). A key has one place, however its DID is capitalised: joining again
 takes it over from the older session, which is closed with 4410, also when the room is full.
 

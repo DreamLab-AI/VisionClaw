@@ -10,7 +10,9 @@
 //!                       "members":[{did,display_name,model_uri,local_id}]}
 //! ```
 //! Then bidirectional binary 0x43 pose traffic plus text room events
-//! (`avatar_joined` / `avatar_left`). The challenge signature is
+//! (`avatar_joined` / `avatar_left`). A server that also seats people at desks sends `participants`
+//! (ADR-2260), and only to such a server does this client say what its user has selected and holds.
+//! The challenge signature is
 //! `schnorr(SHA256(nonce || ts.to_le_bytes()))` per `signer::NostrSigner`.
 //!
 //! Inbound multi-avatar broadcast ("sibling") frames differ from the single
@@ -31,7 +33,8 @@ use tracing::warn;
 
 use visionclaw_xr_presence::wire::{encode, OPCODE_AVATAR_POSE};
 use visionclaw_xr_presence::{
-    AvatarId, AvatarMetadata, Did, PoseFrame, RoomId, Transform, WireError,
+    AvatarId, AvatarMetadata, Did, HeadsetSays, Participant, ParticipantState, PoseFrame, RoomId,
+    Transform, WireError,
 };
 
 use crate::ports::{CloseReason, Signer, SignerError, TransportError, WsMessage, WsTransport};
@@ -96,6 +99,10 @@ pub enum ServerMessage {
         avatar_id: String,
         #[serde(default)]
         did: Option<String>,
+    },
+    /// Everybody else in the room, at desks too; it replaces the last list.
+    Participants {
+        participants: Vec<Participant>,
     },
 }
 
@@ -381,6 +388,15 @@ impl<T: WsTransport, S: Signer> PresenceClient<T, S> {
         Ok(())
     }
 
+    /// Say what this user has selected and holds, and where their head is in the graph. Only for a
+    /// room that has sent `participants`: an older server ends the session on any text.
+    pub async fn send_state(&self, state: &ParticipantState) -> Result<(), PresenceError> {
+        let text = serde_json::to_string(&HeadsetSays::ParticipantState(state.clone()))
+            .map_err(|e| PresenceError::Protocol(format!("participant state: {e}")))?;
+        self.transport.send_text(text).await?;
+        Ok(())
+    }
+
     pub fn avatar_id(&self) -> Option<&AvatarId> {
         self.avatar.as_ref()
     }
@@ -438,6 +454,7 @@ pub enum PresenceInbound {
         avatar_id: String,
     },
     Pose(SiblingBatch),
+    Participants(Vec<Participant>),
     /// The server ended the session, or refused to begin it, and said why. `Disconnected` follows.
     Kicked(CloseReason),
 }
@@ -510,6 +527,8 @@ use crate::pose_pacer::{PoseClock, PosePacer};
 use std::collections::VecDeque;
 #[cfg(not(test))]
 use std::sync::Mutex;
+#[cfg(not(test))]
+use tokio::sync::watch;
 
 #[cfg(not(test))]
 #[derive(GodotClass)]
@@ -517,6 +536,8 @@ use std::sync::Mutex;
 pub struct PresenceClientNode {
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
     outbound: Option<tokio::sync::mpsc::UnboundedSender<PoseFrame>>,
+    /// What this user points at now. A session sends the newest, and only if its room asks.
+    state: watch::Sender<ParticipantState>,
     handle: Option<crate::transport::ConnHandle>,
     roster: Roster,
     /// Whether the server has let us in. Poses before that have nowhere to go.
@@ -563,6 +584,12 @@ impl PresenceClientNode {
     #[signal]
     fn presence_kicked(code: i64, reason: GString);
 
+    /// Everybody else in the room, at desks and in headsets, and what each points at: a JSON list of
+    /// `{did, name, surface, selected?, held?}`. It replaces the last one. A server that does not
+    /// seat people at desks never sends one.
+    #[signal]
+    fn participants_changed(participants: GString);
+
     #[signal]
     fn connection_changed(connected: bool);
 
@@ -576,6 +603,7 @@ impl PresenceClientNode {
         Gd::from_init_fn(|base| Self {
             inbox: Arc::new(Mutex::new(VecDeque::new())),
             outbound: None,
+            state: watch::Sender::new(ParticipantState::default()),
             handle: None,
             roster: Roster::default(),
             joined: false,
@@ -604,6 +632,7 @@ impl PresenceClientNode {
             display_name.to_string(),
             secret_hex.to_string(),
             self.inbox.clone(),
+            self.state.subscribe(),
         );
         self.handle = Some(handle);
         self.outbound = Some(tx);
@@ -618,6 +647,34 @@ impl PresenceClientNode {
         self.inbox = Arc::new(Mutex::new(VecDeque::new()));
         self.roster.clear();
         self.joined = false;
+    }
+
+    /// What this user has selected (`-1` for nothing) and holds, as ids of the knowledge graph, and
+    /// where their head is in that graph's coordinates. Call it whenever that may have changed; the
+    /// newest is sent, and only to a room that has said it can use it.
+    #[func]
+    fn set_participant_state(
+        &mut self,
+        selected: i64,
+        held: PackedInt32Array,
+        head: Vector3,
+        has_head: bool,
+    ) {
+        let next = ParticipantState {
+            selected: u32::try_from(selected).ok(),
+            held: held
+                .as_slice()
+                .iter()
+                .filter_map(|id| u32::try_from(*id).ok())
+                .collect(),
+            head: has_head.then_some([head.x, head.y, head.z]),
+        }
+        .checked();
+        self.state.send_if_modified(|now| {
+            let changed = *now != next;
+            *now = next;
+            changed
+        });
     }
 
     /// Offer the present pose of head and hands, in the room frame (`docs/XR-client.md`). Call it
@@ -723,6 +780,13 @@ impl PresenceClientNode {
                     .emit_signal("avatar_left", &[Variant::from(GString::from(avatar_id))]);
             }
             PresenceInbound::Pose(batch) => self.emit_batch(&batch),
+            PresenceInbound::Participants(participants) => {
+                let json = serde_json::to_string(&participants).unwrap_or_else(|_| "[]".into());
+                self.base_mut().emit_signal(
+                    "participants_changed",
+                    &[Variant::from(GString::from(json))],
+                );
+            }
             PresenceInbound::Kicked(reason) => {
                 self.base_mut().emit_signal(
                     "presence_kicked",

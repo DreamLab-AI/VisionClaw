@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.9
+version: 0.1.10
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.10 (2026-12-24): a desk enters a presence room with the key its graph socket proved, through the same admission (ADR-2260, proposed)."
   - "0.1.9 (2026-12-23): a presence room that is not private admits only keys with a role in the role store (ADR-2236); it admitted any key."
   - "0.1.8 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.7 (2026-12-23): handlers take power-user standing from the stored role; one table lists every path that changes a shared fact and the authority it checks."
@@ -304,6 +305,10 @@ enter, before the room is created. The implementation today is configuration
   first is what a key gets when nobody knows it. No role store, or one that cannot be read, admits nobody.
 - `PRESENCE_ADMIT_ANY_KEY=1` opens those other rooms to any key, for a demonstration. It never opens a
   private one.
+
+A desk enters a room over `/wss`, with the key that socket proved at its upgrade (ADR-2260, proposed;
+`socket_flow_handler/desk_seat.rs`). It asks the same port, before the room is touched and again every second. An identity that was
+only asserted, as under the development bypass, is no key and enters no room.
 
 A member who loses the role, or the place on the list, is put out. Each room also has a member cap, enforced inside the join. Settings and close codes:
 [`reference/websocket-protocol.md`](reference/websocket-protocol.md).

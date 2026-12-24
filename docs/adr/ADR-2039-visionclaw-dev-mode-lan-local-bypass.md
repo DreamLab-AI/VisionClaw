@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -294,3 +294,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The LAN and local bypass and its rules are untouched.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`filter_auth.rs`: a sign-in that is only asserted, the development bypass included, gives its socket no key for the presence rooms, so the bypass opens no room. What it grants otherwise is unchanged. `main.rs`: one more field in the presence state.
+
+**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.

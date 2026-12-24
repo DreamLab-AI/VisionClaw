@@ -61,6 +61,7 @@ impl SocketFlowServer {
                         super::session_relay::handle_relay(self, kind, text.len(), &msg, ctx);
                     }
                 }
+                Some(kind) if self.desk.handle(kind, &msg, ctx.address().recipient()) => {}
                 _ => {
                     warn!("[WebSocket] Unknown message type: {:?}", msg.get("type"));
                 }

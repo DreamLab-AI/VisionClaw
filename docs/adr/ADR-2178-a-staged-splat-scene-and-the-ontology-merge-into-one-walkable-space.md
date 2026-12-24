@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: cb026c9caf56eb8171ee33b852f7efe47fe3cc09
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -180,3 +180,15 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Splat staging, placement and the viewer scale are untouched by both.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`graph_scene.gd` marks the nodes other people point at; `hud.gd` names the people at desks. The splat scene, the merge and its scale are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. The splat scene, the merge and its scale are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.

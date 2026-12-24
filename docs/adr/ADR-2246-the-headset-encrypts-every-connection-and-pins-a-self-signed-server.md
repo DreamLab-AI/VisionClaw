@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 07010ff1cf7664397fa295bc449c509b3948f95e
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -54,3 +54,9 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 `secure.rs` gains tests and one stand-in for the peer address that exists only in test builds; the line that reads the address is split in two and decides as before. All 14 faults planted in `transport.rs`, and 67 of the 69 outstanding ones, are now caught. The other two fail closed: another check still rejects the address, or a padded fingerprint is refused.
 
 **The decision holds.** Checked by reading the diff; before the merge of main, which touches no headset file, the headset's Rust tests passed and the GUT suite gave 862 of 865 passed, 3 pending for want of a GL renderer. No headset was used.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`transport.rs`: the room's connection can also send a text saying what the user points at, once the server has shown that it takes one. How a server is judged, and the sign-in with the weakness recorded above, are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.

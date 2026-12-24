@@ -110,3 +110,14 @@ func test_short_did_static_helper():
 	assert_eq(avatar._short_did("did:nostr:aabbccddeeff0011"), "…eeff0011")
 	avatar.queue_free()
 	await get_tree().process_frame
+
+
+# Nor may it reorder the line it is on, or draw nothing and pass for no name at all.
+func test_a_name_cannot_reorder_or_vanish():
+	var did := "did:nostr:" + "a".repeat(60) + "1234"
+	assert_eq(AvatarScript.shown_name("Ada%secilA%s" % [char(0x202E), char(0x2066)], did), "AdaecilA")
+	for unseen: int in [0x3164, 0x2800, 0x200B, 0xFFA0, 0x115F, 0x200D, 0xE0041]:
+		assert_eq(AvatarScript.shown_name(char(unseen).repeat(2), did), "XR User 1234", "U+%04X" % unseen)
+	# What joins one emoji to another stays.
+	var joined: String = char(0x1F469) + char(0x200D) + char(0x1F4BB)
+	assert_eq(AvatarScript.shown_name(joined, did), joined)

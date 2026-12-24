@@ -22,12 +22,14 @@ use tracing::{info, warn};
 
 use crate::actors::presence_actor::{
     BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PosesDelivered,
-    PresenceActor, RoomEventEnvelope, SessionId, SessionReplaced,
+    PresenceActor, RoomEventEnvelope, RoomView, SessionId, SessionReplaced, SetParticipantState,
+    WatchParticipants,
 };
+use crate::services::node_sight::NodeSight;
 use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
-    AvatarId, AvatarMetadata, Did, RoomError, RoomId,
+    AvatarId, AvatarMetadata, Did, HeadsetSays, RoomError, RoomId, RoomParticipants, Surface,
 };
 
 const RATE_LIMIT_FRAMES_PER_SEC: usize = 120;
@@ -37,10 +39,10 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// How often a room is asked whether it still admits a member who is in it: the
 /// longest a removed member stays.
-const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
+pub(crate) const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
 /// After how many looks in a row at a list that cannot be read a member is put
 /// out: a file being replaced is unreadable for less.
-const UNKNOWN_LOOKS: u32 = 5;
+pub(crate) const UNKNOWN_LOOKS: u32 = 5;
 /// How long one look may take. A source that does not answer is one that cannot be read.
 const ADMISSION_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -92,13 +94,32 @@ pub struct PresenceHandlerState {
     pub max_members_per_room: usize,
     /// Asked before a verified key enters a room.
     pub admission: Arc<dyn RoomAdmission>,
+    /// Asked who may be told which node somebody points at.
+    pub node_sight: Arc<dyn NodeSight>,
 }
 
 impl PresenceHandlerState {
     fn new_room(&self, room: &RoomId) -> actix::Addr<PresenceActor> {
         PresenceActor::new(room.clone())
             .with_max_members(self.max_members_per_room)
+            .with_node_sight(self.node_sight.clone())
             .start()
+    }
+
+    /// The actor of `room`, started if nobody is in it. Only for somebody it admits.
+    pub(crate) fn room(&self, room: &RoomId) -> actix::Addr<PresenceActor> {
+        let mut entry = self
+            .registry
+            .entry(room.as_str().to_owned())
+            .or_insert_with(|| self.new_room(room));
+        // A PresenceActor self-stops once its room empties, but its Addr
+        // lingers here. Reusing that dead Addr makes every rejoin fail with
+        // "Mailbox has closed", silently poisoning the room. Replace any
+        // disconnected entry with a fresh actor before the joiner gets it.
+        if !entry.connected() {
+            *entry = self.new_room(room);
+        }
+        entry.clone()
     }
 }
 
@@ -181,7 +202,7 @@ pub struct PresenceSession {
 }
 
 /// Ask whether `did` may be in `room`, giving up after [`ADMISSION_TIMEOUT`].
-async fn admitted(
+pub(crate) async fn admitted(
     admission: Arc<dyn RoomAdmission>,
     room: RoomId,
     did: Did,
@@ -358,20 +379,7 @@ impl PresenceSession {
         metadata: ClientMetadata,
         ctx: &mut ws::WebsocketContext<Self>,
     ) {
-        let registry = self.state.registry.clone();
-        let room_addr = {
-            let mut entry = registry
-                .entry(room.as_str().to_owned())
-                .or_insert_with(|| self.state.new_room(&room));
-            // A PresenceActor self-stops once its room empties, but its Addr
-            // lingers here. Reusing that dead Addr makes every rejoin fail with
-            // "Mailbox has closed", silently poisoning the room. Replace any
-            // disconnected entry with a fresh actor before the joiner gets it.
-            if !entry.connected() {
-                *entry = self.state.new_room(&room);
-            }
-            entry.clone()
-        };
+        let room_addr = self.state.room(&room);
 
         let avatar_metadata = AvatarMetadata {
             did: verified.clone(),
@@ -415,6 +423,11 @@ impl PresenceSession {
                         if let Ok(json) = serde_json::to_string(&msg) {
                             inner_ctx.text(json);
                         }
+                        room_addr_for_state.do_send(WatchParticipants {
+                            did: verified.clone(),
+                            session: ack.session,
+                            receiver: inner_ctx.address().recipient(),
+                        });
                         act.phase = SessionPhase::Joined {
                             avatar_id: ack.avatar_id,
                             session: ack.session,
@@ -436,6 +449,36 @@ impl PresenceSession {
                     }
                 }),
         );
+    }
+
+    /// What a client says once it is in the room. The only text it may send there is a
+    /// [`HeadsetSays`]; any other is taken for a second sign-in and ends the session.
+    fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
+        let SessionPhase::Joined {
+            session,
+            room_addr,
+            member,
+            ..
+        } = &self.phase
+        else {
+            self.handle_auth(text, ctx);
+            return;
+        };
+        let Ok(HeadsetSays::ParticipantState(state)) = serde_json::from_str(text) else {
+            self.handle_auth(text, ctx);
+            return;
+        };
+        let (room, did, session) = (room_addr.clone(), member.clone(), *session);
+        if !self.check_rate_limit() {
+            close_with(ctx, CLOSE_CODE_RATE_LIMIT, "rate limit exceeded");
+            return;
+        }
+        room.do_send(SetParticipantState {
+            did,
+            surface: Surface::Headset,
+            session,
+            state,
+        });
     }
 
     fn handle_pose_frame(&mut self, bin: bytes::Bytes, ctx: &mut ws::WebsocketContext<Self>) {
@@ -624,7 +667,7 @@ impl Actor for PresenceSession {
 impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for PresenceSession {
     fn handle(&mut self, msg: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
         match msg {
-            Ok(ws::Message::Text(text)) => self.handle_auth(&text, ctx),
+            Ok(ws::Message::Text(text)) => self.handle_text(&text, ctx),
             Ok(ws::Message::Binary(bin)) => self.handle_pose_frame(bin, ctx),
             Ok(ws::Message::Ping(p)) => {
                 self.last_heartbeat = Instant::now();
@@ -666,6 +709,20 @@ impl Handler<RoomEventEnvelope> for PresenceSession {
 
     fn handle(&mut self, msg: RoomEventEnvelope, ctx: &mut Self::Context) {
         if let Ok(json) = serde_json::to_string(&msg) {
+            ctx.text(json);
+        }
+    }
+}
+
+impl Handler<RoomView> for PresenceSession {
+    type Result = ();
+
+    fn handle(&mut self, msg: RoomView, ctx: &mut Self::Context) {
+        // Heads and seats at desks are for desks only.
+        let RoomView::Participants(participants) = msg else {
+            return;
+        };
+        if let Ok(json) = serde_json::to_string(&RoomParticipants::Participants { participants }) {
             ctx.text(json);
         }
     }

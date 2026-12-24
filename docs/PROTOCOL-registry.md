@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.33
+version: 0.1.34
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
   - "0.1.33 (2026-12-23): `/ws/presence`: a room admits only keys with a role (ADR-2236); close code 4410 added; the `0x43` fan-out runs on a timer, leaves out the receiver's own pose, and is followed by a WebSocket ping that carries its sequence (ADR-2237). No frame layout changes."
   - "0.1.32 (2026-12-23): with physics off, a graph not yet laid out gets one initial layout (ADR-2241, proposed); no frame changes."
   - "0.1.31 (2026-12-23): node holds while physics is switched off (ADR-2169 item 12); no frame changes."
@@ -239,6 +240,25 @@ Rules (`client_coordinator_actor.rs`, `answer_filter_update` and `holds_graph`):
 - A client drops its revision when it clears its graph or replaces it from another source.
 - `include_linked_pages` (or `includeLinkedPages`) left out keeps the session's scope. That starts as the stored `nodeFilter.includeLinkedPages` and follows it until the client states its own. The scope decides which nodes are streamed even when `enabled` is false. The other fields left out take their shipped defaults.
 
+### `/wss` JSON text frames — a seat in a room (ADR-2260, proposed)
+
+Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participants.rs`; handler:
+`src/handlers/socket_flow_handler/desk_seat.rs`.
+
+| `type` | Direction | Fields | Notes |
+|--------|-----------|--------|-------|
+| `roomJoin` | client → server | `room` (room URN), `name?` | needs a key proved at the upgrade; admission as for `/ws/presence` |
+| `roomState` | client → server | `selected?` (`u32`), `held?` (at most 2 `u32`) | the whole state each time; ignored outside a room; passed to the room at most ten times a second, the newest winning |
+| `roomLeave` | client → server | none | |
+| `roomJoined` | server → client | `room` | |
+| `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it; a seat the connection had is given up |
+| `roomLeft` | server → client | `reason`: `left`, `not_admitted`, `replaced`, `signed_out`, `unavailable` | |
+| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?` | everybody else in the room; replaces the last list; sent when it changes |
+| `roomHeads` | server → client | `heads[]`: `did`, `position` `[x,y,z]` in display space | headset users only; replaces the last |
+
+A node id is left out for a receiver who may not see that node, and for everybody if its holder may not. The
+receiver is not told that anything was left out.
+
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)
 
 Client→server frames from an **authenticated** session (an unauthenticated one is ignored with a warning).
@@ -422,7 +442,7 @@ Nothing below is emitted or parsed at `e74bcddc7`. **No binary opcode is allocat
 
 ### `/ws/presence` JSON text frames
 
-This registry did not previously tabulate the presence socket's text frames. Today they are the handshake pair `challenge` and `joined` (`src/handlers/presence_handler.rs:78-88`) and the live room events, the `RoomEventEnvelope` enum (`src/actors/presence_actor.rs:216-238`), which `presence_handler.rs:491-498` forwards as JSON text. The first five rows are current; the last two are proposed.
+This registry did not previously tabulate the presence socket's text frames. Today they are the handshake pair `challenge` and `joined` (`src/handlers/presence_handler.rs:78-88`) and the live room events, the `RoomEventEnvelope` enum (`src/actors/presence_actor.rs:216-238`), which `presence_handler.rs:491-498` forwards as JSON text. The first five rows are current, the next two are built and await ADR-2260; the last two are proposed.
 
 | `type` | Direction | Status | Fields | Notes |
 |--------|-----------|--------|--------|-------|
@@ -431,6 +451,8 @@ This registry did not previously tabulate the presence socket's text frames. Tod
 | `avatar_joined` | server→client | current | `avatar_id`, `did`, `display_name`, `local_id` | live |
 | `avatar_left` | server→client | current | `avatar_id`, `did` | live |
 | `agent_presence_expired` | server→client | current | `local_id` | ADR-2020: an agent's `0x44` co-presence went stale (`presence_actor.rs:541`) |
+| `participants` | server→client | built (ADR-2260, proposed) | `participants[]`, as in `roomParticipants` on `/wss` | sent after `joined`, then when it changes, but not again until the client has answered with `participant_state` |
+| `participant_state` | client→server | built (ADR-2260, proposed) | `selected`, `held[]`, `head` (`[x,y,z]` in display space, or null) | the whole state; only after a `participants`, because an older server closes on any text (4400). Counts towards the frame rate limit |
 | `room_meta` | server→client | **proposed** | name, about, picture from the home relay's 39000 | sent after `joined` for a space-bound room and on change |
 | `room_kicked` | server→client | **proposed** | reason | sent on 9001 removal, ban or a stale snapshot; the server then closes the socket within D = 90 s of removal at the home (voice is bounded separately, D_voice = 150 s, ADR-2160) |
 

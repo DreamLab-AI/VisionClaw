@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.14
+version: 0.1.15
 status: draft-for-ratification
 changelog:
+  - "0.1.15 (2026-12-24): what people in a room are told of each other's selections passes the visibility rule for each receiver (ADR-2260, proposed)."
   - "0.1.14 (2026-12-23): `PRESENCE_ADMIT_ANY_KEY` added to the flag matrix (ADR-2236)."
   - "0.1.13 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.12 (2026-12-23): The boot-time profile assertion (ADR-2038) is described as built throughout; decision traces and KPI lineage need a power user under public reads."
@@ -174,6 +175,7 @@ Every path that carries node ids, labels, metadata or per-node values to a calle
 
 - **One gate API.** `caller_view` (`graph_access.rs:23`) for routes that read the graph; `gate_for_graph` / `caller_gate` (`:120`, `:175`) for routes whose result comes from a whole-graph actor. `CallerGate` (`:82`) carries the visible node ids (`VisibleIds`) and the visible GPU positions (`VisibleSlots`) as distinct types: GPU answers are filtered by position, id-keyed results (DBSCAN clusters, CPU answers) by id, and a position counts only while its node's id equals it (fail closed on drift; test `ids_and_positions_are_distinct_sets_on_a_non_compact_graph`). The four per-route variants it replaces (`pathfinding.rs` `gated_view`, `semantic_handler.rs` `visible_ids`, `clustering_handlers.rs` `caller_clusters`, `pagerank_handlers.rs` `gate_for`) are gone or now thin calls into it.
 - **Computed over the view, not filtered after.** For a caller whose view hides nodes, SSSP, point-to-point, connected components, APSP (landmark rows, `k x n`), communities (modularity local moving), modularity and PageRank are computed on the CPU over that view and keyed by visible node id (`src/handlers/api_handler/analytics/visible_analytics.rs`; shortest paths through the one CPU Dijkstra, `src/services/pathfinding.rs` `single_source`). Structural anomalies (LOF / Z-score over layout positions) and semantic centrality are still filtered on the way out: their inputs are positions or analyser scores that hidden nodes shaped, and a recompute over the view would not remove that.
+- **People in a room (ADR-2260, proposed).** The id of a node somebody holds or has selected is sent to another person only if both may see it, decided for each receiver at each send (`src/actors/room_roster.rs`, over `src/services/node_sight.rs`). A graph that cannot be read names nothing. Labels are never sent. Test: `tests/desk_presence.rs`.
 - **Counts.** `/api/files/refresh_graph` and the `/wss` `state_sync` state the caller's view's counts (`graph_access::visible_counts`, `:200`); `/api/graph/positions` takes `numNodes` and the bounding box over the visible positions. The simulation's convergence telemetry (`settled`, `stableFrameCount`, `kineticEnergy`) is global and carries no node identity.
 - **Routes gated by the sweep:** `GET /api/pages`, `GET /api/analytics/insights` and `/insights/realtime`, `POST /api/analytics/pathfinding/apsp`, `GET /api/semantic-forces/hierarchy-levels`, `GET /api/constraints/list`, and the `0x23` agent-action frames (`ClientManager::broadcast_agent_actions`, per-identity drop-set as for positions). Each has a test pairing a hidden node with an absent one. The sweep table with every path, its gate and its test is in the lane report.
 - **Shares.** A share is never created without an authenticated creator; its creator may delete it, and a power user may delete a legacy share recorded with no creator (`graph_export_handler.rs` `may_delete_share_as`).

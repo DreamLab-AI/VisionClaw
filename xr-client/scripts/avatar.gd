@@ -30,6 +30,14 @@ const BADGE_GONE_M: float = 2.6
 const BADGE_BACK_M: float = 2.4
 ## A longer name is cut: it would lie across the people on either side.
 const NAME_MAX_CHARS: int = 24
+## Characters that draw nothing, or reorder or hide what is around them: first and last of each run.
+const UNSEEN: Array[Vector2i] = [
+	Vector2i(0x00ad, 0x00ad), Vector2i(0x034f, 0x034f), Vector2i(0x061c, 0x061c), Vector2i(0x115f, 0x1160),
+	Vector2i(0x17b4, 0x17b5), Vector2i(0x180b, 0x180f), Vector2i(0x200b, 0x200b), Vector2i(0x200e, 0x200f),
+	Vector2i(0x202a, 0x202e), Vector2i(0x2060, 0x206f), Vector2i(0x3164, 0x3164), Vector2i(0xfeff, 0xfeff),
+	Vector2i(0xffa0, 0xffa0), Vector2i(0xfff0, 0xfffb), Vector2i(0x1bca0, 0x1bca3), Vector2i(0x1d173, 0x1d17a),
+	Vector2i(0xe0000, 0xe0fff),
+]
 
 ## The name a headset gives when its user has set none (XR_DISPLAY_NAME).
 const DEFAULT_DISPLAY_NAME: String = "XR User"
@@ -155,14 +163,30 @@ static func shown_name(display_name: String, did: String) -> String:
 
 
 # The name is the other person's text, and nothing on the way here limits what is in it. A line
-# break would grow the plate over the badge, where it could hide a warning or write its own.
+# break would grow the plate over the badge, where it could hide a warning or write its own; an
+# override would turn the writing round; and a name that draws nothing would pass for no name.
+# The server's `clean_name` (crates/visionclaw-xr-presence) takes out the same characters.
 static func _one_line(text: String) -> String:
 	var line: String = ""
+	var seen: bool = false
 	for i: int in text.length():
 		var code: int = text.unicode_at(i)
+		if _unseen(code):
+			continue
 		var breaks: bool = code < 0x20 or (code >= 0x7f and code <= 0x9f) or code == 0x2028 or code == 0x2029
-		line += " " if breaks else text[i]
-	return line
+		var character: String = " " if breaks or code == 0x2800 else text[i]
+		line += character
+		# The joiners and variation selectors spell emoji, and are nothing on their own.
+		seen = seen or not (character.strip_edges() == "" or code == 0x200c or code == 0x200d
+				or (code >= 0xfe00 and code <= 0xfe0f))
+	return line if seen else ""
+
+
+static func _unseen(code: int) -> bool:
+	for span: Vector2i in UNSEEN:
+		if code >= span.x and code <= span.y:
+			return true
+	return false
 
 
 func _refresh_did_badge() -> void:

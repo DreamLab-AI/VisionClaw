@@ -12,6 +12,7 @@
 pub mod agent_presence;
 pub mod delta;
 pub mod error;
+pub mod participants;
 pub mod ports;
 pub mod room;
 pub mod types;
@@ -25,6 +26,9 @@ pub use agent_presence::{
 };
 pub use delta::{PoseDelta, TransformMask};
 pub use error::{RoomError, ValidationError, WireError};
+pub use participants::{
+    clean_name, HeadPosition, HeadsetSays, Participant, ParticipantState, RoomParticipants, Surface,
+};
 pub use ports::{Broadcaster, IdentityVerifier, RoomAdmission, SignedChallenge};
 pub use room::{AvatarState, PresenceRoom};
 pub use types::{Aabb, AvatarId, AvatarMetadata, Did, HandPose, PoseFrame, RoomId, Transform};
