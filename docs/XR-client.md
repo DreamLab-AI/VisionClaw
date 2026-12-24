@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.50
+version: 0.1.51
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.51 (2026-12-24): review of 0.1.49 and 0.1.50: a letter the batch lacks no longer goes missing, texts keep their order as the wearer walks, hands and rays are one draw call, and the shipping check holds a scene in use to the budget. Links lose at most a quarter of their strength as they breathe, and nothing under Reduced motion. An agent known only by its actions stays while it waits (ADR-2266). A damaged settings file starts muted. Community 0 means none and nothing else. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.50 (2026-12-24): Mute works: while it is on nothing in the headset opens the microphone, and it is kept between sessions (ADR-2262). A badge, name or node label stops growing near the wearer. Invariant 10 gains Mute. Headless GUT and software-GL evidence only, no headset."
   - "0.1.49 (2026-12-24): an agent nothing names for a minute leaves the headset (ADR-2266, proposed); labels, badges and names are one draw call; `perf/shipping_scene.gd` holds the real scene to the budget. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.48 (2026-12-24): room sign-in (ADR-2264, proposed): the headset signs a NIP-98 event for the address it dialled, the room and the challenge; a server that cannot take one is sent nothing. No headset evidence."
@@ -205,7 +206,8 @@ travel at ~0.32 m/s → work 0.32 m off the node → explicit done → ease out 
 scene edge in 30 s at 0.3 alpha and hold (stopping at the 1 m head-exclusion sphere if the
 head is on its way) → re-task; a lapsed work record relaxes onto
 the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
-registry and despawns (ADR-2266). The done run is the desktop's rule, one definition in ADR-2135:
+registry and despawns; the server names every agent every 5 s, one it knows only by its actions
+for half an hour after the last of them (ADR-2266). The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a
@@ -466,7 +468,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Mute** (System › Connection) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "Microphone muted" and where to turn it off; every page's header says MIC MUTED. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
-  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice. The button says "voice and beat" only while hold to talk can be used, else "beat only".
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so. The button says "voice and beat" only while hold to talk can be used, else "beat only".
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
@@ -675,7 +677,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   after edges 0 and halos/beams 1), so the opaque glass nodes cannot hide the
   route; the HUD panel, the radial menu and the hover label sit above it at 20
   (`OVERLAY_RENDER_PRIORITY`, pinned in `hud.gd` and `radial_menu.gd` by a Rust
-  test). The wand aim rays (`graph_scene.make_aim_ray`) and the drawn hands come
+  test). The aim rays and the drawn hands (one draw call, `held_view.gd`) come
   after all of them, at `XRTheme.HAND_PRIORITY` 25 (ADR-2263), because the
   route painted over the user's own ray is a conflicting depth cue. They are
   alpha-transparent at alpha 1 so the priority applies (it only orders the
@@ -776,8 +778,14 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   knowledge volume and 60 with the panel up, over budget; 90 392 triangles, within it (the check
   as committed, run on `b40706b0b`, gives the same). Text
   was the cost, so it was batched (see Label budget) and the voice card lost its outlines:
-  **45 calls** and 43, 90 392 triangles. Agents and people are not in the
-  allocator's call count: each agent and each person in view costs four calls.
+  45 calls and 43. That scene was empty-handed. The check now also has both hands and rays, desk
+  people's marks and names, selection marks and the open radial menu, and with them the text
+  batch alone was not enough: 52 calls. Hands and rays became one call (`scripts/held_view.gd`)
+  and the menu renders on demand. In use it is now **47 calls** with the panel up, 44 in the
+  overview, 43 before the knowledge volume, and at most 91 422 triangles.
+  Agents and people are not in the allocator's call count: each agent and each person in view
+  costs four calls. **Known limit:** a crowd of 5 people and 10 agents takes 70 to 72 calls, over the
+  budget. The cure, one MultiMesh for each part of a figure, is not built yet.
 
   Before the HUD fixes the same combined row read 103 236 triangles / 80 calls
   (idle-HUD reserve), then 95 004 / 81 with the dirty frame reserved.
@@ -1068,14 +1076,27 @@ new MultiMesh was added and the draw-call count is unchanged.
     1 m to zero at 1.5 m, outline and letters together.
   - **One draw call.** A Label3D costs two calls, outline and letters, not one as this
     section used to say. `scripts/text_batch.gd` draws every Label3D of the group
-    `batched_text` (node labels, agent badges, people's names) in one, from a
-    distance-field atlas of the same font. The nodes stay Label3Ds to the code that writes
-    them. One whose letters the font lacks draws itself, at two calls. The atlas's ASCII
-    letters are drawn once, when the scene loads.
+    `batched_text` (node labels, agent badges, people's names, the selected node's name and
+    the names over nodes somebody at a desk holds) in one, from a distance-field atlas of the
+    HUD's font, which is Label3D's own with ✓, ⚙, → and other marks added. The nodes stay
+    Label3Ds to the code that writes them. A text with even one letter that font lacks
+    (Chinese, Devanagari, Thai, Georgian, an emoji) draws itself whole, with the system's fonts,
+    at two calls, which the frame budget counts. The far texts come first in the call and the
+    near ones over them, sorted again when the wearer has walked round.
+  - **The atlas** holds 256 letters. ASCII and the marks are drawn when the scene loads. Others
+    are drawn on a worker thread, as one takes milliseconds: a text with new letters appears
+    some frames late. When it is full, letters that no text on show uses give up their room.
+  - **What is lost by one call.** It has one place in the order of see-through things, after
+    the spheres' glow, the agents' beams, the memory cloud and the boxes. So a glow or a beam
+    that stands in front of a text does not dim it: the text reads as if it were nearer. Solid
+    things (nodes, bodies) still hide what is behind them. Drawing each text in its own place
+    would take a call for each.
   - **Near the wearer.** No badge, person's name or node label fills more than 2.5° in the
     height of its letters or 25° in the length of its longest line: nearer than that it
     stops growing (`TextBatch.near_scale`). For a badge that is at 0.8 m, for a node title at 0.44 m.
-    A long line never takes the letters under 1.2°, so past about 40 letters it runs wider than 25°.
+    This holds for a text that draws itself too. Twenty letters at their full 2.5° are already
+    about 19° wide; from about 26 the width decides. A long line never takes the letters under
+    1.2°, so past about 40 letters it runs wider than 25°.
     An agent's task line fades out between 0.6 and 0.35 m; a line that says who somebody is does not.
   - **See-through.** Only pinned labels and those within 0.5 m
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
@@ -1549,9 +1570,11 @@ cloud is folded away where its route is absent; the once-per-session canary latc
 client's `communityRgb`: hue `(community * 83) mod 360`, HSL 0.68 / 0.56, no per-node fallback, so the
 headset and the browser agree on every swatch; activity heat keeps the warm blend
 (`render_store::codescape_community_color`). In VisionClaw's Community mode a node with
-`community_id` 0 is neutral grey (`NO_COMMUNITY_RGB`). The server sends 0 for a node in no community and
-also for the first community a run finds (its labels start at 0), so the Key names the row "Community 0 or
-none", and choosing the mode while every id is 0 says that none, or only one, was computed.
+`community_id` 0 is neutral grey (`NO_COMMUNITY_RGB`). 0 means no community and nothing else: the server
+numbers communities from 1 (`apply_modularity_gate`). The Key's row says "No community", and choosing the
+mode while every id is 0 says that none was found. Nothing in the headset counts on the numbers being
+without gaps or in order of size: colours are worked out from the number itself, and hulls are ranked by
+how many members they have.
 The Graph tab's Colour button cycles Domain, Community,
 Codescape; `apply_backend_palette` selects the backend's default (Codescape 2, VisionClaw 0) at boot and
 on every switch.

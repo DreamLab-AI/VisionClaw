@@ -236,6 +236,8 @@ Under `xr-client/`. No script, scene, resource, Rust source or test named the GD
 | Voice between people: moving, muting and counting tracks, and a level signal that was never sent | `update_track_position`, `set_track_muted`, `track_count`, `voice_activity` in `webrtc_audio.rs` | nothing: deferred (ADR-2160); `SpatialAudio` stays in Rust |
 | Avatar setters | `set_verified`, `set_activity_done`, `is_work_layer`, `task_caption` in `agent_avatar.gd` | `set_avatar_identity`, `set_display_state` |
 | Readings and requests | `burst_count` in `agent_effects.gd`; `http_requests`, `send_unpin` in `backend_connection.gd`; `clear_conn` in `highlight_writer.gd`; `swatches` in `hud_batching.gd`; `placement_root`, `hovered_row` in `memory_cloud_layer.gd`; `has_fallen_back`, `container_bounds`, `container_app_mode` in `native_container_shim.gd`; `plane_count` in `plane_manager.gd` | nothing asked |
+| Pins held by a connection | `_pinned`, `pinned_ids`, `release_pins` in `backend_connection.gd` | nothing recorded a pin there; the server frees a released node (ADR-2172 F3) |
+| A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
 | Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
 
 A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
