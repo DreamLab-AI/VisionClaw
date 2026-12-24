@@ -1073,11 +1073,12 @@ mod tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn the_servers_engine_keeps_its_layout_until_a_reset() {
-        use crate::actors::gpu::saved_layout::TEST_DATA_DIR;
+        use crate::actors::gpu::saved_layout::{self, TEST_DATA_DIR};
         use crate::actors::messages::{ResetPositions, UpdateGPUGraphData};
         use visionclaw_domain::models::graph::GraphData;
         use visionclaw_domain::models::node::Node;
 
+        let _cuda = cust::quick_init().expect("a CUDA device");
         let dir = tempfile::tempdir().unwrap();
         TEST_DATA_DIR.set(Some(dir.path().to_path_buf()));
         let mut graph = GraphData::new();
@@ -1098,11 +1099,16 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        actix::clock::sleep(Duration::from_millis(400)).await;
-        let files = || std::fs::read_dir(dir.path()).unwrap().count();
-        assert_eq!(files(), 1, "saved");
+        let saved = || saved_layout::read(&saved_layout::default_path().unwrap()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while saved().is_none() {
+            assert!(Instant::now() < deadline, "not saved");
+            actix::clock::sleep(Duration::from_millis(20)).await;
+        }
+        let before = saved();
         engine.send(ResetPositions).await.unwrap().unwrap();
-        assert_eq!(files(), 0, "a reset gives it up");
+        // Either removed, or the timer has saved the new layout already.
+        assert_ne!(saved(), before, "a reset gives it up");
         TEST_DATA_DIR.set(None);
     }
 

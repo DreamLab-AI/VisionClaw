@@ -7005,7 +7005,9 @@ mod freeze_tests {
         on.simulation_halted = true;
         on.save_layout();
         assert_eq!(at(&boot(false, &["a", "b", "alone"])), rest);
-        saved_layout::remove(&file).unwrap();
+        let reset = crate::actors::messages::ResetPositions;
+        Handler::handle(&mut on, reset, &mut Context::new()).unwrap();
+        assert!(!file.exists(), "a reset removes the file");
         assert!(boot(false, &["a", "b", "alone"]).is_arranging());
         std::fs::write(&file, "damaged").unwrap();
         assert!(boot(false, &["a", "b", "alone"]).is_arranging());
