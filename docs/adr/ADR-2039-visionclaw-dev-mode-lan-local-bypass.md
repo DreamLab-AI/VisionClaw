@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: c21bd6c743a08479456a9518c3f6c73f1165bdb6
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -312,3 +312,9 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
+**The decision holds.**

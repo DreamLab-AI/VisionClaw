@@ -45,6 +45,21 @@ pub fn context(test: &str) -> Option<Context> {
     Some(context)
 }
 
+/// Whether this run asks for the GPU. A test that finds none has to fail then.
+pub fn asked_for() -> bool {
+    Demand::from_env().device
+}
+
+/// For a test that starts a whole server, whose GPU engine opens the card by itself: hide the card
+/// from this process, unless the run asks for the GPU. Call it before the server starts, as CUDA
+/// reads the variable once. The server then does what it does on a machine without a GPU.
+pub fn hide_unless_asked_for(test: &str) {
+    if !asked_for() {
+        std::env::set_var("CUDA_VISIBLE_DEVICES", "");
+        eprintln!("{test}: no card for the server, as this run does not ask for the GPU");
+    }
+}
+
 /// What a run asks of the GPU tests.
 #[derive(Debug, PartialEq)]
 struct Demand {

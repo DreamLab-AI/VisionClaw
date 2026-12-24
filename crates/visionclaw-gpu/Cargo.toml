@@ -27,3 +27,5 @@ log = "0.4"
 # against in tests/analytics_oracle_conformance.rs. Dev-only: it is a
 # dependency-free pure-std crate, so it adds nothing to the shipped artefact.
 visionclaw-analytics-oracle = { path = "../visionclaw-analytics-oracle" }
+# Asks the driver, without a CUDA context (tests/gpu_stability.rs).
+nvml-wrapper = "0.13"
