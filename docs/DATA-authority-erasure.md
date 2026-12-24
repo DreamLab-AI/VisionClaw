@@ -122,9 +122,10 @@ one (ADR-2040). The markdown mirror (`/workspace/ext/data/markdown`, GitHub corp
   shows the caller that page, and only if the copy is the page's present text. For
   anything else, and when the graph or the sync record cannot be read, it answers as
   for an unknown page. With a local corpus it has nothing to serve.
-- A sync that read its source completely deletes the copies of pages that are
-  withdrawn, gone or changed, if the mirror wrote them
-  (`src/services/markdown_mirror.rs`). A failed or partial listing deletes nothing.
+- Each sync deletes the copies of pages known to be withdrawn or gone, if the mirror
+  wrote them, and writes the published pages it read
+  (`src/services/markdown_mirror.rs`). A copy nobody can judge stays, is not served,
+  and is named in the log with the reason.
 
 Text or facts of the page can remain elsewhere, and no sync removes them:
 

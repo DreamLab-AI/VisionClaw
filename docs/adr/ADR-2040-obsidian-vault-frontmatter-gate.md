@@ -397,3 +397,17 @@ A sync took every recorded page that the listing lacked as deleted. GitHub cuts 
 - **The answer and the log say so**, with the number of known pages that were not listed.
 
 Tests: `tests/an_incomplete_listing_removes_nothing.rs`.
+
+## Amended 2026-12-24 (the mirror follows each sync)
+
+This replaces the rule "The mirror" in the note on `21c4d32b0`. Which copies are served is unchanged.
+
+- **A copy is judged by its own text**, not by what the list says of it. Two pages with one flat name can leave the text of one and the list entry of the other; the entry is then put right, and the copy goes when neither page has that text any more.
+- **A sync writes what it read.** A published page that a sync reads goes into the mirror with its present text, so an edited page is served again after that sync, and so is one that was withdrawn and returns. If two pages have one flat name, the text is that of the page that holds the node. A sync puts nothing into an empty mirror: the next start fills that, and would not if one page were in it.
+- **One page that cannot be read holds up no other.** After every recorded sync, copies of pages known to be gone, withdrawn or changed go. A copy stays, and is not served, if its page could not be read, if its page was never recorded and the listing was incomplete, or if its text is not one the mirror is known to have written. The log then gives the number, the first ten names and the reasons.
+
+A page that failed when the mirror was first filled is not tried again by a start. It comes with the next sync that reads it: after an edit, or a full sync.
+
+Copies whose page was withdrawn before this change, and whose text is not that of their list entry, stay. They are not served, and the log names them.
+
+Tests: `tests/mirror_follows_the_corpus.rs`, `src/services/markdown_mirror.rs`.

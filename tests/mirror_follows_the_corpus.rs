@@ -1,6 +1,7 @@
 //! The markdown mirror is filled once from GitHub; the corpus moves on. A copy
 //! may be read only while the page it was made from is still shown with that
-//! text, and a sync that read its source completely deletes the others.
+//! text. A sync deletes the copies of pages that are gone or withdrawn, and puts
+//! in the texts it read.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use actix_web::body::MessageBody;
 use sha1::{Digest, Sha1};
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::models::metadata::{Metadata, MetadataStore};
+use visionclaw_domain::models::metadata::{Metadata, MetadataOps, MetadataStore};
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
@@ -278,7 +279,7 @@ async fn of_pages_with_one_flat_name_only_the_one_shown_is_read() {
 }
 
 #[actix_rt::test]
-async fn a_complete_sync_deletes_the_copies_of_withdrawn_and_vanished_pages() {
+async fn a_sync_deletes_the_copies_of_withdrawn_and_vanished_pages() {
     let h = Harness::new(true).await;
     for page in ["Hidden", "Deleted"] {
         h.publish(&format!("knowledge/{page}.md"), &public("First text."));
@@ -294,15 +295,17 @@ async fn a_complete_sync_deletes_the_copies_of_withdrawn_and_vanished_pages() {
     assert!(!h.holds("Hidden.md"), "withdrawn");
     assert!(!h.holds("Deleted.md"), "gone from the source");
     assert!(h.holds("Stays.md"));
-    assert_eq!(h.listed().keys().collect::<Vec<_>>(), ["Stays.md"]);
+    assert!(!h.listed().contains_key("Hidden.md") && !h.listed().contains_key("Deleted.md"));
 }
 
 #[actix_rt::test]
-async fn a_failed_or_partial_reading_deletes_nothing() {
+async fn what_cannot_be_judged_stays_and_the_rest_goes_all_the_same() {
     let h = Harness::new(true).await;
-    h.publish("knowledge/Alpha.md", &public("First text."));
-    h.publish("knowledge/Beta.md", &public("First text."));
-    h.mirror("knowledge/Alpha.md");
+    for page in ["Alpha", "Beta", "Hidden"] {
+        let path = format!("knowledge/{page}.md");
+        h.publish(&path, &public("First text."));
+        h.mirror(&path);
+    }
     h.sync().await;
 
     h.source.listing_fails.store(true, Ordering::SeqCst);
@@ -310,20 +313,92 @@ async fn a_failed_or_partial_reading_deletes_nothing() {
     assert!(h.holds("Alpha.md"), "no listing");
     h.source.listing_fails.store(false, Ordering::SeqCst);
 
+    // A listing cut short: Alpha may still be there, Hidden is withdrawn.
     *h.source.cut_short.lock().unwrap() = Some("knowledge/Alpha.md".into());
+    h.publish("knowledge/Hidden.md", PRIVATE);
     h.service.sync_graphs().await.unwrap();
-    assert!(h.holds("Alpha.md"), "a listing cut short");
+    assert!(h.holds("Alpha.md"), "not listed");
+    assert_eq!(h.read("Alpha.md").await.0, 200, "and still a page");
+    assert!(!h.holds("Hidden.md"), "listed and withdrawn");
     *h.source.cut_short.lock().unwrap() = None;
 
+    // One page fails on every sync. It holds up no other.
     h.delete("knowledge/Alpha.md");
     h.publish("knowledge/Beta.md", &public("Second text."));
     *h.source.unreadable.lock().unwrap() = Some("knowledge/Beta.md".into());
-    h.service.sync_graphs().await.unwrap();
-    assert!(h.holds("Alpha.md"), "a page could not be read");
+    for _ in 0..2 {
+        h.service.sync_graphs().await.unwrap();
+        assert!(!h.holds("Alpha.md"), "gone from the source");
+        assert!(h.holds("Beta.md"), "nobody knows what it is now");
+        assert_eq!(h.read("Beta.md").await.0, 404);
+    }
     *h.source.unreadable.lock().unwrap() = None;
-
     h.sync().await;
-    assert!(!h.holds("Alpha.md"), "read completely again");
+    assert_eq!(h.read("Beta.md").await, (200, public("Second text.")));
+}
+
+/// The mirror can hold the text of one page and list the other of its name.
+#[actix_rt::test]
+async fn a_copy_listed_for_the_other_page_of_its_name_goes_too() {
+    for sync_first in [true, false] {
+        let h = Harness::new(true).await;
+        h.publish("knowledge/X.md", &public("From knowledge."));
+        h.publish("working/X.md", &public("From working."));
+        if !sync_first {
+            h.sync().await;
+        }
+        h.mirror("working/X.md");
+        let listed = public("From knowledge.");
+        h.put_on_the_list("X.md", &listed, Some("blob".into()));
+        if sync_first {
+            h.sync().await;
+            assert!(h.holds("X.md"));
+        }
+
+        h.publish("knowledge/X.md", PRIVATE);
+        h.publish("working/X.md", PRIVATE);
+        h.sync().await;
+        assert!(!h.holds("X.md"), "sync_first: {sync_first}");
+        assert!(!h.listed().contains_key("X.md"));
+    }
+}
+
+#[actix_rt::test]
+async fn an_edited_or_returning_page_is_mirrored_by_the_sync_that_reads_it() {
+    let h = Harness::new(true).await;
+    h.publish("knowledge/Edited.md", &public("First text."));
+    h.publish("knowledge/Back.md", &public("First text."));
+    h.mirror("knowledge/Edited.md");
+    h.mirror("knowledge/Back.md");
+    h.sync().await;
+
+    h.publish("knowledge/Edited.md", &public("Second text."));
+    h.publish("knowledge/Back.md", PRIVATE);
+    h.publish("knowledge/Private.md", PRIVATE);
+    h.sync().await;
+    assert_eq!(h.read("Edited.md").await, (200, public("Second text.")));
+    let entry = h.listed()["Edited.md"].clone();
+    assert_eq!(entry.sha1, hex_sha1(public("Second text.")));
+    assert!(!h.holds("Back.md") && !h.holds("Private.md"));
+
+    h.publish("knowledge/Back.md", &public("Third text."));
+    h.sync().await;
+    assert_eq!(h.read("Back.md").await, (200, public("Third text.")));
+
+    // What the sync wrote, it also deletes.
+    h.delete("knowledge/Back.md");
+    h.sync().await;
+    assert!(!h.holds("Back.md"));
+    // The next start keeps the mirror: each listed page has its file.
+    assert!(h.listed().validate_files(h.pages().to_str().unwrap()));
+}
+
+/// The start fills an empty mirror, and would not if a sync put a page in it.
+#[actix_rt::test]
+async fn a_sync_does_not_begin_a_mirror() {
+    let h = Harness::new(true).await;
+    h.sync().await;
+    assert!(h.listed().is_empty() && !h.holds("Stays.md"));
 }
 
 #[actix_rt::test]
@@ -343,6 +418,8 @@ async fn only_files_the_mirror_wrote_are_deleted() {
     std::os::unix::fs::symlink(&outside, h.pages().join("Link.md")).unwrap();
     h.put_on_the_list("Link.md", &text, Some("blob".into()));
     h.put_on_the_list("../Outside.md", &text, Some("blob".into()));
+    // A page of the corpus whose name somebody else's file has.
+    h.publish("knowledge/Foreign.md", &public("Of the corpus."));
     // The one that may go.
     put("Gone.md", &text);
     h.put_on_the_list("Gone.md", &text, Some("blob".into()));
@@ -353,4 +430,6 @@ async fn only_files_the_mirror_wrote_are_deleted() {
         assert!(h.holds(kept), "{kept}");
     }
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), text);
+    let foreign = std::fs::read_to_string(h.pages().join("Foreign.md")).unwrap();
+    assert_eq!(foreign, text, "nor overwritten");
 }

@@ -24,7 +24,7 @@ use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
-use crate::services::markdown_mirror::{MirrorPaths, SyncedPages};
+use crate::services::markdown_mirror::{MirrorPaths, SyncOutcome, SyncedPages};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -255,7 +255,7 @@ pub struct SharedReasoning {
 
 pub struct GitHubSyncService {
     source: Arc<dyn CorpusSource>,
-    /// The markdown mirror to prune after a sync, if this process keeps one.
+    /// The markdown mirror that follows the syncs, if this process keeps one.
     mirror: Option<MirrorPaths>,
     kg_parser: Arc<KnowledgeGraphParser>,
     kg_repo: Arc<dyn KnowledgeGraphRepository>,
@@ -297,7 +297,7 @@ impl GitHubSyncService {
         }
     }
 
-    /// Prune `mirror` after each sync that read its source completely.
+    /// Bring `mirror` up to the corpus after each sync.
     pub fn with_mirror(mut self, mirror: Option<MirrorPaths>) -> Self {
         self.mirror = mirror;
         self
@@ -582,12 +582,14 @@ impl GitHubSyncService {
         } else {
             self.source.page_history(&files_to_process).await
         };
+        let read = std::sync::Mutex::default();
         let scope = SyncScope {
             vault: vault_ctx,
             knowledge_ids: &knowledge_ids,
             vocabulary: vocabulary.as_ref(),
             jev: jev_suggester.as_ref(),
             history: &history,
+            read: &read,
         };
 
         // Clear the graph only on a full sync that knows every page. On an incremental sync (SHA1
@@ -901,13 +903,13 @@ impl GitHubSyncService {
             {
                 warn!("Failed to record the sync outcome: {}", e);
                 stats.errors.push(format!("record outcome: {}", e));
-            } else if listing_complete
-                && files_to_process
-                    .iter()
-                    .all(|f| verdicts.contains_key(&f.path))
-            {
-                self.prune_mirror(&verdicts).await;
+            } else {
+                let read = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
+                self.update_mirror(&recorded, listing_complete, &verdicts, &read)
+                    .await;
             }
+        } else if self.mirror.is_some() {
+            warn!("The markdown mirror was not updated: withdrawing pages from the graph failed");
         }
 
         // ADR-114 seed leg (deliverable 2 — the trigger). When the ontology
@@ -2089,6 +2091,9 @@ impl GitHubSyncService {
                                 published.push(file.name.clone());
                             }
                             verdicts.insert(file.path.clone(), admitted);
+                            if admitted {
+                                self.keep_for_mirror(&file.path, content, scope);
+                            }
                         }
                         Err(e) => {
                             warn!("Error processing {}: {}", file.name, e);
@@ -2691,24 +2696,67 @@ impl GitHubSyncService {
     // SHA1 / SyncConfig persistence via SQLite
     // ------------------------------------------------------------------
 
-    /// Take the pages the corpus no longer publishes, or no longer has, out of
-    /// the markdown mirror. A failure is logged: `get_content` checks each copy.
-    async fn prune_mirror(&self, verdicts: &PageVerdicts) {
+    /// Keep a published text for [`Self::update_mirror`], unless the mirror has it already.
+    fn keep_for_mirror(&self, path: &str, content: String, scope: SyncScope<'_>) {
+        if self.mirror.as_ref().is_some_and(|m| !m.has(path, &content)) {
+            let mut read = scope.read.lock().unwrap_or_else(|e| e.into_inner());
+            read.insert(path.to_string(), content);
+        }
+    }
+
+    /// Take the pages the corpus no longer publishes, or no longer has, out of the markdown mirror,
+    /// and put the texts this sync read in. A failure is logged: `get_content` checks each copy.
+    async fn update_mirror(
+        &self,
+        before: &std::collections::HashMap<String, String>,
+        listing_complete: bool,
+        verdicts: &PageVerdicts,
+        read: &std::collections::HashMap<String, String>,
+    ) {
         let Some(mirror) = &self.mirror else {
             return;
         };
-        let pruned = match self.synced_pages().await {
-            Ok(synced) => {
+        let followed = match self.synced_pages().await {
+            Ok(after) => {
                 mirror
-                    .prune(&synced, |path| verdicts.get(path) == Some(&false))
+                    .follow(&SyncOutcome {
+                        before,
+                        after: &after,
+                        listing_complete,
+                        refused: &|path| verdicts.get(path) == Some(&false),
+                        read,
+                    })
                     .await
             }
             Err(e) => Err(e),
         };
-        match pruned {
-            Ok(0) => {}
-            Ok(n) => info!("Removed {} outdated page(s) from the markdown mirror", n),
-            Err(e) => warn!("The markdown mirror was not pruned: {}", e),
+        let done = match followed {
+            Ok(done) => done,
+            Err(e) => return warn!("The markdown mirror was not updated: {}", e),
+        };
+        if done.removed + done.written > 0 {
+            info!(
+                "Markdown mirror: {} outdated page(s) removed, {} written",
+                done.removed, done.written
+            );
+        }
+        if !done.held.is_empty() {
+            let named: Vec<String> = done
+                .held
+                .iter()
+                .take(10)
+                .map(|(name, reason)| format!("{name}: {reason}"))
+                .collect();
+            warn!(
+                "Markdown mirror: {} outdated page(s) not removed, and not served ({}{})",
+                done.held.len(),
+                named.join("; "),
+                if done.held.len() > named.len() {
+                    "; ..."
+                } else {
+                    ""
+                }
+            );
         }
     }
 
@@ -2971,6 +3019,8 @@ struct SyncScope<'a> {
     /// Commit history per page path, when the source can read it (ADR-2184/2185 temporal
     /// keys). A page absent from it gets no temporal keys.
     history: &'a crate::services::corpus_source::HistoryMap,
+    /// The published texts this sync read that the markdown mirror does not have, by path.
+    read: &'a std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl SyncScope<'_> {
@@ -4125,6 +4175,7 @@ mod sovereign_corpus_scope_tests {
             vocabulary: None,
             jev: None,
             history: &crate::services::corpus_source::HistoryMap::new(),
+            read: &std::sync::Mutex::default(),
         };
         assert!(scope.yields_to_knowledge("working/Camera.md", camera));
         assert!(
