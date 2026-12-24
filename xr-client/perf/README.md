@@ -134,7 +134,9 @@ godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver D
 ```
 
 It needs a window and any GL, a software one included (Xvfb and llvmpipe). It connects to
-nothing outside this machine, measures five views with the panel redrawing every frame, prints
+nothing outside this machine, fills the scene as it is in use (both bare hands and their rays, a
+selected node, two people at desks, the menu open), measures five views with the panel redrawing
+every frame, prints
 `[XR_SHIPPING_RESULT]={...}` with the cost of each part, and exits 1 above 50 draw calls or
 100 000 triangles, or when a part of the scene did not appear. Options are at the top of the file.
 

@@ -707,7 +707,7 @@ func _ensure_highlight_nodes() -> void:
 	_selection_label.modulate = HIGHLIGHT_COLOUR
 	_selection_label.no_depth_test = true
 	_selection_label.visible = false
-	_selection_label.add_to_group(TextBatch.GROUP)     # for its limit; being over everything, it draws itself
+	_selection_label.add_to_group(TextBatch.GROUP)
 	add_child(_selection_label)
 
 
@@ -1587,7 +1587,14 @@ func _ready() -> void:
 	_voice.name = "VoiceControl"
 	add_child(_voice)
 	_voice.setup(self, hud)
-	_set_muted(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, false))
+	_set_muted(XrPrefs.starts_muted())
+	if XrPrefs.mute_is_a_guess():
+		# Written down, or the next setting saved would leave a sound file that says nothing of it.
+		XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
+		var why := "This headset's settings could not be read.\nThe microphone starts muted: System, Connection."
+		_say_in_view(why)
+		if hud != null:
+			hud.flash_notice(why.replace("\n", " "), HUD_CUE_SEC)
 	_build_hands()
 	_tune_standalone()
 	_build_room()
@@ -2177,7 +2184,7 @@ func _update_proximity_labels() -> void:
 			pinned.append(rows.row(_grab_vol[hand], _grab_id[hand]))
 	if _sel_node >= 0 and vols.has(_sel_volume):
 		pinned.append(rows.row(_sel_volume, _sel_node))
-	if HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
+	if _last_targeted_id >= 0 and HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
 		pinned.append(rows.row(_last_targeted_vol, _last_targeted_id))
 	var ranked := PackedInt32Array()
 	for mid: int in _query.marked_ids():
@@ -4363,6 +4370,10 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += _hands.draw_calls()
 	if _text_batch != null:
 		calls += _text_batch.draw_calls()
+	if _hl_count > 0:
+		calls += 1
+	if _room_marks != null and not _room_marks.marks.is_empty():
+		calls += 1
 	layers["draw_calls"] = calls
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
@@ -4397,7 +4408,7 @@ func _update_beam_multimesh() -> void:
 # candidate arrays are only consulted while a trigger is live or a grab is
 # in flight.
 func _update_interaction(delta: float = 0.0) -> void:
-	_ensure_controller_rays()
+	_update_aim_rays()
 	if _interaction == null or _binary_client == null:
 		return
 
@@ -4778,44 +4789,15 @@ const RAY_ACTIVE_COLOR := Color(0.3, 1.0, 0.4)  # green as the trigger pulls
 const HELD_RENDER_PRIORITY := 15
 
 
-## One wand aim ray. Transparent-pass (alpha 1.0) so `render_priority` orders it
-## after the route and the panels; the depth test stays on, so nodes in front of the
-## beam hide it and a panel cuts it off where it lands (XRTheme.lay_over).
-static func make_aim_ray(length: float) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	# Thin beam down -Z; the box is centred so offset it forward by half.
-	mesh.size = Vector3(0.006, 0.006, length)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.render_priority = XRTheme.HAND_PRIORITY
-	mat.emission_enabled = true
-	mat.emission = RAY_IDLE_COLOR
-	mat.albedo_color = RAY_IDLE_COLOR
-	var ray := MeshInstance3D.new()
-	ray.name = "AimRay"
-	ray.mesh = mesh
-	ray.material_override = mat
-	ray.position = Vector3(0.0, 0.0, -length * 0.5)
-	return ray
-
-
-func _ensure_controller_rays() -> void:
-	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null:
-			continue
-		var ray: MeshInstance3D = controller.get_node_or_null("AimRay") as MeshInstance3D
-		if ray == null:
-			ray = make_aim_ray(RAY_LENGTH)
-			controller.add_child(ray)
-		var active: bool = _hand_tracked(controller)
-		ray.visible = active and (_hands == null or _hands.shows_ray(_hand_of(controller)))
-		if active:
-			var cur_mat := ray.material_override as StandardMaterial3D
-			if cur_mat != null:
-				var col: Color = RAY_ACTIVE_COLOR if _controller_trigger(controller) > 0.05 else RAY_IDLE_COLOR
-				cur_mat.emission = col
-				cur_mat.albedo_color = col
+# The aim ray of each side in use (held_view.gd draws it).
+func _update_aim_rays() -> void:
+	if _hands == null:
+		return
+	for hand: int in 2:
+		var controller: XRController3D = _ctrl_at(hand)
+		var on: bool = _hand_tracked(controller) and _hands.shows_ray(hand)
+		_hands.set_ray(hand, RAY_LENGTH if on else 0.0,
+			RAY_ACTIVE_COLOR if on and _controller_trigger(controller) > 0.05 else RAY_IDLE_COLOR)
 
 
 func _pulse(controller: XRController3D, amplitude: float, duration_sec: float) -> void:
@@ -5488,9 +5470,8 @@ func _find_xr_camera() -> XRCamera3D:
 	var viewport_cam: Camera3D = get_viewport().get_camera_3d()
 	if viewport_cam is XRCamera3D:
 		return viewport_cam as XRCamera3D
-	# Fallback before the session is current: locate the XROrigin3D in the tree
-	# and return its XRCamera3D child.
-	var origin: Node = get_tree().current_scene.find_child("XROrigin3D", true, false) if get_tree().current_scene != null else null
+	# Before the session is current, and while this scene is still being set up: its own.
+	var origin: Node = get_node_or_null("XROrigin3D")
 	if origin != null:
 		for child: Node in origin.get_children():
 			if child is XRCamera3D:
@@ -5898,12 +5879,11 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 			_set_claim(hand, "node", vid)
 
 
-# Community colouring with every id 0 is one grey: say why. The wire uses 0 both for
-# "none" and for the first community found, so one single community looks the same.
+# Community colouring with every id 0, which is "in none", is one grey: say why.
 func _say_when_no_communities() -> void:
 	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
 			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
-		hud.flash_notice("No communities to colour (none computed, or only one): every node is grey")
+		hud.flash_notice("No communities to colour: none has been found, so every node is grey")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document

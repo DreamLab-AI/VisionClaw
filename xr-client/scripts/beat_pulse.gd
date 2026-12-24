@@ -244,6 +244,9 @@ func _start_mic() -> void:
 func _stop_mic() -> void:
 	if _mic_player != null:
 		_mic_player.stop()
+	# The player lets go of the device only a moment later. Not while hold to talk has it.
+	if not _yielded:
+		AudioServer.set_input_device_active(false)
 	if _mic_capture != null:
 		_mic_capture.clear_buffer()
 

@@ -178,6 +178,6 @@ func _name_label() -> Label3D:
 	label.outline_size = 12
 	label.no_depth_test = true
 	label.visible = false
-	label.add_to_group(TextBatch.GROUP)     # it draws itself there, over everything, but no larger than the rest
+	label.add_to_group(TextBatch.GROUP)
 	add_child(label)
 	return label

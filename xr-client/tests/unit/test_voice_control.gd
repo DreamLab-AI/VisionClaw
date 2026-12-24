@@ -943,6 +943,55 @@ func test_muted_with_voice_off_the_control_still_does_nothing() -> void:
 	assert_eq(_mic.starts, 0)
 
 
+func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
+	var file := "user://mute_damaged.cfg"
+	XrPrefs.path_override = file
+	if FileAccess.file_exists(file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	assert_false(XrPrefs.starts_muted(), "no file yet: the first start")
+	for content: String in ["[xr]\nmic_muted=tr", "", "[xr]\nmic_muted=\"no\""]:
+		var f := FileAccess.open(file, FileAccess.WRITE)
+		f.store_string(content)
+		f.close()
+		assert_true(XrPrefs.starts_muted(), content)
+		assert_true(XrPrefs.mute_is_a_guess(), content)
+	# Godot names the damaged file in the log each time it is read.
+	for i: int in 3:
+		assert_engine_error("ConfigFile parse error")
+	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(next)
+	await get_tree().process_frame
+	assert_true(next.hud._mute_toggle.button_pressed)
+	assert_string_contains(next._hud_cue.text, "starts muted")
+	XrPrefs.set_flag(XrPrefs.KEY_HAPTICS, true)
+	assert_true(XrPrefs.starts_muted(), "and stays so when something else is saved")
+	assert_false(XrPrefs.mute_is_a_guess())
+	XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, false)
+	assert_false(XrPrefs.starts_muted(), "until the wearer says otherwise")
+	XrPrefs.path_override = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	for conn: Node in next._conns.values():
+		conn.close()
+	next._presence_client.close()
+	next.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_beat_lets_go_of_the_device_itself() -> void:
+	var beat: Node = _scene._beat
+	beat.set_mic_enabled(true)
+	AudioServer.set_input_device_active(true)
+	_scene._set_muted(true)
+	assert_false(_input_was_on(), "Mute is off at once, not when the player gets round to it")
+	_scene._set_muted(false)
+	beat.set_mic_enabled(true)
+	AudioServer.set_input_device_active(true)
+	beat.yield_mic(true)
+	beat.set_mic_enabled(false)
+	assert_true(_input_was_on(), "hold to talk has it now")
+	beat.yield_mic(false)
+
+
 func test_mute_is_kept_for_the_next_start() -> void:
 	XrPrefs.path_override = "user://mute_test.cfg"
 	_mute().button_pressed = true

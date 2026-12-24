@@ -7,7 +7,7 @@ extends Node
 ##
 ## GraphScene holds one of these per source (`&"visionclaw"`, `&"codescape"`),
 ## each with its own BinaryProtocolClient, so two backends stream side by side
-## and never share wire ids, caps, reconnect backoff, pins or HTTP requests. The
+## and never share wire ids, caps, reconnect backoff or HTTP requests. The
 ## P3-pre preflight (`rust/tests/two_clients.rs`) showed two clients share the
 ## process runtime without stalling each other.
 ##
@@ -61,10 +61,6 @@ var _dialling: bool = false
 ## Fraction of jitter applied to each backoff delay (tests set 0 for exact timings).
 var reconnect_jitter: float = RECONNECT_JITTER
 var _rng := RandomNumberGenerator.new()
-## Node ids this connection pinned explicitly on its server (A6 hygiene: released on
-## close). Nothing writes it until a client-side Pin sender exists (ADR-2172 F5):
-## a drag end no longer records a pin.
-var _pinned: Dictionary = {}
 var _http: Array[HTTPRequest] = []
 
 
@@ -143,9 +139,8 @@ func open() -> void:
 	_dial()
 
 
-## Tear the connection down: cancel every request it owns, release the pins it
-## holds on its server while the socket is still up, close the socket and bump
-## the generation. The client's close() aborts the pump without queueing a
+## Tear the connection down: cancel every request it owns, close the socket and
+## bump the generation. The client's close() aborts the pump without queueing a
 ## Disconnected event, so the state change is announced here.
 func close() -> void:
 	_open = false
@@ -155,7 +150,6 @@ func close() -> void:
 	for req: HTTPRequest in _http:
 		if is_instance_valid(req):
 			req.cancel_request()
-	release_pins()
 	if client != null and client.has_method("close"):
 		client.close()
 	_set_connected(false)
@@ -363,19 +357,6 @@ func send_drag_end(id: int) -> bool:
 	return true
 
 
-func pinned_ids() -> Array:
-	return _pinned.keys()
-
-
-## Release every pin this connection holds (A6 hygiene). Pins on a backend
-## that never acknowledges them are simply forgotten.
-func release_pins() -> void:
-	if supports(BackendCaps.PIN) and client != null and client.has_method("send_node_unpin"):
-		for id: int in _pinned.keys():
-			client.send_node_unpin(id)
-	_pinned.clear()
-
-
 ## `{iri: PackedInt32Array of wire ids}` for the current generation (D's link layer).
 func iri_table() -> Dictionary:
 	if client != null and client.has_method("iri_table"):
@@ -430,8 +411,6 @@ func _on_client_connection_changed(on: bool) -> void:
 		_set_connected(true)
 		return
 	_set_connected(false)
-	# Pins are kept: a drag-end pin persists server-side (fx/fy/fz) across a
-	# reconnect to the same server, so it is still ours to release on close().
 	if _open and _reconnect_timer < 0.0:
 		_schedule_after(problem)
 

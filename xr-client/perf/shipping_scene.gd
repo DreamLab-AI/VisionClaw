@@ -3,7 +3,8 @@ extends SceneTree
 ##
 ## benchmark_scene.tscn builds its own small scene; this loads the real GraphScene and fills
 ## it: three volumes, the panel, the memory cloud, people, agents, labels, edges and the voice
-## card. Data goes in through the doors the network uses. Nothing connects anywhere.
+## card, and what somebody at work in it adds: both bare hands with their rays, a selected node
+## with its marks, the marks of two people at desks, and the open menu. Data goes in through the doors the network uses. Nothing connects anywhere.
 ##
 ##   godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
 ##     --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
@@ -15,9 +16,10 @@ extends SceneTree
 ## nothing about a headset.
 ##
 ## key=value after `--`: knowledge, ontology, codescape (nodes), memory_rows, avatars, agents,
-## route=1 (also a query route through the cloud), shots=<folder> (a PNG of each view).
+## desks, in_use=0 (without hands, selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of each view).
 
 const Benchmark := preload("res://perf/benchmark.gd")
+const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const RESULT_MARKER := "[XR_SHIPPING_RESULT]"
 const DT := 1.0 / 90.0
 ## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
@@ -34,11 +36,12 @@ const TITLES: Array[String] = ["Violet Gate", "Distributed Ledger Settlement", "
 	"Spatial Anchors", "Provenance", "Federated Learning of Edge Models", "Agent"]
 
 var opts := {"knowledge": 1500, "ontology": 6000, "codescape": 5600, "memory_rows": 6000,
-	"avatars": 2, "agents": 4, "route": 0, "shots": ""}
+	"avatars": 2, "agents": 4, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
 var scene: Node3D = null
 var eye: XRCamera3D = null
 var _tick_ms := PackedFloat32Array()
 var _frame: int = 0
+var _hands: Array[FakeHand] = []
 
 
 func _initialize() -> void:
@@ -80,6 +83,8 @@ func run() -> void:
 	var views := {}
 	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
 		_stand(view)
+		await _step(1)                   # a selection needs the volumes where they now are
+		_use(view)
 		await _step(SETTLE_FRAMES, SETTLE_STEPS)
 		views[view] = await _measure()
 		if String(opts["shots"]) != "":
@@ -93,6 +98,8 @@ func run() -> void:
 	report["scene_tick_ms_p50_this_machine"] = Benchmark._percentile(_tick_ms, 0.5)
 	print("%s=%s" % [RESULT_MARKER, JSON.stringify(report)])
 	var code: int = 0 if report["pass"] else 1
+	for h: FakeHand in _hands:
+		h.remove()
 	scene.queue_free()
 	await process_frame
 	quit(code)
@@ -132,6 +139,48 @@ func _stand(view: String) -> void:
 		eye.look_at(at)
 
 
+# The wearer at work: a node selected with its neighbours marked, two people at desks with a node
+# each, both hands pointing and the menu open.
+func _use(view: String) -> void:
+	var people: Array = []
+	for i: int in int(opts["desks"]):
+		people.append({"did": "did:nostr:%064x" % (100 + i), "name": "Desk %d" % (i + 1), "surface": "desk",
+			"held": [3 + i], "selected": 5 + i})
+	scene._show_participants(people)
+	if int(opts["in_use"]) == 0:
+		return
+	var vid: StringName = StringName(view) if scene._volumes.has(StringName(view)) else &"knowledge"
+	var conn: StringName = scene.VOLUME_BINDINGS[vid]["conn"]
+	var first: int = int(opts["knowledge"]) + 1 if vid == &"ontology" else 1
+	var extra: Array = []
+	for i: int in 4:
+		extra.append({"volume": vid, "conn": conn, "node_id": first + 1 + i})
+	scene.select_volume_node(vid, conn, first, extra)
+	# Work in Codescape puts the memory cloud away, and leaving it does not bring it back.
+	if vid != &"codescape":
+		scene._memory_cloud.set_enabled(true)
+	var ahead: Vector3 = -eye.global_transform.basis.z
+	if _hands.is_empty():
+		_hands = [FakeHand.new(0), FakeHand.new(1)]
+	for h: FakeHand in _hands:
+		h.point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	if not scene._radial.visible:
+		scene._open_top_labels_radial(scene.right_controller)
+	scene._radial.global_position = eye.global_position + ahead * 1.2
+	scene._radial.look_at(eye.global_position, Vector3.UP)
+	scene._radial.rotate_object_local(Vector3.UP, PI)
+
+
+func _in_use() -> bool:
+	return int(opts["in_use"]) == 0 or (scene._radial.visible and scene._hands.any_hand() \
+		and [0, 1].all(func(h: int) -> bool: return scene._hands.hand_shown(h) and scene._hands.ray_shown(h)) \
+		and scene._selection_label.visible and scene._highlight_marks.multimesh.visible_instance_count > 1)
+
+
+func _desks_marked() -> bool:
+	return int(opts["desks"]) == 0 or scene._room_marks._names.any(func(l: Label3D) -> bool: return l.visible)
+
+
 func _step(frames: int, steps: int = 1) -> void:
 	for i: int in frames:
 		for conn: Node in scene._conns.values():
@@ -169,8 +218,10 @@ func _measure() -> Dictionary:
 		"avatars": scene._avatars.size(), "agents": scene._agents.size(),
 		"memory_rows": int(scene._memory_cloud.frame_demand()["cloud_rows"]),
 		"complete": filled and scene._avatars.size() == int(opts["avatars"]) \
-			and scene._agents.size() == int(opts["agents"]) and scene._memory_cloud.visible \
-			and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0 and scene._voice.card.visible,
+			and scene._agents.size() == int(opts["agents"]) and scene._voice.card.visible \
+			and (scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
+				and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)) \
+			and _in_use() and _desks_marked(),
 		"caps": {"gems": int(scene._budget.caps["gem_nodes"]), "cylinders": int(scene._budget.caps["cylinder_edges"]),
 			"hulls": int(scene._budget.caps["max_hulls"]), "over_budget": bool(scene._budget.caps["over_budget"])},
 	}
@@ -183,6 +234,8 @@ func _info(what: RenderingServer.RenderingInfo) -> int:
 # What each part costs in the panel view: the frame with it less the frame without it.
 func _parts() -> Dictionary:
 	_stand("panel")
+	await _step(1)
+	_use("panel")
 	await _step(SETTLE_FRAMES, SETTLE_STEPS)
 	var parts := {
 		"avatars": scene._avatars.values(), "agents": scene._agents.values(),
@@ -190,6 +243,8 @@ func _parts() -> Dictionary:
 		"text": [scene.get("_text_batch")], "voice_card": [scene._voice.card],
 		"panel": [scene.hud], "memory_cloud": [scene._memory_cloud],
 		"surroundings": [scene.get_node("SpatialEnvironment")],
+		"hands_and_rays": [scene._hands], "menu": [scene._radial],
+		"selection": [scene._highlight_marks, scene._selection_label], "desk_marks": [scene._room_marks],
 	}
 	for vid: StringName in scene._volumes:
 		parts[String(vid)] = [scene._volumes[vid]]
