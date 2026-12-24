@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -289,3 +289,9 @@ A trigger press still selects and takes up a node at once, but the drag is sent 
 `graph_scene.gd`: item 3's grab tube and the cone of the press are one rule now, the node's radius plus 2 cm or 1.5 degrees where that is more, so the drag takes the node the press selected. A hold also ends when the headset is taken off, and outlives 0.15 s of lost tracking. Which volumes serve a drag, one node per hand, and what is sent for a drag are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

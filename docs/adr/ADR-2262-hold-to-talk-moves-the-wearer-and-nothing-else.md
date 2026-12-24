@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -50,3 +50,9 @@ At `1cec30460`, on 2026-12-24:
 - The library builds for `aarch64-linux-android`.
 - At `1de00147b`, before the review and not repeated since: a real recogniser, once, with synthetic speech: three commands and one sentence of 8.6 s were recognised, in 0.4 to 2.0 s; noise and silence gave "nothing heard".
 - **Not tried:** a headset. Its microphone, the Android permission question, the stick click and a real voice are unproven, so this stays partial.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

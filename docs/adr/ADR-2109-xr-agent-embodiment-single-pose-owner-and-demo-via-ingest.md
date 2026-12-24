@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -399,3 +399,9 @@ Bare hands (ADR-2242), the shared room (ADR-2237) and the new avatars meet in `g
 `graph_scene.gd`: which node a press takes, when a hold ends, when a decision counts, and the draw order of the aim rays. Agent bodies, their one pose owner and their beats are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

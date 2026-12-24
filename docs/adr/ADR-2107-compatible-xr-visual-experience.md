@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -283,3 +283,9 @@ Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`:
 `hud.gd`, `radial_menu.gd`, `xr_theme.gd`: the panel and node menu write their own depth after they are drawn, and the wearer's hands and aim rays draw after them. The order in the note on held rays is now route 10, selection marks 15, panel and node menu 20, hands and rays 25. The panel and the menu each cost two more draw calls; there is still no screen-space pass. Two presses on a shared button are 0.6 s apart. Palette and typography are unchanged.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
