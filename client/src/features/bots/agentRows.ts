@@ -4,7 +4,7 @@
  */
 import { nameplateText } from './agentNames';
 import type { AgentActionFeedEntry } from './agentFeedEntry';
-import { agentState, isFinishedState } from './agentState';
+import { agentState, agentStateText, BLOCKED, isFinishedState, NO_WORD } from './agentState';
 import { agentWireId, isVirtualAgentId, livePresence } from './virtualAgents';
 import type { MarkerRegistry } from './agentMarkerPass';
 import type { AgentInfo } from '../../store/agentTargetStore';
@@ -19,6 +19,8 @@ export interface AgentRow {
   record?: BotsAgent;
   name: string;
   state: string;
+  /** The state as it is shown: with how long, when there is no word from the agent. */
+  stateText: string;
   /** Heard from within the presence window, so it has a marker on the graph. */
   live: boolean;
   /** One of the server's reserved demo ids (0xD001-0xD0FF). */
@@ -52,10 +54,10 @@ export function buildAgentRows(
     const state = agentState(info, record);
     const targetNodeId = (live ? registry.targets.get(wireId) : undefined) || record?.targetNodeId || undefined;
 
-    // An intent belongs to the action that declared it: not to a finished agent, nor once it has moved on.
+    // An intent belongs to the action that declared it: not to a finished or silent agent, nor once it has moved on.
     const last = live ? latest.get(wireId) : undefined;
     const moved = !!last?.targetNodeId && targetNodeId !== undefined && last.targetNodeId !== targetNodeId;
-    const intent = isFinishedState(state) ? undefined
+    const intent = isFinishedState(state) || state === NO_WORD ? undefined
       : (moved ? undefined : last?.intent) ?? record?.declaredIntent ?? record?.currentTask;
 
     return {
@@ -65,6 +67,7 @@ export function buildAgentRows(
       record,
       name: wireId !== undefined ? nameplateText(wireId, info?.name, record) : record!.name || record!.id,
       state,
+      stateText: agentStateText(info, record),
       live,
       demo: wireId !== undefined && isVirtualAgentId(wireId),
       intent,
@@ -77,5 +80,6 @@ export function buildAgentRows(
 
   return [...ids].map(id => row(id, records.get(id)))
     .concat(unjoined.map(a => row(undefined, a)))
-    .sort((a, b) => Number(b.live) - Number(a.live) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    // Whoever needs its user comes first.
+    .sort((a, b) => Number(b.state === BLOCKED) - Number(a.state === BLOCKED) || Number(b.live) - Number(a.live) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }

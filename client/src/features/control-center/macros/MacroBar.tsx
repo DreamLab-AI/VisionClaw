@@ -16,7 +16,7 @@
 
 import React, { useCallback, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Maximize2, ChevronDown, Map as MapIcon, Filter, RotateCcw, Gauge, Users } from 'lucide-react';
+import { Maximize2, ChevronDown, Map as MapIcon, Search, RotateCcw, Gauge, Users } from 'lucide-react';
 import type { MacroDef, RegistryField } from '../registry/types';
 import { MACROS } from '../registry/macros';
 import { REGISTRY } from '../registry/settingsRegistry';
@@ -44,9 +44,9 @@ const PHYSICS_FIELD: RegistryField = {
 };
 
 const FIT_TARGET_LABELS: Record<FitTarget, string> = {
-  knowledge: 'Knowledge body',
-  graphs: 'Both graphs',
-  scene: 'Whole scene',
+  knowledge: 'Fit knowledge',
+  graphs: 'Fit both graphs',
+  scene: 'Fit everything',
 };
 
 const dockButton =
@@ -189,7 +189,7 @@ const ResetLayoutButton: React.FC = () => {
 };
 
 /**
- * Fit (ADR-2180): frames the stored fit scope (graphView.fitTarget). The chevron
+ * Fit (ADR-2180), named after what it frames, since the default leaves the rest cut off: frames the stored fit scope (graphView.fitTarget). The chevron
  * picks the scope, saves it and fits to it. Fit used to be a canvas button that
  * the Status chip covered (audit finding 1).
  */
@@ -201,12 +201,12 @@ const FitButton: React.FC = () => {
     <button
       type="button"
       data-testid="dock-fit"
-      aria-label={`Fit view: ${FIT_TARGET_LABELS[target]}`}
-      title={`Fit view · ${FIT_TARGET_LABELS[target]}`}
+      title={target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
       onClick={() => requestFit()}
       className={dockButton}
     >
       <Maximize2 size={15} aria-hidden="true" />
+      <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>
     </button>
   );
 
@@ -255,7 +255,7 @@ const LegendToggle: React.FC = () => {
 };
 
 /** Explore (ADR-2185): opens the explore panel; the badge counts active filters. */
-const ExploreButton: React.FC = () => {
+const ExploreButton: React.FC<{ compact: boolean }> = ({ compact }) => {
   const count = useActiveFilterCount();
   const open = useControlCenterUI((s) => s.drawerTab === 'explore');
   const openDrawer = useControlCenterUI((s) => s.openDrawer);
@@ -271,9 +271,10 @@ const ExploreButton: React.FC = () => {
       aria-pressed={open}
       title={label}
       onClick={() => setOpen(!open)}
-      className={`${dockButton} relative`}
+      className={`${dockButton} relative w-auto gap-1.5 px-2 text-xs text-foreground`}
     >
-      <Filter size={15} aria-hidden="true" />
+      <Search size={15} aria-hidden="true" />
+      {!compact && 'Explore'}
       {count > 0 && (
         <span aria-hidden="true" className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-primary text-[9px] leading-4 text-primary-foreground">
           {count}
@@ -311,7 +312,7 @@ export const MacroBar: React.FC = () => {
       <div role="group" aria-label="View" className="flex items-center gap-0.5">
         <FitButton />
         <LegendToggle />
-        <ExploreButton />
+        <ExploreButton compact={compact} />
       </div>
 
       <Divider />

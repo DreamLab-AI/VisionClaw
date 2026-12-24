@@ -125,6 +125,25 @@ describe.each([
     expect(ref.current!.getMesh()!.parent).toBe(scene);
   });
 
+  it('fills one object, and tells when other nodes are drawn at the same count', () => {
+    const ref = React.createRef<GemNodesHandle>();
+    const positionsRef = { current: new Float32Array(20 * 3) };
+    const all = makeNodes(20);
+    const index = new Map(all.map((n, i) => [String(n.id), i]));
+    const draw = (nodes: GraphNode[]) => wrap(<GemNodes ref={ref} {...props(nodes, positionsRef)} nodeIdToIndexMap={index} />);
+    const { rerender } = render(draw(all.slice(0, 10)));
+    tick(); tick();
+    const src = ref.current!.getOverviewSource()!;
+    const { memberVersion } = src;
+    tick();
+    expect(ref.current!.getOverviewSource()).toBe(src);
+    expect(src.memberVersion).toBe(memberVersion);
+    rerender(draw(all.slice(10)));
+    tick();
+    expect(ref.current!.getOverviewSource()!.memberVersion).toBeGreaterThan(memberVersion);
+    expect([...ref.current!.getOverviewSource()!.renderIndex.slice(0, 10)]).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  });
+
   it('(c) follows the stream past the 4,096-instance mesh: 1,680 → 9,595 nodes', () => {
     const ref = React.createRef<GemNodesHandle>();
     const positionsRef: React.MutableRefObject<Float32Array | null> = { current: new Float32Array(9595 * 3) };

@@ -6,7 +6,7 @@
 // mounts `AgentDetailPanel` behind the resolved selection is `AgentOpsSurface`.
 
 import type { BotsAgent } from './types/BotsTypes';
-import { agentWireId } from './virtualAgents';
+import { agentWireId, isVirtualAgentId } from './virtualAgents';
 
 /**
  * The `visionclaw:node-selected` event detail shape (subset). Agent nodes carry
@@ -40,6 +40,11 @@ export function isAgentNodeDetail(detail: NodeSelectedDetail | null | undefined)
   if (metaStr(meta, 'agent_type', 'agentType')) return true;
   const nodeType = metaStr(meta, 'node_type', 'nodeType', 'type');
   return nodeType === 'agent';
+}
+
+/** Whether the selection is a marker of the shared demo; a page whose id falls in the demo's range is not. */
+export function isDemoAgentDetail(detail: NodeSelectedDetail | null | undefined): boolean {
+  return isAgentNodeDetail(detail) && isVirtualAgentId(Number(detail?.nodeId));
 }
 
 /**
