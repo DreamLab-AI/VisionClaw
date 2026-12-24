@@ -1,50 +1,22 @@
-[gd_scene load_steps=7 format=3 uid="uid://b3xravatar01vc"]
+[gd_scene load_steps=2 format=3 uid="uid://b3xravatar01vc"]
 
 [ext_resource type="Script" path="res://scripts/avatar.gd" id="1_avatar"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_person"]
-vertex_color_use_as_albedo = true
-vertex_color_is_srgb = true
-roughness = 0.6
-
-[sub_resource type="SphereMesh" id="SphereMesh_voice"]
-radius = 0.03
-height = 0.06
-radial_segments = 8
-rings = 4
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_voice"]
-shading_mode = 0
-
-[sub_resource type="TorusMesh" id="TorusMesh_near"]
-inner_radius = 0.24
-outer_radius = 0.27
-rings = 32
-ring_segments = 6
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_near"]
-shading_mode = 0
-albedo_color = Color(0.7, 0.85, 1, 1)
-
-[node name="Avatar" type="Node3D"]
+[node name="Avatar" type="Node3D" groups=["people_bodies"]]
 script = ExtResource("1_avatar")
 
-[node name="Head" type="MeshInstance3D" parent="."]
-material_override = SubResource("StandardMaterial3D_person")
+[node name="Head" type="Node3D" parent="."]
 
-[node name="Body" type="MeshInstance3D" parent="."]
+[node name="Body" type="Node3D" parent="."]
 
-[node name="LeftHand" type="MeshInstance3D" parent="."]
+[node name="LeftHand" type="Node3D" parent="."]
 visible = false
 
-[node name="RightHand" type="MeshInstance3D" parent="."]
+[node name="RightHand" type="Node3D" parent="."]
 visible = false
 
-[node name="NearRing" type="MeshInstance3D" parent="."]
+[node name="NearRing" type="Node3D" parent="."]
 visible = false
-cast_shadow = 0
-mesh = SubResource("TorusMesh_near")
-material_override = SubResource("StandardMaterial3D_near")
 
 [node name="Nameplate" type="Label3D" parent="Head" groups=["batched_text"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.085)
@@ -63,11 +35,9 @@ font_size = 36
 outline_size = 10
 billboard = 1
 
-[node name="VoiceIndicator" type="MeshInstance3D" parent="Head"]
+[node name="VoiceIndicator" type="Node3D" parent="Head"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.32, 0.085)
 visible = false
-mesh = SubResource("SphereMesh_voice")
-material_override = SubResource("StandardMaterial3D_voice")
 
 [node name="VoicePlayer" type="AudioStreamPlayer3D" parent="Head"]
 unit_size = 1.0

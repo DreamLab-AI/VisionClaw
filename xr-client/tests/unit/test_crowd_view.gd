@@ -1,0 +1,158 @@
+extends "res://addons/gut/test.gd"
+
+# People and agents drawn with one call for each part (scripts/crowd_view.gd).
+
+const CrowdView := preload("res://scripts/crowd_view.gd")
+const PersonLook := preload("res://scripts/person_look.gd")
+const AgentRole := preload("res://scripts/agent_role.gd")
+
+var view: Node3D
+
+
+func before_each() -> void:
+	view = add_child_autofree(CrowdView.new())
+
+
+func _person(i: int, at: Vector3) -> Node3D:
+	var av: Node3D = add_child_autofree((load("res://scenes/Avatar.tscn") as PackedScene).instantiate())
+	av.set_avatar_identity("P%d" % i, "did:nostr:%064x" % i, av.Proof.SERVER)
+	av.apply_pose(at, Quaternion.IDENTITY, true, true)
+	av.set_lod_level(0)
+	return av
+
+
+func _agent(i: int, at: Vector3) -> Node3D:
+	var agent: Node3D = add_child_autofree((load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate())
+	agent.set_work_identity("coder %d" % i)
+	agent.set_role(AgentRole.role_keys()[i % 6])
+	agent.set_aim(Vector3.RIGHT)
+	agent.position = at
+	agent._process(0.0)
+	return agent
+
+
+func _floats(part: String) -> PackedFloat32Array:
+	return (view.get_node(part) as MultiMeshInstance3D).multimesh.buffer
+
+
+func test_an_empty_room_costs_nothing() -> void:
+	view._process(0.0)
+	assert_eq(view.draw_calls(), 0)
+
+
+func test_a_crowd_costs_no_more_calls_than_a_few() -> void:
+	_person(0, Vector3.ZERO)
+	_agent(0, Vector3.ZERO)
+	view._process(0.0)
+	var few: int = view.draw_calls()
+	assert_eq(few, 8, "head, body, two hands; core, glow, frame, pointer")
+	for i: int in range(1, 20):
+		_person(i, Vector3(i, 1.6, 0))
+		_agent(i, Vector3(i, 1, 0))
+	view._process(0.0)
+	assert_eq(view.draw_calls(), few + 1, "and the hoops that some roles have")
+	assert_eq([view.count("Heads"), view.count("LeftHands"), view.count("RightHands"), view.count("Cores"), view.count("Pointers")],
+			[20, 20, 20, 20, 20])
+
+
+func test_each_person_keeps_their_place_colour_and_mark() -> void:
+	var people: Array[Node3D] = [_person(3, Vector3(1, 1.6, -2)), _person(4, Vector3(-1, 1.7, -3))]
+	view._process(0.0)
+	var heads: PackedFloat32Array = _floats("Heads")
+	for i: int in 2:
+		var at: int = i * 20
+		assert_almost_eq(Vector3(heads[at + 3], heads[at + 7], heads[at + 11]), people[i].head_position(), Vector3.ONE * 0.001)
+		var look: Vector2i = PersonLook.of_key("did:nostr:%064x" % (3 + i))
+		assert_almost_eq(heads[at + 12], PersonLook.COLOURS[look.x].r, 0.01)
+		assert_almost_eq(heads[at + 16], float(look.y), 0.01)
+
+
+func test_somebody_too_close_is_drawn_faded_and_then_not_at_all() -> void:
+	var near: Node3D = _person(1, Vector3.ZERO)
+	_person(2, Vector3(0, 1.6, -3))
+	near.set_viewer_distance(0.7)
+	view._process(0.0)
+	assert_eq(view.get_node("Heads").multimesh.instance_count, 1)
+	assert_eq(view.get_node("HeadsFaded").multimesh.instance_count, 1)
+	assert_between(_floats("HeadsFaded")[15], 0.1, 0.9)
+	assert_eq(view.count("FloorRings"), 1)
+	near.set_viewer_distance(0.2)
+	view._process(0.0)
+	assert_eq(view.count("Heads"), 1, "only the other")
+	assert_eq(view.count("FloorRings"), 1, "the ring stays")
+
+
+func test_each_agent_keeps_its_place_colour_frame_and_size() -> void:
+	var a: Node3D = _agent(0, Vector3(1, 1, -2))
+	var b: Node3D = _agent(2, Vector3(-1, 1, -1))
+	b.set_display_state(1)
+	b.set_viewer_distance(1.0)
+	view._process(0.0)
+	var struts: int = AgentRole.struts("architect").size()
+	var frames: PackedFloat32Array = _floats("Frames")
+	assert_eq(frames.size() / 20, struts + AgentRole.struts("coder").size())
+	assert_eq([frames[16], frames[struts * 20 + 16]], [0.0, 1.0], "whose strut it is")
+	var mat: ShaderMaterial = view.get_node("Frames").material_override
+	var place: Vector4 = mat.get_shader_parameter("places")[1]
+	assert_almost_eq(place, Vector4(-1, 1, -1, b.body_scale()), Vector4.ONE * 0.001)
+	assert_lt(b.body_scale(), 1.0)
+	assert_eq(mat.get_shader_parameter("tints")[0], AgentRole.color_of(a.role()))
+	assert_true(view.get_node("Frames").custom_aabb.has_point(a.position))
+	assert_true(view.get_node("Frames").custom_aabb.has_point(b.position))
+
+
+func test_a_resting_agent_is_faded_whole_and_one_not_there_yet_is_not_drawn() -> void:
+	var agent: Node3D = _agent(0, Vector3.ZERO)
+	agent.set_alpha(0.3)
+	view._process(0.0)
+	for part: String in ["Cores", "Frames", "Pointers"]:
+		assert_eq(view.get_node(part).multimesh.instance_count, 0, part)
+		assert_gt(view.get_node(part + "Faded").multimesh.instance_count, 0, part)
+	agent.set_alpha(0.0)
+	view._process(0.0)
+	assert_eq(view.draw_calls(), 0)
+
+
+func test_those_behind_the_wearer_cost_nothing() -> void:
+	var cam: Camera3D = add_child_autofree(Camera3D.new())
+	cam.make_current()
+	# In front, at the corner of the view, beside, behind, and one the wearer stands in.
+	for at: Vector3 in [Vector3(0, 0, -2), Vector3(1.8, 1.2, -1.1), Vector3(4, 0, 0), Vector3(0, 0, 4), Vector3(0, 0, 0.1)]:
+		_person(1, at)
+		_agent(1, at)
+	view._process(0.0)
+	assert_eq([view.count("Heads"), view.count("Cores")], [3, 3])
+
+
+# Moving about must not lay the struts out again: only the entries in the shader change.
+func test_frames_are_laid_out_only_when_the_agents_change() -> void:
+	var a: Node3D = _agent(0, Vector3.ZERO)
+	_agent(1, Vector3(1, 0, 0))
+	view._process(0.0)
+	var was: PackedFloat32Array = _floats("Frames")
+	a.position = Vector3(5, 0, 5)
+	view._process(0.0)
+	assert_eq(_floats("Frames"), was)
+	a.set_role("tester")
+	view._process(0.0)
+	assert_ne(_floats("Frames"), was)
+
+
+func test_hidden_people_and_agents_are_not_drawn() -> void:
+	_person(1, Vector3.ZERO).visible = false
+	_agent(1, Vector3.ZERO).visible = false
+	view._process(0.0)
+	assert_eq(view.draw_calls(), 0)
+
+
+func test_the_shader_has_an_entry_for_every_frame() -> void:
+	var code: String = FileAccess.get_file_as_string("res://materials/agent_frame_common.gdshaderinc")
+	assert_string_contains(code, "AGENTS = %d;" % CrowdView.MAX_FRAMES)
+
+
+func test_a_figure_has_no_triangles_without_area() -> void:
+	for part: String in ["Cores", "Pointers", "VoiceDots"]:
+		var f: PackedVector3Array = view.get_node(part).multimesh.mesh.get_faces()
+		assert_gt(f.size(), 0)
+		for i: int in range(0, f.size(), 3):
+			assert_gt((f[i + 1] - f[i]).cross(f[i + 2] - f[i]).length(), 0.0)

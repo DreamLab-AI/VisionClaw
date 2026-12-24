@@ -1,0 +1,49 @@
+---
+id: ADR-2268
+title: Bodies are drawn a part at a time, and badges make room
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: @@
+verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
+repo: visionclaw
+relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
+---
+
+# ADR-2268 — Bodies are drawn a part at a time, and badges make room
+
+## Context
+- The headset's budget is 50 draw calls and 100 000 triangles a frame (PRD-008). A person cost four calls and an agent four or more, so five people and ten agents took 57 to 70 by themselves and with the scene.
+- Agents gather where the work is. Their badges then lay on top of one another and none could be read.
+- A body is 0.42 m across. At a node beside the wearer it filled a third of the view and hid the graph it was working on.
+
+## Decision
+1. `crowd_view.gd` draws all people and agents, with one MultiMesh for each part: heads, bodies, hands, voice dots, floor rings; cores, glows, role frames, pointers, gaze cones. A part has a second MultiMesh for faded bodies, which costs nothing while nobody is faded.
+2. `avatar.gd` and `agent_avatar.gd` own where a body is and how it looks, and draw nothing. Their parts are plain nodes.
+3. How a person or a role looks does not change: same shapes, colours, bands and badges.
+4. An agent's body fills at most 12 degrees of the view. It has its full size from 2 m on and gets smaller nearer than that; what a ray must hit gets smaller with it. People keep their size and their own fade (ADR-2239).
+5. No agent's badge lies on another, on a person's name, or on the label of a node that is held, selected or hovered. `badge_room.gd` gives out the room: first the agent pointed at, then the one looked at, then the one selected, then the nearest. A badge whose place is taken moves up, then is cut to the name, then is left out, and the badge in its way counts it ("+2").
+6. A badge keeps its place while that is free, and goes back to a better one only when that has been free for 0.6 s. Places are directions in the room, so turning the head moves nothing.
+7. Nodes and bodies do not hide the badge pointed at, looked at or selected.
+8. An unchecked key stays marked with "?" however short the badge is.
+9. The titles of other nodes keep clear of names and badges.
+10. `perf/shipping_scene.gd` measures every view a second time with five people and ten agents, and fails when that is over budget.
+
+## Consequences
+- The number of people and agents no longer changes the number of draw calls. It still changes the triangles: about 1 000 for a person and 500 to 1 000 for an agent.
+- A MultiMesh is drawn whole or not at all, so the script leaves out bodies outside a cone of 65 degrees.
+- An agent nearer than 2 m no longer looks nearer by its size. Its place in depth still says so.
+- A name can be missing. The count says that it is, and looking or pointing brings it.
+- All faded bodies of one kind are sorted among themselves only, so two faded people one behind the other may mix in the wrong order.
+- At most 128 agents have role frames; the farthest beyond that keep the core.
+
+## Verification
+- GUT, headless: `test_crowd_view.gd` (calls stay the same from 1 to 20 people and agents; place, colour, mark, size and fade of each; those out of sight cost nothing), `test_badge_room.gd` (3, 10 and 20 badges never overlap and those left out are counted; order; no taking turns), `test_agent_avatar.gd` (size near the wearer, badge forms), `test_graph_agents.gd` (the one looked at comes first in the real scene).
+- `perf/shipping_scene.gd`, software GL: 41 calls and 91 582 triangles at most with 2 people and 4 agents, 39 and 99 152 with 5 and 10.
+- A picture of eight people and fourteen agents of every role, state and fade, drawn before and after, differs only by thin edges.
+- Not shown: a headset. Whether 12 degrees, the order of the badges and their steadiness suit somebody who walks about needs one, so the implementation is `partial`.

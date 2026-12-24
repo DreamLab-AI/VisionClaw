@@ -8,6 +8,9 @@ const PersonLook := preload("res://scripts/person_look.gd")
 ##
 ## Only the head and hands are tracked. The body hangs from the head and turns the way it faces; it
 ## has no arms, and does not lean, step or sit.
+##
+## The parts are places only. crowd_view.gd draws everybody's, from where they are, [method look]
+## and [method solidity].
 
 ## Default hand offsets relative to head when full hand tracking data is unavailable.
 const DEFAULT_HAND_OFFSET_Y: float = -0.4
@@ -55,14 +58,14 @@ const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
 const COLOR_SERVER_CHECKED: Color = Color(0.82, 0.87, 0.94)
 const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 
-@onready var head: MeshInstance3D = $Head
-@onready var body: MeshInstance3D = $Body
-@onready var left_hand: MeshInstance3D = $LeftHand
-@onready var right_hand: MeshInstance3D = $RightHand
+@onready var head: Node3D = $Head
+@onready var body: Node3D = $Body
+@onready var left_hand: Node3D = $LeftHand
+@onready var right_hand: Node3D = $RightHand
 @onready var nameplate: Label3D = $Head/Nameplate
 @onready var did_badge: Label3D = $Head/DidBadge
-@onready var voice_indicator: MeshInstance3D = $Head/VoiceIndicator
-@onready var near_ring: MeshInstance3D = $NearRing
+@onready var voice_indicator: Node3D = $Head/VoiceIndicator
+@onready var near_ring: Node3D = $NearRing
 
 ## Identity carried from the presence join (graph_scene.gd:431 sets `did` meta).
 var _did: String = ""
@@ -84,30 +87,19 @@ var _has_received_pose: bool = false
 
 ## How solid the body is, 0..1 (see FADE_FROM_M).
 var _solidity: float = 1.0
-## One material for all the parts of this person.
-var _material: StandardMaterial3D = null
+## The colour and mark that this person's key gives them.
+var _look: Vector2i = PersonLook.of_key("")
 var _badge_in_reach: bool = true
 
 
-func _ready() -> void:
-	# The scene's material is shared by every avatar; each fades on its own.
-	_material = head.material_override.duplicate()
-	for part: MeshInstance3D in [head, body, left_hand, right_hand]:
-		part.material_override = _material
-	near_ring.material_override = near_ring.material_override.duplicate()
-	_apply_look()
+## The colour and mark to draw this person with (PersonLook.of_key).
+func look() -> Vector2i:
+	return _look
 
 
-# The colour and mark that this person's key gives them.
-func _apply_look() -> void:
-	if _material == null:
-		return
-	var look: Vector2i = PersonLook.of_key(_did)
-	head.mesh = PersonLook.head_mesh(look.x, look.y)
-	body.mesh = PersonLook.body_mesh(look.x, look.y)
-	left_hand.mesh = PersonLook.hand_mesh(look.x, true)
-	right_hand.mesh = PersonLook.hand_mesh(look.x, false)
-	(near_ring.material_override as StandardMaterial3D).albedo_color = PersonLook.COLOURS[look.x]
+## How solid to draw them, 0 to 1.
+func solidity() -> float:
+	return _solidity
 
 
 ## Whether it is known where this person is.
@@ -125,9 +117,6 @@ func set_viewer_distance(metres: float) -> void:
 	var solidity: float = smoothstep(FADE_GONE_M, FADE_FROM_M, metres)
 	if solidity != _solidity:
 		_solidity = solidity
-		_material.albedo_color.a = _solidity
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if _solidity >= 1.0 \
-				else BaseMaterial3D.TRANSPARENCY_ALPHA
 		near_ring.visible = _solidity < 1.0
 	_badge_in_reach = metres < (BADGE_GONE_M if _badge_in_reach else BADGE_BACK_M)
 	_set_label_visibility(_lod_level == 0 and _solidity > 0.0)
@@ -145,7 +134,7 @@ func set_avatar_identity(display_name: String, did: String, proof: Proof) -> voi
 	_did = did
 	_proof = proof
 	set_display_name(shown_name(display_name, did))
-	_apply_look()
+	_look = PersonLook.of_key(did)
 	_refresh_did_badge()
 
 

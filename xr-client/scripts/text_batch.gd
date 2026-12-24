@@ -168,6 +168,12 @@ func draw_calls() -> int:
 	return (1 if multimesh.instance_count > 0 else 0) + _own_calls
 
 
+## The longest line of `label` in metres at its full size, 0 before it was first on show.
+func width_of(label: Label3D) -> float:
+	var laid: Laid = _laid.get(label)
+	return laid.wide if laid != null else 0.0
+
+
 ## What is left of a text's own size at `dist` metres: `tall` is the height of its letters
 ## (font size times pixel size) and `wide` its longest line, in metres. Never over 1.
 static func near_scale(tall: float, wide: float, dist: float) -> float:

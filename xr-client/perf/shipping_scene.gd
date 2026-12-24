@@ -11,12 +11,15 @@ extends SceneTree
 ##
 ## It needs a window (any GL, software too: Xvfb and llvmpipe will do); --headless draws nothing
 ## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
-## when any view is over budget. The counts are the renderer's and hold for the headset, where
+## when any view is over budget. Every view is measured twice: with a few people and agents, and
+## then with a crowd of them. The counts are the renderer's and hold for the headset, where
 ## multiview draws both eyes in one call; the frame time printed is this machine's and says
 ## nothing about a headset.
 ##
 ## key=value after `--`: knowledge, ontology, codescape (nodes), memory_rows, avatars, agents,
-## desks, in_use=0 (without hands, selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of each view).
+## crowd_avatars, crowd_agents (0 agents: no crowd case), desks, in_use=0 (without hands,
+## selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of
+## each view).
 
 const Benchmark := preload("res://perf/benchmark.gd")
 const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
@@ -36,12 +39,14 @@ const TITLES: Array[String] = ["Violet Gate", "Distributed Ledger Settlement", "
 	"Spatial Anchors", "Provenance", "Federated Learning of Edge Models", "Agent"]
 
 var opts := {"knowledge": 1500, "ontology": 6000, "codescape": 5600, "memory_rows": 6000,
-	"avatars": 2, "agents": 4, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
+	"avatars": 2, "agents": 4, "crowd_avatars": 5, "crowd_agents": 10, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
 var scene: Node3D = null
 var eye: XRCamera3D = null
 var _tick_ms := PackedFloat32Array()
 var _frame: int = 0
 var _hands: Array[FakeHand] = []
+var _people: int = 0                     # in the room now
+var _working: int = 0                    # agents, likewise
 
 
 func _initialize() -> void:
@@ -76,21 +81,13 @@ func run() -> void:
 	scene._presence_client = null
 	_fill_graphs()
 	_fill_memory()
-	_fill_people()
 	eye = scene.get_node("XROrigin3D/XRCamera3D")
 	eye.current = true
 	eye.fov = FOV_DEG
 	var views := {}
-	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
-		_stand(view)
-		await _step(1)                   # a selection needs the volumes where they now are
-		_use(view)
-		await _step(SETTLE_FRAMES, SETTLE_STEPS)
-		views[view] = await _measure()
-		if String(opts["shots"]) != "":
-			await RenderingServer.frame_post_draw
-			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % view))
-		print("SHIPPING %s %s" % [view, JSON.stringify(views[view])])
+	await _measure_views("", int(opts["avatars"]), int(opts["agents"]), views)
+	if int(opts["crowd_agents"]) > 0:
+		await _measure_views("crowd-", int(opts["crowd_avatars"]), int(opts["crowd_agents"]), views)
 	var report := verdict(views)
 	report["opts"] = opts
 	report["parts"] = await _parts()
@@ -103,6 +100,25 @@ func run() -> void:
 	scene.queue_free()
 	await process_frame
 	quit(code)
+
+
+# Every view with that many people and agents in the room, into `views`.
+func _measure_views(prefix: String, people: int, agents: int, views: Dictionary) -> void:
+	_people = people
+	_working = agents
+	_fill_people()
+	_feed_agents()
+	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
+		_stand(view)
+		await _step(1)                   # a selection needs the volumes where they now are
+		_use(view)
+		await _step(SETTLE_FRAMES, SETTLE_STEPS)
+		var key: String = prefix + view
+		views[key] = await _measure()
+		if String(opts["shots"]) != "":
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % key))
+		print("SHIPPING %s %s" % [key, JSON.stringify(views[key])])
 
 
 ## The worst view against the budget. `complete` guards against passing an empty scene.
@@ -217,8 +233,8 @@ func _measure() -> Dictionary:
 		"draw_calls": calls, "triangles": tris, "labels": labels, "volumes": drawn,
 		"avatars": scene._avatars.size(), "agents": scene._agents.size(),
 		"memory_rows": int(scene._memory_cloud.frame_demand()["cloud_rows"]),
-		"complete": filled and scene._avatars.size() == int(opts["avatars"]) \
-			and scene._agents.size() == int(opts["agents"]) and scene._voice.card.visible \
+		"complete": filled and scene._avatars.size() == _people \
+			and scene._agents.size() == _working and scene._voice.card.visible \
 			and (scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
 				and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)) \
 			and _in_use() and _desks_marked(),
@@ -238,7 +254,7 @@ func _parts() -> Dictionary:
 	_use("panel")
 	await _step(SETTLE_FRAMES, SETTLE_STEPS)
 	var parts := {
-		"avatars": scene._avatars.values(), "agents": scene._agents.values(),
+		"people_and_agents": [scene._crowd],
 		"agent_effects": [scene.get_node("AgentEffectsRoot"), scene.agent_multi],
 		"text": [scene.get("_text_batch")], "voice_card": [scene._voice.card],
 		"panel": [scene.hud], "memory_cloud": [scene._memory_cloud],
@@ -325,7 +341,7 @@ func _fill_memory() -> void:
 
 # People at conversational distance with both hands up, either side of the middle volume.
 func _fill_people() -> void:
-	for i: int in int(opts["avatars"]):
+	for i: int in range(scene._avatars.size(), _people):
 		var id: String = "peer-%d" % i
 		scene._on_avatar_joined("did:nostr:%064x" % (i + 1), "Person %d" % (i + 1), id)
 		var side: float = -1.0 if i % 2 == 0 else 1.0
@@ -336,7 +352,7 @@ func _fill_people() -> void:
 
 # One 0x23 frame naming every agent at work on a node, as the server's keep-alives do.
 func _feed_agents() -> void:
-	var n: int = int(opts["agents"])
+	var n: int = _working
 	var frame := StreamPeerBuffer.new()
 	frame.put_u8(0x23)
 	frame.put_u16(n)
