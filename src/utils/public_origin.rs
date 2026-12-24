@@ -118,6 +118,26 @@ impl OwnOrigins {
         format!("{origin}{}", signed_path(req))
     }
 
+    /// [`Self::signed_url`] for a signature that must be good for this server
+    /// and no other, or `None` if the address it was reached at cannot say so.
+    ///
+    /// Every server answers to `localhost`, so a signature for that name is
+    /// good only from the machine itself, and only at a port that is this
+    /// server's: the one it listens on, or one it is configured with. Otherwise
+    /// a server reached through a tunnel or a cable could pass on what was
+    /// signed for it.
+    pub fn signed_url_here(&self, req: &HttpRequest) -> Option<String> {
+        let url = self.signed_url(req);
+        if !is_loopback(&url) {
+            return Some(url);
+        }
+        let origin = canonical(&url)?;
+        let port = url::Url::parse(&url).ok()?.port_or_known_default();
+        let ours =
+            self.addresses.contains(&origin) || port == Some(req.app_config().local_addr().port());
+        (ours && sent_from_here(req)).then_some(url)
+    }
+
     /// May the page `origin` open a socket here? Compared exactly: scheme, host
     /// and port. The server's own address is allowed as well.
     pub fn allows_page(&self, origin: &str, req: &HttpRequest) -> bool {
@@ -129,6 +149,20 @@ impl OwnOrigins {
         self.pages.contains(&page)
             || (is_loopback(&page) && self.dialled(req).as_deref() == Some(&page))
     }
+}
+
+/// Whether `req` began on this machine: its sender, and every address a proxy
+/// says it was called from, is loopback. One that cannot be read is not.
+fn sent_from_here(req: &HttpRequest) -> bool {
+    let here = |ip: std::net::IpAddr| ip.to_canonical().is_loopback();
+    req.peer_addr().is_some_and(|peer| here(peer.ip()))
+        && ["X-Real-IP", "X-Forwarded-For"]
+            .iter()
+            .flat_map(|name| req.headers().get_all(*name))
+            .all(|hops| {
+                hops.to_str()
+                    .is_ok_and(|hops| hops.split(',').all(|h| h.trim().parse().is_ok_and(here)))
+            })
 }
 
 /// The path and query a signature on `req` must name.

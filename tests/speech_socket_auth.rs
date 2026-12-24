@@ -1531,31 +1531,6 @@ async fn an_asserted_identity_takes_no_seat() {
 }
 
 #[actix_web::test]
-async fn presence_refuses_an_old_answer_to_its_challenge() {
-    let _one = SERIAL.lock().await;
-    let w = World::start().await;
-    let answer = |age_us: u64| {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap();
-        json!({"type": "auth", "did": AGENT_DID, "signature": "00", "room_id": "r",
-               "metadata": {"display_name": "x", "model_uri": null},
-               "ts": now.as_micros() as u64 - age_us})
-        .to_string()
-    };
-    for (age, stale) in [(120_000_000, true), (0, false)] {
-        let mut ws = w
-            .dial("/ws/presence", &[("Origin", w.own_origin())])
-            .await
-            .unwrap();
-        wait_text(&mut ws, "nonce").await;
-        ws.send(M::Text(answer(age))).await.unwrap();
-        let frame = closed_with(&mut ws, PATIENT).await.expect("closed");
-        assert_eq!(frame.reason.contains("stale"), stale, "{}", frame.reason);
-    }
-}
-
-#[actix_web::test]
 async fn a_login_needs_a_fresh_event_made_for_it() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;

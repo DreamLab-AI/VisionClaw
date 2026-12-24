@@ -2,9 +2,8 @@
 //!
 //! Protocol (server-initiated, authoritative source `src/handlers/presence_handler.rs`):
 //! ```text
-//! 1. server -> client  {"type":"challenge","nonce":<64hex>,"ts":<u64>}
-//! 2. client -> server  {"type":"auth","did":"did:nostr:<64hex>",
-//!                       "signature":<128hex>,"room_id":<urn>,
+//! 1. server -> client  {"type":"challenge","nonce":<64hex>,"ts":<u64>,"sign_in":"nip98"}
+//! 2. client -> server  {"type":"auth","event":<base64 NIP-98 event>,"room_id":<urn>,
 //!                       "metadata":{"display_name":<str>,"model_uri":<null|str>}}
 //! 3. server -> client  {"type":"joined","room_id":<urn>,"avatar_id":<urn>,
 //!                       "members":[{did,display_name,model_uri,local_id}]}
@@ -12,8 +11,9 @@
 //! Then bidirectional binary 0x43 pose traffic plus text room events
 //! (`avatar_joined` / `avatar_left`). A server that also seats people at desks sends `participants`
 //! (ADR-2260), and only to such a server does this client say what its user has selected and holds.
-//! The challenge signature is
-//! `schnorr(SHA256(nonce || ts.to_le_bytes()))` per `signer::NostrSigner`.
+//! The event names the address this headset dialled, the room it asked for and the challenge, so it
+//! is good for one server and one room (ADR-2264). A server whose challenge lacks `sign_in` wants a
+//! signature that names none of them. It gets nothing at all.
 //!
 //! Inbound multi-avatar broadcast ("sibling") frames differ from the single
 //! `wire::encode` layout — see [`decode_sibling_frame`].
@@ -31,6 +31,7 @@ use tracing::info;
 #[cfg(not(test))]
 use tracing::warn;
 
+use visionclaw_xr_presence::ports::SIGN_IN_NIP98;
 use visionclaw_xr_presence::wire::{encode, OPCODE_AVATAR_POSE};
 use visionclaw_xr_presence::{
     AvatarId, AvatarMetadata, Did, HeadsetSays, Participant, ParticipantState, PoseFrame, RoomId,
@@ -52,6 +53,9 @@ pub enum PresenceError {
     Wire(#[from] WireError),
     #[error("protocol failure: {0}")]
     Protocol(String),
+    /// It asks for a signature that would be good for any server, which is given to none.
+    #[error("the server is too old for this headset")]
+    OldServer,
     #[error("server rejected handshake: {0}")]
     Rejected(String),
     #[error("server closed the connection: {} ({})", .0.text, .0.code)]
@@ -81,7 +85,9 @@ pub struct MemberDescriptor {
 pub enum ServerMessage {
     Challenge {
         nonce: String,
-        ts: u64,
+        /// How the server wants it answered; a server from before ADR-2264 does not say.
+        #[serde(default)]
+        sign_in: Option<String>,
     },
     Joined {
         room_id: String,
@@ -101,9 +107,7 @@ pub enum ServerMessage {
         did: Option<String>,
     },
     /// Everybody else in the room, at desks too; it replaces the last list.
-    Participants {
-        participants: Vec<Participant>,
-    },
+    Participants { participants: Vec<Participant> },
 }
 
 /// The single `auth` reply the client sends after a `challenge`.
@@ -111,8 +115,7 @@ pub enum ServerMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ClientMessage {
     Auth {
-        did: String,
-        signature: String,
+        event: String,
         room_id: String,
         metadata: ClientMetadata,
     },
@@ -301,15 +304,19 @@ pub struct PresenceClient<T: WsTransport, S: Signer> {
     transport: Arc<T>,
     signer: Arc<S>,
     room: RoomId,
+    address: String,
     avatar: Option<AvatarId>,
 }
 
 impl<T: WsTransport, S: Signer> PresenceClient<T, S> {
-    pub fn new(transport: Arc<T>, signer: Arc<S>, room: RoomId) -> Self {
+    /// `address` is the `http(s)` URL of the socket as it was dialled. Whoever signs in names it,
+    /// so it must not come from anything the server said.
+    pub fn new(transport: Arc<T>, signer: Arc<S>, room: RoomId, address: String) -> Self {
         Self {
             transport,
             signer,
             room,
+            address,
             avatar: None,
         }
     }
@@ -321,22 +328,31 @@ impl<T: WsTransport, S: Signer> PresenceClient<T, S> {
         model_uri: Option<String>,
     ) -> Result<JoinedState, PresenceError> {
         // 1. challenge
-        let (nonce, ts) = match self.recv_server_message().await? {
-            ServerMessage::Challenge { nonce, ts } => (nonce, ts),
+        let (nonce, sign_in) = match self.recv_server_message().await? {
+            ServerMessage::Challenge { nonce, sign_in } => (nonce, sign_in),
             other => {
                 return Err(PresenceError::Protocol(format!(
                     "expected challenge, got {other:?}"
                 )))
             }
         };
-        let nonce_bytes = decode_nonce(&nonce)?;
+        match sign_in.as_deref() {
+            Some(SIGN_IN_NIP98) => {}
+            None => return Err(PresenceError::OldServer),
+            Some(other) => {
+                return Err(PresenceError::Protocol(format!(
+                    "a sign-in this headset does not know: {other:?}"
+                )))
+            }
+        }
+        let challenge = decode_nonce(&nonce)?;
 
         // 2. auth
-        let did = self.signer.did()?;
-        let signed = self.signer.sign_challenge(&nonce_bytes, ts)?;
+        let event = self
+            .signer
+            .sign_room_entry(&self.address, &self.room, &challenge)?;
         let auth = ClientMessage::Auth {
-            did: did.to_string(),
-            signature: signed.signature_hex,
+            event,
             room_id: self.room.as_str().to_owned(),
             metadata: ClientMetadata {
                 display_name,
@@ -870,6 +886,8 @@ mod tests {
     use super::*;
     use crate::ports::fakes::{FakeSigner, FakeWsTransport};
 
+    const ADDRESS: &str = "http://192.0.2.7:4000/ws/presence";
+
     fn sample_room() -> RoomId {
         RoomId::parse("urn:visionclaw:room:sha256-12-deadbeefcafe").unwrap()
     }
@@ -878,7 +896,8 @@ mod tests {
         serde_json::json!({
             "type": "challenge",
             "nonce": "00".repeat(32),
-            "ts": 1_700_000_000_000_000u64
+            "ts": 1_700_000_000_000_000u64,
+            "sign_in": "nip98"
         })
         .to_string()
     }
@@ -936,7 +955,8 @@ mod tests {
         let transport = Arc::new(transport);
         let signer = Arc::new(FakeSigner::new());
         let avatar_hex = signer.pubkey_hex();
-        let mut client = PresenceClient::new(transport.clone(), signer, sample_room());
+        let mut client =
+            PresenceClient::new(transport.clone(), signer, sample_room(), ADDRESS.into());
 
         inbox.send(WsMessage::Text(challenge_json())).await.unwrap();
         inbox
@@ -956,6 +976,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&sent[0]).unwrap();
         assert_eq!(v["type"], "auth");
         assert_eq!(v["room_id"], sample_room().as_str());
+        let zeros = "00".repeat(32);
+        assert_eq!(v["event"], format!("{ADDRESS} {} {zeros}", sample_room()));
         assert_eq!(v["metadata"]["display_name"], "alice");
         assert!(v["metadata"]["model_uri"].is_null());
     }
@@ -964,7 +986,8 @@ mod tests {
     async fn a_refused_entry_says_why() {
         let (transport, inbox) = FakeWsTransport::new();
         let signer = Arc::new(FakeSigner::new());
-        let mut client = PresenceClient::new(Arc::new(transport), signer, sample_room());
+        let mut client =
+            PresenceClient::new(Arc::new(transport), signer, sample_room(), ADDRESS.into());
         let reason = CloseReason {
             code: 4403,
             text: "not admitted to this room".into(),
@@ -980,12 +1003,41 @@ mod tests {
         }
     }
 
+    /// Whatever else a server says, one that does not ask for the event is sent nothing: what it
+    /// wants could be used at any other server.
+    #[tokio::test]
+    async fn a_server_that_is_too_old_is_told_nothing() {
+        let zeros = "00".repeat(32);
+        for challenge in [
+            serde_json::json!({ "type": "challenge", "nonce": zeros, "ts": 1 }),
+            serde_json::json!({ "type": "challenge", "nonce": zeros, "ts": 1, "sign_in": null }),
+            serde_json::json!({ "type": "challenge", "nonce": zeros, "ts": 1, "sign_in": "raw" }),
+            serde_json::json!({ "type": "challenge", "nonce": zeros, "ts": 1, "v": 2,
+                "address": "http://honest.example", "message": "sign the nonce" }),
+        ] {
+            let (transport, inbox) = FakeWsTransport::new();
+            let transport = Arc::new(transport);
+            let signer = Arc::new(FakeSigner::new());
+            let mut client =
+                PresenceClient::new(transport.clone(), signer, sample_room(), ADDRESS.into());
+            let known = challenge["sign_in"] == "raw";
+            inbox
+                .send(WsMessage::Text(challenge.to_string()))
+                .await
+                .unwrap();
+            let err = client.handshake("alice".into(), None).await.unwrap_err();
+            assert_eq!(matches!(err, PresenceError::OldServer), !known, "{err}");
+            assert!(transport.sent_text.lock().unwrap().is_empty());
+            assert!(transport.sent_binary.lock().unwrap().is_empty());
+        }
+    }
+
     #[tokio::test]
     async fn handshake_rejects_non_challenge_first() {
         let (transport, inbox) = FakeWsTransport::new();
         let transport = Arc::new(transport);
         let signer = Arc::new(FakeSigner::new());
-        let mut client = PresenceClient::new(transport, signer, sample_room());
+        let mut client = PresenceClient::new(transport, signer, sample_room(), ADDRESS.into());
 
         inbox
             .send(WsMessage::Text(joined_json(&"a".repeat(64))))
@@ -1000,7 +1052,7 @@ mod tests {
         let (transport, inbox) = FakeWsTransport::new();
         let transport = Arc::new(transport);
         let signer = Arc::new(FakeSigner::new());
-        let mut client = PresenceClient::new(transport, signer, sample_room());
+        let mut client = PresenceClient::new(transport, signer, sample_room(), ADDRESS.into());
         inbox.send(WsMessage::Binary(vec![0x43, 0])).await.unwrap();
         let err = client.handshake("alice".into(), None).await.unwrap_err();
         assert!(matches!(err, PresenceError::Protocol(_)));
@@ -1013,6 +1065,7 @@ mod tests {
             Arc::new(transport),
             Arc::new(FakeSigner::new()),
             sample_room(),
+            ADDRESS.into(),
         );
         let frame = PoseFrame {
             timestamp_us: 1,
@@ -1030,7 +1083,8 @@ mod tests {
         let transport = Arc::new(transport);
         let signer = Arc::new(FakeSigner::new());
         let avatar_hex = signer.pubkey_hex();
-        let mut client = PresenceClient::new(transport.clone(), signer, sample_room());
+        let mut client =
+            PresenceClient::new(transport.clone(), signer, sample_room(), ADDRESS.into());
 
         inbox.send(WsMessage::Text(challenge_json())).await.unwrap();
         inbox

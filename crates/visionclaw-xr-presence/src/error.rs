@@ -79,3 +79,25 @@ pub enum RoomError {
     #[error("cannot tell who is admitted to {room}")]
     AdmissionUnknown { room: String },
 }
+
+/// Why a sign-in to a room was refused. The text is the reason in the close frame, which holds at
+/// most 123 bytes, and a headset shows it to its wearer.
+#[derive(Debug, Clone, Copy, Error, PartialEq, Eq)]
+pub enum SignInError {
+    #[error("signed for another address; the server's owner can add this one to VISIONCLAW_PUBLIC_ORIGINS")]
+    OtherAddress,
+    #[error("signed for another room")]
+    OtherRoom,
+    #[error("signed for another challenge")]
+    OtherChallenge,
+    #[error("signed more than a minute ago or ahead; check the clocks of headset and server")]
+    NotNow,
+    #[error("this sign-in has been used already")]
+    Used,
+    #[error("the signature does not verify")]
+    BadSignature,
+    #[error("not a sign-in to a room")]
+    Malformed,
+    #[error("the server is taking no sign-ins at the moment")]
+    Busy,
+}

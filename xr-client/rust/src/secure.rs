@@ -364,6 +364,10 @@ pub enum ProblemKind {
     Http,
     /// The server is there and does not speak as expected.
     Protocol,
+    /// The server wants the sign-in to a room that named no server (ADR-2264), which is not given.
+    OldServer,
+    /// The server did not accept the sign-in to a room; `detail` is its reason.
+    SignInRefused,
 }
 
 /// What a certificate that replaced the confirmed one is, when it could be trusted in its

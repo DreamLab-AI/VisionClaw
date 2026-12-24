@@ -31,7 +31,7 @@ func _serve(scene: Node3D) -> void:
 			if _peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
 				if not greeted:
 					greeted = true
-					_peer.send_text(JSON.stringify({"type": "challenge", "nonce": "ab".repeat(32), "ts": 1}))
+					_peer.send_text(JSON.stringify({"type": "challenge", "nonce": "ab".repeat(32), "ts": 1, "sign_in": "nip98"}))
 				elif _peer.get_available_packet_count() > 0:
 					_peer.get_packet()
 					_peer.send_text(JSON.stringify({"type": "joined",
