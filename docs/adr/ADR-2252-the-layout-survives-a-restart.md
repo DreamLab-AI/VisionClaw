@@ -122,6 +122,8 @@ node count.
 - A pin set by a client that has not yet read the changed graph still lands on the node that has that
   number now. Numbers that never change would end this; the reasoner's constraints number the nodes
   themselves and would have to follow first.
+- "Unpin all" pressed after the server has renumbered and before the desktop has read the new graph
+  sends the old numbers. A second tab does not hear of a pin released in the first.
 - A page added while the server runs is served at its stored place until the engine's next frame.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
 

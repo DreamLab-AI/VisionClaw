@@ -45,7 +45,10 @@ export const usePinStore = create<PinState>(() => ({ pinned: new Set(), unconfir
 /** Which page has which number, in the graph as last read. */
 let pageOfId = new Map<number, string>();
 let idOfPage = new Map<string, number>();
-/** Which page a waiting request is about: the answer names the number it was sent with. */
+/**
+ * Which page a request was about: the answer names the number it was sent with. Kept when we stop
+ * waiting, so that a late answer still finds its page; an answer to nothing asked here is ignored.
+ */
 const asked = new Map<number, string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let listening = false;
@@ -75,9 +78,10 @@ const pageWith = (id: number): string => pageOfId.get(id) ?? String(id);
 function settle(page: string, change: (s: PinState) => Partial<PinState>): void {
   clearTimeout(timers.get(page));
   timers.delete(page);
-  for (const [id, about] of asked) if (about === page) asked.delete(id);
   usePinStore.setState((s) => ({ pending: without(s.pending, page), problems: without(s.problems, page), ...change(s) }));
 }
+
+const forget = (page: string) => { for (const [id, about] of asked) if (about === page) asked.delete(id); };
 
 const fail = (page: string, why: string) => settle(page, (s) => ({ problems: new Map(s.problems).set(page, why) }));
 
@@ -85,7 +89,9 @@ function onMessage(message: { type: string; data?: unknown }): void {
   if (message.type === 'nodePinAck' || message.type === 'nodeUnpinAck') {
     const id = (message.data as { nodeId?: unknown } | undefined)?.nodeId;
     if (typeof id !== 'number') return;
-    const page = asked.get(id) ?? pageWith(id);
+    const page = asked.get(id);
+    if (page === undefined) return;
+    forget(page);
     settle(page, (s) => {
       const pinned = new Set(s.pinned);
       if (message.type === 'nodePinAck') pinned.add(page); else pinned.delete(page);
@@ -97,8 +103,12 @@ function onMessage(message: { type: string; data?: unknown }): void {
     const { action, nodeId, message: why } = message.data as LayoutWriteRefusedMessage['data'];
     if (action !== 'nodePin' && action !== 'nodeUnpin') return;
     // A refusal is about the caller's role; without an id it answers everything waiting.
-    const pages = nodeId === null ? [...usePinStore.getState().pending.keys()] : [asked.get(nodeId) ?? pageWith(nodeId)];
-    for (const page of pages) fail(page, why);
+    const pages = nodeId === null ? [...usePinStore.getState().pending.keys()] : [asked.get(nodeId)];
+    for (const page of pages) {
+      if (page === undefined) continue;
+      forget(page);
+      fail(page, why);
+    }
   }
 }
 
@@ -113,10 +123,13 @@ function request(action: PinAction, id: number, data: object): void {
     listening = true;
     webSocketService.onMessage((m) => onMessage(m as { type: string; data?: unknown }));
     webSocketService.onConnectionStatusChange((connected) => {
-      if (!connected) usePinStore.setState((s) => ({ unconfirmed: s.pinned }));
+      if (connected) return;
+      asked.clear(); // the answers went with the connection
+      usePinStore.setState((s) => ({ unconfirmed: s.pinned }));
     });
   }
   settle(page, (s) => ({ pending: new Map(s.pending).set(page, action) }));
+  forget(page);
   asked.set(id, page);
   timers.set(page, setTimeout(() => fail(page, 'The server did not answer. The node may not have changed.'), ACK_TIMEOUT_MS));
   webSocketService.sendMessage(action, data);
