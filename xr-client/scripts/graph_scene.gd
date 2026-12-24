@@ -4436,7 +4436,7 @@ func _tick_frame_budget(delta: float) -> void:
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
 	if _budget.tick(delta, _binary_client, layers, _memory_cloud, measured, bursts_on, volumes) and _parity != null:
-		_parity.max_hulls = int(_budget.caps["max_hulls"])
+		_parity.offer_hulls(int(_budget.caps["max_hulls"]))
 
 
 # Work-beam MultiMesh (ADR-140, Pillar 2 / P3): Rust packs one cylinder per active

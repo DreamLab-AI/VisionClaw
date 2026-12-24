@@ -438,27 +438,114 @@ func test_the_splat_demand_is_clamped_and_the_constants_match_the_allocator() ->
 	assert_eq(Array(spec["tier_counts"]), [0, 25000, 50000, 100000])
 
 
-# The budget used to grant as many hulls as were on show, which is none when they are turned on.
-func test_hulls_turned_on_later_are_granted_and_do_not_blink_when_there_is_no_room() -> void:
-	var client := _client()
-	var p = FrameBudgetPass.new()
-	var parity: Node = autofree((load("res://scripts/graph_parity.gd") as GDScript).new())
-	var ask := func(layers: Dictionary) -> int:
-		var want: Vector2i = parity.hull_demand()
-		layers["hulls"] = want.x
-		layers["hull_tris_wanted"] = want.y
-		layers["hull_tris"] = parity.hull_triangles
-		p.tick(1.0, client, layers, null, 0)
-		return int(p.caps["max_hulls"])
-	var small := {"gems": 80, "faded": 0, "halos": 80, "impostors": 920, "cylinders": 96, "ribbons": 1404, "draw_calls": 6}
-	assert_eq(ask.call(small), 0, "off")
-	parity.hull_source = 1
-	assert_eq(ask.call(small), 32, "on")
-	parity._apply_hull_dict({"hulls": 32, "triangles": 2938})
-	assert_eq(ask.call(small), 32)
-	var full := _production_layers()
-	full["impostors"] = 60_000
-	assert_eq(ask.call(full), 0)
-	parity._apply_hull_dict({"hulls": 0, "triangles": 0})
-	assert_eq(ask.call(full), 0, "and it stays so")
-	assert_eq(ask.call(small), 32, "until there is room")
+# --- hulls and the real allocator ---------------------------------------------------------------
+
+# A graph with 32 clusters whose hulls take 70 triangles each.
+class Clusters:
+	extends RefCounted
+	var each: int = 70
+	func build_hull_mesh(_source: int, _padding: float, max_hulls: int, _only_if_changed: bool) -> Dictionary:
+		var n: int = mini(max_hulls, 32)
+		return {"changed": true, "hulls": n, "triangles": n * each, "clusters": 32}
+
+
+const ALL_HULLS := 32 * 70
+
+var _budget = null
+var _hulls: Node = null
+var _near: int = 0                       # what the allocator keeps for near nodes whatever comes
+
+
+func _hulls_on() -> void:
+	_budget = FrameBudgetPass.new()
+	_budget.tick(0.25, _client(), {"impostors": 50_000}, null, 0)
+	_near = int(_budget.caps["tris_minimum"]) - 50_000
+	_hulls = autofree((load("res://scripts/graph_parity.gd") as GDScript).new())
+	_hulls._client = Clusters.new()
+	_hulls._physics_wanted = false
+	_hulls.hull_source = 1
+
+
+# Runs for `sec` with `room` (a number, or a callable of the time) triangles for the hulls. Returns how
+# often their number changed.
+func _with_room(sec: float, room: Variant) -> int:
+	var changes: int = 0
+	for i: int in int(sec * 4.0):
+		var left: int = room if room is int else room.call(i * 0.25)
+		var want: Vector2i = _hulls.hull_demand()
+		# Far nodes, a triangle each, fill the rest.
+		_budget.tick(0.25, _client(), {"impostors": 95_000 - _near - left, "hulls": want.x, "hull_tris_wanted": want.y,
+			"hull_tris": _hulls.hull_triangles, "draw_calls": 6}, null, 0)
+		_hulls.offer_hulls(int(_budget.caps["max_hulls"]))
+		var was: int = _hulls.hull_count
+		_hulls._process(0.25)
+		changes += int(_hulls.hull_count != was)
+	return changes
+
+
+func test_hulls_come_back_whether_some_or_all_were_cut() -> void:
+	for left: int in [0, 180, 1000]:
+		_hulls_on()
+		_with_room(2.0, 20_000)
+		assert_eq(_hulls.hull_count, 32)
+		_with_room(20.0, left)
+		assert_eq(_hulls.hull_count, left / 124, "as many as surely fit in %d" % left)
+		_with_room(4.0, 20_000)
+		assert_eq(_hulls.hull_count, left / 124, "the pause")
+		assert_lte(_with_room(10.0, 20_000), 1)
+		assert_eq(_hulls.hull_count, 32, "after %d" % left)
+
+
+func test_hulls_at_the_edge_of_the_budget_do_not_swing() -> void:
+	# Room for all of them and a little less than the spare part, for good.
+	_hulls_on()
+	_with_room(2.0, 20_000)
+	_with_room(5.0, 180)
+	assert_lte(_with_room(300.0, ALL_HULLS + 50), 1, "they do not come back only to go again")
+	assert_lt(_hulls.hull_count, 32)
+	# Just enough for all, with all on show: they stay.
+	_hulls_on()
+	_with_room(2.0, 20_000)
+	assert_eq(_with_room(300.0, ALL_HULLS + 10), 0)
+	assert_eq(_hulls.hull_count, 32)
+	# People who come and go every few seconds.
+	_hulls_on()
+	_with_room(2.0, 20_000)
+	assert_lte(_with_room(300.0, func(t: float) -> int: return 180 if fmod(t, 6.0) < 1.0 else 20_000), 2)
+	# And every twenty: each time that they are cut soon after coming back, they wait longer.
+	_hulls_on()
+	_with_room(2.0, 20_000)
+	assert_lte(_with_room(300.0, func(t: float) -> int: return 180 if fmod(t, 20.0) < 1.0 else 20_000), 7)
+
+
+func test_hulls_that_grow_past_the_budget_once_are_remembered() -> void:
+	_hulls_on()
+	_with_room(2.0, 20_000)
+	_with_room(5.0, 180)
+	_hulls._client.each = 110            # their clusters spread while most were hidden
+	assert_lte(_with_room(300.0, 32 * 80), 4)
+	assert_lt(_hulls.hull_count, 32)
+
+
+func test_hulls_are_drawn_at_once_when_switched_on_and_never_more_than_fit() -> void:
+	_hulls_on()
+	_with_room(0.5, 20_000)
+	assert_eq(_hulls.hull_count, 32)
+	_hulls_on()
+	assert_lte(_with_room(10.0, 500), 1)
+	assert_eq(_hulls.hull_count, 4)
+	# Fewer than their most triangles would need, but enough for what they take.
+	_hulls_on()
+	_with_room(2.0, ALL_HULLS + 300)
+	assert_eq(_hulls.hull_count, 32)
+
+
+func test_a_hull_is_taken_for_as_many_triangles_as_it_may_have() -> void:
+	var code: String = FileAccess.get_file_as_string("res://rust/src/hulls.rs")
+	var found := RegEx.create_from_string("HULL_DIRECTIONS: usize = (\\d+)").search(code)
+	assert_not_null(found)
+	assert_eq(_parity_const("HULL_TRIS_MOST"), 2.0 * int(found.get_string(1)) - 4.0)
+
+
+func _parity_const(which: String) -> float:
+	return (load("res://scripts/graph_parity.gd") as GDScript).get_script_constant_map()[which]

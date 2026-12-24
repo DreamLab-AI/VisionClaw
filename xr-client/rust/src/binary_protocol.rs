@@ -2842,6 +2842,7 @@ fn hull_mesh_dict(d: &mut Dictionary, mesh: &crate::hulls::HullMesh) {
     d.set("colors", cols);
     d.set("hulls", mesh.hull_count() as i64);
     d.set("triangles", mesh.triangle_count() as i64);
+    d.set("clusters", mesh.clusters as i64);
 }
 
 #[cfg(test)]
