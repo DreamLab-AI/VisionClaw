@@ -249,6 +249,27 @@ pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), Strin
         &mut errors,
     );
     check_range(
+        settings.clustering_resolution,
+        "clustering_resolution",
+        bounds::CLUSTERING_RESOLUTION.0,
+        bounds::CLUSTERING_RESOLUTION.1,
+        &mut errors,
+    );
+    check_range(
+        settings.clustering_iterations as f32,
+        "clustering_iterations",
+        bounds::CLUSTERING_ITERATIONS.0,
+        bounds::CLUSTERING_ITERATIONS.1,
+        &mut errors,
+    );
+    if bounds::detector(&settings.clustering_algorithm).is_none() {
+        errors.push(format!(
+            "clustering_algorithm must be one of {} (got \"{}\")",
+            bounds::CLUSTERING_ALGORITHMS.join(", "),
+            settings.clustering_algorithm
+        ));
+    }
+    check_range(
         settings.sssp_alpha,
         "sssp_alpha",
         bounds::SSSP_ALPHA.0,
@@ -349,11 +370,6 @@ pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), Strin
     check_finite(
         settings.constraint_max_force_per_node,
         "constraint_max_force_per_node",
-        &mut errors,
-    );
-    check_finite(
-        settings.clustering_resolution,
-        "clustering_resolution",
         &mut errors,
     );
 
@@ -689,6 +705,19 @@ async fn apply_ontology_constraint_policy(
     }
 }
 
+/// Detector settings that were stored before the route refused bad ones become what the engine runs
+/// for them. Otherwise they would make every later edit of another setting fail validation.
+fn repair_stored_detector(stored: &mut PhysicsSettings) {
+    let (algorithm, resolution, iterations) = crate::actors::gpu::physics_bounds::usable_detector(
+        &stored.clustering_algorithm,
+        stored.clustering_resolution,
+        stored.clustering_iterations,
+    );
+    stored.clustering_algorithm = algorithm.to_string();
+    stored.clustering_resolution = resolution;
+    stored.clustering_iterations = iterations;
+}
+
 /// The one physics write path (ADR-2140 decision 3): deep-merge `patch` onto the stored
 /// document, validate it with the central validators, write the store, push the result to the
 /// GPU actors, persist to SQLite and tell other sessions. `PUT /api/settings/physics` and every
@@ -724,8 +753,9 @@ pub(crate) async fn apply_physics_patch(
     };
 
     // Merge partial patch onto current physics from the same snapshot
-    let current_physics = &full_settings.visualisation.graphs.knowledge.physics;
-    let current_json = serde_json::to_value(current_physics).unwrap_or_default();
+    let current_physics = &mut full_settings.visualisation.graphs.knowledge.physics;
+    repair_stored_detector(current_physics);
+    let current_json = serde_json::to_value(&*current_physics).unwrap_or_default();
     let asks_for_policy = patch_touches_ontology_policy(&patch);
 
     let new_physics = match merge_physics_patch(current_json, patch) {
@@ -2353,6 +2383,39 @@ mod tests {
         patch.insert("hierarchy_affinity".into(), serde_json::json!(1.0));
         let n = normalize_physics_keys(patch);
         assert!(n.contains_key("hierarchyAffinity"));
+    }
+
+    /// Values the detector cannot run are refused; values stored before that are repaired, so they
+    /// do not block the next edit.
+    #[test]
+    fn detector_settings_are_bounded_and_stored_ones_repaired() {
+        let with = |algorithm: &str, resolution: f32, iterations: u32| PhysicsSettings {
+            clustering_algorithm: algorithm.into(),
+            clustering_resolution: resolution,
+            clustering_iterations: iterations,
+            ..PhysicsSettings::default()
+        };
+        for good in [
+            with("leiden", 0.1, 1),
+            with("louvain", 10.0, 1000),
+            with("Leiden", 1.0, 50),
+        ] {
+            assert!(validate_physics_settings(&good).is_ok());
+        }
+        for (mut bad, field) in [
+            (with("bogus", 1.0, 50), "clustering_algorithm"),
+            (with("", 1.0, 50), "clustering_algorithm"),
+            (with("leiden", -5.0, 50), "clustering_resolution"),
+            (with("leiden", 0.0, 50), "clustering_resolution"),
+            (with("leiden", 1.0e9, 50), "clustering_resolution"),
+            (with("leiden", 1.0, 0), "clustering_iterations"),
+            (with("leiden", 1.0, 4_000_000_000), "clustering_iterations"),
+        ] {
+            let err = validate_physics_settings(&bad).unwrap_err();
+            assert!(err.contains(field), "{err}");
+            repair_stored_detector(&mut bad);
+            assert!(validate_physics_settings(&bad).is_ok());
+        }
     }
 
     /// ADR-2204 D3: the weighting settings are bounded so that `wMin ≤ 1 ≤ wMax` always holds,

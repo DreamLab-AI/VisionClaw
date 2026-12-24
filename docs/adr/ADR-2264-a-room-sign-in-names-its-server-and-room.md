@@ -1,0 +1,56 @@
+---
+id: ADR-2264
+title: A sign-in to a presence room names its server and its room
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
+repo: visionclaw
+domain: PROTOCOL-registry
+relates: [ADR-2002, ADR-2022, ADR-2074, ADR-2157, ADR-2205, ADR-2233, ADR-2236, ADR-2246, ADR-2260]
+---
+
+# ADR-2264 — A sign-in to a presence room names its server and its room
+
+## Context
+- To enter a room a headset signed `SHA256(nonce || ts)`: nothing about whom it was for. A dishonest server could fetch an honest server's challenge, show it to a headset, and enter the honest server's room as the wearer. A test does this against the code before this record, for the headset's own client.
+- `/wss`, `/ws/speech` and signed HTTP requests use NIP-98 events, which name the URL. The signer, the validator with its replay cache (ADR-2002) and the rule for the server's own addresses all exist.
+- The owner approved changing this message on 2026-12-24. This record is an engineer's proposal of how.
+
+## Decision
+1. **The answer to a challenge is a NIP-98 event** (kind 27235, `GET`) whose `u` is the socket's URL, with one `challenge` and one `room` tag more. NIP-98 allows a server further checks, and signed events here already carry a `nonce` and a `session` tag. NIP-42 was the other candidate: it names a relay and a challenge but no room either, is meant for relays, and signers often approve it unseen; a room event of that kind would also need a second validator.
+2. **The headset fills in address and room from what it dialled and asked for**, never from what the server sends. Only the challenge is the server's.
+3. **The server compares with its own address**, found as for every other signed request (`OwnOrigins`): a `Host` or forwarded header chooses among configured addresses and never adds one. Case and a default port do not matter; a trailing dot does. Once `VISIONCLAW_PUBLIC_ORIGINS` lists the server's addresses, only those count for a room: a page in `CORS_ALLOWED_ORIGINS` (the shipped defaults name public domains) or the name containers use may belong to somebody else, who could pass a sign-in on. With none listed they count as before, so that a LAN server set up by `CORS_ALLOWED_ORIGINS` alone still works.
+4. **A loopback address is good only from the machine itself**, by the connection and every forwarded hop, and at a port that is the server's own. Every server answers to `localhost`, so elsewhere such a signature says nothing.
+5. **Room, challenge, time and use are checked**: there is one `u`, `method`, `room` and `challenge` tag each, the signed room is the room asked for, the challenge is this connection's and is answered once, within ten seconds, the event is within 60 s of the server's clock, and its id is used once. A browser session key does not enter rooms.
+6. **The member is the key that signed.** `did` and `signature` are gone from `auth`.
+7. **No way back.** `challenge` says `"sign_in": "nip98"`. A headset signs nothing for a server that does not, and a server refuses the old answer. There is no setting for either.
+
+## Consequences
+- Server and headsets must be updated together. An old headset gets the reason in its log only, and keeps retrying. A new one tells its wearer that a server is too old, or why it was refused.
+- A headset's refusal says which is wrong: an address the server does not list, `localhost` from another machine, or a `localhost` port the server does not know. A server that is busy or saw the answer too late is simply tried again.
+- With `VISIONCLAW_PUBLIC_ORIGINS` unset, a page listed in `CORS_ALLOWED_ORIGINS` still counts as the server's address. Set it.
+- The address headsets dial must be listed in `VISIONCLAW_PUBLIC_ORIGINS`, as `/wss` already needs. A headset client that dials `localhost` for a server in a container is refused, since the server sees the container network's gateway.
+- A raw TCP tunnel that ends on the server's machine hides where its callers are, so they count as local under rule 4. Do not offer a server that way to people you do not trust.
+- The headset's clock must be right to a minute, as for `/wss`.
+- One signature per sign-in, as before, by the key on the device, so nobody is asked anything. If a remote signer ever does this, what it shows names the address and the room.
+- An address on a private network is unique only there: a dishonest server on another network, at the same number and port as an honest one, could still pass a sign-in on. Give a server a name of its own and https. Without TLS, somebody on the path can take over a connection after any sign-in.
+- Other signed requests still take any loopback address from anybody (`docs/SECURITY-profiles.md`). Holding them to rule 4 would break a browser on the host of a containerised server, so it is not done here.
+
+## Verification
+Run on 2026-12-24 at the `verified_commit`.
+
+- **The attack**: `tests/presence_relay.rs`, with a dishonest server between a headset and an honest server, telling the truth about its address or lying in `Host` or `X-Forwarded-Host`. Against `db00436f9` it entered the room every time, both with the tests' client and with the headset's own code in a process of its own (`live_handshake`). It is refused every time here.
+- `tests/presence_sign_in.rs` (9), over real sockets: another room; another connection's challenge, a repeated answer, a late one, clocks two minutes off; another person's key; the old form; each way to reach the server by its own address (LAN, https at a tunnel, nginx dropping the port, default port, capitals, IPv6, the machine itself), and fifteen that are not its own; no key and no signed event in the log. The verifier's unit tests cover each missing, doubled or wrong tag.
+- `xr-client/rust/tests/room_sign_in.rs`: a server that offers other addresses and rooms to sign; one that is too old and is sent nothing; a refusal that reaches the wearer.
+- The headset built from `db00436f9` against this server is closed with 4401 and the reason; this headset against that server signs nothing and reports `OldServer`. Run by the author; the review did not repeat it.
+- Review: faults planted in the checks of server, headset and scripts are each caught by a test, but for one: removing the handler's own check that a challenge is answered once, which the one-use event already covers. The real headset's voice upgrade and room sign-in were both accepted by one server.
+- On the merge with main, with no GPU visible: server library 2,324 passed (52 ignored), `presence_sign_in` 9, `presence_relay` 1 and the real headset's variant 1, `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 69, presence crate 94, headset Rust 828 passed (3 ignored), GUT headless 979 of 982 (3 pending, needing GL), and the headset's library builds for `aarch64-linux-android`.
+
+**Partial**: no headset, deployed server or real proxy has run this. The proxies are represented by the headers that `nginx.dev.conf` and `nginx.production.conf` set.

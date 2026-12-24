@@ -1,12 +1,13 @@
 //! A person with a key entering a presence room over a real `/ws/presence` socket, with a real
-//! BIP-340 signature. Shared by the tests of rooms; not every one uses all of it.
+//! signed event. Shared by the tests of rooms; not every one uses all of it.
 #![allow(dead_code)]
 
 use std::sync::Arc;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use futures::{SinkExt, StreamExt};
-use secp256k1::{rand::thread_rng, Keypair, Message as SignedMessage, SECP256K1};
-use sha2::{Digest, Sha256};
+use nostr_sdk::{EventBuilder, JsonUtil, Keys, Kind, SecretKey, Tag, Timestamp};
+use secp256k1::{rand::thread_rng, Keypair, SECP256K1};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use visionclaw_server::services::role_store::RoleStore;
@@ -40,36 +41,78 @@ pub fn pubkey(key: &Keypair) -> String {
     key.x_only_public_key().0.to_string()
 }
 
+/// An address of its own on this machine, for the visitor to be counted by: upgrades are limited
+/// per address. On this machine, because only from here does a loopback address lead to us.
+pub fn own_address() -> String {
+    let [a, b, c, ..] = uuid::Uuid::new_v4().into_bytes();
+    std::net::Ipv4Addr::new(127, a, b, c).to_string()
+}
+
 /// An empty role store.
 pub async fn role_store() -> Arc<RoleStore> {
     let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
     Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap())
 }
 
-/// Answer the challenge as `key`, naming the identity `did`, and report what the server did.
-pub async fn enter_as(url: &str, room: &str, key: &Keypair, did: &str) -> Entry {
+/// What a headset signs to enter a room (ADR-2264).
+#[derive(Debug, Clone)]
+pub struct SignIn {
+    /// The `http(s)` URL of the socket, as the headset dialled it.
+    pub address: String,
+    pub room: String,
+    pub challenge: String,
+    /// How long ago it was signed, in seconds.
+    pub age: i64,
+}
+
+impl SignIn {
+    /// The NIP-98 event in base64.
+    pub fn event(&self, key: &Keypair) -> String {
+        let keys = Keys::new(SecretKey::from_slice(&key.secret_bytes()).unwrap());
+        let at = Timestamp::now().as_u64() as i64 - self.age;
+        let tags = [
+            ["u", &self.address],
+            ["method", "GET"],
+            ["room", &self.room],
+            ["challenge", &self.challenge],
+        ];
+        let event = EventBuilder::new(Kind::HttpAuth, "")
+            .tags(tags.map(|tag| Tag::parse(tag).unwrap()))
+            .custom_created_at(Timestamp::from(at as u64))
+            .sign_with_keys(&keys)
+            .unwrap();
+        BASE64.encode(event.as_json())
+    }
+}
+
+/// `event` with somebody else's key written over its signer's.
+pub fn claiming(event: &str, pubkey: &str) -> String {
+    let mut event: serde_json::Value =
+        serde_json::from_slice(&BASE64.decode(event).unwrap()).unwrap();
+    event["pubkey"] = pubkey.into();
+    BASE64.encode(event.to_string())
+}
+
+/// Open the room's socket, sending `headers` besides, and wait for its challenge.
+pub async fn knock(url: &str, headers: &[(&'static str, &str)]) -> (Socket, serde_json::Value) {
     let mut request = url.into_client_request().unwrap();
-    // Each visitor dials from an address of its own: upgrades are limited per address.
-    let address = std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string();
     request
         .headers_mut()
-        .insert("X-Real-IP", address.parse().unwrap());
+        .insert("X-Real-IP", own_address().parse().unwrap());
+    for (name, value) in headers {
+        request.headers_mut().insert(*name, value.parse().unwrap());
+    }
     let (mut socket, _) = connect_async(request).await.unwrap();
     let challenge = socket.next().await.unwrap().unwrap().into_text().unwrap();
-    let challenge: serde_json::Value = serde_json::from_str(&challenge).unwrap();
-    let mut hasher = Sha256::new();
-    hasher.update(hex::decode(challenge["nonce"].as_str().unwrap()).unwrap());
-    hasher.update(challenge["ts"].as_u64().unwrap().to_le_bytes());
-    let digest: [u8; 32] = hasher.finalize().into();
-    let signature = SECP256K1.sign_schnorr(&SignedMessage::from_digest(digest), key);
-    let auth = serde_json::json!({
-        "type": "auth",
-        "did": did,
-        "signature": signature.to_string(),
-        "room_id": room,
-        "metadata": { "display_name": "visitor", "model_uri": null },
-    });
-    socket.send(Message::Text(auth.to_string())).await.unwrap();
+    (socket, serde_json::from_str(&challenge).unwrap())
+}
+
+/// Send `answer` to the challenge and report what the server did.
+pub async fn answer(mut socket: Socket, answer: serde_json::Value) -> Entry {
+    socket
+        .send(Message::Text(answer.to_string()))
+        .await
+        .unwrap();
     loop {
         match socket.next().await {
             Some(Ok(Message::Text(text))) => {
@@ -87,8 +130,37 @@ pub async fn enter_as(url: &str, room: &str, key: &Keypair, did: &str) -> Entry 
     }
 }
 
+/// The frame that carries `event` and asks for `room`.
+pub fn auth(event: &str, room: &str) -> serde_json::Value {
+    serde_json::json!({
+        "type": "auth",
+        "event": event,
+        "room_id": room,
+        "metadata": { "display_name": "visitor", "model_uri": null },
+    })
+}
+
+/// What an honest headset signs that dialled `url` and was sent `challenge`.
+pub fn sign_in(url: &str, room: &str, challenge: &serde_json::Value) -> SignIn {
+    SignIn {
+        address: url.replacen("ws", "http", 1),
+        room: room.to_owned(),
+        challenge: challenge["nonce"].as_str().unwrap().to_owned(),
+        age: 0,
+    }
+}
+
 pub async fn enter(url: &str, room: &str, key: &Keypair) -> Entry {
-    enter_as(url, room, key, &format!("did:nostr:{}", pubkey(key))).await
+    let (socket, challenge) = knock(url, &[]).await;
+    let event = sign_in(url, room, &challenge).event(key);
+    answer(socket, auth(&event, room)).await
+}
+
+/// Try to enter as the holder of `pubkey` with a signature by `key`.
+pub async fn enter_claiming(url: &str, room: &str, key: &Keypair, pubkey: &str) -> Entry {
+    let (socket, challenge) = knock(url, &[]).await;
+    let event = sign_in(url, room, &challenge).event(key);
+    answer(socket, auth(&claiming(&event, pubkey), room)).await
 }
 
 /// How `socket` ends within `seconds`, if it does.

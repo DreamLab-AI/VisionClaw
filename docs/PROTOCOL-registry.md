@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.35
+version: 0.1.36
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
   - "0.1.33 (2026-12-23): `/ws/presence`: a room admits only keys with a role (ADR-2236); close code 4410 added; the `0x43` fan-out runs on a timer, leaves out the receiver's own pose, and is followed by a WebSocket ping that carries its sequence (ADR-2237). No frame layout changes."
@@ -342,7 +343,7 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
-| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` admits a key with a role, or for a private room one on its list (close 4403), and the room's member cap applies (close 4409); a newer session of the same key closes the older (4410) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key by a NIP-98 event for this address, room and challenge (ADR-2264), then `RoomAdmission` admits a key with a role, or for a private room one on its list (close 4403), and the room's member cap applies (close 4409); a newer session of the same key closes the older (4410) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
 | `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
@@ -460,11 +461,12 @@ Nothing below is emitted or parsed at `e74bcddc7`. **No binary opcode is allocat
 
 ### `/ws/presence` JSON text frames
 
-This registry did not previously tabulate the presence socket's text frames. Today they are the handshake pair `challenge` and `joined` (`src/handlers/presence_handler.rs:78-88`) and the live room events, the `RoomEventEnvelope` enum (`src/actors/presence_actor.rs:216-238`), which `presence_handler.rs:491-498` forwards as JSON text. The first five rows are current, the next two are built and await ADR-2260; the last two are proposed.
+This registry did not previously tabulate the presence socket's text frames. Today they are the handshake `challenge`, `auth` and `joined` (`src/handlers/presence_handler.rs:78-88`) and the live room events, the `RoomEventEnvelope` enum (`src/actors/presence_actor.rs:216-238`), which `presence_handler.rs:491-498` forwards as JSON text. The first six rows are current, the next two are built and await ADR-2260; the last two are proposed.
 
 | `type` | Direction | Status | Fields | Notes |
 |--------|-----------|--------|--------|-------|
-| `challenge` | server→client | current | `nonce`, `ts` | handshake |
+| `challenge` | server→client | current | `nonce`, `ts`, `sign_in` (`"nip98"`) | handshake; a client answers none without `sign_in` |
+| `auth` | client→server | current | `event` (base64 NIP-98 event with the tags `room` and `challenge`), `room_id`, `metadata` | handshake (ADR-2264) |
 | `joined` | server→client | current | `room_id`, `avatar_id`, `members[]` | handshake reply |
 | `avatar_joined` | server→client | current | `avatar_id`, `did`, `display_name`, `local_id` | live |
 | `avatar_left` | server→client | current | `avatar_id`, `did` | live |

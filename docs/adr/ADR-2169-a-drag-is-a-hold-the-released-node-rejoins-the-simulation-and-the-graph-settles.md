@@ -313,4 +313,8 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
 **The decision holds.**

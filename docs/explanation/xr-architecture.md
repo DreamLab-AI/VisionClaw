@@ -340,7 +340,8 @@ amber-red / done cyan-white, `hud.gd:161`) mirror `render_store::agent_status_co
 Multi-user presence rides a dedicated WebSocket served by
 `presence_handler.rs`. Authentication is a Nostr-style challenge/response over
 **BIP-340 Schnorr signatures (secp256k1)** — the same identity primitive the
-graph socket's `authenticate` flow uses. The handshake binds the socket to a
+graph socket's `authenticate` flow uses, here in a NIP-98 event that also names
+the room and the challenge ([ADR-2264](../adr/ADR-2264-a-room-sign-in-names-its-server-and-room.md)). The handshake binds the socket to a
 verified `did:nostr:<pubkey>` so a client can never select its own avatar id or
 impersonate another member.
 
@@ -362,10 +363,10 @@ sequenceDiagram
     Note over GDExt,Pres: graph stream unlocks server-authoritative drag
 
     GDExt->>Pres: WSS /ws/presence (upgrade)
-    Pres-->>GDExt: challenge with nonce 32B and ts
-    GDExt->>GDExt: schnorr_sign(nonce + ts_le, did_priv)
-    GDExt->>Pres: auth with did, signature, room_id, metadata
-    Pres->>Pres: verify_signed_challenge BIP-340, did must equal verified pubkey
+    Pres-->>GDExt: challenge with nonce 32B
+    GDExt->>GDExt: sign NIP-98 event (address dialled, room, nonce)
+    GDExt->>Pres: auth with event, room_id, metadata
+    Pres->>Pres: verify_sign_in: signature, time, single use, own address, room, nonce
     Pres->>Room: JoinRoom did, metadata, recipients
     Room-->>Pres: JoinAck avatar_id, members
     Pres-->>GDExt: joined with room_id, avatar_id, members

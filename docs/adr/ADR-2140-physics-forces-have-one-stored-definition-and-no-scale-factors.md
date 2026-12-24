@@ -397,4 +397,24 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
+## Amendment — 2026-12-24: the community detector's settings
+
+`clusteringAlgorithm`, `clusteringResolution` and `clusteringIterations` escaped decisions 2 and 3: the
+route stored any value and the engine quietly used another.
+
+- The route refuses an algorithm other than `leiden` or `louvain`, a resolution outside 0.1–10 and
+  iterations outside 1–1000. The engine reads the same constants (`physics_bounds.rs`).
+- A document stored before this can still hold such a value. It becomes what the engine runs for it when
+  the next physics edit is stored; otherwise it would make every later edit of any setting fail.
+- The engine records when detection last ran for this graph and these settings. It used to read that from
+  the number of communities, so a graph with a single community, and a detection that failed, were detected
+  again on every step, which almost stopped the layout of 10,000 nodes.
+
+Tests: `a_single_community_is_detected_once` (GPU; fails with the old rule),
+`detector_settings_are_bounded_and_stored_ones_repaired`.
+
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
 **The decision holds.**

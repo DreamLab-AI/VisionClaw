@@ -1,72 +1,62 @@
-//! Live presence-handshake smoke test against the running backend.
+//! Enter a presence room as the headset does, and say what the server answered.
 //!
-//! Drives the real `NostrSigner` through the server-initiated challenge flow on
-//! `/ws/presence` and prints each step, so we can confirm a correctly-signed
-//! client reaches `joined` end-to-end. Run inside the xr-runtime sidecar:
+//! It runs the headset's own code ([`spawn_presence`]) with a key made for this one run, which is
+//! never printed. `tests/presence_relay.rs` of the server uses it as the headset.
 //!
-//!   XR_BACKEND_WS=ws://visionclaw_container:4000 cargo run --example live_handshake
+//!   XR_BACKEND_WS=ws://127.0.0.1:4000 cargo run --example live_handshake
 //!
-//! Not a unit test — it needs a live backend, so it lives as an example.
+//! `ROOM_URN` names another room. Exit code: 0 let in, 2 refused, 1 not reached.
 
-use futures_util::{SinkExt, StreamExt};
-use tokio_tungstenite::connect_async;
-use tokio_tungstenite::tungstenite::Message;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use visionclaw_xr_gdext::ports::Signer;
-use visionclaw_xr_gdext::signer::NostrSigner;
+use tokio::sync::watch;
+use visionclaw_xr_gdext::presence::PresenceInbound;
+use visionclaw_xr_gdext::transport::spawn_presence;
+use visionclaw_xr_presence::ParticipantState;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() {
-    let base = std::env::var("XR_BACKEND_WS")
-        .unwrap_or_else(|_| "ws://visionclaw_container:4000".to_string());
-    let url = format!("{base}/ws/presence");
-    eprintln!("[handshake] connecting {url}");
+const WAIT: Duration = Duration::from_secs(30);
 
-    let (mut ws, _resp) = match connect_async(&url).await {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("[handshake] CONNECT FAILED: {e}");
-            std::process::exit(1);
+fn main() {
+    let base = std::env::var("XR_BACKEND_WS").unwrap_or_else(|_| "ws://localhost:4000".to_string());
+    let room = std::env::var("ROOM_URN")
+        .unwrap_or_else(|_| "urn:visionclaw:room:sha256-12-deadbeefcafe".to_string());
+    let url = format!("{}/ws/presence", base.trim_end_matches('/'));
+    println!("dialling {url}");
+
+    let inbox = Arc::new(Mutex::new(VecDeque::new()));
+    let state = watch::Sender::new(ParticipantState::default());
+    let _session = spawn_presence(
+        url,
+        room,
+        "live-handshake-probe".to_string(),
+        String::new(),
+        inbox.clone(),
+        state.subscribe(),
+    );
+    let started = Instant::now();
+    let mut code = 1;
+    while started.elapsed() < WAIT {
+        let next = inbox.lock().expect("inbox").pop_front();
+        match next {
+            Some(PresenceInbound::Joined { avatar_id, members }) => {
+                println!("joined as {avatar_id}; {} in the room", members.len());
+                std::process::exit(0);
+            }
+            Some(PresenceInbound::Kicked(reason)) => {
+                println!("refused: {} {}", reason.code, reason.text);
+                code = 2;
+            }
+            Some(PresenceInbound::Failed(problem)) => {
+                println!("failed: {problem}");
+                code = 2;
+            }
+            Some(PresenceInbound::Disconnected) => std::process::exit(code),
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(20)),
         }
-    };
-    eprintln!("[handshake] OPEN");
-
-    // Step 1: receive challenge {type:challenge, nonce:hex, ts:u64}.
-    let challenge = match ws.next().await {
-        Some(Ok(Message::Text(t))) => t,
-        other => {
-            eprintln!("[handshake] expected challenge, got {other:?}");
-            std::process::exit(2);
-        }
-    };
-    eprintln!("[handshake] CHALLENGE {challenge}");
-    let cv: serde_json::Value = serde_json::from_str(&challenge).unwrap();
-    let nonce_hex = cv["nonce"].as_str().expect("nonce");
-    let ts = cv["ts"].as_u64().expect("ts");
-    let nonce_vec = hex::decode(nonce_hex).expect("nonce hex");
-    let mut nonce = [0u8; 32];
-    nonce.copy_from_slice(&nonce_vec);
-
-    // Step 2: sign with the real Nostr signer and send auth.
-    let signer = NostrSigner::generate();
-    let did = signer.did().expect("did").as_str().to_owned();
-    let signed = signer.sign_challenge(&nonce, ts).expect("sign");
-    let auth = serde_json::json!({
-        "type": "auth",
-        "did": did,
-        "signature": signed.signature_hex,
-        "room_id": std::env::var("ROOM_URN").unwrap_or_else(|_| "urn:visionclaw:room:sha256-12-deadbeefcafe".to_string()),
-        "metadata": { "display_name": "live-handshake-probe", "model_uri": null }
-    });
-    eprintln!("[handshake] AUTH did={did}");
-    ws.send(Message::Text(auth.to_string()))
-        .await
-        .expect("send auth");
-
-    // Step 3: expect joined, or a close with a code/reason.
-    match ws.next().await {
-        Some(Ok(Message::Text(t))) => eprintln!("[handshake] RESULT TEXT {t}"),
-        Some(Ok(Message::Close(c))) => eprintln!("[handshake] RESULT CLOSE {c:?}"),
-        other => eprintln!("[handshake] RESULT OTHER {other:?}"),
     }
+    println!("no answer in {WAIT:?}");
+    std::process::exit(1);
 }

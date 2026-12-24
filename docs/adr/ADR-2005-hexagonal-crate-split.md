@@ -793,6 +793,10 @@ Main with the headset's voice service (#115) taken in. It shares no code with th
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
 ## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
@@ -804,3 +808,21 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`43bfc6b29`, main with the store's log reuse off)
+
+Main with the patched Oxigraph (#113) taken in; it changes how the store reuses its logs, and nothing this record describes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`92c7738ce`, main taken in: detect once)
+
+`src/actors/gpu/physics_bounds.rs` gains bounds on the detector settings (main, #116). No code moves between crates and no new dependency between layers appears.
+
+**The decision holds.** Checked by reading the diff.

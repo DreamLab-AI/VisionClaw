@@ -120,9 +120,14 @@ static func asks_wearer(problem: Dictionary) -> bool:
 	return str(problem.get("kind", "")) in ["first_use", "changed", "public_lost"]
 
 
-## Whether the server answered, and said no.
+## Whether the server answered, and said no, or is too old to be answered: only its owner can mend that.
 static func is_refusal(problem: Dictionary) -> bool:
-	return int(problem.get("status", 0)) in [401, 403]
+	return int(problem.get("status", 0)) in [401, 403] or refuses_sign_in(problem)
+
+
+## Whether this headset and the server do not agree on signing in to a room (ADR-2264).
+static func refuses_sign_in(problem: Dictionary) -> bool:
+	return str(problem.get("kind", "")) in ["old_server", "sign_in_refused"]
 
 
 # --- servers used lately ---------------------------------------------------------

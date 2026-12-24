@@ -1,8 +1,8 @@
 //! Actix WebSocket handler for the `/ws/presence` endpoint (PRD-008 §5.3).
 //!
-//! Per-connection actor that runs the JSON challenge/auth handshake described
-//! in `docs/xr-godot-system-architecture.md` §3 and `docs/xr-godot-threat-model.md`
-//! §T-WS-1, then switches to binary mode (opcode 0x43) and forwards each
+//! Per-connection actor that runs the JSON challenge/auth handshake (ADR-2264:
+//! the answer is a NIP-98 event that names this server's address, the room and
+//! the challenge), then switches to binary mode (opcode 0x43) and forwards each
 //! pose frame to the per-room [`PresenceActor`].
 
 use std::collections::VecDeque;
@@ -26,10 +26,12 @@ use crate::actors::presence_actor::{
     WatchParticipants,
 };
 use crate::services::node_sight::NodeSight;
+use crate::utils::public_origin::OwnOrigins;
 use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
-    ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
-    AvatarId, AvatarMetadata, Did, HeadsetSays, RoomError, RoomId, RoomParticipants, Surface,
+    ports::{IdentityVerifier, RoomAdmission, RoomSignIn, SIGN_IN_NIP98},
+    AvatarId, AvatarMetadata, Did, HeadsetSays, RoomError, RoomId, RoomParticipants, SignInError,
+    Surface,
 };
 
 const RATE_LIMIT_FRAMES_PER_SEC: usize = 120;
@@ -75,10 +77,9 @@ pub type SeenNonces = Arc<Mutex<LruCache<[u8; 32], ()>>>;
 /// 10s handshake window has already lapsed.
 const SEEN_NONCE_CAPACITY: usize = 4096;
 
-/// Reject a client-supplied handshake timestamp that is more than this far from
-/// the server clock (#9). Guards against replay of an old captured handshake.
-const MAX_HANDSHAKE_SKEW_US: u64 = 30_000_000; // 30s
-
+/// What a headset is told that signs the challenge alone, as all did before ADR-2264. Such a
+/// signature could have been made for any server, so it is never accepted.
+const OLD_SIGN_IN: &str = "this headset is too old for this server: update the headset app";
 pub fn new_seen_nonce_cache() -> SeenNonces {
     Arc::new(Mutex::new(LruCache::new(
         NonZeroUsize::new(SEEN_NONCE_CAPACITY).expect("capacity is non-zero"),
@@ -128,7 +129,11 @@ impl PresenceHandlerState {
 enum ServerHandshake {
     Challenge {
         nonce: String,
+        /// Read by no current client. A headset from before ADR-2264 cannot read a challenge
+        /// without it, and would not learn that it is too old.
         ts: u64,
+        /// How to answer. A headset answers no challenge without it.
+        sign_in: &'static str,
     },
     Joined {
         room_id: String,
@@ -150,17 +155,10 @@ struct MemberDescriptor {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ClientHandshake {
     Auth {
-        did: String,
-        signature: String,
+        /// The signed NIP-98 event, in base64. Absent from a headset that is too old.
+        event: Option<String>,
         room_id: String,
         metadata: ClientMetadata,
-        /// Optional client-supplied handshake timestamp (µs since epoch). When
-        /// present it is bounded against the server clock to reject replay of a
-        /// stale captured handshake (#9). Absent for the current Godot client,
-        /// which does not send it — its omission does not weaken the fresh
-        /// per-connection nonce + replay-LRU defence.
-        #[serde(default)]
-        ts: Option<u64>,
     },
 }
 
@@ -187,6 +185,9 @@ enum SessionPhase {
 
 pub struct PresenceSession {
     state: Arc<PresenceHandlerState>,
+    /// The URL a sign-in on this connection must name, or why there is none that is this
+    /// server's alone ([`OwnOrigins::signed_url_here`]).
+    address: Result<String, SignInError>,
     phase: SessionPhase,
     frame_window: VecDeque<Instant>,
     last_heartbeat: Instant,
@@ -217,7 +218,7 @@ pub(crate) async fn admitted(
 }
 
 impl PresenceSession {
-    pub fn new(state: Arc<PresenceHandlerState>) -> Self {
+    pub fn new(state: Arc<PresenceHandlerState>, address: Result<String, SignInError>) -> Self {
         // #9: fill the challenge nonce from the OS CSPRNG (getrandom-backed
         // OsRng), not the non-cryptographic `fastrand` PRNG. A predictable nonce
         // would let an attacker precompute a signature for a future challenge.
@@ -229,6 +230,7 @@ impl PresenceSession {
             .unwrap_or(0);
         Self {
             state,
+            address,
             phase: SessionPhase::Challenged { nonce, ts_us },
             frame_window: VecDeque::new(),
             last_heartbeat: Instant::now(),
@@ -245,6 +247,7 @@ impl PresenceSession {
             let msg = ServerHandshake::Challenge {
                 nonce: hex::encode(nonce),
                 ts: *ts_us,
+                sign_in: SIGN_IN_NIP98,
             };
             if let Ok(json) = serde_json::to_string(&msg) {
                 ctx.text(json);
@@ -269,13 +272,18 @@ impl PresenceSession {
     }
 
     fn handle_auth(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
-        let SessionPhase::Challenged { nonce, ts_us } = &self.phase else {
+        let SessionPhase::Challenged { nonce, .. } = &self.phase else {
             warn!("auth attempted in wrong phase");
             close_with(ctx, CLOSE_CODE_VALIDATION, "auth in wrong phase");
             return;
         };
         let nonce = *nonce;
-        let ts_us = *ts_us;
+        // The timer looks less often than the deadline is long.
+        if self.handshake_started_at.elapsed() > HANDSHAKE_TIMEOUT {
+            let late = SignInError::TooLate.to_string();
+            close_with(ctx, CLOSE_CODE_AUTH_FAIL, &late);
+            return;
+        }
 
         let parsed: ClientHandshake = match serde_json::from_str(text) {
             Ok(p) => p,
@@ -286,56 +294,48 @@ impl PresenceSession {
             }
         };
         let ClientHandshake::Auth {
-            did,
-            signature,
+            event,
             room_id,
             metadata,
-            ts,
         } = parsed;
-
-        // #9: if the client supplied a handshake timestamp, reject it when it is
-        // implausibly far from the server clock — a replayed old handshake.
-        if let Some(client_ts) = ts {
-            let now_us = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_micros() as u64)
-                .unwrap_or(0);
-            let skew = now_us.abs_diff(client_ts);
-            if skew > MAX_HANDSHAKE_SKEW_US {
-                warn!("stale handshake timestamp (skew {skew}µs); rejecting");
-                close_with(ctx, CLOSE_CODE_AUTH_FAIL, "stale handshake timestamp");
-                return;
-            }
-        }
-
-        let challenge = SignedChallenge {
-            nonce,
-            timestamp_us: ts_us,
-            claimed_pubkey_hex: did.strip_prefix("did:nostr:").unwrap_or(&did).to_owned(),
-            signature_hex: signature,
-        };
-        let verified = match self
-            .state
-            .identity_verifier
-            .verify_signed_challenge(&challenge)
-        {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("identity verification failed: {e}");
-                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &format!("auth: {e}"));
-                return;
-            }
-        };
-        if !verified.as_str().eq_ignore_ascii_case(&did) {
-            close_with(ctx, CLOSE_CODE_AUTH_FAIL, "did/signature mismatch");
+        let Some(event) = event else {
+            warn!("refused a sign-in that names no server: the headset is too old");
+            close_with(ctx, CLOSE_CODE_AUTH_FAIL, OLD_SIGN_IN);
             return;
-        }
+        };
+        let room = match RoomId::parse(room_id) {
+            Ok(r) => r,
+            Err(e) => {
+                close_with(ctx, CLOSE_CODE_VALIDATION, &format!("room_id: {e}"));
+                return;
+            }
+        };
+        let address = match &self.address {
+            Ok(address) => address,
+            Err(why) => {
+                warn!("refused a room sign-in: {why}");
+                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &why.to_string());
+                return;
+            }
+        };
+        let verified = match self.state.identity_verifier.verify_sign_in(&RoomSignIn {
+            event: &event,
+            address,
+            room: &room,
+            challenge: &hex::encode(nonce),
+        }) {
+            Ok(did) => did,
+            Err(why) => {
+                warn!("refused a room sign-in: {why}");
+                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &why.to_string());
+                return;
+            }
+        };
 
-        // #9: replay defence. A valid (nonce, signature) pair may only be
-        // consumed once. Insert the nonce into the shared bounded LRU; if it was
-        // already present, this exact challenge response has been seen before —
-        // reject it. Checked only after signature verification so an attacker
-        // cannot burn a victim's nonce with a garbage signature.
+        // #9: replay defence. A challenge may be answered only once: its nonce
+        // goes into the shared bounded LRU, and one already there is refused.
+        // Checked only after signature verification so an attacker cannot burn
+        // a victim's nonce with a garbage signature.
         {
             let mut seen = match self.state.seen_nonces.lock() {
                 Ok(g) => g,
@@ -349,14 +349,6 @@ impl PresenceSession {
                 return;
             }
         }
-
-        let room = match RoomId::parse(room_id.clone()) {
-            Ok(r) => r,
-            Err(e) => {
-                close_with(ctx, CLOSE_CODE_VALIDATION, &format!("room_id: {e}"));
-                return;
-            }
-        };
 
         // Before the room exists: a refused key must not be able to create one. The client learns
         // only that it was refused; the reason is in the log. The session waits for the answer,
@@ -528,7 +520,8 @@ impl PresenceSession {
         if matches!(self.phase, SessionPhase::Challenged { .. })
             && self.handshake_started_at.elapsed() > HANDSHAKE_TIMEOUT
         {
-            close_with(ctx, CLOSE_CODE_AUTH_FAIL, "handshake timeout");
+            let late = SignInError::TooLate.to_string();
+            close_with(ctx, CLOSE_CODE_AUTH_FAIL, &late);
         }
     }
 
@@ -752,7 +745,8 @@ pub async fn ws_presence(
         Ok(admission) => admission,
         Err(refused) => return Ok(refused),
     };
-    let session = PresenceSession::new(Arc::new((**state).clone()));
+    let address = OwnOrigins::from_env().signed_url_here(&req);
+    let session = PresenceSession::new(Arc::new((**state).clone()), address);
     admission.start(session, &req, stream)
 }
 

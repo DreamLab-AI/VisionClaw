@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0f716a7e3d85a3c39cd6a12b9d29dfbfa56b10a3
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -397,8 +397,20 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+`docs/SECURITY-profiles.md` says that presence rooms are held to the server's own addresses, and that other routes take a loopback address from anybody. Replay is unchanged: a room sign-in now goes through this record's validator and its single-use cache as well.
+
+**The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` sends one sign-in twice and the second is refused.
+
 ## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
 
 `docs/SECURITY-profiles.md` gains a line on finding a node by voice. What it says of replay and signed requests is unchanged. The voice socket signs its upgrade as the graph socket does, with a new event each time.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`docs/SECURITY-profiles.md` now says that once `VISIONCLAW_PUBLIC_ORIGINS` lists addresses, only those count for a presence room. Replay is unchanged. Held speech's line, from main, does not touch it either.
+
+**The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.

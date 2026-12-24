@@ -862,17 +862,12 @@ impl UnifiedGPUCompute {
     ///
     /// The cohesion force supports only the discrete community detectors
     /// (`leiden` default, `louvain` optional); any other value falls back to
-    /// `leiden`. Clearing `community_count_active` forces the next physics step
+    /// `leiden`. Clearing `last_cohesion_refresh_iter` forces the next physics step
     /// to re-run detection, so a resolution/algorithm change takes effect within
     /// one frame instead of waiting out the refresh cadence.
     pub fn set_community_detector(&mut self, algorithm: &str, resolution: f32, iterations: u32) {
-        let algo = if algorithm.eq_ignore_ascii_case("louvain") {
-            "louvain"
-        } else {
-            "leiden"
-        };
-        let resolution = resolution.clamp(0.1, 10.0);
-        let iterations = iterations.clamp(1, 1000);
+        let (algo, resolution, iterations) =
+            crate::actors::gpu::physics_bounds::usable_detector(algorithm, resolution, iterations);
 
         let unchanged = self.clustering_algorithm.eq_ignore_ascii_case(algo)
             && (self.clustering_resolution - resolution).abs() <= f32::EPSILON
@@ -886,6 +881,7 @@ impl UnifiedGPUCompute {
         self.clustering_iterations = iterations;
         // Force re-detection on the next cohesion pass.
         self.community_count_active = 0;
+        self.last_cohesion_refresh_iter = None;
 
         info!(
             "[CohesionDetector] params updated: algorithm={}, resolution={:.3}, iterations={}",

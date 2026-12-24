@@ -254,7 +254,7 @@ Read by `scripts/graph_scene.gd`; the registration lives in
 | `ProxemicsSolver` | `proxemics.rs` | (no signals; Hall's-zones arc placement) |
 | `GazeTracker` | `gaze.rs` | (no signals; unified head/eye gaze ray + one-euro smoothing) |
 | `SelectionArbiterNode` | `selection.rs` | `selection_made(node_id: u32, did_nostr: GString, resolver: i32)` — controller-ray / pinch / gaze-dwell arbiter |
-| `NostrAuth` | `signer.rs` | (no signals; BIP-340 presence challenge/response signer) |
+| `NostrAuth` | `signer.rs` | (no signals; signs NIP-98 events, the room sign-in among them) |
 
 All classes are `#[class(no_init, base = RefCounted)]` — constructed from
 GDScript via `ClassName.create()`.
