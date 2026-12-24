@@ -374,8 +374,20 @@ Measured on an RTX A6000, old and new kernel started from the same state at ever
 Half the runs had weighted links. In a server with that graph, one whole detection while the layout ran took
 0.25 s instead of 7.9 s on a shared GPU (about 4 s when it was quiet), with the same 12 communities, modularity 0.5898 and 224 passes.
 
-Leiden's refinement settled equal gains in the random order of a hash map; the lowest id wins now, so the
-same graph has the same communities every time (`leiden_finds_the_same_communities_every_time`). On 40
+Two things made the communities of an unchanged graph differ from run to run:
+
+- Leiden's refinement settled equal gains in the random order of a hash map. The lowest id wins now.
+- The threads of a pass added up the community weights in any order. The rounding differed, and with it the
+  choice between equal gains: with all links at 0.7, up to 2,939 of 3,000 nodes changed community. The host
+  adds them up between passes now, in the order of the nodes (`community_weights`). On made-up graphs of
+  10,000 nodes that takes 3.1 to 4.3 ms per pass, where it took 3.4 to 4.8 ms, since two copies fall away.
+
+`leiden_finds_the_same_communities_every_time` and `a_weighted_graph_has_the_same_communities_every_time`
+check it, the second with equal and with uneven weights, 20 runs each. One sum still depends on the order of
+the threads: the links between two communities when a level is contracted. Equal weights add up the same in
+any order at the first level; for later levels and uneven weights the same result is observed, not guaranteed.
+
+On 40
 unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
 the same.
 
