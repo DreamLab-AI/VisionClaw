@@ -104,10 +104,12 @@ describe('quiet_s: the server still names the agent, but it has done nothing for
     expect(store().agents.get(ID)).toEqual({ state: 'done', name: 'agent x' });
   });
 
-  it('takes 0, and ignores what is not a number of seconds', () => {
+  it('takes 0, and ignores what is not a number of seconds within a day', () => {
     store().pushActions([quiet(0)]);
     expect(store().agents.get(ID)?.quietS).toBe(0);
-    for (const bad of [-1, '720', null, true, {}]) {
+    store().pushActions([quiet(86_400)]);
+    expect(store().agents.get(ID)?.quietS).toBe(86_400);
+    for (const bad of [-1, 86_401, '720', null, true, {}]) {
       store().pushActions([quiet(bad)]);
       expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
     }

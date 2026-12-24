@@ -85,7 +85,8 @@ describe('agent rows', () => {
     expect(agentStateText(quiet, record as never)).toBe('busy');
     expect(agentStateText(quiet, { status: 'unknown' } as never)).toBe('no word for 12 min');
     expect(agentStateText({ ...quiet, state: 'done' }, undefined)).toBe('done');
-    expect(agentStateText({ state: 'working', quietS: 0 }, undefined)).toBe('no word for 1 min');
+    expect(agentStateText({ state: 'working', quietS: 59 }, undefined)).toBe('no word for under a minute');
+    expect(agentStateText({ state: 'working', quietS: 60 }, undefined)).toBe('no word for 1 min');
     expect(agentStateText({ state: 'working' }, undefined)).toBe('working');
   });
 
@@ -117,6 +118,8 @@ describe('agent rows', () => {
     const blocked = { state: 'working' as const, blocked: true as const };
     expect(agentState(blocked, { status: 'busy' } as never)).toBe(BLOCKED);
     expect(agentState(blocked, { status: 'failed' } as never)).toBe('failed');
+    // No answer would free an agent that failed.
+    expect(agentState(blocked, { status: 'error' } as never)).toBe('error');
     expect(agentStateText({ ...blocked, quietS: 720 }, undefined)).toBe('blocked');
     expect(agentDrawColour(REAL, blocked, undefined)).toBe(stateColour(BLOCKED));
     expect(new Set([BLOCKED, NO_WORD, 'busy', 'working', 'unknown'].map(stateColour)).size).toBe(5);

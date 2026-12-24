@@ -23,6 +23,9 @@ export interface ParsedActionPayload {
   blocked?: true;
 }
 
+/** The server names a quiet agent for half an hour at most: more than a day is a producer's mistake. */
+const MAX_QUIET_S = 86_400;
+
 const STATES: ReadonlySet<string> = new Set(['working', 'done', 'retired']);
 
 /** Decode both payload shapes; anything undecodable yields `{}`. */
@@ -45,7 +48,7 @@ export function parseActionPayload(payload?: Uint8Array): ParsedActionPayload {
         verification: str(obj.verification) || undefined,
         name: str(obj.name) || undefined,
         state: typeof obj.state === 'string' && STATES.has(obj.state) ? (obj.state as AgentLifecycle) : undefined,
-        quietS: typeof obj.quiet_s === 'number' && Number.isFinite(obj.quiet_s) && obj.quiet_s >= 0 ? obj.quiet_s : undefined,
+        quietS: typeof obj.quiet_s === 'number' && obj.quiet_s >= 0 && obj.quiet_s <= MAX_QUIET_S ? obj.quiet_s : undefined,
         blocked: obj.blocked === true ? true : undefined,
       };
       if (out.intent || out.verification || out.name || out.state) return out;

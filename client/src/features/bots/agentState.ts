@@ -12,7 +12,7 @@ export const BLOCKED = 'blocked';
 /** States that count as doing something. */
 export const isActiveState = (state: string): boolean => state === 'active' || state === 'busy' || state === 'working';
 
-const FINISHED: ReadonlySet<string> = new Set(['done', 'completed', 'failed', 'stopped']);
+const FINISHED: ReadonlySet<string> = new Set(['done', 'completed', 'failed', 'error', 'stopped']);
 export const isFinishedState = (state: string): boolean => FINISHED.has(state);
 
 /** The roster's word for a status. The Management API's arrive as Rust variant names (`Running`, `Failed`). */
@@ -25,7 +25,7 @@ export function rosterStatus(raw: string | undefined): BotsAgent['status'] {
  * A live `done` frame outranks the roster, which keeps an agent's last status after it has left; but the
  * server sends `done` for a failure too, so a roster word that already says how it ended is kept. Silence says
  * less than either: it is the state only of an agent whose producer gives none. That it is blocked is the agent's
- * own word, or already the roster's, and outranks all but its end.
+ * own word, or already the roster's, and outranks all but its end; `error` is one, since no answer would free an agent that failed.
  */
 export function agentState(info: AgentInfo | undefined, record: Pick<BotsAgent, 'status'> | undefined): string {
   const recorded = record && record.status !== 'unknown' ? record.status : undefined;
@@ -40,7 +40,9 @@ export function agentState(info: AgentInfo | undefined, record: Pick<BotsAgent, 
 /** The state as it is shown: silence says how long, in the headset's words (ADR-2266). */
 export function agentStateText(info: AgentInfo | undefined, record: Pick<BotsAgent, 'status'> | undefined): string {
   const state = agentState(info, record);
-  return state === NO_WORD ? `${NO_WORD} for ${Math.max(1, Math.floor((info?.quietS ?? 0) / 60))} min` : state;
+  if (state !== NO_WORD) return state;
+  const minutes = Math.floor((info?.quietS ?? 0) / 60);
+  return `${NO_WORD} for ${minutes < 1 ? 'under a minute' : `${minutes} min`}`;
 }
 
 const STATE_COLOUR: Record<string, string> = {
