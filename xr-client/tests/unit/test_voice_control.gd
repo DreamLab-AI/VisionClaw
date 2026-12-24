@@ -763,3 +763,51 @@ func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -
 	_link.events = [{"kind": "refused", "text": "No."}] as Array[Dictionary]
 	_voice.step(DT, false)
 	assert_false(_voice.card_visible())
+
+
+func test_a_wearer_holding_a_node_is_told_they_were_not_moved() -> void:
+	_load_graph(["Harbour", "Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_scene._grab_id[0] = 2
+	_scene._grab_vol[0] = &"knowledge"
+	var front: StringName = _scene._focused_volume
+	_hear("go to harbour")
+	assert_false(_scene._portals.is_transitioning(), "no move was begun")
+	assert_false(_scene._teleport_active)
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "Let go of the node")
+	_hear("find agent")
+	_voice.choose(0)
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "Let go of the node")
+	_hear("switch to ontology")
+	assert_eq(_scene._focused_volume, front)
+	assert_does_not_have_text("is in front")
+	assert_string_contains(_card(), "Let go of the node")
+	_scene._grab_id[0] = -1
+
+
+func assert_does_not_have_text(unwanted: String) -> void:
+	assert_false(_card().contains(unwanted), "%s in: %s" % [unwanted, _card()])
+
+
+func test_a_move_refused_while_the_view_changes_is_not_announced() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	assert_true(_scene._portals.change_in_dark(func() -> void: pass))
+	_hear("go to harbour")
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "not moved")
+
+
+func test_a_page_or_view_that_cannot_be_had_is_not_announced() -> void:
+	_load_graph(["港口"])
+	_ready_to_hear()
+	_scene.select_volume_node(&"knowledge", &"visionclaw", 1)
+	_hear("open document")
+	assert_does_not_have_text("Opening")
+	assert_string_contains(_card(), "no page")
+	for vid: StringName in _scene._volumes:
+		_scene._volumes[vid].request_visible(false)
+	_hear("reset view")
+	assert_does_not_have_text("View reset")

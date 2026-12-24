@@ -410,8 +410,7 @@ func _heard(text: String) -> void:
 			does = ["Selection cleared." if _scene._sel_node >= 0 else "Nothing was selected.", true]
 			_scene.clear_volume_selection()
 		"reset_view":
-			_scene.fit_focused_volume()
-			does = ["View reset.", true]
+			does = _reset_view(vids)
 		"labels":
 			does = _labels(bool(command["on"]))
 		"next_volume":
@@ -531,8 +530,31 @@ func _choose(index: int) -> Array:
 func _go(id: int) -> Array:
 	var vid: StringName = _scene._volume_of_node(id)
 	_scene.select_volume_node(vid, &"visionclaw", id)
+	var label: String = _short(str(_scene._vc_conn.client.label_of(id)))
+	var refused: String = _travel(id)
+	if refused != "":
+		return ["%s is selected, but you were not moved. %s" % [label, refused], false]
+	return ["Going to %s." % label, true]
+
+
+# "" once the move is under way, else why there is none. The scene's own method does not
+# say, so what stops it is asked first and what it began is looked at after.
+func _travel(id: int) -> String:
+	if _scene._any_grab_id() != -1:
+		return "Let go of the node first."
+	var dark: bool = _scene._reduced_motion and _scene._portals != null
+	if dark and _scene._portals.is_transitioning():
+		return "The view is still changing."
 	_scene._teleport_to_node(id)
-	return ["Going to %s." % _short(str(_scene._vc_conn.client.label_of(id))), true]
+	var moving: bool = _scene._portals.is_transitioning() if dark else _scene._teleport_active
+	return "" if moving else "There is no way there from here."
+
+
+func _reset_view(vids: Array[StringName]) -> Array:
+	if vids.is_empty():
+		return ["No volume is in view.", false]
+	_scene.fit_focused_volume()
+	return ["View reset.", true]
 
 
 func _open_document() -> Array:
@@ -540,8 +562,12 @@ func _open_document() -> Array:
 		return ["Select a node first, or say “go to” and its name.", false]
 	if _scene._sel_conn != &"visionclaw":
 		return ["The selected node has no page.", false]
+	var label: String = str(_scene._vc_conn.client.label_of(_scene._sel_node))
 	_scene._open_node_document(_scene._sel_node)
-	return ["Opening the page of %s." % _short(str(_scene._vc_conn.client.label_of(_scene._sel_node))), true]
+	# A name with no letters or digits of the page service's kind has no page address.
+	if not _hud.document_panel.visible or _hud._doc_title != label:
+		return ["There is no page for that node.", false]
+	return ["Opening the page of %s." % _short(label), true]
 
 
 # For now only: the number of labels the wearer set on the Encode page stays stored.
@@ -555,6 +581,8 @@ func _switch(vid: StringName) -> Array:
 		return ["No volume is in view.", false]
 	if _scene._portals != null and _scene._portals.entered_id() != &"":
 		return ["Leave this volume's space first.", false]
+	if _scene._any_grab_id() != -1:
+		return ["Let go of the node first: the volumes cannot change places while you hold it.", false]
 	_scene._on_volume_action("volume_focus:%s" % vid)
 	_scene._on_volume_action("volume_front:%s" % vid)
 	return ["%s is in front." % _scene.VOLUME_BINDINGS[vid]["name"], true]
