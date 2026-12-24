@@ -188,8 +188,9 @@ button says that the graph may be out of date. A person who declines a signature
 
 When the person changes (sign-out, also in another tab, or another identity) or the server
 refuses the graph with a 401 or 403, the desktop closes the socket and forgets everything the
-server gave it. What a person who left had waiting is not sent. It connects again as the person
-present; after a refusal, only once somebody signs in. A 401 with the code
+server gave it. What a person who left had waiting is not sent. A busy tab hears late of a
+sign-out in another tab, so it looks before each message that writes. It connects again as the
+person present; after a refusal, only once somebody signs in. A 401 with the code
 `session_key_expired`, or to a request without a signature, is not a refusal.
 
 ```mermaid

@@ -18,6 +18,7 @@ vi.mock('../../../services/nostrAuthService', () => ({
   nostrAuth: {
     isDevMode: () => true, isAuthenticated: () => true, mayPromptToSign: () => signing.prompts,
     getCurrentUser: () => null, getSessionToken: () => null, onAuthStateChanged: () => () => undefined,
+    followOtherTabs: () => false,
   },
 }));
 

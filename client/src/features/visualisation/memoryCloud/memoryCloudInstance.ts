@@ -10,6 +10,7 @@
 import * as api from './api';
 import { createMemoryCloudStore, type MemoryCloudDeps, type TrajectoryModule } from './memoryCloudStore';
 import { createXrRelay, type RelayFrame } from './xrRelay';
+import { nostrAuth } from '@/services/nostrAuthService';
 import { useWebSocketStore } from '@/store/websocketStore';
 
 export const defaultDeps: MemoryCloudDeps = {
@@ -24,6 +25,7 @@ export const useMemoryCloudStore = createMemoryCloudStore(defaultDeps);
 
 /** Write one flat relay frame to the open graph socket; drop it while offline. */
 export function sendRelayFrame(frame: RelayFrame): boolean {
+  if (nostrAuth.followOtherTabs()) return false;
   const ws = useWebSocketStore.getState();
   if (!ws.isConnected || !ws.socket || ws.socket.readyState !== WebSocket.OPEN) return false;
   try {

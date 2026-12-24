@@ -268,6 +268,8 @@ class NostrAuthService {
   private stay = 0;
   /** The person was taken from, or given to, the sign-in that all tabs share. A development tab has its own. */
   private shared = false;
+  /** The stay that is being ended because of another tab. */
+  private endingStay: number | null = null;
   /**
    * After a refused bind, requests sign per request (one real signature each)
    * and do not retry the bind until this time: otherwise every request would
@@ -752,24 +754,31 @@ class NostrAuthService {
     // ADR-2205: revoke the binding server-side. An exported key (XSS) is otherwise live until
     // expiry. Failure is fine: the binding then simply runs to its TTL. Signed while the key is
     // held, sent once it is gone: a slow server must not keep the graph on screen.
+    const { stay } = this;
     const revoke = await this.prepareRevoke();
-    this.clearSession(alsoStored);
-    this.notifyListeners({ authenticated: false });
+    if (stay === this.stay) { // else they are gone already, and somebody else may be in
+      this.clearSession(alsoStored);
+      this.notifyListeners({ authenticated: false });
+    }
     await revoke?.();
   }
 
   /**
    * The sign-in this tab shares may have ended or changed in another: then it ends here too, and the person
-   * signs in again. A tab busy drawing hears of it a second or more late, so it also looks before it signs.
-   * Returns whether it has ended.
+   * signs in again. A tab busy drawing hears of it a second or more late, so it also looks before it signs,
+   * and before it writes on a socket that is open already. Returns whether it has ended.
    */
-  private readonly followOtherTabs = (): boolean => {
+  public readonly followOtherTabs = (): boolean => {
     const mine = this.currentUser?.pubkey;
     if (!mine || !this.shared) return false;
     let stored: string | null;
     try { stored = localStorage.getItem('nostr_user'); } catch { return false; }
     if (storedPubkey(stored) === mine) return false;
-    void this.leave(false);
+    // Signing the revocation takes a moment, in which many a send may ask.
+    if (this.endingStay !== this.stay) {
+      this.endingStay = this.stay;
+      void this.leave(false);
+    }
     return true;
   };
 

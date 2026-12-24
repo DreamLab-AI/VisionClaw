@@ -799,3 +799,9 @@ The card, its signer states and the reasoning keys have moved from `hud.gd` to `
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`2faff63d8`, half-written work at sign-out)
+
+`AcspCaseQueue.tsx`: a case with a reason typed but not sent is reported, without its words, as unsaved work when the person signs out. What is shown, signed and sent for a decision is unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.

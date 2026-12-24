@@ -376,6 +376,33 @@ describe('bound session key (ADR-2205)', () => {
       expect(nostrAuth.isAuthenticated()).toBe(false);
     });
 
+    it('is noticed when this tab gets the focus, though the event has not come yet', async () => {
+      await nostrAuth.login();
+      window.dispatchEvent(new Event('focus'));
+      expect(nostrAuth.isAuthenticated()).toBe(true);
+      localStorage.removeItem('nostr_user');
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(nostrAuth.isAuthenticated()).toBe(false));
+    });
+
+    it('is left once, however many sends ask meanwhile', async () => {
+      await nostrAuth.login();
+      localStorage.removeItem('nostr_user');
+      for (let i = 0; i < 5; i++) expect(nostrAuth.followOtherTabs()).toBe(true);
+      await vi.waitFor(() => expect(nostrAuth.isAuthenticated()).toBe(false));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(revokes).toHaveLength(1);
+    });
+
+    it('does not sign out somebody who signs in here while the former person is still leaving', async () => {
+      await nostrAuth.login();
+      localStorage.removeItem('nostr_user');
+      expect(nostrAuth.followOtherTabs()).toBe(true);
+      await nostrAuth.loginWithPasskey('ef'.repeat(32), realSecret.slice());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(nostrAuth.getCurrentUser()?.pubkey).toBe('ef'.repeat(32));
+    });
+
     it('that cannot sign does not take the sign-in from the others', async () => {
       localStorage.setItem('nostr_user', JSON.stringify({ pubkey: realPub }));
       delete (window as any).nostr;

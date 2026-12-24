@@ -10,6 +10,7 @@ import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
 import { sessionEpoch } from '@/services/session';
+import { useUnsavedWork } from '@/services/unsavedWork';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('AgentDetailPanel');
@@ -58,6 +59,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
     message?: string;
     progress?: number;
   }>({ status: 'idle' });
+  // Once handed in, its text stays in the box for a while.
+  const handedIn = taskStatus.status === 'submitting' || taskStatus.status === 'running' || taskStatus.status === 'completed';
+  useUnsavedWork(taskDescription.trim() && !handedIn ? 'a task for an agent' : null);
   const [taskPriority, setTaskPriority] = useState<'low' | 'medium' | 'high' | 'critical'>('medium');
   const [interruptStatus, setInterruptStatus] = useState<{
     status: 'idle' | 'interrupting' | 'done' | 'error' | 'not-interruptible';

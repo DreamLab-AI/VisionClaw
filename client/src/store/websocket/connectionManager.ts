@@ -164,6 +164,7 @@ export async function processMessageQueue(
   get: () => { isConnected: boolean; socket: WebSocket | null; messageQueue: QueuedMessage[] },
   set: (partial: Record<string, unknown> | ((s: { messageQueue: QueuedMessage[] }) => { messageQueue: QueuedMessage[] })) => void,
 ) {
+  if (nostrAuth.followOtherTabs()) return;
   const state = get();
   if (!state.isConnected || !state.socket || state.messageQueue.length === 0) {
     return;
