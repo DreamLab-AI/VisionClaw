@@ -35,6 +35,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
+import { useUnsavedWork } from '../../../services/unsavedWork';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
@@ -656,6 +657,7 @@ interface CaseCardProps {
 const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide }) => {
   // The human's own words. Starts empty and is never seeded by the UI.
   const [rationale, setRationale] = useState('');
+  useUnsavedWork(rationale.trim() ? 'the reason for a decision' : null);
   const required = rationaleRequired(view.tier);
   // Approve and reject are gated alike, so one verdict covers both buttons.
   const shortfall = rationaleShortfall(view.tier, 'approve', rationale);

@@ -122,6 +122,9 @@ import { autoSaveManager } from '../../store/autoSaveManager';
 import { useSettingsSyncStatus } from '../../store/settingsSyncStatus';
 import { rememberedJoin } from '../../features/room-presence/rememberedJoin';
 import { agentTelemetry } from '../../telemetry/AgentTelemetry';
+import { clearToasts, toast, Toaster } from '../../features/design-system/components/Toast';
+import { useOntologyContributionStore } from '../../features/ontology/hooks/useOntologyStore';
+import { useUnsavedWork } from '../../services/unsavedWork';
 import { settingsApi } from '../../api/settingsApi';
 import { useGraphDoubt } from '../../store/websocket/graphDoubt';
 import { useGraphLoadStatus } from '../../features/graph/managers/graphLoadStatus';
@@ -301,6 +304,50 @@ describe('sign-out in every order', () => {
     localStorage.setItem(key, '{"data":{"agents":[{"name":"Anne\'s agent"}]}}');
     await signIn(BEN);
     expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  const DRAFT = { id: 'p1', type: 'class', status: 'draft', createdAt: 1, updatedAt: 1, data: { iri: 'x:anne', label: 'words of Anne' } } as never;
+  const drafts = () => useOntologyContributionStore.getState().proposals.map((p) => p.id);
+  const stored = (name: string) => localStorage.getItem(`ontology-contribution-store${name}`);
+
+  it.each(['signs out first', 'is signed in over'])('drafts go with their author, who finds them again (%s)', async (how) => {
+    localStorage.setItem('ontology-contribution-store', JSON.stringify({ state: { proposals: [DRAFT] }, version: 0 })); // from before: nobody's
+    await annesStay();
+    expect(drafts()).toEqual([]);
+    act(() => useOntologyContributionStore.setState({ proposals: [DRAFT] }));
+    if (how === 'signs out first') { await act(async () => { await nostrAuth.logout(); }); expect(drafts()).toEqual([]); }
+    await signIn(BEN); await tick(100);
+    expect(drafts()).toEqual([]);
+    act(() => useOntologyContributionStore.setState({ searchQuery: 'ben' })); // any change writes the store
+    expect(stored(`:${BEN}`)).toBeNull();
+    expect(stored(`:${ANNE}`)).toContain('words of Anne');
+    await signIn(ANNE);
+    expect(drafts()).toEqual(['p1']);
+    act(() => useOntologyContributionStore.setState({ proposals: [] }));
+    expect(stored(`:${ANNE}`)).toBeNull();
+    localStorage.removeItem('ontology-contribution-store');
+  });
+
+  it('says what was dropped, without a word of it, and takes older messages away', async () => {
+    autoSaveManager.setInitialized(true);
+    vi.spyOn(settingsApi, 'updateSettingsByPaths').mockImplementation(async () => undefined);
+    const Work = () => { useUnsavedWork('a pod file'); return null; };
+    const work = render(<><Work /><Toaster /></>);
+    await annesStay();
+    act(() => { toast({ title: 'Pinned anne-1' }); });
+    act(() => autoSaveManager.queueChange('visualisation.graphs.knowledge.physics.repelK', 999));
+    act(() => useMemoryCloudStore.getState().setSpotifyLink('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'));
+    expect(useMemoryCloudStore.getState().spotify.link).not.toBeNull();
+    await act(async () => { await nostrAuth.logout(); });
+    expect(document.body.textContent).toContain('Not saved: 1 settings change, a pod file.');
+    expect(document.body.textContent).not.toContain('Pinned anne-1');
+    expect(useMemoryCloudStore.getState().spotify.link).toBeNull();
+    act(() => clearToasts());
+    work.unmount();
+    await signIn(BEN);
+    await act(async () => { await nostrAuth.logout(); });
+    render(<Toaster />);
+    expect(document.body.textContent).not.toContain('Not saved');
   });
 
   it('fifty stays leave no more listeners, timers or sockets than two', async () => {

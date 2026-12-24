@@ -7,6 +7,7 @@
  */
 import { nostrAuth } from '../services/nostrAuthService';
 import { endSession, onSessionEnd, sessionRefused } from '../services/session';
+import { unsavedWork } from '../services/unsavedWork';
 import { unifiedApiClient } from '../services/api/UnifiedApiClient';
 import { invalidateSettingsCache } from '../api/settings/endpoints';
 import { agentTelemetry } from '../telemetry/AgentTelemetry';
@@ -25,6 +26,7 @@ import { useAgentActivityStore } from '../features/bots/agentActivityStore';
 import { useSelectedAgent } from '../features/bots/selectedAgentStore';
 import { useGroupingRun } from '../features/control-center/hooks/useGroupingRun';
 import { useControlCenterUI } from '../features/control-center/state/useControlCenterUI';
+import { clearToasts, toast } from '../features/design-system/components/Toast';
 import { exploreStore } from '../features/graph/explore/exploreStore';
 import { useNodeFilterCountStore } from '../features/graph/explore/nodeFilterCountStore';
 import { graphDataManager } from '../features/graph/managers/graphDataManager';
@@ -34,7 +36,7 @@ import { forgetPins } from '../features/graph/pins/pinStore';
 import { highlightMask } from '../features/graph/state/highlightMask';
 import { releaseView, trackSelection } from '../features/graph/state/heldView';
 import { forgetJoin } from '../features/room-presence/rememberedJoin';
-import { useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
+import { showDraftsOf, useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
 import { EMPTY_REASONING_REPORT } from '../features/ontology/services/inferredAxiomsService';
 import { useInferredEdgesStore } from '../features/ontology/store/useInferredEdgesStore';
 import { useOntologyStore } from '../features/ontology/store/useOntologyStore';
@@ -76,18 +78,29 @@ function forgetAll(): void {
   useTransientBeamStore.getState().clear();
   useSelectedAgent.setState({}, true);
 
-  // Drafts of proposals are stored in this browser and stay.
+  // Drafts of proposals go and come with their author: showDraftsOf().
   useOntologyContributionStore.setState({ classes: [], properties: [], classTree: [], propertyTree: [], searchQuery: '', selectedNode: null });
   useOntologyStore.setState(useOntologyStore.getInitialState());
   useGroupingRun.setState(useGroupingRun.getInitialState());
   const cloud = useMemoryCloudStore.getInitialState();
+  useMemoryCloudStore.getState().clearSpotify();
   useMemoryCloudStore.getState().dispose();
   useMemoryCloudStore.setState({ snapshot: null, vectors: null, health: null, healthError: null, error: null, query: cloud.query, recallHistory: [] });
 }
 
+/** The next person may read this: it says what kind of work was dropped, not a word of it. */
+function tellDropped(settings: number): void {
+  const dropped = unsavedWork();
+  if (settings > 0) dropped.unshift(settings === 1 ? '1 settings change' : `${settings} settings changes`);
+  if (dropped.length === 0) return;
+  toast({ title: 'Dropped at sign-out', description: `Not saved: ${dropped.join(', ')}.`, duration: 15_000 });
+}
+
 /** What a person left waiting to be sent, and what is kept of them beyond a reload. */
 function forgetPerson(): void {
-  autoSaveManager.endStay();
+  const settings = autoSaveManager.endStay();
+  clearToasts(); // they can name pages, and are drawn outside what App mounts anew
+  tellDropped(settings);
   forgetJoin();
   agentTelemetry.forget();
 }
@@ -97,6 +110,7 @@ const personNow = () => (nostrAuth.isAuthenticated() ? nostrAuth.getCurrentUser(
 /** End the stay whenever the person signed in is another than before. Returns the way to stop watching. */
 export function watchPerson(): () => void {
   let person = personNow();
+  showDraftsOf(person);
   const offEnd = onSessionEnd(forgetAll);
   const offAuth = nostrAuth.onAuthStateChanged((state) => {
     const now = personNow();
@@ -108,6 +122,7 @@ export function watchPerson(): () => void {
     // Not on arrival: at every start of the page the person comes after nobody, with changes still unsaved.
     if (person !== null) forgetPerson();
     person = now;
+    showDraftsOf(now);
     endSession();
   });
   return () => { offEnd(); offAuth(); };
