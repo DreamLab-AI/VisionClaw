@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
+verified_commit: 30743e646d5e23aaf5d053805d37e7ec4cbf0d1f
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1006,6 +1006,12 @@ Main merged; the cited code holds.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
 
 The cited code holds.
 

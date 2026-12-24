@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: d169fea3528f7f056ff7f7578cdfa981bb556a7b
+verified_commit: 30743e646d5e23aaf5d053805d37e7ec4cbf0d1f
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -458,6 +458,12 @@ Point 13 narrowed; the cited code holds.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`d169fea35`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
 
 The cited code holds.
 

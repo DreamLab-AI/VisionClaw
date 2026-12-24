@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
+verified_commit: 30743e646d5e23aaf5d053805d37e7ec4cbf0d1f
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -432,6 +432,12 @@ The cited code holds.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
 
 The cited code holds.
 
