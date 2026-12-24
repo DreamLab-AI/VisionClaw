@@ -3140,6 +3140,13 @@ fn enrich_node_from_frontmatter(
     if !definition.is_empty() {
         node.metadata.insert("definition".to_string(), definition);
     }
+    let aliases = [fm.strings("aliases"), fm.strings("alias")].concat();
+    if !aliases.is_empty() {
+        node.metadata.insert(
+            visionclaw_domain::utils::visibility_filter::ALIASES_KEY.to_string(),
+            serde_json::json!(aliases).to_string(),
+        );
+    }
 }
 
 /// The node id of a domain's navigation root, derived from its slug.

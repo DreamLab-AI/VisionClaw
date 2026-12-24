@@ -14,6 +14,7 @@ use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::metadata::MetadataStore;
 use visionclaw_domain::models::node::Node;
 use visionclaw_domain::relations::{Producer, RelationSchema};
+use visionclaw_domain::utils::visibility_filter;
 use visionclaw_domain::vault::{self, LinkResolution, PageMeta, VaultIndex};
 
 /// Knowledge graph parser with position preservation support
@@ -155,7 +156,7 @@ impl KnowledgeGraphParser {
     /// D4) — the page's frontmatter. The metadata KEY SET is unchanged from
     /// pre-ADR-2040 (`type`, `source_file`, `public`, `file_size`, `tags`,
     /// `source_domain`, `quality_score`, `maturity`), so the client contract is
-    /// untouched; only `source_file` changes shape, to the vault-relative path
+    /// untouched (`aliases` was added with ADR-2269); only `source_file` changes shape, to the vault-relative path
     /// with `/` namespaces (`A/B Testing.md`, was `A___B Testing.md`).
     fn create_page_node(&self, page_name: &str, content: &str, rules: vault::Rules) -> Node {
         let meta = vault::parse(content, rules);
@@ -177,6 +178,11 @@ impl KnowledgeGraphParser {
         let tags = Self::extract_tags(&meta, content);
         if !tags.is_empty() {
             metadata.insert("tags".to_string(), tags.join(", "));
+        }
+        // So that a link by one of them is cut too once the page may not be seen.
+        if !meta.aliases.is_empty() {
+            let aliases = serde_json::json!(meta.aliases).to_string();
+            metadata.insert(visibility_filter::ALIASES_KEY.to_string(), aliases);
         }
 
         // Pages carrying a class IRI are reclassified as ontology nodes downstream
@@ -448,6 +454,23 @@ mod tests {
         KnowledgeGraphParser::new().parse(&content, page_path).nodes[0]
             .label
             .clone()
+    }
+
+    #[test]
+    fn a_page_node_records_the_aliases_of_its_page() {
+        let parser = KnowledgeGraphParser::new();
+        let node = |keys: &str| {
+            let content = format!("---\npublic: true\n{keys}---\n\nBody.\n");
+            parser.create_page_node("Ns/Page", &content, vault::Rules::PublicFlag)
+        };
+        let with = node("aliases:\n  - \"One, two\"\n  - Three\n");
+        assert_eq!(
+            with.metadata[visibility_filter::ALIASES_KEY],
+            r#"["One, two","Three"]"#
+        );
+        assert!(!node("")
+            .metadata
+            .contains_key(visibility_filter::ALIASES_KEY));
     }
 
     #[test]
