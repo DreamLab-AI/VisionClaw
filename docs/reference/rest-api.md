@@ -1613,7 +1613,11 @@ Configured in `api_handler/quest3/mod.rs`.
 | POST | `/api/graph-export` | Any signed-in user | Write the graph to a file (`json`, `gexf`, `graphml`, `csv`, `dot`; `compress` for gzip). The reply has `download_url` and `expires_at` |
 | GET | `/api/graph/download/{id}` | The caller who made the export | The file, for 24 hours. Unknown, expired and other callers' exports all answer 404, as does every link from before a restart |
 | POST | `/api/graph-export/share` | Editor or above | Create a share link |
+| GET | `/api/graph-export/shared/{id}` | Any signed-in user with the link | The shared file, gzip-compressed. `?password=` if the share has one; 410 when it has expired, 403 when its accesses are used up |
+| DELETE | `/api/graph-export/shared/{id}` | Its maker | Delete the share and its file |
 | `*` | `/api/bots-viz/*` | No | Bot visualization data |
+
+A share or export is opened without the pages that are gone, or that its maker no longer sees, and without their links (ADR-2269, proposed). Its maker finds the number of nodes left out in the header `X-Nodes-Left-Out`. While the graph cannot be read the answer is 503, and no access is counted. GEXF and DOT files are judged by node title; GraphML and CSV files hold only node numbers and are given as stored.
 
 ### Nostr
 
