@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2008458d32f382768fca403cdae5f95a14e1e00a
+verified_commit: 81837b13b22bd58d244ba98acfa704e9cd07f992
 verified_paths: [crates/visionclaw-memory-cloud/src/pca.rs, crates/visionclaw-memory-cloud/src/snapshot.rs, crates/visionclaw-memory-cloud/src/wire.rs, src/services/memory_cloud_service.rs, xr-client/rust/src/memory_query.rs, xr-client/rust/src/memory_route.rs, xr-client/scripts/onscreen_keyboard.gd, xr-client/scripts/memory_search.gd]
 owner: jjohare
 review_trigger: the snapshot projection changing from PCA; a second consumer drawing from query.position; the headset gaining its own HNSW or the vectors blob
@@ -183,7 +183,7 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`2008458d3`, the headset's menus)
+## Re-verified 2026-12-24 (`81837b13b`, the headset's menus)
 
 `onscreen_keyboard.gd` changes one comment.
 

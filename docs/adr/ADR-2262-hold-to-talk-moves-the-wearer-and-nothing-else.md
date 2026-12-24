@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2008458d32f382768fca403cdae5f95a14e1e00a
+verified_commit: 81837b13b22bd58d244ba98acfa704e9cd07f992
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -66,8 +66,8 @@ Decision 9 is new and is what changed: `voice_control.gd` refuses a press while 
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`2008458d3`, the headset's menus)
+## Re-verified 2026-12-24 (`81837b13b`, the headset's menus)
 
-The grammar gains sentences: go back, fit view, show or hide a population, the names of the panel's places, and "mute". Each changes only what this wearer sees or hears, so decision 1 stands; "mute" only closes the microphone, and "unmute" and "unpin all" are refused by a test. The card stands above the panel or low in the view, out of the way of what is pointed at. The microphone's state is written "☐ Mic idle", "● Mic on" or "× Muted" everywhere, and the help of Mute says where sound goes: nowhere while it is closed or open for the beat, to the graph's server while held. After the release the panel says "▲ Sending" until the server has answered that all has come (`voice_link.rs`, tested on a line that is stuck).
+The grammar gains sentences: go back, fit view, show or hide a population, the names of the panel's places, and "mute". Each changes only what this wearer sees or hears, so decision 1 stands; "mute" only closes the microphone, and "unmute" and "unpin all" are refused by a test. The card stands above the panel or low in the view, out of the way of what is pointed at. The microphone's state is written "☐ Mic idle", "● Mic on" or "× Muted" everywhere, and the help of Mute says where sound goes: nowhere while it is closed or open for the beat, to the graph's server while held. After the release the panel says "▲ Sending" until the server has answered that all has come (`voice_link.rs`, tested on a line that is stuck). A touch under 0.3 s sends nothing and no longer drops the sentence before it.
 
 **The decision holds.** Checked by reading the diff; `test_voice_control.gd` and the Rust tests of the grammar pass. Not spoken to on a headset.

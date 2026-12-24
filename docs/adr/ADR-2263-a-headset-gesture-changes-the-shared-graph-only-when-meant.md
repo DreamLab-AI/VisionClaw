@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 2008458d32f382768fca403cdae5f95a14e1e00a
+verified_commit: 81837b13b22bd58d244ba98acfa704e9cd07f992
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -79,8 +79,8 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`2008458d3`, the headset's menus)
+## Re-verified 2026-12-24 (`81837b13b`, the headset's menus)
 
-The two presses, the 0.8 seconds, the shield under a card, drawing order and claims are as decided; Approve and Deny are in `hud_decisions.gd` now, and Later beside them takes one press because it decides nothing. Unpin All is gone. The node menu stands on the way to the node, at most 2 m off, and still takes every press aimed at it. A line to be read beside the panel stands above it.
+The two presses, the 0.8 seconds, the shield under a card, drawing order and claims are as decided; Approve and Deny are in `hud_decisions.gd` now, and Later beside them takes one press because it decides nothing. Unpin All is gone. The demonstration and arranging the graph round a node now take the two presses too while somebody else is known to be in the room. The node menu stands on the way to the node, at most 2 m off, and still takes every press aimed at it. A line to be read beside the panel stands above it.
 
 **The decision holds.** Checked by reading the diff; `test_decisions.gd`, `test_hand_safety.gd`, `test_press_ownership.gd`, `test_one_aim.gd` and `test_panel_order.gd` pass. No headset.
