@@ -40,6 +40,17 @@ impl Caller {
         }
     }
 
+    /// The present graph.
+    pub async fn graph(&self) -> Result<Arc<GraphData>, String> {
+        (self.graph)().await
+    }
+
+    /// Whether nothing is hidden from this caller now.
+    pub async fn sees_everything(&self) -> Result<bool, String> {
+        let graph = self.graph().await?;
+        Ok((self.gate)(&graph, self.pubkey.as_deref()).is_none())
+    }
+
     /// [`whole_or_view`] for this caller.
     pub async fn whole_or_view<T>(
         &self,
@@ -64,7 +75,9 @@ mod tests {
 
     use super::*;
     use crate::actors::gpu::analytics_telemetry::ExecutionPath;
-    use crate::actors::gpu::connected_components_actor::ConnectedComponentsResult;
+    use crate::actors::gpu::connected_components_actor::{
+        ConnectedComponentsResult, ConnectedComponentsStats,
+    };
     use crate::actors::gpu::shortest_path_actor::{APSPResult, SSSPResult};
     use crate::handlers::api_handler::analytics::gpu_routes::{
         gpu_result_fixture, pagerank_fixture,
@@ -230,8 +243,48 @@ mod tests {
     #[actix_rt::test]
     async fn a_path_by_sssp_is_judged_after_the_run() {
         let r = request(json!({ "sourceId": 0, "targetId": 0, "algorithm": "sssp" }));
-        let graph = two(1, false);
-        is_judged_after_the_run(async |c, gpu| path::answer_path_by_sssp(c, gpu, &graph, &r).await)
-            .await;
+        is_judged_after_the_run(async |c, gpu| path::answer_path_by_sssp(c, gpu, &r).await).await;
+    }
+
+    /// The start is looked up in one reading of the graph and the run judged by a later one. New
+    /// numbers in between would let the run start at another page.
+    #[actix_rt::test]
+    async fn a_path_is_refused_if_the_numbers_changed_before_the_run() {
+        let r = request(json!({ "sourceId": 0, "targetId": 0, "algorithm": "sssp" }));
+        let readings = Cell::new(0);
+        let caller = Caller {
+            graph: Box::new(move || {
+                readings.set(readings.get() + 1);
+                let numbering = if readings.get() == 1 { 1 } else { 2 };
+                Box::pin(std::future::ready(Ok(two(numbering, false))))
+            }),
+            pubkey: None,
+            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+        };
+        let stub = gpu(|| ()).start();
+        let response = path::answer_path_by_sssp(&caller, Some(&routes(&stub)), &r).await;
+        assert_eq!(response.expect("a reply").status(), 503);
+    }
+
+    #[actix_rt::test]
+    async fn the_number_of_components_is_for_those_who_see_everything() {
+        let stats = ConnectedComponentsStats {
+            total_computations: 3,
+            avg_computation_time_ms: 1.0,
+            avg_num_components: 4.0,
+            last_num_components: 5,
+        };
+        for hidden in [false, true] {
+            let caller = Caller {
+                graph: Box::new(move || Box::pin(std::future::ready(Ok(two(1, hidden))))),
+                pubkey: None,
+                gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+            };
+            let told = path::components_stats_for(&caller, &stats).await.unwrap();
+            assert_eq!(told["total_computations"], 3);
+            for key in ["avg_num_components", "last_num_components"] {
+                assert_eq!(told.get(key).is_none(), hidden, "{key}");
+            }
+        }
     }
 }

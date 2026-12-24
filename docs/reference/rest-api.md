@@ -1073,16 +1073,17 @@ Pathfinding computation performance statistics.
 
 ### GET /api/analytics/pathfinding/stats/components
 
-Connected components computation statistics.
+Connected components computation statistics. `avg_num_components` and `last_num_components` count the
+components of the whole graph; they are left out for a caller from whom a page is hidden.
 
-**Response** (200 OK):
+**Response** (200 OK), in `data`:
 
 ```json
 {
-  "totalComputations": 25,
-  "avgComputationTimeMs": 38.2,
-  "avgNumComponents": 3.4,
-  "lastNumComponents": 4
+  "total_computations": 25,
+  "avg_computation_time_ms": 38.2,
+  "avg_num_components": 3.4,
+  "last_num_components": 4
 }
 ```
 
