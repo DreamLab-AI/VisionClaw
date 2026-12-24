@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 35c228cfaba5086d58f4589c218ee94bfdef1555
+verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -417,5 +417,11 @@ init_communities_kernel, which only a test called, is removed. Nothing this reco
 ## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
 
 The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
 **The decision holds.**
