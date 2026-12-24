@@ -223,7 +223,7 @@ func test_controllers_are_untouched_when_no_hand_is_tracked() -> void:
 	_step(scene, 60)
 	assert_eq(scene.left_controller.tracker, &"left_hand")
 	assert_false(scene._hands.any_hand())
-	assert_false(scene._hands.get_node("LeftHand").visible)
+	assert_false(scene._hands.hand_shown(LEFT))
 	await _free(scene)
 
 
@@ -545,7 +545,7 @@ func test_the_headset_menu_takes_the_hands_away_until_focus_returns() -> void:
 			scene._notification(MainLoop.NOTIFICATION_APPLICATION_PAUSED)
 		_step(scene, 2)
 		assert_eq(scene._grab_id[RIGHT], -1, "%s: nothing stays held" % how)
-		assert_false(scene._hands.get_node("RightHand").visible, "%s: nothing is drawn" % how)
+		assert_false(scene._hands.hand_shown(RIGHT), "%s: nothing is drawn" % how)
 		_point(scene, RIGHT, "open", at)
 		_point(scene, RIGHT, "pinch", at, 30)
 		assert_eq(scene._grab_id[RIGHT], -1, "%s: pinches meant for the system menu" % how)
@@ -572,7 +572,7 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	assert_string_contains(scene.hud._help_text.text, "Fist on the panel itself")
 	assert_string_contains(scene.hud._help_text.text, "need your hand raised")
 	assert_false(scene.hud._help_text.text.contains("rigger"), "no buttons a hand does not have")
-	assert_true(scene._hands.get_node("RightHand").visible)
+	assert_true(scene._hands.hand_shown(RIGHT))
 	scene.summon_hud()
 	_step(scene)
 	assert_true(scene._hud_cue.visible, "the hint stays although the panel is in view")
@@ -583,5 +583,5 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	_hold_wand(_wand(RIGHT), Vector3(0.0, 1.4, 0.0), FAR)
 	_step(scene, 3)
 	assert_string_contains(scene.hud._help_text.text, "Trigger on a node")
-	assert_false(scene._hands.get_node("RightHand").visible)
+	assert_false(scene._hands.hand_shown(RIGHT))
 	await _free(scene)

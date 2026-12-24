@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -54,3 +54,9 @@ Run on 2026-12-24 at the `verified_commit`.
 - On the merge with main, with no GPU visible: server library 2,324 passed (52 ignored), `presence_sign_in` 9, `presence_relay` 1 and the real headset's variant 1, `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 69, presence crate 94, headset Rust 828 passed (3 ignored), GUT headless 979 of 982 (3 pending, needing GL), and the headset's library builds for `aarch64-linux-android`.
 
 **Partial**: no headset, deployed server or real proxy has run this. The proxies are represented by the headers that `nginx.dev.conf` and `nginx.production.conf` set.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`presence_handler.rs` changes one comment, `presence.rs` and `transport.rs` read the room frame through the shared codec. The sign-in is untouched.
+
+**The decision holds.** Checked by reading the diff.

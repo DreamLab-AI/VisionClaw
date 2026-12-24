@@ -342,7 +342,7 @@ func test_bare_hands_press_the_panel_only_while_the_app_has_the_headset() -> voi
 	_scene._apply_hands_focus()
 	_poke(hand, at, n)
 	assert_eq(button.text, "Trust this server", "the headset's menu is up")
-	assert_false(_scene._hands._meshes[1].visible)
+	assert_false(_scene._hands.hand_shown(1))
 	_scene._xr_focused = true
 	_scene._apply_hands_focus()
 	hand.point_at("open", Vector3(0.0, 1.9, -6.0), head)

@@ -43,7 +43,7 @@ use crate::binary_protocol::GraphInbound;
 use crate::liveness::{Liveness, LivenessAction, LivenessConfig, ReadClock, ReadProgress};
 use crate::ports::{CloseReason, TransportError, WsMessage, WsTransport};
 use crate::presence::{
-    decode_sibling_frame, PresenceClient, PresenceError, PresenceInbound, ServerMessage,
+    read_room_frame, PresenceClient, PresenceError, PresenceInbound, ServerMessage,
 };
 use crate::runtime::runtime;
 use crate::secure::{Dialler, Io, Problem, ProblemKind};
@@ -422,7 +422,7 @@ const SIGN_IN_REFUSED: u16 = 4401;
 
 /// Connect to `/ws/presence`, run the challenge/auth/joined handshake with a
 /// Nostr identity (`secret_hex` empty => ephemeral), then bridge inbound room
-/// events / sibling pose frames into `inbox` and outbound local poses onto the
+/// events / room pose frames into `inbox` and outbound local poses onto the
 /// returned channel.
 pub fn spawn_presence(
     url: String,
@@ -576,9 +576,9 @@ async fn presence_event_loop(
         tokio::select! {
             incoming = transport.recv() => {
                 match incoming {
-                    Ok(WsMessage::Binary(b)) => match decode_sibling_frame(&b) {
+                    Ok(WsMessage::Binary(b)) => match read_room_frame(&b) {
                         Ok(batch) => push_presence(inbox, PresenceInbound::Pose(batch)),
-                        Err(e) => warn!(err = %e, "presence sibling decode failed"),
+                        Err(e) => warn!(err = %e, "room pose frame not decoded"),
                     },
                     Ok(WsMessage::Text(t)) => {
                         let listens = handle_room_event(&t, inbox);

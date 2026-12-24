@@ -23,6 +23,9 @@ pub enum WireError {
     #[error("agent-presence frame body {len} exceeds u16 maximum {max}")]
     FrameTooLarge { len: usize, max: usize },
 
+    #[error("{count} poses in one room frame exceed the maximum {max}")]
+    TooManyPoses { count: usize, max: usize },
+
     #[error("invalid agent activity byte {state}: must be 0..=3")]
     BadAgentState { state: u8 },
 

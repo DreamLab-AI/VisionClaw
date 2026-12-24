@@ -226,9 +226,24 @@ Under `xr-client/rust/src/`. Most were one-line doors into Rust state that stays
 | Placement band, cloud scale, gaze source and origin, attention target, microphone state, route query | `set_band` in `proxemics.rs`, `default_cloud_scale` in `cloud_frame.rs`, `last_origin` and `last_source_is_eye` in `gaze.rs`, `attention_tag` and `attention_node` in `avatar_state.rs`, `mic_enabled` in `pulse.rs`, `query_text` in `memory_route.rs` | the Rust types behind each class |
 | Haptic signal | `haptic_pulse` in `interaction.rs` | `trigger_haptic_pulse` in the scene scripts |
 
-Kept, though no scene calls them: `search_labels` (headset search is not wired up yet), the
-diagnostics named by ADR-2018, ADR-2034 and ADR-2109, the voice functions, and
-`ingest_pose_bytes`, whose file has other work in progress.
+### Headset code nothing calls, 2026-12-24 (all at `b40706b0b`)
+
+Under `xr-client/`. No script, scene, resource, Rust source or test named the GDScript rows.
+
+| Job | Function, signal or constant | Now |
+|---|---|---|
+| Name search ranked by where the word stands | `search_labels` in `rust/src/binary_protocol.rs`, its index in `render_store.rs` | `find_named`, the search by voice (ADR-2262) |
+| Agent ageing by the frames' own clock, and the counters behind it | `expire_stale_agents`, `server_clock_ms`, `agent_evidence_counters`, `freshness_counters` in `binary_protocol.rs` | `RenderStore` ages agents in `poll`; a silent one leaves (ADR-2266) |
+| Test doors | `ingest_pose_bytes` in `presence.rs`, `held_render_priority` in `memory_route.rs` | `visionclaw_xr_presence::decode_room_frame`; the constant in `graph_scene.gd` |
+| Voice between people: moving, muting and counting tracks, and a level signal that was never sent | `update_track_position`, `set_track_muted`, `track_count`, `voice_activity` in `webrtc_audio.rs` | nothing: deferred (ADR-2160); `SpatialAudio` stays in Rust |
+| Avatar setters | `set_verified`, `set_activity_done`, `is_work_layer`, `task_caption` in `agent_avatar.gd` | `set_avatar_identity`, `set_display_state` |
+| Readings and requests | `burst_count` in `agent_effects.gd`; `http_requests`, `send_unpin` in `backend_connection.gd`; `clear_conn` in `highlight_writer.gd`; `swatches` in `hud_batching.gd`; `placement_root`, `hovered_row` in `memory_cloud_layer.gd`; `has_fallen_back`, `container_bounds`, `container_app_mode` in `native_container_shim.gd`; `plane_count` in `plane_manager.gd` | nothing asked |
+| Pins held by a connection | `_pinned`, `pinned_ids`, `release_pins` in `backend_connection.gd` | nothing recorded a pin there; the server frees a released node (ADR-2172 F3) |
+| A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
+| Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
+
+A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
+`0x43` room frame went at the same time: one codec, `room_frame.rs` in the presence crate.
 
 Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
 removed; nothing in them is worth mining. The localhost TLS key in that folder stays in

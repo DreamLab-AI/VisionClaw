@@ -23,8 +23,6 @@ var _edge_mesh: Mesh = null
 var _node_material: Material = null
 var _edge_material: Material = null
 
-var _plane_count: int = 0
-
 
 ## Wire the meshes/materials to copy from the main graph multimeshes.
 func configure(client: Object, node_mesh: Mesh, edge_mesh: Mesh, node_material: Material, edge_material: Material) -> void:
@@ -33,11 +31,6 @@ func configure(client: Object, node_mesh: Mesh, edge_mesh: Mesh, node_material: 
 	_edge_mesh = edge_mesh
 	_node_material = node_material
 	_edge_material = edge_material
-
-
-## How many planes are currently shown.
-func plane_count() -> int:
-	return _plane_count
 
 
 ## Build result planes from `bindings` (each a var→id Dictionary) and the query
@@ -78,7 +71,6 @@ func build(
 				pairs.append(int(b[tv]))
 		var y_offset: float = float(i + 1) * plane_gap
 		_spawn_plane(ids, pairs, y_offset, scale_comp, size_lo, size_hi, edge_radius_comp, i, b, label_fn)
-	_plane_count = count
 	return count
 
 
@@ -143,4 +135,3 @@ func _spawn_plane(
 func clear() -> void:
 	for c in get_children():
 		c.queue_free()
-	_plane_count = 0

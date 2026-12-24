@@ -34,11 +34,13 @@ const PH_WORK := 3
 const PH_EDGE := 4     # done: easing out to the scene edge, then holding there
 const PH_REST := 5     # no work on record: relaxed onto the rest slot
 
-# Registry status codes (render_store.rs AGENT_*): 0 idle, 1 working, 2 blocked, 3 done.
+# Registry status codes (render_store.rs AGENT_*): 0 idle, 1 working, 2 blocked, 3 done, 4 no word.
 const ST_IDLE := 0
 const ST_WORKING := 1
 const ST_BLOCKED := 2
 const ST_DONE := 3
+## Silent since its last action. It stays at its node, where people look for it, and holds still.
+const ST_NO_WORD := 4
 
 const MATERIALISE_SEC := 0.8
 const ARRIVE_SEC := 0.7
@@ -164,7 +166,8 @@ func pose(id: String) -> Dictionary:
 	return {
 		"pos": a["pos"], "alpha": a["alpha"], "phase": phase, "aim": aim,
 		"has_target": a["has_target"], "target_id": a["target_id"], "target_world": a["target_world"],
-		"working": phase == PH_ARRIVE or phase == PH_WORK,
+		"working": (phase == PH_ARRIVE or phase == PH_WORK) and int(a["status"]) != ST_NO_WORD,
+		"no_word": int(a["status"]) == ST_NO_WORD,
 		"done": phase == PH_EDGE or phase == PH_REST,
 	}
 
@@ -193,7 +196,8 @@ static func ease_quintic(u: float) -> float:
 
 func _tick_agent(id: String, a: Dictionary, delta: float) -> void:
 	a["t"] = float(a["t"]) + delta
-	a["hover_t"] = float(a["hover_t"]) + delta
+	if int(a["status"]) != ST_NO_WORD:
+		a["hover_t"] = float(a["hover_t"]) + delta
 	match int(a["phase"]):
 		PH_MATERIALISE:
 			var t: float = float(a["t"]) - float(a["delay"])
@@ -240,7 +244,7 @@ func _after_settled(id: String, a: Dictionary) -> void:
 
 func _is_live(a: Dictionary) -> bool:
 	var s: int = a["status"]
-	return s == ST_WORKING or s == ST_BLOCKED
+	return s == ST_WORKING or s == ST_BLOCKED or s == ST_NO_WORD
 
 
 func _check_work_transitions(id: String, a: Dictionary) -> void:
