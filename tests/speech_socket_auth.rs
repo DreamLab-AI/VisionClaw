@@ -48,6 +48,8 @@ use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, Prese
 use visionclaw_server::services::speech_service::SpeechService;
 use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
+mod small_graph;
+
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -327,6 +329,7 @@ impl World {
         )
         .await
         .expect("application state");
+        small_graph::load(&state).await;
 
         let roles = ROLES
             .get_or_init(|| async {

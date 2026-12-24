@@ -25,6 +25,8 @@ use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 
+mod small_graph;
+
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -170,6 +172,7 @@ async fn layout_writes_follow_the_callers_present_role() {
     )
     .await
     .expect("application state");
+    small_graph::load(&state).await;
     let [editor, viewer, unlisted, power] = [(); 4].map(|()| Keys::generate());
     std::env::set_var("POWER_USER_PUBKEYS", hex(&power));
     state.nostr_service = Some(web::Data::new(NostrService::new()));
