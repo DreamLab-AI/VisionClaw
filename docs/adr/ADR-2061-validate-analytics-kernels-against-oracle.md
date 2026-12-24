@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4522892bdf5bc2dffe62bf46d1a5dc40400bfbfb
+verified_commit: e7ffc80ad3d92e2f08c749e3e011ab00ecbf1b20
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -348,3 +348,7 @@ The two stress kernels, which no code could reach, left `gpu_clustering_kernels.
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
 Since the last stamp, the conformance suite changed in a comment only and `GPU-wire-abi.md` in its preamble and path list. The four conformance tests were run before and after on an RTX A6000 (sm_86) and printed identical results. Decision unaffected.
+
+## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
+
+Since the last stamp, `GPU-wire-abi.md` gained one source entry. Decision unaffected.
