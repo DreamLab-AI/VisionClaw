@@ -2139,6 +2139,64 @@ mod tests {
         }
     }
 
+    /// The room frame, byte for byte. The golden file was written by the actor that still laid the
+    /// frame out itself, so whoever writes it now, a headset in the field reads what it always did.
+    #[actix::test]
+    async fn a_room_frame_is_the_golden_bytes() {
+        const GOLDEN: &[u8] = include_bytes!(
+            "../../crates/visionclaw-xr-presence/tests/golden/room_frame_0x43.bin"
+        );
+        const HEADER: usize = 1 + 8 + 4 + 2;
+        const FIRST: usize = 4 + 8 + 1 + 3 * Transform::WIRE_SIZE;
+        let at = |position, rotation| Transform { position, rotation };
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let (coll_b, _, _) = collector();
+        let (coll_c, frames, _) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        let b = enter(&actor, &did(0x20), "b", &coll_b).await;
+        let both_hands = PoseFrame {
+            timestamp_us: 1_700_000_000_123_456,
+            head: at([0.1, 1.65, -0.3], [-0.0, 0.6, 0.0, 0.8]),
+            left_hand: Some(at([-0.2, 1.1, -0.45], [0.0, 0.0, 0.0, 1.0])),
+            right_hand: Some(at([0.35, 1.2, -0.5], [0.5, -0.5, 0.5, 0.5])),
+        };
+        let right_hand = PoseFrame {
+            timestamp_us: 1_700_000_000_234_567,
+            head: at([-2.5, 1.7, 3.25], [0.0, 1.0, 0.0, 0.0]),
+            left_hand: None,
+            right_hand: Some(at([-2.2, 1.0, 3.0], [0.0, 0.0, -0.6, 0.8])),
+        };
+        // Each has gone out before the next, so the sequence of the last frame is known.
+        for (who, frame) in [(&a, &both_hands), (&b, &right_hand)] {
+            let bytes = encode(frame, &sample_room(), &who.avatar_id).unwrap();
+            let outcome = actor
+                .send(IngestPose {
+                    avatar_id: who.avatar_id.clone(),
+                    session: who.session,
+                    frame_bytes: bytes.to_vec(),
+                })
+                .await
+                .unwrap();
+            assert_eq!(outcome, IngestOutcome::Accepted);
+            actix::clock::sleep(SETTLE).await;
+        }
+        enter(&actor, &did(0x30), "c", &coll_c).await;
+        actix::clock::sleep(SETTLE).await;
+
+        let frames = frames.lock().unwrap();
+        assert_eq!(frames.len(), 1);
+        // The room keeps its members in no order, so either may come first.
+        let (header, poses) = GOLDEN.split_at(HEADER);
+        let (first, second) = poses.split_at(FIRST);
+        let other_order = [header, second, first].concat();
+        let bytes = &frames[0].bytes;
+        assert!(
+            *bytes == GOLDEN || *bytes == other_order,
+            "not the golden frame: {bytes:02x?}"
+        );
+    }
+
     /// A receiver reads a sibling frame entry by entry, so bytes a sender adds after its
     /// transforms would be read as the next member's pose, under any `local_id` it chose.
     #[actix::test]
