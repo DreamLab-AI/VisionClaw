@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -54,5 +54,11 @@ The changes to `agent_roster_feed.rs` are the ones this record describes. `rende
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 The changes are the ones decision 7 describes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
 **The decision holds.** Checked by reading the diff.

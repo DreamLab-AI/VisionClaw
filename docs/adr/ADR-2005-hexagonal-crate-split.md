@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
+verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -904,3 +904,9 @@ Main with numbers that stay across a reload (#120) is in. What this record descr
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
 **The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.

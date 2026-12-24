@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
+verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -563,3 +563,9 @@ The merge joins two sides that were each verified above. The only file outside t
 The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull requests 8 and 9): the server decides whether an actor is a person or an agent, and each kind has its own sign and shape; a name that fits several is asked back; map labels are placed by their size. An actor id is never given to a second actor while the server runs: people count up through the upper half of the 26 bits, agents through the million below. The binary wire formats, the headset's room frames, the ports and the egress targets are unchanged; the browser's JSON messages gained fields. Pages opened before the update need one reload. Codescape's own record is its ADR-0004.
 
 **The decision holds.** Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.
