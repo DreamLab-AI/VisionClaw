@@ -130,7 +130,7 @@ pub const META_SIZE_CAP_FACTOR: f32 = 2.0;
 /// Wire node id occupies bits 0-25; bits 26-31 are node-type flag bits (mirrors
 /// `binary_protocol::NODE_ID_MASK`). Used to strip the `AGENT_NODE_FLAG` high bit
 /// off agent/target ids so the registry keys in plain node-id space.
-const NODE_ID_MASK: u32 = 0x03FF_FFFF;
+pub(crate) const NODE_ID_MASK: u32 = 0x03FF_FFFF;
 
 /// Node class code for the type show/hide filter (Wave 2, Feature 3).
 pub const KIND_KNOWLEDGE: u8 = 0;
@@ -1205,6 +1205,13 @@ impl RenderStore {
         }
     }
 
+    /// Drops what an agent last said.
+    pub fn forget_agent_task(&mut self, agent_id: u32) {
+        if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
+            rec.task.clear();
+        }
+    }
+
     /// After an applied `working` state frame that says the agent is blocked. Any later action or
     /// state frame without that word ends it.
     pub fn set_agent_blocked(&mut self, agent_id: u32) {
@@ -1226,8 +1233,13 @@ impl RenderStore {
                 }
                 format!("no word for {} min", minutes.max(1.0))
             }
-            // This headset joined after the agent said what it needs.
-            Some(rec) if rec.status == AGENT_BLOCKED && rec.task.is_empty() => "blocked".to_owned(),
+            // Nobody has told this headset what the agent needs: it joined later, or the agent's
+            // roster said it. A keep-alive's name is no answer.
+            Some(rec)
+                if rec.status == AGENT_BLOCKED && (rec.task.is_empty() || rec.task == rec.name) =>
+            {
+                "blocked".to_owned()
+            }
             Some(rec) => rec.task.clone(),
             None => String::new(),
         }

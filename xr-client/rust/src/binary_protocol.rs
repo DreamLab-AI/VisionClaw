@@ -1039,15 +1039,29 @@ pub fn apply_agent_actions(
     now_s: f64,
 ) {
     for a in actions {
+        // Only the server's keep-alives carry `blocked`, and they have no words of the agent's: for
+        // one on a roster the `intent` is its name (ADR-2266). It must not replace the question.
+        let words = if a.blocked { "" } else { a.task.as_str() };
+        // A question belongs to the wait and to the page it was asked at.
+        let before = store.agent_rec(a.source_agent_id);
+        let question_ends = words.is_empty()
+            && before.is_some_and(|rec| {
+                let page = a.target_node_id & crate::render_store::NODE_ID_MASK;
+                rec.status == crate::render_store::AGENT_BLOCKED
+                    && (!a.blocked || (page != 0 && page != rec.target_node_id))
+            });
         if let Some(state) = &a.state {
             let applied = store.apply_agent_state_frame(
                 a.source_agent_id,
                 a.target_node_id,
                 state,
-                &a.task,
+                words,
                 &a.name,
                 a.timestamp,
             );
+            if applied && question_ends {
+                store.forget_agent_task(a.source_agent_id);
+            }
             if applied && a.blocked {
                 store.set_agent_blocked(a.source_agent_id);
             } else if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
@@ -1060,8 +1074,11 @@ pub fn apply_agent_actions(
             a.target_node_id,
             a.action_type,
             a.timestamp,
-            &a.task,
+            words,
         );
+        if applied && question_ends {
+            store.forget_agent_task(a.source_agent_id);
+        }
         if applied {
             store.record_agent_drift(a.source_agent_id, a.target_node_id, now_s);
         }
@@ -2995,6 +3012,53 @@ mod tests {
         assert_eq!(send(7, 7_000, br#"{"intent":"Gate 3"}"#).0, AGENT_WORKING);
         let joined_late = (AGENT_BLOCKED, "blocked".to_owned());
         assert_eq!(send(8, 6_000, alive), joined_late);
+    }
+
+    /// The keep-alives of an agent on a roster have its name as their `intent`, as
+    /// `RosterFeed::state_event` writes them.
+    #[test]
+    fn a_roster_agents_question_stays_until_it_goes_on_and_goes_with_its_page() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let at_work = br#"{"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let waits = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        let run = |frames: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            for (i, &(page, payload)) in frames.iter().enumerate() {
+                let ts = 1_000 + i as u32;
+                let frame = build_agent_action_frame(&[(7, page, 0, ts, payload)]);
+                apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        assert_eq!(
+            run(&[(42, asks), (42, alive), (42, alive)]),
+            waits("Which gate?")
+        );
+        // A frame without a page does not move the agent.
+        assert_eq!(run(&[(42, asks), (0, alive)]), waits("Which gate?"));
+        let new = br#"{"intent":"Or no gate?","state":"blocked"}"#;
+        assert_eq!(
+            run(&[(42, asks), (42, alive), (42, new)]),
+            waits("Or no gate?")
+        );
+        assert_eq!(
+            run(&[(42, asks), (43, alive)]),
+            waits("blocked"),
+            "another page"
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, b"")]),
+            (AGENT_WORKING, String::new())
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, at_work)]),
+            (AGENT_WORKING, "coder 1".to_owned())
+        );
+        // Its roster calls it blocked, and nobody has heard why.
+        assert_eq!(run(&[(42, alive)]), waits("blocked"));
+        assert_eq!(run(&[(42, at_work), (42, alive)]), waits("blocked"));
     }
 
     /// Review: whatever a frame claims as `quiet_s`, nothing breaks and only a `working`
