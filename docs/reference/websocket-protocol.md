@@ -118,6 +118,12 @@ server decodes and both clients assert against a golden frame.
 | `nodePin` / `nodeUnpin` | explicit lasting pin / clear it (ADR-2169) |
 | `roomJoin` / `roomState` / `roomLeave` | take a seat in a presence room, say what this user has selected and holds, give the seat up ([ADR-2260](../adr/ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md), proposed) |
 
+A drag, pin or unpin message may name the page in `metadataId` beside `nodeId`, the number. A
+number can go to another page when the graph is loaded again, so the page decides, and the number
+is not used when the page is missing. Answers repeat the `nodeId` of the message.
+After the server has ended a drag, its `nodeId` means nothing until `nodeDragEnd` or a new
+`nodeDragStart`. `nodeUnpin` also works for a page the caller pinned and no longer sees.
+
 Unknown types are logged and ignored; malformed JSON returns a
 `{"type":"error"}` frame.
 
@@ -136,9 +142,10 @@ longer drag. A refused message is answered with:
 
 `role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
 `editor`, or `writable_server` on a read-only public demo (`PUBLIC_DEMO`), where no
-role is enough. Every refused
+role is enough, or `page_in_graph` when the page or number is not in the
+graph or not visible to the caller, which are not told apart, or cannot be looked up just now. Every refused
 `nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
-a drag already refused are not. Clients show `message`.
+a drag already refused are not, for each hand by itself. Clients show `message`.
 
 ### Live linkage — `graphUpdated` (server → client)
 

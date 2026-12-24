@@ -594,14 +594,32 @@ Main taken in after #122, #125 and #127; no code of this record changed on both 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
+
+Text only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
-`PROTOCOL-registry.md` 0.1.39 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
+`PROTOCOL-registry.md` 0.1.40 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
-`PROTOCOL-registry.md` 0.1.39 joins the payload keys of `0x23` state frames with main's 0.1.38. Codescape's part is unchanged.
+`PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's changes. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.
