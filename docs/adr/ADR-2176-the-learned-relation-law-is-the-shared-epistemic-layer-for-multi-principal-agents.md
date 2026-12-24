@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ba67ad362709f6dfd07457812468f1e248240f3c
+verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -176,3 +176,9 @@ The decision, still proposed, does not depend on either. Checked by reading the 
 ## Re-verified 2026-12-24 (`ba67ad362`, positions-only repeats)
 
 `src/handlers/api_handler/graph/mod.rs`: `GET /api/graph/data` takes `positions_only=true` (ADR-2251) and then answers nodes without edges or metadata. It is applied after the `visible_subgraph` gate, which is unchanged. The decision, still proposed, does not depend on it. Checked by reading the diff and by its test.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+The data document gained the saved layout file. The relation law is untouched.
+
+**The decision holds.**

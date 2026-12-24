@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -248,3 +248,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who may hold a node changes with it; what a hold does, and the initial layout (ADR-2241), do not.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+Node positions are saved and restored by page identity (ADR-2252). Holds, release and settling are unchanged. A frozen layout now reports rest whatever the pause latch says.
+
+**The decision holds.**

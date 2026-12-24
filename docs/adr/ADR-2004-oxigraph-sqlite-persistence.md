@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -397,3 +397,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+Start-up no longer reads the whole graph twice to log a node count, and the store is flushed after each sync. The one store, opened once, and the per-writer SQLite files are as decided.
+
+**The decision holds.**
