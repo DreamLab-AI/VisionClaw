@@ -424,6 +424,11 @@ pub fn build_labels(
 /// Minimum Jaccard overlap for a community to keep its predecessor's identity.
 const JACCARD_MIN: f64 = 0.5;
 
+/// Published runs an id stays unused after its community is gone, so that nobody takes the next
+/// holder for the old community. After that it is given again: ids stay small, and small ids get
+/// colours that differ.
+const ID_REST_RUNS: u64 = 10;
+
 /// What the latest community detection run was, for a reader who needs to know how the grouping
 /// on screen came about. The shape is fixed: a figure that does not apply is `null`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -444,7 +449,7 @@ pub struct CommunityRun {
     pub unassigned_count: Option<usize>,
     /// RFC 3339, UTC.
     pub computed_at: String,
-    /// `gpu`, or the CPU path that stood in for it.
+    /// `gpu` for label propagation, `cpu` for Leiden and Louvain, which run there by design.
     pub execution_path: crate::actors::gpu::analytics_telemetry::ExecutionPath,
 }
 
@@ -452,7 +457,8 @@ pub struct CommunityRun {
 #[derive(Debug, Default)]
 pub struct StableRegistry {
     generation: u64,
-    next_stable: u64,
+    /// Ids whose community is gone, with the generation that last had them.
+    resting: HashMap<u64, u64>,
     prev: Vec<(u64, HashSet<u32>)>,
     by_community: HashMap<u32, u64>,
     runs: u64,
@@ -466,19 +472,25 @@ pub fn registry() -> &'static std::sync::Mutex<StableRegistry> {
     R.get_or_init(|| std::sync::Mutex::new(StableRegistry::new()))
 }
 
+fn members_of(assignments: &[(u32, u32)]) -> HashMap<u32, HashSet<u32>> {
+    let mut members: HashMap<u32, HashSet<u32>> = HashMap::new();
+    for &(node, c) in assignments {
+        if c > 0 {
+            members.entry(c).or_default().insert(node);
+        }
+    }
+    members
+}
+
 impl StableRegistry {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Record a finished detection run (`(node id, community id)` after the
-    /// modularity gate; community 0 is ignored) and return its generation.
-    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
-        let mut now: HashMap<u32, HashSet<u32>> = HashMap::new();
-        for &(node, c) in assignments {
-            if c > 0 {
-                now.entry(c).or_default().insert(node);
-            }
-        }
+    /// The stable id of each community in `assignments` (`(node id, community id)`, community 0 is
+    /// ignored): that of the community of the last published run it matches, or the
+    /// lowest free one.
+    pub fn assign(&self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
+        let now = members_of(assignments);
         // Every (old, new) pair with Jaccard >= 0.5, best first; each side is claimed once.
         let mut pairs: Vec<(f64, usize, u32)> = Vec::new();
         for (&c, members) in &now {
@@ -505,19 +517,39 @@ impl StableRegistry {
         }
         let mut ids: Vec<u32> = now.keys().copied().collect();
         ids.sort_unstable();
+        let taken: HashSet<u64> = self.prev.iter().map(|(id, _)| *id).collect();
+        let mut free = (1..).filter(|id| !taken.contains(id) && !self.resting.contains_key(id));
         for c in ids {
-            if !by_community.contains_key(&c) {
-                self.next_stable += 1;
-                by_community.insert(c, self.next_stable);
-            }
+            by_community
+                .entry(c)
+                .or_insert_with(|| free.next().expect("there is always a higher number"));
         }
-        self.prev = now
+        by_community
+    }
+    /// Record a detection run that clients see now, with the ids they see and the stable id of
+    /// each, and return its generation.
+    pub fn publish(&mut self, assignments: &[(u32, u32)], by_community: HashMap<u32, u64>) -> u64 {
+        for (id, _) in self.prev.drain(..) {
+            self.resting.insert(id, self.generation);
+        }
+        self.prev = members_of(assignments)
             .into_iter()
-            .map(|(c, m)| (by_community[&c], m))
+            .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
         self.by_community = by_community;
         self.generation += 1;
+        for (id, _) in &self.prev {
+            self.resting.remove(id);
+        }
+        let generation = self.generation;
+        self.resting
+            .retain(|_, last| generation - *last < ID_REST_RUNS);
         self.generation
+    }
+    #[cfg(test)]
+    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
+        let by_community = self.assign(assignments);
+        self.publish(assignments, by_community)
     }
     /// Remember what the latest detection run was. Kept beside the generation so a reader sees
     /// a run and the communities it left behind in one critical section.
@@ -798,6 +830,62 @@ mod tests {
             assert!(l.exemplars.iter().all(|x| x.id < 20));
         }
         assert_eq!(public_only[0].size, 3, "size counts the view only");
+    }
+
+    /// One community after the other is replaced by other nodes, over ten thousand runs.
+    #[test]
+    fn ids_rest_before_they_are_given_again_and_stay_small() {
+        const GROUPS: u32 = 12;
+        let mut r = StableRegistry::new();
+        let mut first: Vec<u32> = (0..GROUPS).map(|g| g * 3).collect();
+        let mut last_seen: HashMap<u64, u64> = HashMap::new();
+        let mut highest = 0;
+        for run in 0..10_000u64 {
+            let replaced = (run * 7 % u64::from(GROUPS)) as usize;
+            first[replaced] = (GROUPS + run as u32) * 3;
+            let nodes: Vec<(u32, u32)> = (1..)
+                .zip(&first)
+                .flat_map(|(c, &at)| (at..at + 3).map(move |id| (id, c)))
+                .collect();
+            r.observe(&nodes);
+            let ids: HashSet<u64> = r.stable_ids().into_values().collect();
+            assert_eq!(ids.len(), GROUPS as usize, "no id twice");
+            for id in ids {
+                if let Some(last) = last_seen.insert(id, run) {
+                    assert!(
+                        run - last == 1 || run - last > ID_REST_RUNS,
+                        "{id} at {run}"
+                    );
+                }
+                highest = highest.max(id);
+            }
+        }
+        assert!(highest <= u64::from(GROUPS) + ID_REST_RUNS + 1, "{highest}");
+    }
+
+    /// The numbers clients see are the stable ids: a community that is no longer the largest keeps
+    /// its number, and a run that is not published leaves no trace in the next one's.
+    #[test]
+    fn a_community_keeps_its_number_when_the_order_by_size_changes() {
+        let run = |sizes: [(u32, u32); 2]| -> Vec<(u32, u32)> {
+            let of = |(base, size): (u32, u32), c| (base..base + size).map(move |id| (id, c));
+            of(sizes[0], 1).chain(of(sizes[1], 2)).collect()
+        };
+        let mut r = StableRegistry::new();
+        let publish = |r: &mut StableRegistry, run: &[(u32, u32)]| {
+            let stable = r.assign(run);
+            let seen: Vec<_> = run.iter().map(|&(id, c)| (id, stable[&c] as u32)).collect();
+            r.publish(&seen, stable.values().map(|&s| (s as u32, s)).collect());
+            stable
+        };
+        let first = publish(&mut r, &run([(0, 10), (100, 8)]));
+        assert_eq!(first, HashMap::from([(1, 1), (2, 2)]));
+        r.assign(&run([(500, 10), (700, 8)]));
+        // Nodes from 100 are the larger community now, so the run numbers them 1.
+        let second = publish(&mut r, &run([(100, 12), (0, 9)]));
+        assert_eq!(second, HashMap::from([(1, 2), (2, 1)]));
+        assert_eq!(r.stable_ids(), HashMap::from([(1, 1), (2, 2)]));
+        assert_eq!(r.generation(), 2);
     }
 
     #[test]

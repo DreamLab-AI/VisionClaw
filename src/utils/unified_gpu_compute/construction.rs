@@ -216,6 +216,9 @@ pub struct UnifiedGPUCompute {
     /// have a single community.
     pub last_cohesion_refresh_iter: Option<i32>,
     /// The community search under way (`follow_communities`).
+    /// The groups found last, where the next search starts. Kept when the graph changes: nodes
+    /// mostly keep their index, and a start that no longer fits does no harm (`detect_near`).
+    pub(crate) last_communities: Vec<i32>,
     pub(crate) community_search: crate::utils::communities::Aside,
     /// The last search did not get to labels; it is tried again after `cohesion_refresh_interval`.
     pub(crate) community_search_failed: bool,
@@ -565,6 +568,7 @@ impl UnifiedGPUCompute {
             clustering_iterations: 50,
             cohesion_refresh_interval: COHESION_REFRESH_INTERVAL,
             last_cohesion_refresh_iter: None,
+            last_communities: Vec::new(),
             community_search: Default::default(),
             community_search_failed: false,
             graph_epoch: 0,
