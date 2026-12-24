@@ -98,6 +98,21 @@ pub async fn get_clustering_status(
     }))
 }
 
+const NO_CLUSTER: &str = "Cluster not found or no centroid available";
+
+/// The cluster `id` of the newest run, or what to say instead. Ids repeat from run to run, so no
+/// older run answers for the newest. That the graph has changed is said of the run, whatever
+/// cluster was asked for: that a hidden one existed stays unsaid.
+fn cluster_to_focus<'a>(
+    tasks: impl Iterator<Item = &'a ClusteringTask>,
+    numbering: u64,
+    id: &str,
+) -> std::result::Result<Cluster, &'static str> {
+    let clusters = latest_clusters_in(tasks, numbering).unwrap_or(Err(NO_CLUSTER))?;
+    let found = clusters.iter().find(|c| c.id == id);
+    found.cloned().ok_or(NO_CLUSTER)
+}
+
 pub async fn focus_cluster(
     auth: crate::settings::auth_extractor::AuthenticatedUser,
     app_state: web::Data<AppState>,
@@ -106,17 +121,9 @@ pub async fn focus_cluster(
     info!("Focusing on cluster: {}", request.cluster_id);
     let numbering = numbering_now(&app_state);
 
-    let nothing = "Cluster not found or no centroid available";
-    // Cluster ids repeat from run to run: the newest run is meant, and no older one answers for it.
-    let cluster = match latest_clusters_in(CLUSTERING_TASKS.lock().await.values(), numbering) {
-        Some(Ok(clusters)) => {
-            let found = clusters.iter().find(|c| c.id == request.cluster_id);
-            found.cloned().ok_or(nothing)
-        }
-        // Said of the run, whatever cluster was asked for: that a hidden one existed stays unsaid.
-        Some(Err(outdated)) => Err(outdated),
-        None => Err(nothing),
-    };
+    let tasks = CLUSTERING_TASKS.lock().await;
+    let cluster = cluster_to_focus(tasks.values(), numbering, &request.cluster_id);
+    drop(tasks);
     // ADR-060: the task store is shared, so the cluster is narrowed to this caller's view; a
     // cluster with no visible member answers as one that does not exist, and the centroid is
     // taken over the visible members only. No graph, or one whose numbers mean other pages than at
@@ -125,9 +132,9 @@ pub async fn focus_cluster(
         Ok(c) => {
             let one = std::slice::from_ref(&c);
             match caller_clusters(&app_state, &auth.pubkey, one, numbering).await {
-                Some(Some((mut gated, _))) => gated.pop().ok_or(nothing),
+                Some(Some((mut gated, _))) => gated.pop().ok_or(NO_CLUSTER),
                 Some(None) => Ok(c),
-                None => Err(nothing),
+                None => Err(NO_CLUSTER),
             }
         }
         Err(reason) => Err(reason),
@@ -152,7 +159,7 @@ pub async fn focus_cluster(
         }
     }
 
-    let reason = cluster.err().unwrap_or(nothing);
+    let reason = cluster.err().unwrap_or(NO_CLUSTER);
     ok_json!(super::types::FocusResponse {
         success: true,
         focus_node: None,
@@ -376,6 +383,46 @@ async fn caller_clusters(
             gate.view().nodes.len(),
         )
     }))
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn focus_takes_a_cluster_from_the_newest_run_only() {
+        let run = |started_at, numbering, ids: &[&str]| {
+            let clusters = ids.iter().map(|id| Cluster {
+                id: id.to_string(),
+                label: format!("{id} of {started_at}"),
+                node_count: 1,
+                coherence: 1.0,
+                color: "#000000".into(),
+                keywords: vec![],
+                nodes: vec![1],
+                centroid: None,
+            });
+            ClusteringTask {
+                task_id: started_at.to_string(),
+                method: "kmeans".into(),
+                status: "completed".into(),
+                progress: 1.0,
+                started_at,
+                numbering,
+                clusters: Some(clusters.collect()),
+                error: None,
+            }
+        };
+        let runs = [run(1, 0, &["0", "1"]), run(2, 0, &["0"])];
+        let focus = |numbering, id| cluster_to_focus(runs.iter(), numbering, id).map(|c| c.label);
+        assert_eq!(focus(0, "0").unwrap(), "0 of 2");
+        assert_eq!(focus(0, "1"), Err(NO_CLUSTER), "only an older run has it");
+        let outdated = super::super::insights_handlers::CLUSTERS_ARE_OUTDATED;
+        for id in ["0", "1", "7"] {
+            assert_eq!(focus(1, id), Err(outdated));
+        }
+        assert!(cluster_to_focus([].iter(), 0, "0").is_err());
+    }
 }
 
 /// Consumer audit: `/clustering/status` must never carry node ids, even

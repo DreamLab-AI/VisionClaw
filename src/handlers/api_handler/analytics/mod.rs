@@ -1,6 +1,7 @@
 use actix_web::web;
 use log::debug;
 
+use crate::handlers::graph_access::{current_graph, node_gate_for_graph, whole_or_view};
 use crate::middleware::{RateLimit, RequireAuth};
 use crate::ok_json;
 
@@ -69,19 +70,17 @@ pub async fn run_community_detection(
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     debug!("Community detection request: {:?}", request);
 
-    let gate = crate::handlers::graph_access::caller_node_gate(
-        &app_state.graph_service_addr,
-        Some(auth.pubkey.as_str()),
-    )
-    .await;
-    // ADR-060: a caller whose view hides nodes never reaches the whole-graph GPU run. Their
+    // ADR-060: a caller whose view hides nodes never gets the whole-graph GPU run. Their
     // communities, numbering and modularity are computed over the view on the CPU, so no
     // grouping, label or score is shaped by a hidden node.
-    let result = match gate {
-        Ok(Some(gate)) => Ok(community::visible_community_response(&gate, &request)),
-        Ok(None) => community::run_gpu_community_detection(&app_state, &request).await,
-        Err(e) => Err(e),
-    };
+    let result = whole_or_view(
+        || current_graph(&app_state.graph_service_addr),
+        |graph| node_gate_for_graph(graph, Some(&auth.pubkey)),
+        |gate| Ok(community::visible_community_response(gate, &request)),
+        community::run_gpu_community_detection(&app_state, &request),
+    )
+    .await
+    .and_then(|answer| answer);
     match result {
         Ok(response) => ok_json!(response),
         Err(e) => {
@@ -106,25 +105,20 @@ pub async fn run_anomaly_detection(
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     debug!("Structural anomaly detection request: {:?}", request);
 
-    let numbering = clustering_handlers::numbering_now(&app_state);
-    let run = anomaly::run_gpu_anomaly_detection(
-        &app_state,
-        &request.method,
-        request.k_neighbors,
-        request.radius,
-        request.feature_data.clone(),
-        request.threshold,
+    let result = visible_results::visible_anomalies(
+        clustering_handlers::numbering_now(&app_state),
+        || current_graph(&app_state.graph_service_addr),
+        &auth.pubkey,
+        anomaly::run_gpu_anomaly_detection(
+            &app_state,
+            &request.method,
+            request.k_neighbors,
+            request.radius,
+            request.feature_data.clone(),
+            request.threshold,
+        ),
     )
     .await;
-    let result = match run {
-        Ok(found) => {
-            let supervisor = &app_state.graph_service_addr;
-            crate::handlers::graph_access::graph_numbered(supervisor, numbering)
-                .await
-                .map(|graph| visible_results::visible_anomalies(found, &graph, &auth.pubkey))
-        }
-        Err(e) => Err(e),
-    };
     match result {
         Ok(anomalies) => {
             let total = anomalies.len();

@@ -16,6 +16,9 @@ use crate::actors::gpu::graph_analytics_supervisor::{
     GetSupervisedComponentsStats, GetSupervisedShortestPathStats,
 };
 use crate::actors::gpu::shortest_path_actor::{APSPResult, ComputeAPSP, ComputeSSP, SSSPResult};
+use crate::handlers::graph_access::{
+    caller_pubkey, current_graph, gate_for_graph, whole_or_view, CallerGate,
+};
 use crate::ports::graph_repository::GraphRepository;
 use crate::services::pathfinding::{
     AStarPathfinder, BidirectionalDijkstra, PathAlgorithm, PathResult as PfPathResult,
@@ -190,84 +193,79 @@ pub async fn compute_sssp(
     // ADR-060: a caller whose view hides nodes gets a CPU answer over that view and never
     // reaches the GPU actor, which runs over the whole graph. A
     // hidden source answers exactly as an id past the end of the graph.
-    match gated_view(&data, &caller).await {
-        Ok(Some(gate)) => {
-            return match super::visible_analytics::visible_sssp(
-                &gate,
-                payload.source_idx,
-                payload.max_distance,
-            ) {
-                Some(result) => ok_json!(SSSPResponse {
-                    success: true,
-                    result: Some(SsspPayload::Visible(result)),
-                    error: None,
-                }),
-                None => error_json!(SSSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(sssp_source_out_of_range(payload.source_idx)),
-                }),
-            };
+    let view = |gate: &CallerGate| {
+        let (source, max_distance) = (payload.source_idx, payload.max_distance);
+        match super::visible_analytics::visible_sssp(gate, source, max_distance) {
+            Some(result) => ok_json!(SSSPResponse {
+                success: true,
+                result: Some(SsspPayload::Visible(result)),
+                error: None,
+            }),
+            None => error_json!(SSSPResponse {
+                success: false,
+                result: None,
+                error: Some(sssp_source_out_of_range(source)),
+            }),
         }
-        Ok(None) => {}
-        Err(response) => return Ok(response),
     };
+    let whole = async {
+        // ADR-2053: routed through GPUManagerActor -> GraphAnalyticsSupervisor -> the
+        // SUPERVISED ShortestPathActor. The standalone actor this used to address was
+        // never sent a SharedGPUContext, so it always took the GPU-absent arm.
+        if let Some(ref gpu_manager) = data.gpu_manager_addr {
+            let msg = ComputeSSP {
+                source_idx: payload.source_idx,
+                max_distance: payload.max_distance,
+                delta: payload.delta,
+            };
 
-    // ADR-2053: routed through GPUManagerActor -> GraphAnalyticsSupervisor -> the
-    // SUPERVISED ShortestPathActor. The standalone actor this used to address was
-    // never sent a SharedGPUContext, so it always took the GPU-absent arm.
-    if let Some(ref gpu_manager) = data.gpu_manager_addr {
-        let msg = ComputeSSP {
-            source_idx: payload.source_idx,
-            max_distance: payload.max_distance,
-            delta: payload.delta,
-        };
-
-        match gpu_manager.send(msg).await {
-            Ok(Ok(result)) => {
-                info!(
-                    "SSSP computed successfully: {} nodes reached",
-                    result.nodes_reached
-                );
-                ok_json!(SSSPResponse {
-                    success: true,
-                    result: Some(SsspPayload::Whole(result)),
-                    error: None,
-                })
+            match gpu_manager.send(msg).await {
+                Ok(Ok(result)) => {
+                    info!(
+                        "SSSP computed successfully: {} nodes reached",
+                        result.nodes_reached
+                    );
+                    ok_json!(SSSPResponse {
+                        success: true,
+                        result: Some(SsspPayload::Whole(result)),
+                        error: None,
+                    })
+                }
+                Ok(Err(e)) if e.contains(INVALID_SSSP_DELTA) => {
+                    // The weight-relative minimum needs the graph, so the engine checks it.
+                    info!("SSSP refused: {}", e);
+                    Ok(HttpResponse::BadRequest().json(SSSPResponse {
+                        success: false,
+                        result: None,
+                        error: Some(e),
+                    }))
+                }
+                Ok(Err(e)) => {
+                    error!("SSSP computation failed: {}", e);
+                    error_json!(SSSPResponse {
+                        success: false,
+                        result: None,
+                        error: Some(e),
+                    })
+                }
+                Err(e) => {
+                    error!("Failed to send message to shortest path actor: {}", e);
+                    error_json!(SSSPResponse {
+                        success: false,
+                        result: None,
+                        error: Some(format!("Actor communication error: {}", e)),
+                    })
+                }
             }
-            Ok(Err(e)) if e.contains(INVALID_SSSP_DELTA) => {
-                // The weight-relative minimum needs the graph, so the engine checks it.
-                info!("SSSP refused: {}", e);
-                Ok(HttpResponse::BadRequest().json(SSSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(e),
-                }))
-            }
-            Ok(Err(e)) => {
-                error!("SSSP computation failed: {}", e);
-                error_json!(SSSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(e),
-                })
-            }
-            Err(e) => {
-                error!("Failed to send message to shortest path actor: {}", e);
-                error_json!(SSSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(format!("Actor communication error: {}", e)),
-                })
-            }
+        } else {
+            error_json!(SSSPResponse {
+                success: false,
+                result: None,
+                error: Some("Shortest path actor not available".to_string()),
+            })
         }
-    } else {
-        error_json!(SSSPResponse {
-            success: false,
-            result: None,
-            error: Some("Shortest path actor not available".to_string()),
-        })
-    }
+    };
+    answer(&data, &caller, view, whole).await
 }
 
 /// Compute approximate all-pairs shortest paths using landmark-based method
@@ -293,69 +291,65 @@ pub async fn compute_apsp(
 
     // ADR-060: the GPU matrix is indexed by every position, hidden ones included. A caller whose
     // view hides nodes gets the landmark bound over that view, rows keyed by visible node id.
-    match gated_view(&data, &caller).await {
-        Ok(Some(gate)) => {
-            return ok_json!(APSPResponse {
-                success: true,
-                result: Some(ApspPayload::Visible(
-                    super::visible_analytics::visible_apsp(
-                        &gate,
-                        payload.num_landmarks.unwrap_or(0),
-                    )
-                )),
-                error: None,
-            });
-        }
-        Ok(None) => {}
-        Err(response) => return Ok(response),
-    }
-
-    // ADR-2053: supervised path, see compute_sssp above.
-    if let Some(ref gpu_manager) = data.gpu_manager_addr {
-        // Default to sqrt(n) landmarks if not specified
-        let num_landmarks = payload.num_landmarks.unwrap_or(0);
-
-        let msg = ComputeAPSP {
-            num_landmarks,
-            seed: payload.seed,
-        };
-
-        match gpu_manager.send(msg).await {
-            Ok(Ok(result)) => {
-                info!(
-                    "APSP computed successfully with {} landmarks",
-                    result.num_landmarks
-                );
-                ok_json!(APSPResponse {
-                    success: true,
-                    result: Some(ApspPayload::Whole(result)),
-                    error: None,
-                })
-            }
-            Ok(Err(e)) => {
-                error!("APSP computation failed: {}", e);
-                error_json!(APSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(e),
-                })
-            }
-            Err(e) => {
-                error!("Failed to send message to shortest path actor: {}", e);
-                error_json!(APSPResponse {
-                    success: false,
-                    result: None,
-                    error: Some(format!("Actor communication error: {}", e)),
-                })
-            }
-        }
-    } else {
-        error_json!(APSPResponse {
-            success: false,
-            result: None,
-            error: Some("Shortest path actor not available".to_string()),
+    let view = |gate: &CallerGate| {
+        let landmarks = payload.num_landmarks.unwrap_or(0);
+        ok_json!(APSPResponse {
+            success: true,
+            result: Some(ApspPayload::Visible(
+                super::visible_analytics::visible_apsp(gate, landmarks)
+            )),
+            error: None,
         })
-    }
+    };
+    let whole = async {
+        // ADR-2053: supervised path, see compute_sssp above.
+        if let Some(ref gpu_manager) = data.gpu_manager_addr {
+            // Default to sqrt(n) landmarks if not specified
+            let num_landmarks = payload.num_landmarks.unwrap_or(0);
+
+            let msg = ComputeAPSP {
+                num_landmarks,
+                seed: payload.seed,
+            };
+
+            match gpu_manager.send(msg).await {
+                Ok(Ok(result)) => {
+                    info!(
+                        "APSP computed successfully with {} landmarks",
+                        result.num_landmarks
+                    );
+                    ok_json!(APSPResponse {
+                        success: true,
+                        result: Some(ApspPayload::Whole(result)),
+                        error: None,
+                    })
+                }
+                Ok(Err(e)) => {
+                    error!("APSP computation failed: {}", e);
+                    error_json!(APSPResponse {
+                        success: false,
+                        result: None,
+                        error: Some(e),
+                    })
+                }
+                Err(e) => {
+                    error!("Failed to send message to shortest path actor: {}", e);
+                    error_json!(APSPResponse {
+                        success: false,
+                        result: None,
+                        error: Some(format!("Actor communication error: {}", e)),
+                    })
+                }
+            }
+        } else {
+            error_json!(APSPResponse {
+                success: false,
+                result: None,
+                error: Some("Shortest path actor not available".to_string()),
+            })
+        }
+    };
+    answer(&data, &caller, view, whole).await
 }
 
 /// Compute connected components of the graph
@@ -380,66 +374,64 @@ pub async fn compute_connected_components(
 
     // ADR-060: components of the caller's view, so no label joins two visible nodes through a
     // hidden one.
-    match gated_view(&data, &caller).await {
-        Ok(Some(gate)) => {
-            return ok_json!(ConnectedComponentsResponse {
-                success: true,
-                result: Some(ComponentsPayload::Visible(
-                    super::visible_analytics::visible_components(&gate)
-                )),
-                error: None,
-            });
-        }
-        Ok(None) => {}
-        Err(response) => return Ok(response),
-    };
-
-    // ADR-2053: supervised path, see compute_sssp above.
-    if let Some(ref gpu_manager) = data.gpu_manager_addr {
-        let msg = ComputeConnectedComponents {
-            max_iterations: payload.max_iterations,
-            convergence_threshold: payload.convergence_threshold,
-        };
-
-        match gpu_manager.send(msg).await {
-            Ok(Ok(result)) => {
-                info!(
-                    "Connected components computed: {} components found",
-                    result.num_components
-                );
-                ok_json!(ConnectedComponentsResponse {
-                    success: true,
-                    result: Some(ComponentsPayload::Whole(result)),
-                    error: None,
-                })
-            }
-            Ok(Err(e)) => {
-                error!("Connected components computation failed: {}", e);
-                error_json!(ConnectedComponentsResponse {
-                    success: false,
-                    result: None,
-                    error: Some(e),
-                })
-            }
-            Err(e) => {
-                error!(
-                    "Failed to send message to connected components actor: {}",
-                    e
-                );
-                error_json!(ConnectedComponentsResponse {
-                    success: false,
-                    result: None,
-                    error: Some(format!("Actor communication error: {}", e)),
-                })
-            }
-        }
-    } else {
-        error_json!(ConnectedComponentsResponse {
-            success: false,
-            result: None,
-            error: Some("Connected components actor not available".to_string()),
+    let view = |gate: &CallerGate| {
+        ok_json!(ConnectedComponentsResponse {
+            success: true,
+            result: Some(ComponentsPayload::Visible(
+                super::visible_analytics::visible_components(gate)
+            )),
+            error: None,
         })
-    }
+    };
+    let whole = async {
+        // ADR-2053: supervised path, see compute_sssp above.
+        if let Some(ref gpu_manager) = data.gpu_manager_addr {
+            let msg = ComputeConnectedComponents {
+                max_iterations: payload.max_iterations,
+                convergence_threshold: payload.convergence_threshold,
+            };
+
+            match gpu_manager.send(msg).await {
+                Ok(Ok(result)) => {
+                    info!(
+                        "Connected components computed: {} components found",
+                        result.num_components
+                    );
+                    ok_json!(ConnectedComponentsResponse {
+                        success: true,
+                        result: Some(ComponentsPayload::Whole(result)),
+                        error: None,
+                    })
+                }
+                Ok(Err(e)) => {
+                    error!("Connected components computation failed: {}", e);
+                    error_json!(ConnectedComponentsResponse {
+                        success: false,
+                        result: None,
+                        error: Some(e),
+                    })
+                }
+                Err(e) => {
+                    error!(
+                        "Failed to send message to connected components actor: {}",
+                        e
+                    );
+                    error_json!(ConnectedComponentsResponse {
+                        success: false,
+                        result: None,
+                        error: Some(format!("Actor communication error: {}", e)),
+                    })
+                }
+            }
+        } else {
+            error_json!(ConnectedComponentsResponse {
+                success: false,
+                result: None,
+                error: Some("Connected components actor not available".to_string()),
+            })
+        }
+    };
+    answer(&data, &caller, view, whole).await
 }
 
 /// The error the SSSP path gives for a source past the end of the graph.
@@ -450,33 +442,29 @@ fn sssp_source_out_of_range(source_idx: usize) -> String {
     )
 }
 
-/// `Ok(None)` when the caller sees the whole graph (the GPU path serves them unchanged);
-/// `Ok(Some(gate))` when their view hides nodes; `Err` with a ready response when the graph
-/// cannot be read, since then no visibility decision is possible.
-async fn gated_view(
+/// `whole` for a caller who sees the whole graph, `view` for one from whom something is hidden
+/// ([`whole_or_view`]). A graph that cannot be read, or has changed during the run, answers 503:
+/// no visibility decision is possible then.
+async fn answer(
     data: &web::Data<AppState>,
     caller: &crate::settings::OptionalAuth,
-) -> std::result::Result<Option<crate::handlers::graph_access::CallerGate>, HttpResponse> {
-    let graph = crate::handlers::graph_access::current_graph(&data.graph_service_addr)
-        .await
-        .map_err(|e| {
-            error!(
-                "analytics: graph unavailable for the visibility gate: {}",
-                e
-            );
-            HttpResponse::ServiceUnavailable().json(serde_json::json!({
-                "success": false,
-                "error": "Graph state not available"
-            }))
-        })?;
-    let gate = crate::handlers::graph_access::gate_for_graph(
-        &graph,
-        crate::handlers::graph_access::caller_pubkey(caller),
-    );
-    Ok(gate)
+    view: impl FnOnce(&CallerGate) -> Result<HttpResponse>,
+    whole: impl std::future::Future<Output = Result<HttpResponse>>,
+) -> Result<HttpResponse> {
+    whole_or_view(
+        || current_graph(&data.graph_service_addr),
+        |graph| gate_for_graph(graph, caller_pubkey(caller)),
+        view,
+        whole,
+    )
+    .await
+    .unwrap_or_else(|e| {
+        error!("analytics: no graph for the visibility gate: {e}");
+        Ok(HttpResponse::ServiceUnavailable()
+            .json(serde_json::json!({ "success": false, "error": e })))
+    })
 }
 
-/// Get shortest path statistics
 pub async fn get_shortest_path_stats(data: web::Data<AppState>) -> Result<HttpResponse> {
     // ADR-2053: the supervised wrapper returns Result, so "no actor" stays
     // distinguishable from "genuinely all zeroes" — neither stats struct derives
@@ -577,11 +565,8 @@ pub async fn compute_point_to_point(
     );
 
     // Retrieve graph data from the repository
-    let (full_graph, graph_data) = match data.graph_repository.get_graph().await {
-        Ok(graph) => {
-            let view = crate::handlers::graph_access::caller_view(&graph, &caller);
-            (graph, view)
-        }
+    let graph_data = match data.graph_repository.get_graph().await {
+        Ok(graph) => crate::handlers::graph_access::caller_view(&graph, &caller),
         Err(e) => {
             error!("Failed to get graph data: {:?}", e);
             return error_json!(PointToPointResponse {
@@ -696,15 +681,9 @@ pub async fn compute_point_to_point(
             // The GPU actor indexes the *full* graph, so a position in the view would name the
             // wrong source, and its run would route through hidden nodes and be published to
             // the shared stream.
-            if let Some(gate) = crate::handlers::graph_access::gate_for_graph(
-                &full_graph,
-                crate::handlers::graph_access::caller_pubkey(&caller),
-            ) {
-                return match super::visible_analytics::visible_point_to_point(
-                    &gate,
-                    payload.source_id,
-                    payload.target_id,
-                ) {
+            let view = |gate: &CallerGate| {
+                let (source, target) = (payload.source_id, payload.target_id);
+                match super::visible_analytics::visible_point_to_point(gate, source, target) {
                     Ok((distance, exists, nodes_visited)) => {
                         let result = PfPathResult {
                             path: Vec::new(), // SSSP does not track predecessors
@@ -725,89 +704,92 @@ pub async fn compute_point_to_point(
                         result: None,
                         error: Some(e),
                     }),
-                };
-            }
-            // Fall through to the GPU SSSP actor (requires index, not ID).
-            // For point-to-point via SSSP, find the node index first.
-            // ADR-2053: supervised path, see compute_sssp above.
-            if let Some(ref gpu_manager) = data.gpu_manager_addr {
-                // Find source index in graph
-                let source_idx = match graph_data
-                    .nodes
-                    .iter()
-                    .position(|n| n.id == payload.source_id)
-                {
-                    Some(idx) => idx,
-                    None => {
-                        return error_json!(PointToPointResponse {
-                            success: false,
-                            result: None,
-                            error: Some(format!(
-                                "Source node {} not found in graph",
-                                payload.source_id
-                            )),
-                        });
-                    }
-                };
-
-                let msg = ComputeSSP {
-                    source_idx,
-                    max_distance: None,
-                    delta: None,
-                };
-
-                match gpu_manager.send(msg).await {
-                    Ok(Ok(sssp_result)) => {
-                        // Extract distance to target
-                        let target_idx = graph_data
-                            .nodes
-                            .iter()
-                            .position(|n| n.id == payload.target_id);
-                        let (distance, exists) = match target_idx {
-                            Some(idx) if sssp_result.distances[idx] < f32::MAX => {
-                                (sssp_result.distances[idx], true)
-                            }
-                            _ => (f32::MAX, false),
-                        };
-
-                        let result = PfPathResult {
-                            path: Vec::new(), // SSSP does not track predecessors
-                            distance,
-                            exists,
-                            nodes_visited: sssp_result.nodes_reached,
-                            algorithm: "sssp".into(),
-                        };
-                        let json_val = serde_json::to_value(&result).unwrap_or_default();
-                        ok_json!(PointToPointResponse {
-                            success: true,
-                            result: Some(json_val),
-                            error: None,
-                        })
-                    }
-                    Ok(Err(e)) => {
-                        error!("GPU SSSP failed: {}", e);
-                        error_json!(PointToPointResponse {
-                            success: false,
-                            result: None,
-                            error: Some(e),
-                        })
-                    }
-                    Err(e) => {
-                        error!("SSSP actor communication error: {}", e);
-                        error_json!(PointToPointResponse {
-                            success: false,
-                            result: None,
-                            error: Some(format!("Actor communication error: {}", e)),
-                        })
-                    }
                 }
-            } else {
-                error_json!(PointToPointResponse {
-                    success: false,
-                    result: None,
-                    error: Some("Shortest path actor not available".to_string()),
-                })
-            }
+            };
+            let whole = async {
+                // The GPU SSSP actor requires an index, not an ID.
+                // For point-to-point via SSSP, find the node index first.
+                // ADR-2053: supervised path, see compute_sssp above.
+                if let Some(ref gpu_manager) = data.gpu_manager_addr {
+                    // Find source index in graph
+                    let source_idx = match graph_data
+                        .nodes
+                        .iter()
+                        .position(|n| n.id == payload.source_id)
+                    {
+                        Some(idx) => idx,
+                        None => {
+                            return error_json!(PointToPointResponse {
+                                success: false,
+                                result: None,
+                                error: Some(format!(
+                                    "Source node {} not found in graph",
+                                    payload.source_id
+                                )),
+                            });
+                        }
+                    };
+
+                    let msg = ComputeSSP {
+                        source_idx,
+                        max_distance: None,
+                        delta: None,
+                    };
+
+                    match gpu_manager.send(msg).await {
+                        Ok(Ok(sssp_result)) => {
+                            // Extract distance to target
+                            let target_idx = graph_data
+                                .nodes
+                                .iter()
+                                .position(|n| n.id == payload.target_id);
+                            let (distance, exists) = match target_idx {
+                                Some(idx) if sssp_result.distances[idx] < f32::MAX => {
+                                    (sssp_result.distances[idx], true)
+                                }
+                                _ => (f32::MAX, false),
+                            };
+
+                            let result = PfPathResult {
+                                path: Vec::new(), // SSSP does not track predecessors
+                                distance,
+                                exists,
+                                nodes_visited: sssp_result.nodes_reached,
+                                algorithm: "sssp".into(),
+                            };
+                            let json_val = serde_json::to_value(&result).unwrap_or_default();
+                            ok_json!(PointToPointResponse {
+                                success: true,
+                                result: Some(json_val),
+                                error: None,
+                            })
+                        }
+                        Ok(Err(e)) => {
+                            error!("GPU SSSP failed: {}", e);
+                            error_json!(PointToPointResponse {
+                                success: false,
+                                result: None,
+                                error: Some(e),
+                            })
+                        }
+                        Err(e) => {
+                            error!("SSSP actor communication error: {}", e);
+                            error_json!(PointToPointResponse {
+                                success: false,
+                                result: None,
+                                error: Some(format!("Actor communication error: {}", e)),
+                            })
+                        }
+                    }
+                } else {
+                    error_json!(PointToPointResponse {
+                        success: false,
+                        result: None,
+                        error: Some("Shortest path actor not available".to_string()),
+                    })
+                }
+            };
+            answer(&data, &caller, view, whole).await
         }
     }
 }

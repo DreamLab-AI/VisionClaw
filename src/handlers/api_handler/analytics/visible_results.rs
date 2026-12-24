@@ -6,23 +6,30 @@
 //! influence, so the route only drops hidden members. Communities, PageRank, SSSP, components
 //! and APSP are computed over the view instead (`visible_analytics`).
 
+use std::future::Future;
 use std::sync::Arc;
 
 use super::Anomaly;
-use crate::handlers::graph_access::{node_gate_for_graph_with, VisibleIds};
+use crate::handlers::graph_access::{after_run, node_gate_for_graph, VisibleIds};
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::utils::visibility_filter::filter_enabled;
 
-/// What `pubkey` may see of `anomalies`, whose numbers are those of `graph`.
-pub(crate) fn visible_anomalies(
-    anomalies: Vec<Anomaly>,
-    graph: &Arc<GraphData>,
+/// What `pubkey` may see of the anomalies that `run` finds, by the graph as it is after the run.
+/// `numbering` is `GraphData::numbering` from before it.
+pub(crate) async fn visible_anomalies<G>(
+    numbering: u64,
+    graph: impl Fn() -> G,
     pubkey: &str,
-) -> Vec<Anomaly> {
-    match node_gate_for_graph_with(graph, Some(pubkey), filter_enabled()) {
-        Some(gate) => gate_anomalies(anomalies, gate.ids()),
-        None => anomalies,
-    }
+    run: impl Future<Output = Result<Vec<Anomaly>, String>>,
+) -> Result<Vec<Anomaly>, String>
+where
+    G: Future<Output = Result<Arc<GraphData>, String>>,
+{
+    let gate = |graph: &Arc<GraphData>| node_gate_for_graph(graph, Some(pubkey));
+    let (found, gate) = after_run(numbering, graph, gate, run).await?;
+    Ok(match gate {
+        Some(gate) => gate_anomalies(found?, gate.ids()),
+        None => found?,
+    })
 }
 
 /// Structural anomalies restricted to visible nodes. `node_id` is a graph node id; one that is
@@ -87,5 +94,38 @@ mod tests {
         );
         let ids: Vec<&str> = out.iter().map(|a| a.node_id.as_str()).collect();
         assert_eq!(ids, vec!["20"]);
+    }
+
+    /// A page is hidden while the run goes on, or gives its number to another page.
+    #[actix_rt::test]
+    async fn anomalies_are_judged_by_the_graph_after_the_run() {
+        let graph = |numbering: u64, hidden: Option<u32>| {
+            let nodes = (0..3).map(|id| {
+                let mut n = Node::new_with_id(format!("n{id}"), None);
+                n.id = id;
+                let public = Some(id) != hidden;
+                n.metadata.insert("public".into(), public.to_string());
+                n
+            });
+            Arc::new(GraphData {
+                nodes: nodes.collect(),
+                numbering,
+                ..GraphData::default()
+            })
+        };
+        let found_with = async |after: Arc<GraphData>| {
+            let now = std::cell::RefCell::new(graph(1, Some(0)));
+            let run = async {
+                now.replace(after);
+                Ok(vec![anomaly("0"), anomaly("1")])
+            };
+            let read = || std::future::ready(Ok(now.borrow().clone()));
+            let found = visible_anomalies(1, read, "nobody", run).await?;
+            Ok::<_, String>(found.into_iter().map(|a| a.node_id).collect::<Vec<_>>())
+        };
+        assert_eq!(found_with(graph(1, None)).await.unwrap(), ["0", "1"]);
+        assert_eq!(found_with(graph(1, Some(1))).await.unwrap(), ["0"]);
+        let refused = found_with(graph(2, None)).await.unwrap_err();
+        assert!(refused.contains("changed during the run"), "{refused}");
     }
 }
