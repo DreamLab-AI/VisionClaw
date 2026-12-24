@@ -60,6 +60,8 @@ prove release. See the [reconciliation](../reference/external-review-2026-11-02.
 
 12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset.
 
+13. **Amendment — a message may name the page (proposed 2026-12-24).** A node's number can go to another page when the graph is loaded again, and a client that has not read the new graph would then move, pin or release the wrong one. A drag, pin or unpin message may carry `metadataId` beside `nodeId`; the page then decides. When the page is not in the graph, or the caller may not see it, the message is refused with `page_in_graph` and the number is not used instead; the two cases are not told apart. A drag under way keeps the number and page it began with and the engine follows the page through every renumbering (ADR-2252, point 13). Once a second the server looks whether the person still sees the page; if not, the drag ends with the same refusal. The number of a grab that the server ended keeps its meaning until the hand opens or grabs again: the rest of a refused grab is dropped, and one that only timed out goes on with its page or not at all, never with the page that has the number now. Each refused grab is answered once. Whoever pinned a page can take the pin off when they no longer see it (ADR-2252, point 13). Without a name the number decides, and a number that no node has or that belongs to a hidden page gets the same refusal: until now an Editor could move a page they may not see. The desktop sends the name; the headset does not yet.
+
 ## Consequences
 - A client that relied on the drag-end pin must send `nodePin`. The XR client's own pin set (`fx/fy/fz`) is a client follow-up (ADR-2172 stops recording drag releases as pins).
 - Time to rest after a release is bounded by the FA2 integrator, not by damping. At `globalSpeed` 2.0 the neighbourhood moves about four times faster, but the ring measurements show almost no decay of residual energy within 40 steps at any `globalSpeed`, so **rest within about 2 s of a release is not established**; the live graph has to be measured (`scripts/drag-physics-acceptance.mjs`).
@@ -407,6 +409,22 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
+
+A drag under way is found by the number the client used for it.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -422,5 +440,9 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
+
+## Re-verified 2026-12-24 (`5f1241563`, main with #130)
+
+Main merged; the cited code holds.
 
 **The decision holds.**
