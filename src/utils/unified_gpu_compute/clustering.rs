@@ -91,15 +91,6 @@ impl UnifiedGPUCompute {
         Ok(ids.into_iter().map(|id| id as u32).collect())
     }
 
-    /// Row offsets and column indices of the resident CSR (both directions of every edge).
-    pub fn adjacency(&self) -> Result<(Vec<i32>, Vec<i32>)> {
-        let _ctx = Context::new(self.device)
-            .map_err(|e| anyhow!("Failed to set CUDA context for edges: {}", e))?;
-        let offsets = safe_download(&self.edge_row_offsets, self.num_nodes + 1)?;
-        let entries = offsets[self.num_nodes].max(0) as usize;
-        Ok((offsets, safe_download(&self.edge_col_indices, entries)?))
-    }
-
     pub fn run_kmeans_clustering_with_metrics(
         &mut self,
         num_clusters: usize,

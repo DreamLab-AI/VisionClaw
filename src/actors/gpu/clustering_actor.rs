@@ -12,6 +12,7 @@ use super::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPat
 use super::shared::SharedGPUContext;
 use crate::actors::messages::*;
 use crate::handlers::api_handler::analytics::Cluster;
+use crate::utils::communities;
 use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,7 +288,7 @@ impl ClusteringActor {
 
             let start_time = Instant::now();
 
-            let gpu_result = match algorithm {
+            let labels = match algorithm {
                 CommunityDetectionAlgorithm::LabelPropagation => {
                     let r = unified_compute
                         .run_community_detection_label_propagation(max_iterations, seed)
@@ -295,50 +296,45 @@ impl ClusteringActor {
                             error!("GPU label propagation failed: {}", e);
                             format!("Label propagation failed: {}", e)
                         })?;
-                    // Task #74: GPU-only community detection. Record the path on success.
+                    // Task #74: GPU-only. Record the path on success.
                     record_execution(AnalyticsKernel::LabelPropagation, ExecutionPath::Gpu);
-                    r
+                    Some(r)
                 }
-                CommunityDetectionAlgorithm::Louvain => {
-                    let r = unified_compute
-                        .run_louvain_community_detection(max_iterations, resolution)
-                        .map_err(|e| {
-                            error!("Louvain community detection failed: {}", e);
-                            format!("Louvain community detection failed: {}", e)
-                        })?;
-                    record_execution(AnalyticsKernel::Louvain, ExecutionPath::Cpu);
-                    r
-                }
-                CommunityDetectionAlgorithm::Leiden => {
-                    // Leiden: Louvain with a refinement between levels —
-                    // the same detector that drives the Community Cohesion force, so
-                    // analytics coloring matches cohesion grouping.
-                    let r = unified_compute
-                        .run_leiden_community_detection(max_iterations, resolution)
-                        .map_err(|e| {
-                            error!("Leiden community detection failed: {}", e);
-                            format!("Leiden community detection failed: {}", e)
-                        })?;
-                    record_execution(AnalyticsKernel::Leiden, ExecutionPath::Cpu);
-                    r
-                }
+                CommunityDetectionAlgorithm::Louvain | CommunityDetectionAlgorithm::Leiden => None,
             };
-
+            let slot_ids = unified_compute
+                .slot_node_ids()
+                .map_err(|e| format!("Failed to read the node id map: {}", e))?;
+            let links = unified_compute
+                .links()
+                .map_err(|e| format!("Failed to read the edges: {}", e))?;
+            // The layout goes on from here: Louvain and Leiden need only the copy.
+            drop(unified_compute);
+            let gpu_result = labels.unwrap_or_else(|| {
+                let leiden = matches!(algorithm, CommunityDetectionAlgorithm::Leiden);
+                let kernel = match leiden {
+                    true => AnalyticsKernel::Leiden,
+                    false => AnalyticsKernel::Louvain,
+                };
+                let found = communities::detect(links.view(), resolution, leiden, max_iterations);
+                record_execution(kernel, ExecutionPath::Cpu);
+                let count = found.sizes.len();
+                (
+                    found.labels,
+                    count,
+                    found.modularity,
+                    found.rounds,
+                    found.sizes,
+                    found.converged,
+                )
+            });
             let computation_time = start_time.elapsed();
             info!(
                 "ClusteringActor: Community detection completed in {:?}",
                 computation_time
             );
-
-            let slot_ids = unified_compute
-                .slot_node_ids()
-                .map_err(|e| format!("Failed to read the node id map: {}", e))?;
-            let (offsets, indices) = unified_compute
-                .adjacency()
-                .map_err(|e| format!("Failed to read the edges: {}", e))?;
-            drop(unified_compute);
             let ranks = rank_by_size(&gpu_result.0);
-            let communities = build_communities(&ranks, &offsets, &indices, &slot_ids);
+            let communities = build_communities(&ranks, &links.offsets, &links.indices, &slot_ids);
             Ok((gpu_result, ranks, communities, slot_ids, computation_time))
         })
         .await;

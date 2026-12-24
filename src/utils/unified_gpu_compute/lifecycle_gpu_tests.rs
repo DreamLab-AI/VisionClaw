@@ -965,16 +965,20 @@ fn community_runs_leave_physics_running_as_the_graph_changes_size() {
         (16_014, 1.5, 62),
         (10_676, 1.5, 63),
         (9_909, 10.9, 64),
+        (100_000, 4.0, 65),
     ] {
         // Forty planted groups, so a run has something to find.
         let graph = graph(n, 40, extra, 0.5, 3.0, seed);
         load(&mut engine, &graph);
         for method in ["leiden", "louvain"] {
-            let (labels, count, modularity, _, sizes, _) = match method {
-                "leiden" => engine.run_leiden_community_detection(100, 1.0),
-                _ => engine.run_louvain_community_detection(100, 1.0),
-            }
-            .unwrap_or_else(|e| panic!("{method} on {n} nodes: {e}"));
+            let started = std::time::Instant::now();
+            let links = engine.links().expect("links");
+            println!("links copied in {:?}", started.elapsed());
+            assert_eq!(links.indices.len(), graph.cols.len());
+            let found =
+                crate::utils::communities::detect(links.view(), 1.0, method == "leiden", 100);
+            let (labels, sizes, modularity) = (found.labels, found.sizes, found.modularity);
+            let count = sizes.len();
             println!(
                 "{method}: {n} nodes, {} links, {count} groups, modularity {modularity:.3}",
                 graph.cols.len()

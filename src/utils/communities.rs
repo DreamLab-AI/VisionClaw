@@ -19,6 +19,7 @@
 //! communities found, node by node again, which mends what the first levels got wrong.
 
 use std::collections::VecDeque;
+use std::thread::JoinHandle;
 
 /// A weighted graph in CSR form, with every link in both directions.
 #[derive(Clone, Copy)]
@@ -34,6 +35,53 @@ impl<'a> Links<'a> {
         let to = self.indices[row.clone()].iter();
         to.zip(&self.weights[row])
             .map(|(&to, &w)| (to as usize, f64::from(w)))
+    }
+}
+
+/// The arrays behind [`Links`], for a search that must not keep the engine waiting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedLinks {
+    pub offsets: Vec<i32>,
+    pub indices: Vec<i32>,
+    pub weights: Vec<f32>,
+}
+
+impl OwnedLinks {
+    pub fn view(&self) -> Links<'_> {
+        Links {
+            offsets: &self.offsets,
+            indices: &self.indices,
+            weights: &self.weights,
+        }
+    }
+}
+
+/// A detection on a thread of its own. Dropping it lets the thread finish unheard; it never holds
+/// up the end of the process.
+#[derive(Debug)]
+pub struct Search(JoinHandle<Communities>);
+
+impl Search {
+    /// Start [`detect`] on `links`.
+    pub fn start(
+        links: OwnedLinks,
+        resolution: f32,
+        leiden: bool,
+        max_rounds: u32,
+    ) -> std::io::Result<Self> {
+        std::thread::Builder::new()
+            .name("communities".into())
+            .spawn(move || detect(links.view(), resolution, leiden, max_rounds))
+            .map(Self)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// What was found, waiting for it if need be. `None` if the search panicked.
+    pub fn finish(self) -> Option<Communities> {
+        self.0.join().ok()
     }
 }
 
@@ -685,5 +733,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_search_aside_finds_the_same_and_survives_a_panic() {
+        let graph = random(2000, 4, 50, 0.7, 11);
+        let owned = OwnedLinks {
+            offsets: graph.offsets.clone(),
+            indices: graph.indices.clone(),
+            weights: graph.weights.clone(),
+        };
+        let search = Search::start(owned.clone(), 1.0, true, 100).expect("thread");
+        assert_eq!(search.finish(), Some(detect(graph.links(), 1.0, true, 100)));
+        let broken = OwnedLinks {
+            indices: vec![i32::MAX; owned.indices.len()],
+            ..owned
+        };
+        let search = Search::start(broken, 1.0, true, 100).expect("thread");
+        assert_eq!(search.finish(), None);
     }
 }
