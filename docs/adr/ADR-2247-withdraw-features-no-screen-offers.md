@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: be4e7904da0b82e2f0aa82925836e4be4cf7080d
+verified_commit: d7bc43d8c52a2c24220b55cd727a5e289be52982
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -107,6 +107,12 @@ Only a test cited here changed: missing and hidden pages are not announced, visi
 Point 16 names every route; the cited code holds.
 
 ## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d7bc43d8c`, the candidate)
 
 The cited code holds.
 
