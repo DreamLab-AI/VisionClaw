@@ -184,6 +184,25 @@ func test_a_blink_of_the_tracking_does_not_drop_a_deliberate_drag() -> void:
 	await _free(scene)
 
 
+func test_a_blink_during_a_click_does_not_make_it_a_drag() -> void:
+	var scene: Node3D = await _make_scene()
+	_trigger(RIGHT, 0.0)
+	var s := _spied(scene)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 3)
+	_lose(RIGHT)
+	_tick(scene, 5)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 3)
+	assert_eq(scene._grab_id[RIGHT], 5, "precondition")
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq((s[1] as DragSpy).calls, [])
+	await _free(scene)
+
+
 func test_a_drag_does_not_start_while_its_controller_is_lost() -> void:
 	var scene: Node3D = await _make_scene()
 	var s := _spied(scene)
@@ -222,6 +241,29 @@ func test_a_controller_that_has_lost_tracking_presses_nothing() -> void:
 	_step(scene, 3)
 	assert_eq(scene._grab_id[RIGHT], -1)
 	assert_ne(scene._sel_node, 5)
+	await _free(scene)
+
+
+# Pulled while nobody could see where it pointed: finding the controller again is no press.
+func test_a_trigger_pulled_while_the_controller_was_lost_is_no_press_when_it_is_found() -> void:
+	var scene: Node3D = await _make_scene()
+	_trigger(RIGHT, 0.0)
+	var s := _spied(scene)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	_lose(RIGHT)
+	_tick(scene)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 3)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 30)
+	assert_eq(scene._sel_node, -1)
+	assert_eq((s[1] as DragSpy).calls, [])
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	_trigger(RIGHT, 0.9)
+	_tick(scene)
+	assert_eq(scene._sel_node, 5, "the next pull is one")
 	await _free(scene)
 
 
@@ -434,6 +476,24 @@ func test_two_hands_on_two_nodes_each_end_their_own() -> void:
 	_tick(scene, 20)
 	assert_eq(spy.calls.filter(func(c: Array) -> bool: return c[0] == "end"), [["end", 5], ["end", 7]])
 	assert_eq(spy.kinds().count("start"), 2)
+	await _free(scene)
+
+
+func test_the_room_hears_of_a_hold_only_once_it_is_a_drag() -> void:
+	var scene: Node3D = await _make_scene()
+	_trigger(RIGHT, 0.0)
+	var s := _spied(scene)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	var room := RoomSpy.new()
+	scene._presence_client = room
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 5)
+	scene._share_state(1.0)
+	_tick(scene, 25)
+	scene._share_state(1.0)
+	assert_eq(room.held, [[], [5]], "a click locks nobody else out")
+	scene._presence_client = null
 	await _free(scene)
 
 

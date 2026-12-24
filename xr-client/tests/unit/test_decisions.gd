@@ -49,6 +49,11 @@ func test_presses_meant_for_what_was_there_before_the_card_do_not_decide() -> vo
 		b.pressed.emit()
 		scene.hud._card_shown_ms -= 350
 		scene.hud._confirm_armed_ms -= 350
+		if i == 0:
+			assert_eq(scene.hud._confirm_outcome, "", "the first is not even counted")
+	for i: int in 4:
+		b.pressed.emit()
+		scene.hud._confirm_armed_ms -= 350
 	assert_eq(c["decided"], [], "no run of quick presses adds up to a decision")
 	await _free(scene)
 
@@ -91,6 +96,19 @@ func test_nobody_approves_what_is_out_of_their_sight() -> void:
 	await _free(scene)
 
 
+func test_nobody_approves_a_card_whose_back_is_to_them() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
+	cam.global_position = panel.global_position - _hud_normal(scene)
+	cam.look_at(panel.global_position, Vector3.UP)
+	c["approve"].pressed.emit()
+	assert_eq(scene.hud._confirm_outcome, "", "looked at, but only from behind")
+	await _free(scene)
+
+
 func test_nobody_approves_a_card_the_node_menu_covers() -> void:
 	var scene: Node3D = await _make_scene()
 	var c: Dictionary = await _case(scene)
@@ -107,6 +125,34 @@ func test_nobody_approves_a_card_the_node_menu_covers() -> void:
 	await get_tree().process_frame
 	assert_string_contains(scene.hud.attribution_notice.text, "node menu", "and the card says why")
 	assert_true(scene.hud.attribution_notice.is_visible_in_tree())
+	await _free(scene)
+
+
+func test_nobody_approves_while_the_view_is_dark() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	_step(scene, 2)
+	assert_true(scene._portals.enter(&"ontology", Vector3(0.0, 1.6, 0.0)))
+	assert_true(scene._portals.is_transitioning(), "precondition")
+	c["approve"].pressed.emit()
+	assert_eq(scene.hud._confirm_outcome, "")
+	await _free(scene)
+
+
+func test_a_press_that_does_not_count_forgets_the_one_before_it() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	c["approve"].pressed.emit()
+	assert_eq(scene.hud._confirm_outcome, "approve", "precondition")
+	scene.hud._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
+	cam.rotation.y = PI
+	c["approve"].pressed.emit()
+	cam.rotation.y = 0.0
+	c["approve"].pressed.emit()
+	assert_eq(c["decided"], [], "two presses again, once they look back")
 	await _free(scene)
 
 
@@ -183,3 +229,26 @@ func test_the_count_on_unpin_all_is_right_after_the_first_press_lapses() -> void
 	scene.hud._disarm_shared()
 	assert_eq(b.text, "Unpin All (1)")
 	await _free(scene)
+
+
+func test_the_first_of_two_presses_lapses_by_itself() -> void:
+	var scene: Node3D = await _make_scene()
+	var b := _shared(scene, "Reset Layout")
+	b.pressed.emit()
+	assert_string_contains(b.text, "Press again")
+	await _run_out(scene.hud._shared_timer)
+	assert_string_starts_with(b.text, "Reset Layout")
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	c["approve"].pressed.emit()
+	assert_eq(scene.hud._confirm_outcome, "approve")
+	await _run_out(scene.hud._confirm_timer)
+	assert_eq(scene.hud._confirm_outcome, "")
+	await _free(scene)
+
+
+func _run_out(t: Timer) -> void:
+	assert_false(t.is_stopped())
+	assert_between(t.time_left, 1.0, 6.0)
+	t.start(0.01)
+	await get_tree().create_timer(0.1).timeout

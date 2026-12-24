@@ -98,3 +98,31 @@ func test_the_node_menu_opens_on_the_hovered_node() -> void:
 	scene._open_radial_on_target(scene.right_controller)
 	assert_eq(scene._radial_node_id, 5)
 	await _free(scene)
+
+
+# Selecting a node the other hand holds while the drag took its neighbour would be two answers.
+func test_a_node_in_the_other_hand_is_passed_over() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	scene.hud.global_position = Vector3(0.0, -50.0, 0.0)
+	assert_eq(int(scene._pick_volume_node(EYE, at[5] - EYE)["node_id"]), 5)
+	scene._grab_id[LEFT] = 5
+	assert_eq(scene._pick_volume_node(EYE, at[5] - EYE), {})
+	scene._grab_id[LEFT] = -1
+	await _free(scene)
+
+
+func test_inside_a_room_its_own_nodes_come_first() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	scene.hud.global_position = Vector3(0.0, -50.0, 0.0)
+	# From beyond the one node along the line to the other, so both are straight ahead.
+	for pair: Array in [[5, 7, &"ontology"], [7, 5, &"knowledge"]]:
+		var dir: Vector3 = (at[pair[1]] - at[pair[0]]).normalized()
+		var from: Vector3 = at[pair[0]] - dir * 0.5
+		assert_eq(int(scene._pick_volume_node(from, dir)["node_id"]), pair[0], "in the ring, the nearer")
+		scene._portals._entered = pair[2]
+		var hit: Dictionary = scene._pick_volume_node(from, dir)
+		assert_eq([int(hit["node_id"]), hit["volume"]], [pair[1], pair[2]])
+		scene._portals._entered = &""
+	await _free(scene)
