@@ -295,11 +295,10 @@ fn main() {
     );
 
     // ── Phase 2: Native linking (FFI symbols) ─────────────────────────────────
-    // These four .cu files export host-callable FFI symbols and must be linked
+    // These three .cu files export host-callable FFI symbols and must be linked
     // as a static library so the webxr binary can call them.
     let link_sources = [
         ("src/cuda_sources/visionclaw_unified.cu", "thrust_wrapper"),
-        ("src/cuda_sources/semantic_forces.cu", "semantic_forces"),
         ("src/cuda_sources/pagerank.cu", "pagerank"),
         (
             "src/cuda_sources/gpu_connected_components.cu",

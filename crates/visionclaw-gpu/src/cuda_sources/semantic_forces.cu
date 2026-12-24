@@ -1,6 +1,5 @@
-// Compiled by build.rs as both PTX (for kernel launches) and an object file
-// linked into libthrust_wrapper.a (for host-callable FFI).
-// FFI declarations in src/gpu/kernel_bridge.rs.
+// Compiled by build.rs to PTX only; the host writes the two `__constant__` blocks
+// and launches the kernels by name (`unified_gpu_compute/semantic.rs`).
 //
 // Semantic Forces GPU Kernel - Type-aware physics for knowledge graphs
 // Implements DAG layout, type clustering, collision detection, and attribute-weighted springs.
@@ -10,12 +9,6 @@
 #include <cfloat>
 #include <cstddef>
 #include <cmath>
-
-extern "C" {
-// Link-time probe paired with the stub in src/utils/cuda_ffi_stubs.c (returns 1
-// there). 0 means the semantic-force host wrappers in this file are real.
-int visionclaw_ffi_stubbed(void) { return 0; }
-}
 
 extern "C" {
 
@@ -162,10 +155,6 @@ static_assert(offsetof(DynamicRelationshipBuffer, num_types) == 4096 &&
               sizeof(DynamicRelationshipBuffer) == 4108, "DynamicRelationshipBuffer layout (host DYNAMIC_WORDS)");
 
 __constant__ DynamicRelationshipBuffer c_dynamic_relationships;
-
-// Device-side relationship buffer pointer (for larger configurations)
-__device__ DynamicForceConfig* d_relationship_buffer = nullptr;
-__device__ int d_buffer_size = 0;
 
 // =============================================================================
 // Helper Functions
@@ -703,118 +692,6 @@ __global__ void apply_maturity_layout_force(
     atomicAdd(&forces[idx].x, maturity_force.x);
     atomicAdd(&forces[idx].y, maturity_force.y);
     atomicAdd(&forces[idx].z, maturity_force.z);
-}
-
-// =============================================================================
-// Calculate Physicality Centroids (Utility)
-// =============================================================================
-
-// =============================================================================
-// Calculate Role Centroids (Utility)
-// =============================================================================
-
-// =============================================================================
-// Configuration Setup
-// =============================================================================
-
-// Upload semantic configuration to constant memory
-void set_semantic_config(const SemanticConfig* config) {
-    cudaMemcpyToSymbol(c_semantic_config, config, sizeof(SemanticConfig));
-}
-
-// =============================================================================
-// Dynamic Relationship Buffer Management (Hot-Reload Support)
-// =============================================================================
-
-// Current buffer version for hot-reload detection
-static int s_current_buffer_version = 0;
-
-// Upload dynamic relationship configurations to GPU constant memory
-// This function enables hot-reload: call whenever ontology changes
-// Returns 0 on success, CUDA error code on failure
-int set_dynamic_relationship_buffer(
-    const DynamicForceConfig* configs,  // Array of force configurations
-    int num_types,                       // Number of relationship types
-    bool enabled                         // Enable dynamic relationship forces
-) {
-    if (num_types > MAX_RELATIONSHIP_TYPES) {
-        return -1; // Too many types
-    }
-    if (configs == nullptr && num_types > 0) {
-        return -2; // Invalid configuration
-    }
-
-    // Prepare the buffer
-    DynamicRelationshipBuffer buffer;
-    buffer.num_types = num_types;
-    buffer.buffer_version = ++s_current_buffer_version;
-    buffer.enabled = enabled;
-
-    // Copy configurations
-    if (configs != nullptr && num_types > 0) {
-        memcpy(buffer.configs, configs, num_types * sizeof(DynamicForceConfig));
-    }
-
-    // Zero out remaining slots
-    for (int i = num_types; i < MAX_RELATIONSHIP_TYPES; i++) {
-        buffer.configs[i].strength = 0.0f;
-        buffer.configs[i].rest_length = 100.0f;
-        buffer.configs[i].is_directional = 0;
-        buffer.configs[i].force_type = 0;
-    }
-
-    // Upload to GPU constant memory
-    cudaError_t err = cudaMemcpyToSymbol(c_dynamic_relationships, &buffer, sizeof(DynamicRelationshipBuffer));
-    return (err == cudaSuccess) ? 0 : (int)err;
-}
-
-// Update a single relationship type configuration (hot-reload single type)
-// Useful for live-editing force parameters without full buffer upload
-int update_dynamic_relationship_config(
-    int type_id,                        // Relationship type ID
-    const DynamicForceConfig* config    // New configuration
-) {
-    if (type_id < 0 || type_id >= MAX_RELATIONSHIP_TYPES || config == nullptr) {
-        return -1;
-    }
-
-    // Calculate offset into the configs array within constant memory
-    size_t offset = offsetof(DynamicRelationshipBuffer, configs) + type_id * sizeof(DynamicForceConfig);
-
-    cudaError_t err = cudaMemcpyToSymbol(
-        c_dynamic_relationships,
-        config,
-        sizeof(DynamicForceConfig),
-        offset,
-        cudaMemcpyHostToDevice
-    );
-
-    if (err == cudaSuccess) {
-        // Update version to signal hot-reload
-        s_current_buffer_version++;
-        int new_version = s_current_buffer_version;
-        size_t version_offset = offsetof(DynamicRelationshipBuffer, buffer_version);
-        cudaMemcpyToSymbol(c_dynamic_relationships, &new_version, sizeof(int), version_offset, cudaMemcpyHostToDevice);
-    }
-
-    return (err == cudaSuccess) ? 0 : (int)err;
-}
-
-// Enable or disable dynamic relationship forces
-int set_dynamic_relationships_enabled(bool enabled) {
-    size_t offset = offsetof(DynamicRelationshipBuffer, enabled);
-    cudaError_t err = cudaMemcpyToSymbol(c_dynamic_relationships, &enabled, sizeof(bool), offset, cudaMemcpyHostToDevice);
-    return (err == cudaSuccess) ? 0 : (int)err;
-}
-
-// Get current buffer version (for hot-reload detection)
-int get_dynamic_relationship_buffer_version() {
-    return s_current_buffer_version;
-}
-
-// Get maximum supported relationship types
-int get_max_relationship_types() {
-    return MAX_RELATIONSHIP_TYPES;
 }
 
 // =============================================================================
