@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useAgentActivityStore } from '../agentActivityStore';
+import { AGENT_ACTIVITY_LIMIT, useAgentActivityStore } from '../agentActivityStore';
 import { agentActionVerb, type AgentActionFeedEntry } from '../agentFeedEntry';
-import { activityRuns } from '../activityRuns';
+import { useActivityRuns } from '../activityRuns';
+import { clockTime } from '@/utils/clockTime';
 import { useAgentName } from '../hooks/useAgentName';
 import { useNodeLabels } from '../hooks/useNodeLabels';
 import { isVirtualAgentId } from '../virtualAgents';
@@ -44,8 +45,8 @@ const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label, count,
   const targetText = target ? label ?? `node #${getActualNodeId(target)} (not loaded)` : '';
   const demo = isVirtualAgentId(entry.sourceAgentId);
   const at = new Date(entry.ts);
-  const time = at.toLocaleTimeString();
-  const repeated = count > 1 ? `${count} times since ${new Date(since).toLocaleTimeString()}` : null;
+  const time = clockTime(entry.ts);
+  const repeated = count > 1 ? `${count} times since ${clockTime(since)}` : null;
   const body = (
     <>
       <span className="flex items-center gap-1.5">
@@ -95,7 +96,8 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
   const listRef = useRef<HTMLUListElement>(null);
 
   const only = filter?.wireId;
-  const runs = useMemo(() => activityRuns(only === undefined ? all : all.filter(e => e.sourceAgentId === only)), [all, only]);
+  const everyRun = useActivityRuns();
+  const runs = useMemo(() => (only === undefined ? everyRun : everyRun.filter(r => r.entry.sourceAgentId === only)), [everyRun, only]);
 
   // Newest is at the top.
   useEffect(() => {
@@ -125,7 +127,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
 
       {filter && (
         <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-          <span className="truncate">Only {filter.name}</span>
+          <span className="min-w-0 break-words">Only {filter.name}{isVirtualAgentId(filter.wireId) && <> <DemoBadge /></>}</span>
           <button
             type="button"
             onClick={onShowAll}
@@ -154,6 +156,9 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
             />
           ))}
         </ul>
+      )}
+      {all.length >= AGENT_ACTIVITY_LIMIT && (
+        <p className="mt-1 text-[11px] text-muted-foreground">The last {AGENT_ACTIVITY_LIMIT} actions of all agents; older ones are not kept.</p>
       )}
     </section>
   );

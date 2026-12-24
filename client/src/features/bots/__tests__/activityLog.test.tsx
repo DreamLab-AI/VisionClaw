@@ -13,6 +13,7 @@ vi.mock('../../graph/managers/graphDataManager', () => ({
 }));
 
 import { ActivityLogPanel } from '../components/ActivityLogPanel';
+import { clockTime } from '../../../utils/clockTime';
 import { useAgentActivityStore } from '../agentActivityStore';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { AgentActionType } from '../../../services/binaryProtocol/frameTypes';
@@ -98,8 +99,13 @@ describe('agent activity feed', () => {
     render(<ActivityLogPanel />);
     const rows = screen.getAllByTestId('activity-row');
     expect(rows).toHaveLength(2);
-    expect(rows[1]).toHaveTextContent(`3 times since ${at(1).toLocaleTimeString()}`);
+    expect(rows[1]).toHaveTextContent(`3 times since ${clockTime(at(1).getTime())}`);
     expect(rows[1]).toHaveTextContent(at(3).toLocaleTimeString());
     expect(rows[0]).not.toHaveTextContent('times since');
+  });
+
+  it('marks a demo agent also where the list is narrowed to it', () => {
+    render(<ActivityLogPanel filter={{ wireId: DEMO, name: 'Architect' }} />);
+    expect(screen.getByText(/^Only Architect/)).toHaveTextContent('Only Architect demo');
   });
 });
