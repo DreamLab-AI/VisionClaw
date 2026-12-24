@@ -24,8 +24,9 @@ var _awaiting_approval: bool = false
 var standalone: bool = OS.has_feature("android")
 # The question last put, so that a repeat of it does not open the panel again.
 var _asked: String = ""
-# Why the room last could not be signed in to, so that each retry does not repeat it.
-var _room_told: String = ""
+# Why the room last could not be reached: each retry does not repeat it, and a refused
+# sign-in stays said while another notice takes its place.
+var _room_problem: Dictionary = {}
 var _warned: bool = false
 # Bring the panel in front once the head is tracked: a new headset has nothing else to show.
 var _place_panel: bool = false
@@ -117,7 +118,7 @@ func not_admitted(pubkey_hex: String) -> void:
 
 ## The room let this headset in.
 func admitted() -> void:
-	_room_told = ""
+	_room_problem = {}
 	if _awaiting_approval:
 		_awaiting_approval = false
 		_asked = ""
@@ -133,9 +134,9 @@ func room_failed(problem: Dictionary) -> void:
 		_waiting = false
 		var says: PackedStringArray = words(problem)
 		panel.show_problem(says[0], says[1])
-	elif NetTrust.refuses_sign_in(problem) and _room_told != str(problem):
-		_hud.flash_notice("You cannot see others here. " + words(problem)[1], 12.0)
-	_room_told = str(problem)
+	elif NetTrust.refuses_sign_in(problem) and str(_room_problem) != str(problem):
+		_hud.flash_notice(_cannot_see(problem), 12.0)
+	_room_problem = problem
 
 
 ## Gives every HTTP request of the scene the certificate its server must show.
@@ -169,11 +170,17 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 	_keep()
 	if question or (panel != null and panel.screen in ["busy", "problem"]):
 		_close()
+	# There is one notice line: what it says of the room goes with what it says of the graph.
+	var room: String = _cannot_see(_room_problem)
 	if exposed() and not _warned:
 		_warned = true
-		_hud.flash_notice("Not encrypted: others on the network can read and change what is sent. Use https if the server offers it.", 12.0)
+		var warning: String = "Not encrypted: others on the network can read and change what is sent. Use https if the server offers it."
+		_hud.flash_notice((warning + " " + room).strip_edges(), 12.0)
 	elif _waiting:
-		_hud.flash_notice("Connected to %s" % _authority(), 6.0)
+		if room == "":
+			_hud.flash_notice("Connected to %s" % _authority(), 6.0)
+		else:
+			_hud.flash_notice("Connected to %s. %s" % [_authority(), room], 12.0)
 	_waiting = false
 
 
@@ -276,7 +283,7 @@ func _on_address_chosen(base: String) -> void:
 	}
 	_waiting = true
 	_asked = ""
-	_room_told = ""
+	_room_problem = {}
 	_awaiting_approval = false
 	_warned = false
 	_line("")
@@ -312,6 +319,11 @@ func _close() -> void:
 
 
 # --- small things -----------------------------------------------------------------------
+
+# What a refused sign-in to the room means for the wearer, or "" for any other fault.
+static func _cannot_see(problem: Dictionary) -> String:
+	return "You cannot see others here. " + words(problem)[1] if NetTrust.refuses_sign_in(problem) else ""
+
 
 ## Whether anything sent to the server in use can be read on the way: a socket, or the HTTP
 ## address beside it, which may be set on its own.

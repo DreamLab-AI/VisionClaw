@@ -610,6 +610,26 @@ func test_a_room_that_cannot_be_signed_in_to_is_told_once_and_asked_again_slowly
 	assert_string_contains(_scene.hud._notice_text, "updated", "said again after a good session")
 
 
+# There is one notice line, and the graph may connect after the room has been refused.
+func test_the_graph_connecting_does_not_take_the_rooms_refusal_off_the_screen() -> void:
+	var refused: String = JSON.stringify({"kind": "sign_in_refused", "authority": "h:1", "detail": "signed for another address"})
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING  # nothing answers there
+	await _start("ws://192.0.2.7:9")
+	_scene._on_presence_failed(refused)
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_string_contains(_scene.hud._notice_text, "Not encrypted")
+	assert_string_contains(_scene.hud._notice_text, "signed for another address")
+	# And the announcement of a server the wearer chose says no less.
+	_scene._guide._waiting = true
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_string_contains(_scene.hud._notice_text, "signed for another address")
+	# Once let in there is nothing left to say.
+	_scene._on_presence_connection_changed(true)
+	_scene._guide._waiting = true
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_false(_scene.hud._notice_text.contains("signed for another address"))
+
+
 func test_a_headset_with_no_server_is_not_sent_to_itself_by_reconnect() -> void:
 	await _start("ws://127.0.0.1:9")
 	HeadsetConfig.chosen = {}
