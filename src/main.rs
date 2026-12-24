@@ -500,7 +500,7 @@ async fn main() -> std::io::Result<()> {
     let corpus_source = visionclaw_server::services::corpus_source::source_from_env_with_github(
         enhanced_content_api,
     );
-    let github_sync_service = Arc::new(GitHubSyncService::new(
+    let github_sync_service = GitHubSyncService::new(
         corpus_source,
         app_state.graph_adapter.clone()
             as Arc<
@@ -509,7 +509,11 @@ async fn main() -> std::io::Result<()> {
         app_state.ontology_repository.clone(),
         app_state.sqlite_settings_repository.clone(),
         app_state.ontology_inference_engine.clone(),
-    ));
+    );
+    let github_sync_service = Arc::new(
+        github_sync_service
+            .with_mirror(visionclaw_server::services::markdown_mirror::MirrorPaths::from_env()),
+    );
     // PRD-018 WS-3 / ADR-098 D1: this is the instance registered as web::Data and
     // used by POST /api/admin/sync. Wire it to the GPUManagerActor so a manual
     // re-sync re-dispatches materialised OWL axioms as GPU constraints. Without

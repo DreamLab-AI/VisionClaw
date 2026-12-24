@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
+verified_commit: da760e474e8a5fcf3df78dc9afcd94ef31f35ceb
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -215,6 +215,12 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
@@ -224,5 +230,17 @@ Each sync now names different pages of the corpus that share one node id. No id,
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
+
+A GPU test that cannot run says so and fails instead of passing.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
+verified_commit: da760e474e8a5fcf3df78dc9afcd94ef31f35ceb
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -345,6 +345,12 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
 
 Main with #120 and #121 is in. What this record describes has not changed.
@@ -354,6 +360,12 @@ Main with #120 and #121 is in. What this record describes has not changed.
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`3214e6fa4`, re-verified after #121 and #123)
 
@@ -377,10 +389,26 @@ Main with #120 and #121, and #122, are in. What this record describes has not ch
 
 The community search keeps the grouping it had when a round gains nothing, and stops after a fixed number of looks. Main taken in.
 
+## Re-verified 2026-12-24 (`fc96e0e2f`, main with #122 taken in)
+
+The search beside the layout (#122) and the mirror's rule change no file in common except this record; each side was verified above.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`9de0bc9c3`, steady groups)
+
+Groups keep their members, numbers and colours when little changes.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
+
+A GPU test that cannot run says so and fails instead of passing.
 
 **The decision holds.**
