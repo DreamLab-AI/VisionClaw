@@ -266,6 +266,8 @@ class NostrAuthService {
   private bindInFlight: Promise<boolean> | null = null;
   /** Rises when the person signs out or changes: a bind or a signature begun before is not the next one's. */
   private stay = 0;
+  /** The person was taken from, or given to, the sign-in that all tabs share. A development tab has its own. */
+  private shared = false;
   /**
    * After a refused bind, requests sign per request (one real signature each)
    * and do not retry the bind until this time: otherwise every request would
@@ -276,7 +278,10 @@ class NostrAuthService {
   private initialized = false;
 
   private constructor() {
-    if (typeof window !== 'undefined') window.addEventListener('storage', this.onStored);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', this.followOtherTabs);
+      window.addEventListener('focus', this.followOtherTabs);
+    }
   }
 
   public static getInstance(): NostrAuthService {
@@ -333,6 +338,7 @@ class NostrAuthService {
    * Prefers local passkey-derived key, falls back to NIP-07 extension.
    */
   public async signRequest(target: string, method: string, body?: string): Promise<string> {
+    if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
     // The server refuses a signature that does not name the host it is for.
     const url = new URL(target, window.location.origin).href;
     // Prefer local key (passkey-derived) over NIP-07 extension
@@ -377,6 +383,7 @@ class NostrAuthService {
     if (this.isDevMode()) {
       throw new Error('Dev mode has no signing key: sign in with a passkey or a NIP-07 extension to decide.');
     }
+    if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
     const expected = this.currentUser?.pubkey; // the prompt can outlast their stay
     let signed: NostrEvent;
     if (this.localPrivateKey) {
@@ -648,6 +655,7 @@ class NostrAuthService {
     if (storedUserJson) {
       try {
         this.currentUser = JSON.parse(storedUserJson);
+        this.shared = true;
         logger.info(`Restored user from localStorage: ${this.currentUser?.pubkey}`);
       } catch (e) {
         logger.error('Failed to parse stored user data:', createErrorMetadata(e));
@@ -677,7 +685,8 @@ class NostrAuthService {
             'Stale session confirmed: no NIP-07 extension after 5s. Clearing session.'
           );
           this.currentUser = null;
-          localStorage.removeItem('nostr_user');
+          this.shared = false;
+          // Stays stored: another tab may hold a passkey, and would take the removal for a sign-out.
           try {
             sessionStorage.removeItem('nostr_passkey_pubkey');
           } catch { /* sessionStorage unavailable */ }
@@ -714,6 +723,7 @@ class NostrAuthService {
       }, null);
 
       this.storeCurrentUser();
+      this.shared = true;
       // ADR-2205: one real signature now, none per request afterwards.
       this.bindSuspendedUntil = 0; // a new sign-in is a new session
       await this.ensureSessionKey();
@@ -748,13 +758,19 @@ class NostrAuthService {
     await revoke?.();
   }
 
-  /** The sign-in this tab shares has ended or changed in another: it ends here too, and the person signs in again. */
-  private readonly onStored = (event: StorageEvent): void => {
-    if (event.key !== 'nostr_user' && event.key !== null) return;
+  /**
+   * The sign-in this tab shares may have ended or changed in another: then it ends here too, and the person
+   * signs in again. A tab busy drawing hears of it a second or more late, so it also looks before it signs.
+   * Returns whether it has ended.
+   */
+  private readonly followOtherTabs = (): boolean => {
     const mine = this.currentUser?.pubkey;
-    // A development tab has a person of its own, who is not stored.
-    if (!mine || this.isDevMode()) return;
-    if (storedPubkey(localStorage.getItem('nostr_user')) !== mine) void this.leave(false);
+    if (!mine || !this.shared) return false;
+    let stored: string | null;
+    try { stored = localStorage.getItem('nostr_user'); } catch { return false; }
+    if (storedPubkey(stored) === mine) return false;
+    void this.leave(false);
+    return true;
   };
 
   /** @deprecated No session token in NIP-98 mode. Returns null. */
@@ -785,6 +801,7 @@ class NostrAuthService {
 
   private clearSession(alsoStored: boolean): void {
     this.stay++;
+    this.shared = false;
     this.bindInFlight = null;
     this.currentUser = null;
     this.discardSessionKey();
@@ -890,6 +907,7 @@ class NostrAuthService {
 
     // Persist user in localStorage for cross-reload
     this.storeCurrentUser();
+    this.shared = true;
 
     const newState = this.getCurrentAuthState();
     this.notifyListeners(newState);
@@ -1000,6 +1018,7 @@ class NostrAuthService {
     };
 
     this.storeCurrentUser();
+    this.shared = false;
     const newState = this.getCurrentAuthState();
     this.notifyListeners(newState);
     logger.info(`[DEV MODE] Logged in as power user: ${devPowerUserPubkey}`);

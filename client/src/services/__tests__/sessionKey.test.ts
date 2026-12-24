@@ -358,6 +358,37 @@ describe('bound session key (ADR-2205)', () => {
       expect(nostrAuth.hasSessionKey()).toBe(false);
     });
 
+    it('ends a passkey sign-in too, also in a development build', async () => {
+      vi.stubEnv('DEV', true);
+      vi.stubEnv('VITE_DEV_MODE_AUTH', 'true');
+      await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); // wiped at sign-out
+      expect(nostrAuth.isAuthenticated()).toBe(true);
+      elsewhere(null);
+      await vi.waitFor(() => expect(nostrAuth.getCurrentUser()).toBeNull());
+    });
+
+    it.each(['extension', 'passkey'])('is noticed before the next signature, though the event has not come yet (%s)', async (how) => {
+      if (how === 'passkey') await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); else await nostrAuth.login();
+      localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32) }));
+      signEvent.mockClear();
+      await expect(nostrAuth.signRequest(`${ORIGIN}/api/settings/physics`, 'PUT', '{}')).rejects.toThrow(/changed/);
+      expect(signEvent).not.toHaveBeenCalled();
+      expect(nostrAuth.isAuthenticated()).toBe(false);
+    });
+
+    it('that cannot sign does not take the sign-in from the others', async () => {
+      localStorage.setItem('nostr_user', JSON.stringify({ pubkey: realPub }));
+      delete (window as any).nostr;
+      vi.useFakeTimers();
+      try {
+        const other = new (nostrAuth.constructor as any)(); // a second tab: no extension, and the passkey is in the first
+        await other.initialize();
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(other.getCurrentUser()).toBeNull();
+        expect(JSON.parse(localStorage.getItem('nostr_user')!).pubkey).toBe(realPub);
+      } finally { vi.useRealTimers(); }
+    });
+
     it('changes nothing here when the same person signs in there, or something else is stored', async () => {
       await nostrAuth.login();
       elsewhere({ pubkey: realPub });
