@@ -272,6 +272,21 @@ func test_reasoning_keyboard_cancel_keeps_the_previous_reasoning():
 	await get_tree().process_frame
 
 
+func test_reasoning_written_for_one_case_is_not_sent_with_another():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-13", "x")
+	hud.set_decision_reasoning("about thirteen")
+	hud.show_case("case-13", "x, amended")
+	assert_eq(hud._decision_reasoning, "about thirteen", "the same case keeps it")
+	hud.open_reasoning_keyboard()
+	hud.show_case("case-14", "y")
+	assert_eq(hud._decision_reasoning, "")
+	assert_false(hud._reasoning_typing, "nor does a half-typed one go on")
+	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
+	hud.queue_free()
+	await get_tree().process_frame
+
+
 func test_reasoning_label_says_when_none_is_set_and_clears_after_a_decision():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-11", "x")

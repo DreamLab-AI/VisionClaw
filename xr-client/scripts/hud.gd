@@ -2848,6 +2848,10 @@ func show_case(case_id: String, summary: String) -> void:
 	# A first press answers what was on the panel then, nothing shown since.
 	if case_id != _current_case_id or (case_summary != null and case_summary.text != summary):
 		_disarm_confirmation()
+		_card_shown_ms = Time.get_ticks_msec()
+	if case_id != _current_case_id:
+		_close_reasoning_keyboard()
+		set_decision_reasoning("")  # it was written about the other case
 	_current_case_id = case_id
 	if case_title != null:
 		case_title.text = "Awaiting approval — %s" % case_id
