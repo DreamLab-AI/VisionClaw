@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
+verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -105,5 +105,11 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
+
+The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
 **The decision holds.**

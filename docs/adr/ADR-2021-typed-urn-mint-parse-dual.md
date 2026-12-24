@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
+verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -221,5 +221,11 @@ An ordinary sync adds the corpus classes the store was never given, each recorde
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). No identifier is minted or parsed differently.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
+
+The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
 **The decision holds.**
