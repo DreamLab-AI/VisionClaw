@@ -525,6 +525,15 @@ func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
 	assert_string_contains(_scene.hud._conn_status_label.text, "not encrypted")
 
 
+func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
+	# Nothing is there to answer, which the engine reports as errors.
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	OS.set_environment("XR_BACKEND_HTTP", "https://192.0.2.7:3001")
+	await _start("ws://192.0.2.7:9")
+	_scene._guide._line("")
+	assert_string_contains(_scene.hud._conn_status_label.text, "not encrypted")
+
+
 func test_no_message_suggests_giving_up_encryption() -> void:
 	assert_false(Guide.words({"kind": "not_tls", "authority": "h:1"})[1].contains("http://"))
 

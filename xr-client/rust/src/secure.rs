@@ -678,6 +678,10 @@ pub struct Dialler {
     provider: Arc<CryptoProvider>,
     public: Arc<WebPkiServerVerifier>,
     trust: Arc<TrustStore>,
+    /// What the socket is taken to have reached, `None` for an address that cannot be read:
+    /// tests have only this machine to dial.
+    #[cfg(test)]
+    peer_as: Option<Option<std::net::SocketAddr>>,
 }
 
 impl Dialler {
@@ -690,6 +694,8 @@ impl Dialler {
             provider,
             public,
             trust,
+            #[cfg(test)]
+            peer_as: None,
         })
     }
 
@@ -736,7 +742,10 @@ impl Dialler {
         if !address.secure {
             return Ok(Box::new(wrap(tcp)));
         }
-        let local = tcp.peer_addr().is_ok_and(|a| is_local_network(a.ip()));
+        let peer = tcp.peer_addr().ok();
+        #[cfg(test)]
+        let peer = self.peer_as.unwrap_or(peer);
+        let local = peer.is_some_and(|a| is_local_network(a.ip()));
         let verdict = Arc::new(Mutex::new(None));
         let judge = Judge {
             public: self.public.clone(),
@@ -899,6 +908,8 @@ mod tests {
     #[test]
     fn a_bare_name_is_encrypted_and_web_addresses_are_understood() {
         assert_eq!(base("Server.Local:3001"), "wss://server.local:3001");
+        // One server, one pin, one judgement: a final dot is the same name.
+        assert_eq!(base("Server.Local.:3001"), "wss://server.local:3001");
         assert_eq!(base("https://10.0.0.7:3001/"), "wss://10.0.0.7:3001");
         assert_eq!(base("http://localhost:4000"), "ws://localhost:4000");
         assert_eq!(base("wss://example.org:443"), "wss://example.org");
@@ -914,6 +925,9 @@ mod tests {
             ("https://me:pass@h", AddressError::Extra),
             ("https://h/?token=x", AddressError::Extra),
             ("h#x", AddressError::Extra),
+            ("h/a%40b", AddressError::Extra),
+            ("h/token=x", AddressError::Extra),
+            ("[::1]8080", AddressError::Port),
             ("two words", AddressError::Host),
             ("https://", AddressError::Host),
             ("[nope]:1", AddressError::Host),
@@ -932,6 +946,7 @@ mod tests {
             ("127.0.0.1:4000", true),
             ("[::1]:4000", true),
             ("localhost.example.org", false),
+            ("127.example.org", false),
             ("192.168.0.2", false),
         ] {
             assert_eq!(
@@ -946,8 +961,10 @@ mod tests {
             "192.168.0.2",
             "169.254.1.1",
             "100.100.1.1",
+            "fc00::1",
             "fd00::1",
             "fe80::1",
+            "febf::1",
             "::1",
             "::ffff:10.0.0.1",
         ] {
@@ -956,6 +973,9 @@ mod tests {
         for ip in [
             "8.8.8.8",
             "172.32.0.1",
+            "fbff::1",
+            "fe00::1",
+            "fec0::1",
             "100.128.0.1",
             "100.63.255.255",
             "101.64.0.1",
@@ -999,6 +1019,12 @@ mod tests {
             "visionclaw.example.org",
             "example.com",
             "a.local.example.net",
+            // The end of a word is not a home domain: each of these can be bought.
+            "example.notlocal",
+            "example.wlan",
+            "example.smarthome",
+            "example.xinternal",
+            "rights.net",
         ] {
             assert_eq!(judged(host), ProblemKind::SelfSigned, "{host}");
         }
@@ -1011,6 +1037,7 @@ mod tests {
             "box.home",
             "gpu.internal",
             "desk.tail1234.ts.net",
+            "NAS.LAN",
             "192.168.0.2",
             "fd00::1",
         ] {
@@ -1033,6 +1060,23 @@ mod tests {
             parse(cert.der()).unwrap().names,
             ["server.local", "*.home.lan"]
         );
+    }
+
+    /// HTTP is told to look for one of the certificate's own names: a DNS name before an IP
+    /// number, and a wildcard filled in.
+    #[test]
+    fn a_pinned_certificate_is_looked_for_by_a_name_it_has() {
+        let named = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            let cert = rcgen::generate_simple_self_signed(names).unwrap().cert;
+            name_in(&cert.pem())
+        };
+        assert_eq!(
+            named(&["192.168.0.2", "server.local"]).as_deref(),
+            Some("server.local")
+        );
+        assert_eq!(named(&["192.168.0.2"]).as_deref(), Some("192.168.0.2"));
+        assert_eq!(named(&["*.home.lan"]).as_deref(), Some("any.home.lan"));
     }
 
     /// A self-signed certificate judged directly, for what a server on this machine cannot
@@ -1111,6 +1155,54 @@ mod tests {
         }
     }
 
+    /// The handshake itself asks only when the address it reached is local, whatever the
+    /// server is called.
+    #[test]
+    fn a_server_reached_from_outside_is_not_asked_about() {
+        use rustls::pki_types::PrivatePkcs8KeyDer;
+        let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+        #[allow(deprecated)]
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![made.cert.der().clone()],
+            PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()).into(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let runtime = crate::runtime::runtime();
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        runtime.spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let _ = acceptor.accept(tcp).await;
+            }
+        });
+        let roots = RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+        let mut dialler = Dialler::new(roots, Arc::default()).unwrap();
+        let uri: Uri = format!("wss://localhost:{port}/").parse().unwrap();
+        let kind = |d: &Dialler| {
+            runtime
+                .block_on(d.open(&uri, |tcp| tcp))
+                .err()
+                .unwrap()
+                .kind
+        };
+        assert_eq!(kind(&dialler), ProblemKind::FirstUse);
+        for outside in [Some("203.0.113.7:443".parse().unwrap()), None] {
+            dialler.peer_as = Some(outside);
+            assert_eq!(kind(&dialler), ProblemKind::SelfSigned, "{outside:?}");
+        }
+    }
+
     #[test]
     fn a_pin_must_match_its_certificate() {
         let cert = rcgen::generate_simple_self_signed(["a.local".to_owned()])
@@ -1126,10 +1218,43 @@ mod tests {
             store.pin("a.local:1", &"00:".repeat(32), &cert.pem()),
             Err(PinError::Mismatch)
         );
+        // Part of a fingerprint is not the fingerprint, and nothing least of all.
+        for short in ["", &print[..2], &print[..print.len() - 1]] {
+            assert_eq!(
+                store.pin("a.local:1", short, &cert.pem()),
+                Err(PinError::Mismatch),
+                "{short:?}"
+            );
+        }
         assert_eq!(store.get("a.local:1"), None);
         store
             .pin("a.local:1", &print.to_lowercase(), &cert.pem())
             .unwrap();
+        // What is kept is handed to HTTP as its only authority, so it is that one certificate
+        // and nothing that came in the same text.
+        let other = rcgen::generate_simple_self_signed(["b.local".to_owned()])
+            .unwrap()
+            .cert;
+        store
+            .pin(
+                "a.local:1",
+                &print,
+                &format!("{}{}", cert.pem(), other.pem()),
+            )
+            .unwrap();
+        assert!(matches!(
+            store.get("a.local:1"),
+            Some(Known::Pinned { pem, .. }) if pem == pem_of(cert.der())
+        ));
+        let not_one = b"not a certificate";
+        assert_eq!(
+            store.pin(
+                "c.local:1",
+                &show_fingerprint(&fingerprint_of(not_one)),
+                &pem_of(not_one)
+            ),
+            Err(PinError::Certificate)
+        );
         assert!(matches!(store.get("a.local:1"), Some(Known::Pinned { .. })));
         assert_eq!(store.get("a.local:2"), None, "for that port alone");
         assert_eq!(name_in(&cert.pem()).unwrap(), "a.local");

@@ -360,6 +360,15 @@ fn a_host_that_had_a_public_certificate_is_not_asked_about() {
     let lost = refused(&d, &server, "localhost");
     assert_eq!(lost.kind, ProblemKind::PublicLost);
     assert_eq!(lost.replacement, Some(Replacement::SelfSigned));
+
+    // Having had a public certificate does not excuse the next one its own faults.
+    let mut old = params(&["localhost"]);
+    old.not_before = rcgen::date_time_ymd(2020, 1, 1);
+    old.not_after = rcgen::date_time_ymd(2021, 1, 1);
+    *server.shown.lock().unwrap() = acceptor(&self_signed(old));
+    let expired = refused(&d, &server, "localhost");
+    assert_eq!(expired.kind, ProblemKind::Expired);
+    assert_eq!(expired.replacement, None);
 }
 
 #[test]
@@ -588,4 +597,107 @@ fn presence_is_held_to_the_same_rule() {
     handle.abort();
     assert_eq!(kinds, ["FirstUse", "gone"]);
     assert_eq!(server.upgrades.load(Ordering::SeqCst), 0);
+}
+
+/// A server that reads the request, says `answer` whatever it was, and hangs up; over TLS
+/// with `id`, or in clear.
+fn says(id: Option<&Identity>, answer: String) -> SocketAddr {
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+    async fn answer_one(mut io: impl AsyncRead + AsyncWrite + Unpin, answer: String) {
+        let _ = io.read(&mut [0u8; 4096]).await;
+        let _ = io.write_all(answer.as_bytes()).await;
+        let _ = io.shutdown().await;
+    }
+    let tls = id.map(acceptor);
+    let listener = runtime()
+        .block_on(TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let at = listener.local_addr().unwrap();
+    runtime().spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let (tls, answer) = (tls.clone(), answer.clone());
+            tokio::spawn(async move {
+                match tls {
+                    Some(tls) => {
+                        if let Ok(stream) = tls.accept(tcp).await {
+                            answer_one(stream, answer).await;
+                        }
+                    }
+                    None => answer_one(tcp, answer).await,
+                }
+            });
+        }
+    });
+    at
+}
+
+fn http(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// What the wearer is told rests on what the server answered the upgrade with: "use https" is
+/// said only to a plain address that an encrypted port turned away.
+#[test]
+fn an_answer_to_the_upgrade_is_named_for_what_it_is() {
+    let ca = authority();
+    let (d, _) = dialler(&ca);
+    let id = issued(&ca, params(&["127.0.0.1"]));
+    let turned_away = "The plain HTTP request was sent to HTTPS port";
+    for (secure, answer, kind, status) in [
+        (
+            false,
+            "\x15\x03\x03\x00\x02\x02\x46".to_owned(),
+            ProblemKind::NeedsTls,
+            None,
+        ),
+        (
+            true,
+            "\x15\x03\x03\x00\x02\x02\x46".to_owned(),
+            ProblemKind::Protocol,
+            None,
+        ),
+        (false, String::new(), ProblemKind::Protocol, None),
+        (
+            false,
+            http("400 Bad Request", turned_away),
+            ProblemKind::NeedsTls,
+            Some(400),
+        ),
+        (
+            true,
+            http("400 Bad Request", turned_away),
+            ProblemKind::Http,
+            Some(400),
+        ),
+        (
+            false,
+            http("403 Forbidden", turned_away),
+            ProblemKind::Http,
+            Some(403),
+        ),
+        (
+            false,
+            http("400 Bad Request", "no such room"),
+            ProblemKind::Http,
+            Some(400),
+        ),
+    ] {
+        let at = says(secure.then_some(&id), answer.clone());
+        let scheme = if secure { "wss" } else { "ws" };
+        let p = dial(&d, &format!("{scheme}://{at}/wss")).unwrap_err();
+        assert_eq!((p.kind, p.status), (kind, status), "{scheme} {answer:?}");
+        assert_eq!(p.authority, at.to_string(), "{scheme} {answer:?}");
+    }
+}
+
+/// The server writes the body, and it reaches the panel.
+#[test]
+fn no_more_than_the_start_of_an_answer_is_kept() {
+    let (d, _) = dialler(&authority());
+    let at = says(None, http("500 Oh", &"x".repeat(3000)));
+    let p = dial(&d, &format!("ws://{at}/wss")).unwrap_err();
+    assert_eq!(p.detail, "x".repeat(400));
 }
