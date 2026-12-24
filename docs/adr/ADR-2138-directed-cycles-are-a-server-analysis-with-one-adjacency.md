@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -369,5 +369,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The controls of decision 5 have moved: Planes and Radial are under Layout › Shape, cycles under Show › Colours (`hud_layout_pages.gd`, `hud_show_pages.gd`). `render_store.rs` changes comments only. The analysis and its one adjacency are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+`render_store.rs`: a fade under a title changes the entries of the pack plan in place, and an agent's state frame packs anew only when its look changes. Nothing about cycles or adjacency.
 
 **The decision holds.** Checked by reading the diff.

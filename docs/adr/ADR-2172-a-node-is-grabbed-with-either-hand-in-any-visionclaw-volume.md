@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -349,3 +349,9 @@ The comments that said a drag end pins a node are corrected in the direction of 
 `connection_volume_source.gd` changes a comment. In `graph_scene.gd` a grab is as it was; a pin is now asked for in the node's menu and counts when the server acknowledges it, and a bare fist takes the panel within 8 cm of its face, not 10. A released node still rejoins the physics.
 
 **The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+Titles are chosen in Rust, a fade changes the pack plan in place, and the 4 Hz chores take turns. Which node a hand takes, holding and letting go are untouched.
+
+**The decision holds.** Checked by reading the diff.

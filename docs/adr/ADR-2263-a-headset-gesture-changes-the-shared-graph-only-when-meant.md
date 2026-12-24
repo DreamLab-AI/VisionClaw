@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -108,3 +108,9 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 The two presses, the 0.8 seconds, the shield under a card, drawing order and claims are as decided; Approve and Deny are in `hud_decisions.gd` now, and Later beside them takes one press because it decides nothing. Unpin All is gone. The demonstration and arranging the graph round a node now take the two presses too, unless the room has said that nobody else is in it. The node menu stands on the way to the node, at most 2 m off, and still takes every press aimed at it. A line to be read beside the panel stands above it.
 
 **The decision holds.** Checked by reading the diff; `test_decisions.gd`, `test_hand_safety.gd`, `test_press_ownership.gd`, `test_one_aim.gd` and `test_panel_order.gd` pass. No headset.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+`graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. No gesture and no guard is touched.
+
+**The decision holds.** Checked by reading the diff.

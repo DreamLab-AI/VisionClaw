@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -455,5 +455,11 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `binary_protocol.rs` and `render_store.rs`: the pin message, comments that name the Agents place, and a new topology drops the names of nodes that it leaves out. `graph_scene.gd`: how the panel, the node menu, Back and the voice card are wired, and the agents go when the connection is lost. No pose writer, avatar root or way in for the demo changes; the demo is started under Agents › Options.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+Titles are chosen in Rust; agents farther off than the nearest ten have a simpler shape, and rings, beams and beads fewer triangles (ADR-2268, decision 14). A change of an agent's look alone packs the nodes anew, and no longer every state frame. Bringing the bodies up to date at 4 Hz has a physics step to itself. The pose still has one owner and nothing is made up on the client.
 
 **The decision holds.** Checked by reading the diff.

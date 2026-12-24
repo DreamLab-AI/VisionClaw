@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -84,3 +84,9 @@ The changes are the ones decisions 8 and 9 describe.
 The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. The headset lets go of all agents when the connection is lost, as the consequences now say, where it waited a minute or for the next dial.
 
 **The decision holds.** Checked by reading the diff; `test_swarm_tab.gd` holds the order, `test_graph_agents.gd` the lost connection.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+Decision 8 gained its last sentence: a question stays through the keep-alives and goes with the page.
+
+**The decision holds.** Checked by reading the diff.

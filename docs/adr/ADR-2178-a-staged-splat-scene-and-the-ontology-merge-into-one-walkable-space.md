@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -276,3 +276,9 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 The switch, Enter, merge and scale of the scanned scene stand under Show › Boxes (`hud_show_pages.gd`), with the same actions and steps. `space_portals.gd` as in ADR-2166.
 
 **The decision holds.** Checked by reading the diff; `test_splat_volume.gd` passes.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+`graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. The splat scene and the walk are untouched.
+
+**The decision holds.** Checked by reading the diff.
