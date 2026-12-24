@@ -6,10 +6,6 @@ status: draft-for-ratification
 verified_commit: 
 changelog:
   - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
-version: 0.1.38
-status: draft-for-ratification
-verified_commit: 
-changelog:
   - "0.1.38 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: kept from run to run, with gaps. No frame changes."
   - "0.1.37 (2026-12-24): the `0x43` room frame has one encoder and decoder, `room_frame.rs`; the web decoders are held to frames the wire crate wrote; the open item on web wire parity is closed. No byte on the wire changes."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
