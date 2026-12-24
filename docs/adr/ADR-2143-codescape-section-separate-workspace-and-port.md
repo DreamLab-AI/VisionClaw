@@ -557,3 +557,9 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
 **The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`3a0653c62`, the Codescape pin)
+
+The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull requests 8 and 9): the server decides whether an actor is a person or an agent, and each kind has its own sign and shape; a name that fits several is asked back; map labels are placed by their size. An actor id is never given to a second actor while the server runs: people count up through the upper half of the 26 bits, agents through the million below. The binary wire formats, the headset's room frames, the ports and the egress targets are unchanged; the browser's JSON messages gained fields. Pages opened before the update need one reload. Codescape's own record is its ADR-0004.
+
+**The decision holds.** Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
