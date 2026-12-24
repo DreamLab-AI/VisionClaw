@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b269d771092885beb23ba67704852888f2302245
+verified_commit: 3bdb7a8666fc30d9dc00601d75730953a545619c
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -597,5 +597,11 @@ Main taken in after #122, #125 and #127; no code of this record changed on both 
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
+
+Text only.
 
 **The decision holds.**
