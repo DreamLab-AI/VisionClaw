@@ -490,15 +490,18 @@ class NostrAuthService {
     return this.bindInFlight;
   }
 
-  /** Ask the server to drop the held key's binding, signed by that key (no extension prompt). */
-  private async revokeSessionKey(): Promise<void> {
-    if (!this.sessionKey || this.sessionKey.expiresAt <= Date.now()) return;
+  /** The request that drops the held key's binding, signed by that key (no extension prompt). */
+  private async prepareRevoke(): Promise<(() => Promise<void>) | null> {
+    if (!this.sessionKey || this.sessionKey.expiresAt <= Date.now()) return null;
+    const failed = (error: unknown) =>
+      logger.warn('Session key revoke failed; it will expire on its own', createErrorMetadata(error));
     try {
       const url = new URL('/api/auth/nostr/session-key', window.location.origin).href;
       const token = await this.signWithSessionKey(url, 'DELETE');
-      await fetch(url, { method: 'DELETE', headers: { Authorization: `Nostr ${token}` } });
+      return () => fetch(url, { method: 'DELETE', headers: { Authorization: `Nostr ${token}` } }).then(() => undefined, failed);
     } catch (error) {
-      logger.warn('Session key revoke failed; it will expire on its own', createErrorMetadata(error));
+      failed(error);
+      return null;
     }
   }
 
@@ -714,12 +717,13 @@ class NostrAuthService {
 
   public async logout(): Promise<void> {
     logger.info('Logging out...');
-    // ADR-2205: revoke the binding server-side while the key can still sign.
-    // An exported key (XSS) is otherwise live until expiry. Failure is fine:
-    // the binding then simply runs to its TTL.
-    await this.revokeSessionKey();
+    // ADR-2205: revoke the binding server-side. An exported key (XSS) is otherwise live until
+    // expiry. Failure is fine: the binding then simply runs to its TTL. Signed while the key is
+    // held, sent once it is gone: a slow server must not keep the graph on screen.
+    const revoke = await this.prepareRevoke();
     this.clearSession();
     this.notifyListeners({ authenticated: false });
+    await revoke?.();
   }
 
   /** @deprecated No session token in NIP-98 mode. Returns null. */

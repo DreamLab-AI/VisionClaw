@@ -1,7 +1,7 @@
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
-import { nostrAuth } from '../../../services/nostrAuthService';
+import { endSession, refusalOf, sessionEpoch, sessionRefused } from '../../../services/session';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
 import { doubtMark, settleDoubt } from '../../../store/websocket/graphDoubt';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
@@ -9,7 +9,7 @@ import { graphWorkerProxy } from './graphWorkerProxy';
 import type { GraphData, Node, Edge } from './graphWorkerProxy';
 import { useWorkerErrorStore } from '../../../store/workerErrorStore';
 import {
-  describeLoadFailure, graphNotReadyCode, setGraphLoadStatus, STORED_GRAPH_FAILED, type GraphNotReady,
+  describeLoadFailure, graphNotReadyCode, setGraphLoadStatus, STORED_GRAPH_FAILED, WAITING_NEEDS_SIGNER, type GraphNotReady,
 } from './graphLoadStatus';
 import { waitForWorkerReady } from './dataManager/workerWait';
 
@@ -20,6 +20,7 @@ import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
 import { fetchGraphData, scheduleEmptyDataRetry, type FetchedGraph, type GraphTypeFilter } from './dataManager/restClient';
 import { handleBinaryFrame } from './dataManager/wsClient';
+import { mayAskUnprompted } from './dataManager/mayAsk';
 import { LayoutFollow, LAYOUT_PLACED_EVENT } from './dataManager/layoutFollow';
 
 // Re-export types for backward compat
@@ -69,8 +70,13 @@ class GraphDataManager {
   // the topology: the connect-time push is capped (INITIAL_NODE_LIMIT_DEFAULT)
   // and would leave the full binary stream full of unknown ids until REST
   // lands. The latest such load is held here and resolved when REST settles.
-  private restLoadsInFlight: number = 0;
-  private heldServerLoad: { data: GraphData; isFilterResponse: boolean } | null = null;
+  private readonly restLoads = new Set<number>();
+  private heldServerLoad: { data: GraphData; isFilterResponse: boolean; number: number } | null = null;
+
+  // Every load has a number: a REST load from when it is asked for, a server load from when it
+  // arrives. An answer with a lower number than the graph held is older than it and is left out.
+  private lastLoad: number = 0;
+  private appliedLoad: number = 0;
 
   /** Next look at a server that was still loading its stored graph. */
   private serverLoadingPoll: number | null = null;
@@ -80,7 +86,7 @@ class GraphDataManager {
   /** Asks for the positions again while no stream brings them (ADR-2251). */
   private readonly layoutFollow = new LayoutFollow({
     streamLive: () => this.webSocketService?.isReady() ?? true,
-    mayAsk: () => !(nostrAuth.isAuthenticated() && nostrAuth.mayPromptToSign()),
+    mayAsk: mayAskUnprompted,
     ask: () => this.requestGraph(true),
     place: nodes => this.placeKnownNodes(nodes),
   });
@@ -217,22 +223,25 @@ class GraphDataManager {
   // ── REST data fetch ───────────────────────────────────────────────────
 
   public async fetchInitialData(): Promise<GraphData> {
-    this.restLoadsInFlight++;
+    const refused = sessionRefused();
+    if (refused !== null) throw Object.assign(new Error('The server refused this person the graph'), { status: refused });
+    const load = ++this.lastLoad;
+    this.restLoads.add(load);
     this.layoutFollow.pause();
     this.stopServerLoadingPoll();
     if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
     let failure: { error: unknown } | null = null;
     const mark = doubtMark();
     try {
-      const data = await this._fetchInitialDataInner();
+      const data = await this._fetchInitialDataInner(load);
       settleDoubt(mark);
       return data;
     } catch (error) {
       failure = { error };
       throw error;
     } finally {
-      this.restLoadsInFlight--;
-      if (this.restLoadsInFlight === 0) {
+      // False when the person has changed since: the load was theirs, and so was its outcome.
+      if (this.restLoads.delete(load) && this.restLoads.size === 0) {
         await this.resolveHeldServerLoad(failure === null);
         this.settleLoadStatus(failure);
         // The graph on screen is the one from before: go on following it.
@@ -255,6 +264,10 @@ class GraphDataManager {
     this.stopServerLoadingPoll();
     this.serverLoadingPoll = window.setTimeout(() => {
       this.serverLoadingPoll = null;
+      if (!mayAskUnprompted()) {
+        if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'failed', reason: WAITING_NEEDS_SIGNER });
+        return;
+      }
       this.fetchInitialData().catch(err => logger.warn('Graph load after waiting failed:', createErrorMetadata(err)));
     }, SERVER_LOADING_POLL_MS);
   }
@@ -290,13 +303,22 @@ class GraphDataManager {
     // them — mirrors the ingestion gate in setGraphData and the server param.
     const includeLinkedPages =
       useSettingsStore.getState().settings?.nodeFilter?.includeLinkedPages ?? false;
+    const epoch = sessionEpoch();
     return fetchGraphData(
       this.graphType,
       positionsOnly ? null : this.graphTypeFilter,
       !includeLinkedPages,
       positionsOnly ? null : restNodeFilterSnapshot(),
       positionsOnly,
-    );
+    ).catch((error: unknown) => {
+      const status = refusalOf(error);
+      // What is on screen may no longer be read by the person before it.
+      if (status !== null && epoch === sessionEpoch()) {
+        endSession(status);
+        setGraphLoadStatus({ phase: 'failed', reason: describeLoadFailure(error), refused: true });
+      }
+      throw error;
+    });
   }
 
   /**
@@ -313,8 +335,13 @@ class GraphDataManager {
     window.dispatchEvent(new Event(LAYOUT_PLACED_EVENT));
   }
 
-  private async _fetchInitialDataInner(): Promise<GraphData> {
+  private async _fetchInitialDataInner(load: number): Promise<GraphData> {
     const { settlement, ...validatedData } = await this.requestGraph();
+    if (load < this.appliedLoad) {
+      logger.info('Leaving out an answer older than the graph held');
+      return this.lastGraphData ?? { nodes: [], edges: [] };
+    }
+    this.appliedLoad = load;
 
     const heldBefore = (this.lastGraphData?.nodes.length ?? 0) > 0;
     await this.setGraphData(validatedData);
@@ -328,12 +355,14 @@ class GraphDataManager {
 
     // T6 fix: backend is up but Oxigraph is empty. Schedule periodic re-fetches.
     if (currentData.nodes.length === 0) {
+      const epoch = sessionEpoch();
       scheduleEmptyDataRetry(
         1,
         this.retryTimeout,
         () => this.fetchInitialData(),
         handle => { this.retryTimeout = handle; },
         this.graphTypeFilter,
+        () => epoch === sessionEpoch() && mayAskUnprompted(),
       );
     }
 
@@ -342,7 +371,7 @@ class GraphDataManager {
 
   /** True while a REST `/graph/data` load is in flight. */
   public isRestLoadInFlight(): boolean {
-    return this.restLoadsInFlight > 0;
+    return this.restLoads.size > 0;
   }
 
   /**
@@ -355,14 +384,16 @@ class GraphDataManager {
     data: GraphData,
     opts: { isFilterResponse: boolean },
   ): Promise<'applied' | 'deferred'> {
+    const number = ++this.lastLoad;
     if (this.isRestLoadInFlight()) {
-      this.heldServerLoad = { data, isFilterResponse: opts.isFilterResponse };
+      this.heldServerLoad = { data, isFilterResponse: opts.isFilterResponse, number };
       logger.info(
         `Holding server graph load (${data.nodes.length} nodes, filterResponse=${opts.isFilterResponse}) ` +
         'until the in-flight REST load settles',
       );
       return 'deferred';
     }
+    this.appliedLoad = number;
     await this.setGraphData(data);
     return 'applied';
   }
@@ -375,6 +406,8 @@ class GraphDataManager {
       logger.info(`Dropping held server graph load (${held.data.nodes.length} nodes): REST topology is authoritative`);
       return;
     }
+    if (held.number < this.appliedLoad) return;
+    this.appliedLoad = held.number;
     try {
       await this.setGraphData(held.data);
     } catch (err) {
@@ -442,6 +475,31 @@ class GraphDataManager {
     if (debugState.isDataDebugEnabled()) {
       logger.debug(`Graph data updated: ${validatedData.nodes.length} nodes, ${validatedData.edges.length} edges`);
     }
+  }
+
+  /**
+   * The person has changed: forget their graph, what was planned for it and what is still on its way.
+   * The listeners stay. The graph is gone from here when this returns, before the first await.
+   */
+  public endSession(): void {
+    this.layoutFollow.stop();
+    this.heldServerLoad = null;
+    this.restLoads.clear();
+    this.appliedLoad = ++this.lastLoad;
+    this.graphTypeFilter = null;
+    this.stopServerLoadingPoll();
+    this.stopUnknownNodesRefetch();
+    if (this.retryTimeout !== null) window.clearTimeout(this.retryTimeout);
+    this.retryTimeout = null;
+    void this.setGraphData({ nodes: [], edges: [] });
+    setGraphLoadStatus({ phase: 'idle' });
+  }
+
+  private stopUnknownNodesRefetch(): void {
+    if (this.unknownNodesTimer !== null) window.clearTimeout(this.unknownNodesTimer);
+    this.unknownNodesTimer = null;
+    this.lastUnknownNodesRefetch = -Infinity;
+    this.unknownNodesWait = UNKNOWN_NODES_COOLDOWN_MS;
   }
 
   /** Changes on every load, edit or clearing of the graph, even one that turns out identical. */
@@ -638,6 +696,7 @@ class GraphDataManager {
 
     this.lastUnknownNodesRefetch = Date.now();
     const before = this.lastGraphDataHash;
+    const epoch = sessionEpoch();
     logger.info('The position stream names nodes missing from the topology: fetching it again');
     this.fetchInitialData().then(
       () => {
@@ -647,6 +706,7 @@ class GraphDataManager {
       },
       err => {
         logger.error('Topology refetch for unknown nodes failed:', createErrorMetadata(err));
+        if (epoch !== sessionEpoch() || !mayAskUnprompted()) return;
         this.refetchForUnknownNodes(); // after the cooldown: the nodes may not be named again
       },
     );
@@ -683,12 +743,9 @@ class GraphDataManager {
   public dispose(): void {
     this.layoutFollow.stop();
     this.heldServerLoad = null;
-    this.restLoadsInFlight = 0;
+    this.restLoads.clear();
     this.stopServerLoadingPoll();
-    if (this.unknownNodesTimer !== null) window.clearTimeout(this.unknownNodesTimer);
-    this.unknownNodesTimer = null;
-    this.lastUnknownNodesRefetch = -Infinity;
-    this.unknownNodesWait = UNKNOWN_NODES_COOLDOWN_MS;
+    this.stopUnknownNodesRefetch();
     if (this.retryTimeout !== null) {
       window.clearTimeout(this.retryTimeout);
       this.retryTimeout = null;

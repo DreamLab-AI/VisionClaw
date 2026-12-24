@@ -37,6 +37,10 @@ export function settleDoubt(mark: number): void {
   if (inDoubt && mark === raised) useGraphDoubt.setState(SETTLED);
 }
 
-export const noteFailedLoad = (retrying: boolean) => useGraphDoubt.setState((s) => ({ failures: s.failures + 1, retrying }));
+export const noteFailedLoad = (retrying: boolean) =>
+  useGraphDoubt.setState((s) => ({ failures: s.failures + 1, retrying }));
+
+/** Nothing more is tried until the user asks. */
+export const noteNoRetry = () => useGraphDoubt.setState({ retrying: false });
 
 export const resetDoubt = () => useGraphDoubt.setState((s) => ({ ...SETTLED, raised: s.raised + 1 }));

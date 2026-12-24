@@ -184,6 +184,15 @@ describe('the node menu', () => {
   const menu = () => screen.getByRole('menu', { name: 'Actions for Loom' });
   const key = (k: string) => fireEvent.keyDown(document.activeElement!, { key: k });
 
+  it('goes with its page: withdrawn, or another page under its number', async () => {
+    const is = (...labels: string[]) => act(() => { ws.graph.forEach((h) => h({ nodes: labels.map((label, i) => ({ id: String(7 + i), label })), edges: [] })); });
+    await openFromPanel();
+    is('Loom', 'Model');
+    expect(menu()).toBeInTheDocument();
+    is('Model');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('opens from the panel with focus on the first item, and the arrow keys move through it', async () => {
     const opener = await openFromPanel();
     const [pin, unpin, expand] = within(menu()).getAllByRole('menuitem');

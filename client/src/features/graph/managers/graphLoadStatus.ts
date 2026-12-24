@@ -6,7 +6,8 @@ import { create } from 'zustand';
 
 export type GraphLoadStatus =
   | { phase: 'idle' | 'loading' | 'server-loading' | 'ready' | 'empty' }
-  | { phase: 'failed'; reason: string };
+  /** `refused`: this person may not read it, so nothing is asked again until the sign-in changes. */
+  | { phase: 'failed'; reason: string; refused?: true };
 
 export const useGraphLoadStatus = create<{ status: GraphLoadStatus }>(() => ({ status: { phase: 'idle' } }));
 
@@ -23,6 +24,10 @@ export function graphNotReadyCode(error: unknown): GraphNotReady | null {
 }
 
 export const STORED_GRAPH_FAILED = 'The server could not load its stored graph.';
+
+/** The next look at a loading server would open the signer's window, which only the user may cause. */
+export const WAITING_NEEDS_SIGNER =
+  'The server was still loading its graph. Asking again needs your signer, so it waits for you.';
 
 export function describeLoadFailure(error: unknown): string {
   if (graphNotReadyCode(error) === 'graph_load_failed') return STORED_GRAPH_FAILED;

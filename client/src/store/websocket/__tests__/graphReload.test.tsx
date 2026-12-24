@@ -8,11 +8,12 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 
 const rest = vi.hoisted(() => ({ fetch: vi.fn() }));
 const signing = vi.hoisted(() => ({ prompts: false }));
+const inferred = vi.hoisted(() => ({ refresh: vi.fn(async () => undefined) }));
 vi.mock('../../../features/graph/managers/graphWorkerProxy', () => ({
   graphWorkerProxy: { isReady: () => true, setGraphTopology: vi.fn(async () => undefined), placeNodes: vi.fn(async () => undefined) },
 }));
 vi.mock('../../../features/graph/managers/dataManager/restClient', () => ({ fetchGraphData: rest.fetch, scheduleEmptyDataRetry: vi.fn() }));
-vi.mock('../../../features/ontology/store/useInferredEdgesStore', () => ({ useInferredEdgesStore: { getState: () => ({ refresh: async () => undefined }) } }));
+vi.mock('../../../features/ontology/store/useInferredEdgesStore', () => ({ useInferredEdgesStore: { getState: () => ({ refresh: inferred.refresh }) } }));
 vi.mock('../../../services/nostrAuthService', () => ({
   nostrAuth: {
     isDevMode: () => true, isAuthenticated: () => true, mayPromptToSign: () => signing.prompts,
@@ -26,11 +27,12 @@ import { useAgentRows } from '../../../features/bots/hooks/useAgentRows';
 import { useForgetPages } from '../../../features/bots/useForgetPages';
 import { unpinAll, usePinStore } from '../../../features/graph/pins/pinStore';
 import { graphDataManager } from '../../../features/graph/managers/graphDataManager';
+import { usePopulationStore } from '../../../features/ontology/store/usePopulationStore';
 import { useAgentTargetStore } from '../../agentTargetStore';
 import { useSettingsStore } from '../../settingsStore';
 import { useTransientBeamStore } from '../../transientBeamStore';
 import { dispatchAgentActions } from '../agentActionDispatch';
-import { graphInDoubt } from '../graphDoubt';
+import { graphInDoubt, useGraphDoubt } from '../graphDoubt';
 import { NAME_WAIT_MS } from '../graphReload';
 import { useWebSocketStore } from '../index';
 
@@ -307,6 +309,195 @@ describe('graph reload', () => {
     });
   });
 
+  describe('review: order of events', () => {
+    it('asks for removal on the server again after its own load', async () => {
+      useSettingsStore.setState({ settings: { nodeFilter: { enabled: true, serverRemove: true, filterByQuality: true, qualityThreshold: 0.5 } } as never });
+      await signal();
+      StubSocket.last.send.mockClear();
+      useWebSocketStore.setState({ isServerReady: true });
+      await tick(750);
+      await tick();
+      const sent = StubSocket.last.send.mock.calls.map(([f]) => f).filter((f) => f !== 'ping').map((f) => JSON.parse(f));
+      expect(sent.filter((f) => f.type === 'filter_update')).toHaveLength(1);
+    });
+
+    it('leaves a lost connection to the connection warning', async () => {
+      rest.fetch.mockImplementation(async () => { throw new Error('502'); });
+      render(<GraphStaleNotice />);
+      await signal();
+      await tick(750);
+      expect(screen.getByRole('status')).toHaveTextContent('may be out of date');
+      await drop();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    /** A REST answer the test gives when it likes. */
+    const pending = () => {
+      let finish: (g: unknown) => void = () => undefined;
+      rest.fetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      return (pages: Pages) => { finish(graphOf(pages)); return tick(); };
+    };
+
+    it('loads again for a second change signalled during a load', async () => {
+      const finish = pending();
+      await signal();
+      await tick(750);
+      rest.fetch.mockImplementation(async () => graphOf(RENUMBERED));
+      await signal();
+      await tick(750);
+      await finish(A);
+      await tick();
+      expect(rest.fetch).toHaveBeenCalledTimes(2);
+      expect(held()).toEqual(RENUMBERED);
+      expect(graphInDoubt()).toBe(false);
+    });
+
+    it('stays in doubt when the connection went during a load and has not come back', async () => {
+      const finish = pending();
+      await signal();
+      await tick(750);
+      await drop();
+      await finish(A);
+      expect(graphInDoubt()).toBe(true);
+    });
+
+    it('refreshes the reasoned layer for a change missed offline, also after an earlier signal', async () => {
+      const events: unknown[] = [];
+      useWebSocketStore.getState().on('graphUpdated', (e) => events.push(e));
+      await signal();
+      await tick(750);
+      inferred.refresh.mockClear(); events.length = 0;
+      await drop();
+      await open();
+      await say(wire({ 1: 'c', 2: 'b', 3: 'd' }));
+      await counts('r9');
+      await tick(60_000);
+      expect(inferred.refresh).toHaveBeenCalled();
+      expect(events).toHaveLength(1);
+    });
+
+    it('does not let the late answer of an older load replace a newer graph', async () => {
+      const finish = pending();
+      const older = graphDataManager.fetchInitialData();
+      await tick();
+      rest.fetch.mockImplementation(async () => graphOf(RENUMBERED));
+      await signal();
+      await tick(750);
+      expect(held()).toEqual(RENUMBERED);
+      await finish(A);
+      await act(async () => { await older; });
+      expect(held()).toEqual(RENUMBERED);
+    });
+
+    it('does not poll a loading server when each request would open the signer', async () => {
+      signing.prompts = true;
+      rest.fetch.mockImplementation(async () => { throw Object.assign(new Error('503'), { status: 503, data: { error: 'graph_loading' } }); });
+      await signal();
+      await tick(120_000);
+      expect(rest.fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('loads that pass each other', () => {
+    /** REST answers the test gives when it likes, in the order they were asked for. */
+    const queue = () => {
+      const asked: Array<(pages: Pages) => Promise<void>> = [];
+      rest.fetch.mockImplementation(() => new Promise((resolve) => { asked.push((pages) => { resolve(graphOf(pages)); return tick(); }); }));
+      return asked;
+    };
+
+    it('keeps the population chosen last when the answer for the whole graph comes after it', async () => {
+      const asked = queue();
+      const whole = graphDataManager.fetchInitialData();
+      const chosen = usePopulationStore.getState().setPopulation('knowledge');
+      await tick();
+      await asked[1]({ 1: 'a' });
+      await asked[0](A);
+      await act(async () => { await Promise.all([whole, chosen]); });
+      expect(held()).toEqual({ 1: 'a' });
+      usePopulationStore.setState({ population: 'all' });
+    });
+
+    it('leaves out a filtered graph from the socket that is older than the REST answer applied', async () => {
+      const asked = queue();
+      const first = graphDataManager.fetchInitialData();
+      await tick();
+      await graphDataManager.offerServerGraphLoad(graphOf({ 2: 'b' }) as never, { isFilterResponse: true });
+      const second = graphDataManager.fetchInitialData();
+      await tick();
+      await asked[1](RENUMBERED);
+      await asked[0](A);
+      await act(async () => { await Promise.all([first, second]); });
+      expect(held()).toEqual(RENUMBERED);
+    });
+
+    it('takes the older answer when the newer load has failed', async () => {
+      let finish: (g: unknown) => void = () => undefined;
+      rest.fetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockImplementationOnce(async () => { throw new Error('502'); });
+      const first = graphDataManager.fetchInitialData();
+      await expect(graphDataManager.fetchInitialData()).rejects.toThrow('502');
+      finish(graphOf(RENUMBERED));
+      await first;
+      expect(held()).toEqual(RENUMBERED);
+    });
+  });
+
+  describe('a server that is slow to name its graph', () => {
+    const silent = () => StubSocket.last.send.mockImplementation(() => undefined);
+
+    it('is waited for while a large graph is still arriving, which holds back the pong', async () => {
+      await drop();
+      await open();
+      silent();
+      await tick(NAME_WAIT_MS + 25_000);
+      expect(rest.fetch).not.toHaveBeenCalled();
+      const more = { ...A, 4: 'd' };
+      await say(wire(more));
+      await counts('r2');
+      await tick(60_000);
+      expect(held()).toEqual(more);
+      expect(rest.fetch).not.toHaveBeenCalled();
+    });
+
+    it('is not waited for when the pong comes and nothing else', async () => {
+      await drop();
+      await open();
+      await tick(NAME_WAIT_MS + 1500);
+      expect(rest.fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a session key that lapses while a retry waits', () => {
+    const loading503 = () => Object.assign(new Error('503'), { status: 503, data: { error: 'graph_loading' } });
+
+    it.each([['a failed load', () => new Error('502')], ['a loading server', loading503]])('sends no more requests after %s, and says that it stopped', async (_, error) => {
+      rest.fetch.mockImplementation(async () => { throw error(); });
+      render(<GraphStaleNotice />);
+      await signal();
+      await tick(750);
+      expect(rest.fetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('keeps trying');
+      signing.prompts = true;
+      await tick(120_000);
+      expect(rest.fetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('may be out of date');
+      expect(screen.getByRole('status')).not.toHaveTextContent('keeps trying');
+    });
+  });
+
+  it('counts no failure of a load that another has made needless', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    rest.fetch.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await signal();
+    await tick(750);
+    await act(async () => { await graphDataManager.fetchInitialData(); });
+    expect(graphInDoubt()).toBe(false);
+    fail(new Error('502'));
+    await tick(60_000);
+    expect(useGraphDoubt.getState().failures).toBe(0);
+    expect(rest.fetch).toHaveBeenCalledTimes(2);
+  });
+
   describe('a load that fails', () => {
     const fail = () => rest.fetch.mockImplementation(async () => { throw new Error('502'); });
 
@@ -316,7 +507,7 @@ describe('graph reload', () => {
       render(<GraphStaleNotice />);
       await signal();
       acts(action(1, { intent: 'held' }));
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
       const at: number[] = [];
       for (let s = 0; s < 130; s++) {
         const before = rest.fetch.mock.calls.length;
@@ -331,7 +522,7 @@ describe('graph reload', () => {
 
       rest.fetch.mockImplementation(async () => graphOf(A));
       await tick(30_000);
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
       expect(lines()).toEqual([[1, 'held']]);
       // It was a moment ago: no beam pretends that it is happening now.
       expect(useTransientBeamStore.getState().beams).toHaveLength(0);
@@ -349,7 +540,7 @@ describe('graph reload', () => {
       act(() => screen.getByRole('button', { name: 'Load now' }).click());
       await tick();
       expect(held()).toEqual(RENUMBERED);
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
     it('is left to the user when each attempt would open the signer', async () => {

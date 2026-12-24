@@ -174,6 +174,14 @@ whenever the socket opens. If the `topologyRevision` in the answer to its
 graph once over REST, after a random 0.5 to 3 s. A load that fails is tried again
 with growing pauses, up to 30 s, and a notice says that the graph may be out of
 date. Until the graph is in, agent actions are held back: they name pages by number.
+If no name has come after 10 s, the client sends a `ping`: while a large graph is still
+arriving the `pong` waits behind it, and so does the REST load. Nothing is asked for on
+the client's own account while the signing extension would open its window.
+
+When the person changes (sign-out, another identity) or the server refuses the graph
+with a 401 or 403, the desktop closes the socket and forgets everything the server
+gave it. It connects again as the person present; after a refusal, only once somebody
+signs in. A 401 with the code `session_key_expired` is not a refusal.
 
 ```mermaid
 sequenceDiagram

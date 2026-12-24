@@ -86,6 +86,8 @@ export class UnifiedApiClient {
   private inFlightGets = new Map<string, Promise<ApiResponse<any>>>();
   private identityProvider: () => string = () => '';
   private stats = { issued: 0, coalesced: 0 };
+  /** Rises when the person changes: what they read before is nobody's answer any more. */
+  private readers = 0;
 
   constructor(baseURL: string = '/api', retryConfig: Partial<RetryConfig> = {}) {
     this.baseURL = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL;
@@ -158,6 +160,15 @@ export class UnifiedApiClient {
   }
 
   
+  /**
+   * The person has changed: end every read, so that no late answer shows the former one's data. A write
+   * under way is left alone, for nobody could say whether it was carried out.
+   */
+  public endReads(): void {
+    this.readers++;
+    this.inFlightGets.clear();
+  }
+
   private createApiError(
     message: string,
     status?: number,
@@ -179,9 +190,14 @@ export class UnifiedApiClient {
     config: RequestConfig,
     attempt: number = 0
   ): Promise<ApiResponse<T>> {
+    const readers = REPEATABLE_METHODS.has(config.method ?? 'GET') ? this.readers : null;
+    const ended = () => readers !== null && readers !== this.readers;
     try {
-      return await this.executeRequest<T>(url, config);
+      const response = await this.executeRequest<T>(url, config);
+      if (ended()) throw this.createApiError('Cancelled: the person has changed', 0, 'Cancelled');
+      return response;
     } catch (error) {
+      if (ended()) throw error;
       const apiError = error as ApiError;
       const maxRetries = config.retries
         ?? (REPEATABLE_METHODS.has(config.method ?? 'GET') ? this.retryConfig.maxRetries : 0);
@@ -197,6 +213,7 @@ export class UnifiedApiClient {
         
         const delay = (config.retryDelay ?? this.retryConfig.retryDelay) * Math.pow(2, attempt);
         await new Promise(resolve => setTimeout(resolve, delay));
+        if (ended()) throw apiError;
 
         return this.executeWithRetry<T>(url, config, attempt + 1);
       }

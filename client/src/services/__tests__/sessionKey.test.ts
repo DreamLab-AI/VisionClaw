@@ -268,6 +268,22 @@ describe('bound session key (ADR-2205)', () => {
     expect(JSON.parse(binds[1].body).sessionPubkey).not.toBe(JSON.parse(binds[0].body).sessionPubkey);
   });
 
+  it('says that nobody is signed in without waiting for the server to revoke the key', async () => {
+    await nostrAuth.login();
+    const told: boolean[] = [];
+    const off = nostrAuth.onAuthStateChanged((state) => told.push(state.authenticated));
+    const usual = fetchMock.getMockImplementation()!;
+    let answer: () => void = () => undefined;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (init?.method === 'DELETE'
+      ? new Promise((resolve) => { answer = () => resolve(json({ ok: true })); }) : usual(url, init)));
+    const out = nostrAuth.logout();
+    await vi.waitFor(() => expect(told.at(-1)).toBe(false));
+    expect(nostrAuth.isAuthenticated()).toBe(false);
+    answer();
+    await out;
+    off();
+  });
+
   it('falls back to ONE real signature per request when the bind is refused, without re-binding', async () => {
     fetchMock.mockImplementation(async (url: string) =>
       url === BIND_URL ? json({ error: 'no' }, 503) : json({ ok: true }));

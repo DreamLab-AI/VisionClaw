@@ -8,11 +8,11 @@
  */
 import { createLogger, createErrorMetadata } from '../../utils/loggerConfig';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
+import { mayAskUnprompted } from '../../features/graph/managers/dataManager/mayAsk';
 import { useInferredEdgesStore } from '../../features/ontology/store/useInferredEdgesStore';
-import { nostrAuth } from '../../services/nostrAuthService';
 import { useSettingsStore } from '../settingsStore';
-import { emit } from './connectionManager';
-import { doubtMark, graphInDoubt, noteChanged, noteFailedLoad, raiseDoubt, resetDoubt, settleDoubt, useGraphDoubt } from './graphDoubt';
+import { emit, probeConnection } from './connectionManager';
+import { doubtMark, graphInDoubt, noteChanged, noteFailedLoad, noteNoRetry, raiseDoubt, resetDoubt, settleDoubt, useGraphDoubt } from './graphDoubt';
 import { reconnectDelay } from './reconnect';
 import { heldTopologyRevision } from './topologyRevision';
 
@@ -22,6 +22,8 @@ const logger = createLogger('GraphReload');
 const SIGNAL_DEBOUNCE_MS = 750;
 /** How long the server has to name its graph after the socket opens. An older server never does. */
 export const NAME_WAIT_MS = 10_000;
+/** The name follows the graph it names at once, so it is only a moment behind the answer to a ping. */
+const NAME_GRACE_MS = 1000;
 /** A restart brings all clients back together; their loads are spread over this time. */
 const SPREAD_MIN_MS = 500;
 const SPREAD_MS = 2500;
@@ -37,16 +39,33 @@ let again = false;
 let openedBefore = false;
 /** The last graph the server named, or null once it has said that it changed. */
 let lastNamed: string | null = null;
+/** Changes when the person does, so that the end of an earlier load changes nothing. */
+let run = 0;
 
-function after(ms: number): void {
+function after(ms: number, then: () => void = () => void load()): void {
   if (timer !== null) clearTimeout(timer);
-  timer = setTimeout(() => { timer = null; void load(); }, ms);
+  timer = setTimeout(() => { timer = null; then(); }, ms);
 }
 
-function loadAfter(ms: number): void {
+function loadAfter(ms: number, then?: () => void): void {
   waitingForName = false;
   loadDue = true;
-  after(ms);
+  after(ms, then);
+}
+
+/** Nobody asked for this attempt, and the session key may have lapsed since it was planned. */
+function retry(): void {
+  if (mayAskUnprompted()) { void load(); return; }
+  loadDue = false;
+  noteNoRetry();
+}
+
+/**
+ * No name in time. A whole graph on a slow line holds back everything behind it, so the answer to a ping
+ * tells the two apart: it comes at once unless something is still arriving.
+ */
+function askWhetherArriving(): void {
+  probeConnection(() => { if (waitingForName) after(NAME_GRACE_MS); });
 }
 
 const spread = () => SPREAD_MIN_MS + Math.random() * SPREAD_MS;
@@ -62,23 +81,27 @@ async function load(): Promise<void> {
   if (!graphInDoubt()) return; // another load has settled it
   if (loading) { again = true; return; }
   loading = true;
+  const mine = run;
   const mark = doubtMark();
   refreshInferred();
   try {
     await graphDataManager.fetchInitialData();
+    if (mine !== run) return;
     settleDoubt(mark);
     reassertFilter();
     if (again && timer === null) loadAfter(0);
   } catch (error) {
+    if (mine !== run) return;
     logger.error('Loading the graph again failed:', createErrorMetadata(error));
+    if (!graphInDoubt()) return; // another load has settled it meanwhile
     // Every attempt would open the signer's window: then only the user starts one.
-    const mayRetry = !(nostrAuth.isAuthenticated() && nostrAuth.mayPromptToSign());
+    const mayRetry = mayAskUnprompted();
     noteFailedLoad(mayRetry);
     if (!mayRetry) return;
-    if (timer === null) loadAfter(reconnectDelay(useGraphDoubt.getState().failures));
+    if (timer === null) loadAfter(reconnectDelay(useGraphDoubt.getState().failures), retry);
     else loadDue = true;
   } finally {
-    loading = again = false;
+    if (mine === run) loading = again = false;
   }
 }
 
@@ -103,7 +126,7 @@ export function connectionOpened(): void {
   if (first && loadingFirst) return;
   raiseDoubt();
   waitingForName = true;
-  after(NAME_WAIT_MS);
+  after(NAME_WAIT_MS, askWhetherArriving);
 }
 
 /** The socket has closed: what the server says of its graph is missed from now on. */
@@ -119,7 +142,8 @@ export function connectionLost(): void {
 /** The counts that answer a filter_update have come, and topologyRevision.ts has taken their name. */
 export function serverNamedGraph(revision: unknown): void {
   if (typeof revision !== 'string' || revision === '') return;
-  const changed = lastNamed !== null && lastNamed !== revision;
+  // Without a name from before (a signal takes it away) nobody can say that nothing was missed.
+  const changed = lastNamed !== revision;
   lastNamed = revision;
   if (!waitingForName) return;
   // Its signal was missed, so it is given here to whoever needs it.
@@ -173,7 +197,8 @@ function reassertFilter(): void {
 export function resetGraphReload(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  waitingForName = loadDue = again = openedBefore = false;
+  run++;
+  waitingForName = loadDue = loading = again = openedBefore = false;
   lastNamed = null;
   resetDoubt();
 }
