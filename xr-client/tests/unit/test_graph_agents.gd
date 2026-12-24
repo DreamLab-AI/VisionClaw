@@ -160,3 +160,24 @@ func test_badges_in_one_line_of_sight_make_room_for_each_other() -> void:
 	assert_between(rects.size(), 1, 2, "node titles keep clear of the badges on show")
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+# An agent that needs its user is to be seen first.
+func test_a_blocked_agent_stays_blocked_and_its_badge_goes_first() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	_say(scene, 1000, '{"intent":"Which gate?","name":"coder 1","state":"blocked"}')
+	for i: int in 700:
+		scene._update_agents(0.02)
+	var agent: Node3D = scene._agents["agent_7"]
+	_say(scene, 2000, '{"name":"coder 1","state":"working","blocked":true}')
+	assert_eq(agent.activity(), 2, "amber, and still after a keep-alive")
+	assert_eq(agent._badge_second, "Which gate?", "with what it asks")
+	scene._badge_clock = INF
+	scene._update_agents(0.02)
+	assert_true(agent.badge.no_depth_test, "no node hides it")
+	_say(scene, 3000, '{"intent":"Gate 3"}')
+	assert_eq(agent.activity(), 1)
+	scene.queue_free()
+	await get_tree().process_frame

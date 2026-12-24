@@ -5053,6 +5053,8 @@ func _update_swarm_roster() -> void:
 		})
 		# Name is in the signature so a late-arriving label refreshes its row.
 		sig.append("%d:%s:%d:%s:%s" % [id, name_s, status, target_label, task])
+	var waits := func(row: Dictionary) -> bool: return row["status"] == AgentChoreography.ST_BLOCKED
+	rows = rows.filter(waits) + rows.filter(func(row: Dictionary) -> bool: return not waits.call(row))
 	var joined := "|".join(sig)
 	if joined == _swarm_sig:
 		return
@@ -5296,12 +5298,17 @@ func _update_agents(delta: float) -> void:
 				var phase: int = p["phase"]
 				if agent.has_method("set_display_state"):
 					var engaged: bool = bool(p["working"]) or (phase == AgentChoreography.PH_TRAVEL and bool(p["has_target"]))
-					agent.set_display_state(5 if bool(p["no_word"]) else (1 if engaged else (4 if bool(p["done"]) else 0)))
+					var state: int = 1 if engaged else (4 if bool(p["done"]) else 0)
+					if bool(p["no_word"]):
+						state = 5
+					elif bool(p["blocked"]):
+						state = 2            # it waits for its user
+					agent.set_display_state(state)
 				# Caption only while a task is being announced (travel/arrive),
-				# while this agent is the one you selected, or to say it is silent.
+				# while this agent is the one you selected, or to say it is silent or blocked.
 				if agent.has_method("set_caption_visible"):
 					var announcing: bool = phase == AgentChoreography.PH_TRAVEL or phase == AgentChoreography.PH_ARRIVE
-					agent.set_caption_visible(announcing or bool(p["no_word"]) or agent_id == _selected_agent_id)
+					agent.set_caption_visible(announcing or bool(p["no_word"]) or bool(p["blocked"]) or agent_id == _selected_agent_id)
 				if _effects != null:
 					if bool(p["working"]) and bool(p["has_target"]):
 						_effects.set_ring(agent_id, p["target_world"])
@@ -5372,10 +5379,15 @@ func _give_badges_room(eye: Transform3D, delta: float) -> void:
 
 
 func _find_badge_places(eye: Vector3, waited: float) -> void:
-	var first := {_selected_agent_id: 1, _looked_at: 2}
+	# One that waits for its user comes before any that is merely near.
+	var first := {_selected_agent_id: 1}
+	for agent_id: String in _agents:
+		if _agents[agent_id].activity() == 2:
+			first[agent_id] = 2
+	first[_looked_at] = 3
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller != null and controller.get_is_active():
-			first[_agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS)] = 3
+			first[_agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS)] = 4
 	var asks: Array[BadgeRoom.Ask] = []
 	for agent_id: String in _agents:
 		var ask: BadgeRoom.Ask = _agents[agent_id].badge_ask()

@@ -31,6 +31,10 @@
 //!   re-sourced to that agent's wire id ([`RosterFeed::join`]), and its target becomes the
 //!   agent's work node. Every frame for one agent, from either producer path, passes one
 //!   strictly-increasing timestamp guard ([`RosterFeed::stamp`]).
+//! - **Blocked.** An agent that reports `blocked` (or `error`), by its roster status or in an
+//!   action, needs its user. Every keep-alive says so with the key `blocked` until its next action
+//!   or, for a roster status, until the roster says otherwise. `state` stays `working` for the
+//!   desktop's sake, as below.
 //! - **Agents known only by their actions.** A hub action that names no roster task still names
 //!   an agent, and it is sent once. The clients drop an agent they have not heard of for a
 //!   while, so one that stops to wait for its user used to vanish just when it was wanted. The
@@ -97,6 +101,11 @@ pub fn is_finished_status(status: &str) -> bool {
     )
 }
 
+/// Whether a reported state means that the agent cannot go on without its user.
+pub fn is_blocked_status(status: &str) -> bool {
+    matches!(status.to_ascii_lowercase().as_str(), "blocked" | "error")
+}
+
 /// The un-probed band id of an agent key: `REAL_AGENT_BASE | low 25 bits of its content
 /// address`. No flag bit.
 pub fn band_id(key: &str) -> u32 {
@@ -129,6 +138,14 @@ struct Live {
     left: bool,
     /// Last work node from a joined hub action (0 = none).
     target: u32,
+    /// Its last joined hub action said that it is blocked.
+    said_blocked: bool,
+}
+
+impl Live {
+    fn blocked(&self) -> bool {
+        !self.done && (self.said_blocked || is_blocked_status(&self.agent.status))
+    }
 }
 
 /// An agent that is on no roster, from its last hub action.
@@ -137,6 +154,8 @@ struct Heard {
     target: u32,
     name: String,
     done: bool,
+    /// Its last action said that it is blocked.
+    blocked: bool,
     /// Time since its last action.
     quiet_ms: u64,
 }
@@ -226,13 +245,15 @@ impl RosterFeed {
         } else {
             l.agent.name.clone()
         };
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "state": state,
             "name": l.agent.name,
             "intent": intent,
-        })
-        .to_string()
-        .into_bytes();
+        });
+        if state == STATE_WORKING && l.blocked() {
+            payload["blocked"] = serde_json::Value::Bool(true);
+        }
+        let payload = payload.to_string().into_bytes();
         let ts = self.stamp(wire, now_ts);
         Some(AgentActionEvent {
             source_agent_id: wire,
@@ -307,14 +328,15 @@ impl RosterFeed {
             let done = is_finished_status(&a.status);
             match self.agents.get_mut(&a.id) {
                 Some(l) => {
-                    let changed = l.done != done || l.agent.name != a.name;
+                    let was_blocked = l.blocked();
+                    let renamed = l.done != done || l.agent.name != a.name;
                     if done && !l.done {
                         l.done_at = now_ts;
                     }
                     l.done = done;
                     l.left = false;
                     l.agent = a.clone();
-                    if changed {
+                    if renamed || l.blocked() != was_blocked {
                         let st = Self::current_state(self.agents.get(&a.id).expect("present"));
                         if let Some(ev) = self.state_event(&a.id, st, now_ts) {
                             out.push(ev);
@@ -337,6 +359,7 @@ impl RosterFeed {
                                 .iter()
                                 .find(|(k, _)| *k == a.id)
                                 .map_or(0, |(_, n)| *n),
+                            said_blocked: false,
                         },
                     );
                     let st = if done { STATE_DONE } else { STATE_WORKING };
@@ -395,10 +418,12 @@ impl RosterFeed {
             target: 0,
             name: String::new(),
             done: false,
+            blocked: false,
             quiet_ms: 0,
         });
         h.quiet_ms = 0;
         h.done = state == STATE_DONE;
+        h.blocked = is_blocked_status(state);
         if event.target_node_id != 0 {
             h.target = event.target_node_id;
         }
@@ -413,7 +438,9 @@ impl RosterFeed {
         if !h.name.is_empty() {
             payload["name"] = serde_json::Value::from(h.name.as_str());
         }
-        if state == STATE_WORKING && h.quiet_ms >= HUB_NO_WORD_MS {
+        if state == STATE_WORKING && h.blocked {
+            payload["blocked"] = serde_json::Value::Bool(true);
+        } else if state == STATE_WORKING && h.quiet_ms >= HUB_NO_WORD_MS {
             payload["quiet_s"] = serde_json::Value::from(h.quiet_ms / 1_000);
         }
         let target_node_id = h.target;
@@ -435,13 +462,18 @@ impl RosterFeed {
         }
         let by_id = &self.by_id;
         self.heard.retain(|id, _| !by_id.contains_key(id));
-        let mut order: Vec<(u64, u32)> = self.heard.iter().map(|(&k, h)| (h.quiet_ms, k)).collect();
+        // Over the limit, one that needs its user is the last to go.
+        let mut order: Vec<(bool, u64, u32)> = self
+            .heard
+            .iter()
+            .map(|(&k, h)| (!h.blocked, h.quiet_ms, k))
+            .collect();
         order.sort_unstable();
         let gone: Vec<u32> = order
             .iter()
             .enumerate()
-            .filter(|(i, (quiet, _))| *i >= MAX_HUB_AGENTS || *quiet >= HUB_QUIET_MS)
-            .map(|(_, (_, id))| *id)
+            .filter(|(i, (_, quiet, _))| *i >= MAX_HUB_AGENTS || *quiet >= HUB_QUIET_MS)
+            .map(|(_, (_, _, id))| *id)
             .collect();
         let mut out = Vec::with_capacity(gone.len());
         for id in gone {
@@ -501,6 +533,10 @@ impl RosterFeed {
         if event.target_node_id != 0 {
             l.target = event.target_node_id;
         }
+        l.said_blocked = metadata
+            .get("state")
+            .and_then(|v| v.as_str())
+            .is_some_and(is_blocked_status);
         event.source_agent_id = wire;
         event.timestamp = self.stamp(wire, event.timestamp);
         true
@@ -703,6 +739,61 @@ mod tests {
             .all(|ev| !String::from_utf8_lossy(&ev.payload).contains("quiet_s")));
     }
 
+    fn says_blocked(ev: &AgentActionEvent) -> bool {
+        let v: serde_json::Value = serde_json::from_slice(&ev.payload).unwrap();
+        assert_eq!(v["state"], STATE_WORKING, "a word the desktop knows");
+        assert!(v["blocked"].as_bool() != Some(true) || v.get("quiet_s").is_none());
+        v["blocked"].as_bool().unwrap_or(false)
+    }
+
+    #[test]
+    fn an_agent_that_says_it_is_blocked_stays_so_until_its_next_action() {
+        let mut f = RosterFeed::new();
+        let blocked = serde_json::json!({"state": "blocked", "intent": "Which gate?"});
+        f.hear(&mut action(7, 42, 1_000), &blocked);
+        assert!(says_blocked(&f.tick(KEEPALIVE_MS, 6_000)[0]));
+        let late = f.tick(10 * HUB_NO_WORD_MS, 700_000);
+        assert!(says_blocked(&late[0]), "however long it waits");
+        f.hear(&mut action(7, 42, 701_000), &serde_json::json!({}));
+        assert!(!says_blocked(&f.tick(KEEPALIVE_MS, 706_000)[0]));
+    }
+
+    #[test]
+    fn a_roster_agent_is_blocked_by_its_own_word_or_its_rosters() {
+        let mut f = RosterFeed::new();
+        f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 1_000);
+        let said = serde_json::json!({"taskId": "t", "state": "blocked"});
+        assert!(f.join(&mut action(9, 42, 1_100), &said));
+        assert!(says_blocked(&f.tick(KEEPALIVE_MS, 6_000)[0]));
+        let polled = f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 7_000);
+        assert!(polled.is_empty(), "the same roster again is no news");
+        assert!(says_blocked(&f.tick(KEEPALIVE_MS, 11_000)[0]));
+        assert!(f.join(
+            &mut action(9, 42, 12_000),
+            &serde_json::json!({"taskId": "t"})
+        ));
+        assert!(!says_blocked(&f.tick(KEEPALIVE_MS, 16_000)[0]));
+
+        let polled = f.apply(RosterSource::Mcp, &[agent("t", "Blocked")], &[], 17_000);
+        assert!(says_blocked(&polled[0]), "at once");
+        let polled = f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 18_000);
+        assert!(!says_blocked(&polled[0]));
+    }
+
+    #[test]
+    fn over_the_limit_a_blocked_agent_stays() {
+        let mut f = RosterFeed::new();
+        let blocked = serde_json::json!({"state": "blocked"});
+        f.hear(&mut action(1, 1, 1_000), &blocked);
+        f.tick(1_000, 2_000);
+        for id in 2..=MAX_HUB_AGENTS as u32 + 1 {
+            f.hear(&mut action(id, 1, 2_100), &serde_json::json!({}));
+        }
+        let out = f.tick(1_000, 3_000);
+        assert_eq!(out.len(), 1);
+        assert_ne!(out[0].source_agent_id, AGENT_NODE_FLAG | 1);
+    }
+
     #[test]
     fn only_so_many_agents_are_named_from_their_actions() {
         let mut f = RosterFeed::new();
@@ -735,6 +826,37 @@ mod tests {
             &serde_json::json!({"state": "retired"}),
         );
         assert_eq!(f.tick(KEEPALIVE_MS, 12_000).len(), 1);
+    }
+
+    fn said(ev: &AgentActionEvent) -> serde_json::Value {
+        serde_json::from_slice(&ev.payload).unwrap()
+    }
+
+    #[test]
+    fn an_agent_that_said_done_is_named_done() {
+        let mut f = RosterFeed::new();
+        f.hear(
+            &mut action(7, 42, 1_000),
+            &serde_json::json!({"state": "done"}),
+        );
+        assert_eq!(said(&f.tick(KEEPALIVE_MS, 6_000)[0])["state"], STATE_DONE);
+    }
+
+    #[test]
+    fn an_action_with_no_target_leaves_the_agent_on_its_node() {
+        let mut f = RosterFeed::new();
+        let none = serde_json::json!({});
+        f.hear(&mut action(7, 42, 1_000), &none);
+        f.hear(&mut action(7, 0, 2_000), &none);
+        assert_eq!(f.tick(KEEPALIVE_MS, 6_000)[0].target_node_id, 42);
+    }
+
+    #[test]
+    fn an_id_a_roster_takes_over_is_not_named_twice() {
+        let mut f = RosterFeed::new();
+        f.hear(&mut action(band_id("t"), 5, 500), &serde_json::json!({}));
+        f.apply(RosterSource::Mcp, &[agent("t", "active")], &[], 1_000);
+        assert_eq!(f.tick(KEEPALIVE_MS, 6_000).len(), 1);
     }
 
     /// F8: a producer that knows an agent's work node (the mock roster) has it on the spawn

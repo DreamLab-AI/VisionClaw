@@ -123,7 +123,7 @@ An agent that is on no roster, known only by its hub actions, is now named with 
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
-A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
+A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. For an agent that said it is blocked, or whose roster does, it carries `blocked: true` in the same way until its next action (ADR-2266, decision 8); this one also goes on frames for roster agents. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
 
 **The decision holds.** Checked by reading the diff.
 
