@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -349,3 +349,9 @@ Community detection runs once per graph and settings, and the route refuses dete
 The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.

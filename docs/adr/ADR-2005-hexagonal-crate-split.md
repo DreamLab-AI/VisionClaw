@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -898,3 +898,9 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
