@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 29dd105c55f37338053cc55b93925b43f854ecca
+verified_commit: 85ab3f5621a2c392ea28f07cb58d9205c494f35d
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -290,6 +290,12 @@ Main merged; GPU tests ask for their device through test_device.
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
 ## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
 The cited code holds.
 

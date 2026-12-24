@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 29dd105c55f37338053cc55b93925b43f854ecca
+verified_commit: 85ab3f5621a2c392ea28f07cb58d9205c494f35d
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -307,6 +307,12 @@ Main merged; GPU tests ask for their device through test_device.
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
 ## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
 The cited code holds.
 
