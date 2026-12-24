@@ -41,6 +41,11 @@ struct FakeGitHub {
     incomplete: AtomicU64,
     listing_fails: AtomicBool,
     unreadable: Mutex<Option<String>>,
+    /// The next fetch of this path has read its text, and answers only when
+    /// `release` says so.
+    slow: Mutex<Option<String>>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
 }
 
 #[async_trait::async_trait]
@@ -86,9 +91,29 @@ impl CorpusSource for FakeGitHub {
         if self.unreadable.lock().unwrap().as_ref() == Some(&page.path) {
             return Err("not readable now".into());
         }
-        let pages = self.pages.lock().unwrap();
-        pages.get(&page.path).cloned().ok_or("gone".into())
+        let text = self.pages.lock().unwrap().get(&page.path).cloned();
+        let slow = self.slow.lock().unwrap().take_if(|p| *p == page.path);
+        if slow.is_some() {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        text.ok_or("gone".into())
     }
+}
+
+fn service_over(
+    source: &Arc<FakeGitHub>,
+    graph: &Arc<OxigraphGraphRepository>,
+    onto: &Arc<OxigraphOntologyRepository>,
+    settings: &Arc<SqliteSettingsRepository>,
+) -> GitHubSyncService {
+    GitHubSyncService::new(
+        source.clone(),
+        graph.clone() as Arc<dyn KnowledgeGraphRepository>,
+        onto.clone(),
+        settings.clone(),
+        Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+    )
 }
 
 struct Harness {
@@ -96,6 +121,8 @@ struct Harness {
     source: Arc<FakeGitHub>,
     service: GitHubSyncService,
     graph: Arc<OxigraphGraphRepository>,
+    onto: Arc<OxigraphOntologyRepository>,
+    settings: Arc<SqliteSettingsRepository>,
 }
 
 impl Harness {
@@ -112,26 +139,32 @@ impl Harness {
             bases: vec!["knowledge".into(), "working".into()],
             ..Default::default()
         });
-        let service = GitHubSyncService::new(
-            source.clone(),
-            graph.clone() as Arc<dyn KnowledgeGraphRepository>,
-            onto,
-            Arc::new(settings.unwrap()),
-            Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
-        )
-        .with_mirror(pruned.then(|| MirrorPaths {
+        let settings = Arc::new(settings.unwrap());
+        let mirror = pruned.then(|| MirrorPaths {
             pages: dir.path().join("pages"),
             metadata: dir.path().join("metadata.json"),
-        }));
+        });
+        let service = service_over(&source, &graph, &onto, &settings).with_mirror(mirror);
         let h = Self {
             dir,
             source,
             service,
             graph,
+            onto,
+            settings,
         };
         h.publish("knowledge/Stays.md", &public("Stays."));
         h.publish("working/Stays Too.md", &public("Stays too."));
         h
+    }
+
+    /// Another service over the same stores and mirror, as the server has two.
+    fn second_service(&self, source: &Arc<FakeGitHub>) -> GitHubSyncService {
+        let mirror = MirrorPaths {
+            pages: self.pages(),
+            metadata: self.dir.path().join("metadata.json"),
+        };
+        service_over(source, &self.graph, &self.onto, &self.settings).with_mirror(Some(mirror))
     }
 
     fn publish(&self, path: &str, text: &str) {
@@ -187,7 +220,7 @@ impl Harness {
     async fn read(&self, name: &str) -> (u16, String) {
         let (graph, synced) = (
             self.loaded().await,
-            self.service.synced_pages().await.unwrap(),
+            self.service.synced_pages_for(name).await.unwrap(),
         );
         answer(&self.pages(), name, Some((&graph, &synced)))
     }
@@ -238,7 +271,7 @@ async fn a_copy_is_read_only_while_its_page_is_shown_with_that_text() {
 
     // No graph, an empty one, no sync record: closed.
     let graph = h.loaded().await;
-    let synced = h.service.synced_pages().await.unwrap();
+    let synced = h.service.synced_pages_for("Stays.md").await.unwrap();
     let read = |corpus| answer(&h.pages(), "Stays.md", corpus);
     assert_eq!(read(Some((&graph, &synced))).0, 200);
     assert_eq!(read(None), unknown);
@@ -432,4 +465,95 @@ async fn only_files_the_mirror_wrote_are_deleted() {
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), text);
     let foreign = std::fs::read_to_string(h.pages().join("Foreign.md")).unwrap();
     assert_eq!(foreign, text, "nor overwritten");
+}
+
+/// A page held back by the sync leaves the mirror even when the copy has the
+/// text the sync read.
+#[actix_rt::test]
+async fn a_copy_of_a_page_the_sync_holds_back_is_deleted() {
+    let h = Harness::new(true).await;
+    h.publish("knowledge/Held.md", PRIVATE);
+    h.mirror("knowledge/Held.md");
+    h.sync().await;
+    assert!(!h.holds("Held.md"));
+}
+
+/// Two pages can share an identity without sharing a file name. Then nobody can
+/// tell whose node it is, and neither is read from the mirror.
+#[actix_rt::test]
+async fn a_page_whose_identity_another_file_has_is_not_read() {
+    let h = Harness::new(false).await;
+    h.publish("working/Ns___Page.md", &public("One."));
+    h.mirror("working/Ns___Page.md");
+    h.sync().await;
+    assert_eq!(h.read("Ns___Page.md").await.0, 200, "alone");
+    h.publish("working/Ns/Page.md", &public("The other."));
+    h.sync().await;
+    assert_eq!(h.read("Ns___Page.md").await.0, 404);
+}
+
+/// When the base paths change, nothing is read until a sync has succeeded, and
+/// then only what lies under the new ones.
+#[actix_rt::test]
+async fn a_changed_base_path_takes_its_pages_out_of_the_mirror() {
+    let mut h = Harness::new(true).await;
+    h.mirror("knowledge/Stays.md");
+    h.mirror("working/Stays Too.md");
+    h.sync().await;
+    assert_eq!(h.read("Stays Too.md").await.0, 200);
+
+    let source = Arc::new(FakeGitHub {
+        bases: vec!["knowledge".into()],
+        pages: Mutex::new(h.source.pages.lock().unwrap().clone()),
+        listing_fails: true.into(),
+        ..Default::default()
+    });
+    h.service = h.second_service(&source);
+    h.source = source;
+    assert!(h.service.sync_graphs().await.is_err());
+    for page in ["Stays.md", "Stays Too.md"] {
+        assert_eq!(h.read(page).await.0, 404, "{page}");
+        assert!(h.holds(page), "{page}: nobody knows yet");
+    }
+
+    h.source.listing_fails.store(false, Ordering::SeqCst);
+    h.sync().await;
+    assert_eq!(h.read("Stays.md").await.0, 200);
+    assert_eq!(h.read("Stays Too.md").await.0, 404);
+    assert!(h.holds("Stays.md") && !h.holds("Stays Too.md"));
+}
+
+/// Of two syncs at once, the one that read a page before it was withdrawn must
+/// not store it after the other withdrew it.
+#[actix_rt::test]
+async fn an_older_sync_does_not_bring_a_withdrawn_page_back() {
+    const PAGE: &str = "knowledge/Withdrawn.md";
+    let h = Harness::new(true).await;
+    h.publish(PAGE, &public("First text."));
+    h.mirror(PAGE);
+    h.sync().await;
+    assert!(h.holds("Withdrawn.md"));
+    let nodes = h.loaded().await.nodes.len();
+
+    h.publish(PAGE, &public("Second text."));
+    *h.source.slow.lock().unwrap() = Some(PAGE.into());
+    let second = h.second_service(&h.source);
+    let newer = async {
+        h.source.entered.notified().await;
+        h.publish(PAGE, PRIVATE);
+        let mut sync = std::pin::pin!(second.sync_graphs());
+        // Long enough to finish if it does not wait for the older one.
+        let early = tokio::time::timeout(std::time::Duration::from_secs(3), &mut sync).await;
+        h.source.release.notify_one();
+        match early {
+            Ok(done) => done,
+            Err(_) => sync.await,
+        }
+    };
+    let (older, newer) = tokio::join!(h.service.sync_graphs(), newer);
+    older.unwrap();
+    newer.unwrap();
+    assert_eq!(h.loaded().await.nodes.len(), nodes - 1);
+    assert!(!h.holds("Withdrawn.md"));
+    assert_eq!(h.read("Withdrawn.md").await.0, 404);
 }

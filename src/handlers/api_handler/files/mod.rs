@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::handlers::admin_sync_handler::{pages_stored, sync_and_reload};
 use crate::services::github_sync_service::GitHubSyncService;
-use crate::services::markdown_mirror::{MirrorPaths, SyncedPages};
+use crate::services::markdown_mirror::SyncedPages;
 use crate::AppState;
 use visionclaw_domain::models::graph::GraphData;
 
@@ -50,7 +50,7 @@ pub async fn get_file_content(
 ) -> HttpResponse {
     // Without a GitHub corpus nothing fills or follows the mirror, so whatever
     // lies there is no page of this server.
-    let Some(mirror) = MirrorPaths::from_env() else {
+    let Some(mirror) = sync_service.mirror_pages() else {
         return file_not_found(&file_name);
     };
     // Asked for before the page is looked up, whatever the name.
@@ -65,12 +65,12 @@ pub async fn get_file_content(
                 .ok()
         });
     let synced = sync_service
-        .synced_pages()
+        .synced_pages_for(&file_name)
         .await
         .map_err(|e| error!("No sync record to judge a page by: {}", e))
         .ok();
     serve_mirrored_page(
-        &mirror.pages,
+        mirror,
         &file_name,
         graph.as_deref().zip(synced.as_ref()),
         caller.0.as_ref().map(|u| u.pubkey.as_str()),
@@ -121,10 +121,7 @@ fn serve_file_if(
 ) -> HttpResponse {
     // SECURITY: Reject path traversal attempts
     if file_name.contains("..") || file_name.starts_with('/') || file_name.contains('\0') {
-        error!(
-            "Path traversal attempt blocked for file_name: {}",
-            file_name
-        );
+        error!("Path traversal attempt blocked");
         return HttpResponse::BadRequest().json(json!({
             "status": "error",
             "message": "Invalid file name"
@@ -150,21 +147,20 @@ fn serve_file_if(
         Ok(canonical_path) => {
             // SECURITY: Verify the resolved path is within MARKDOWN_DIR
             if !canonical_path.starts_with(&base) {
-                error!(
-                    "Path traversal attempt blocked: resolved path escapes MARKDOWN_DIR for file_name: {}",
-                    file_name
-                );
+                error!("Path traversal attempt blocked: resolved path escapes MARKDOWN_DIR");
                 return HttpResponse::BadRequest().json(json!({
                     "status": "error",
                     "message": "Invalid file name"
                 }));
             }
             std::fs::read_to_string(&canonical_path)
-                .map_err(|e| error!("Failed to read file {}: {}", file_name, e))
+                .map_err(|e| error!("Failed to read a mirrored page: {}", e))
                 .ok()
         }
+        // No such page is an answer, not a fault, and no name goes to the log.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {
-            error!("Failed to read file {}: {}", file_name, e);
+            error!("Failed to read a mirrored page: {}", e);
             None
         }
     };

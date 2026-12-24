@@ -297,18 +297,46 @@ impl GitHubSyncService {
         }
     }
 
+    /// The sync service of the server: its mirror is the one the corpus of this
+    /// process fills, if any.
+    pub fn for_server(
+        source: Arc<dyn CorpusSource>,
+        kg_repo: Arc<dyn KnowledgeGraphRepository>,
+        onto_repo: Arc<OxigraphOntologyRepository>,
+        sync_db: Arc<SqliteSettingsRepository>,
+        inference_engine: Arc<RwLock<WhelkInferenceEngine>>,
+    ) -> Self {
+        Self::new(source, kg_repo, onto_repo, sync_db, inference_engine)
+            .with_mirror(MirrorPaths::from_env())
+    }
+
     /// Bring `mirror` up to the corpus after each sync.
     pub fn with_mirror(mut self, mirror: Option<MirrorPaths>) -> Self {
         self.mirror = mirror;
         self
     }
 
-    /// The pages the last sync recorded, for judging a copy in the mirror.
-    pub async fn synced_pages(&self) -> Result<SyncedPages, String> {
-        Ok(SyncedPages {
-            markers: self.get_existing_file_metadata().await?,
+    /// The folder of the mirror's pages, if this service has a mirror.
+    pub fn mirror_pages(&self) -> Option<&std::path::Path> {
+        self.mirror.as_ref().map(|mirror| mirror.pages.as_path())
+    }
+
+    /// Of the pages the last sync recorded, those needed to judge the copy
+    /// `file_name` in the mirror.
+    pub async fn synced_pages_for(&self, file_name: &str) -> Result<SyncedPages, String> {
+        let markers = self
+            .sync_db
+            .get_file_sha1s_ending(&SyncedPages::suffix_for(file_name))
+            .await
+            .map_err(|e| format!("SQLite query error: {}", e))?;
+        Ok(self.synced(markers))
+    }
+
+    fn synced(&self, markers: std::collections::HashMap<String, String>) -> SyncedPages {
+        SyncedPages {
+            markers,
             base_paths: self.source.base_paths().to_vec(),
-        })
+        }
     }
 
     /// Register the GPUManagerActor address so post-sync reasoning can push
@@ -347,6 +375,9 @@ impl GitHubSyncService {
         &self,
         force_full_override: bool,
     ) -> Result<SyncStatistics, String> {
+        // One at a time: of two at once, the one that read a page first could store
+        // it last, and so publish again what the other had just withdrawn.
+        let _turn = self.sync_db.sync_turn.lock().await;
         let result = self.sync_into_store(force_full_override).await;
         // A failed sync may have written most of its pages too.
         self.flush_store().await;
@@ -2716,8 +2747,9 @@ impl GitHubSyncService {
         let Some(mirror) = &self.mirror else {
             return;
         };
-        let followed = match self.synced_pages().await {
-            Ok(after) => {
+        let followed = match self.get_existing_file_metadata().await {
+            Ok(markers) => {
+                let after = self.synced(markers);
                 mirror
                     .follow(&SyncOutcome {
                         before,

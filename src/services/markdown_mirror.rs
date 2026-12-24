@@ -28,13 +28,22 @@ pub(crate) static MIRROR_IN_USE: Mutex<()> = Mutex::const_new(());
 
 /// What the last sync recorded, against which a copy is judged.
 pub struct SyncedPages {
-    /// Repository path to change marker, for every page of the corpus.
+    /// Repository path to change marker, for every page of the corpus, or for
+    /// those that [`Self::suffix_for`] the copy in question gives.
     pub markers: HashMap<String, String>,
     /// The configured ingest base paths.
     pub base_paths: Vec<String>,
 }
 
 impl SyncedPages {
+    /// What the path of each page ends with that has a part in judging the copy
+    /// `file_name`: pages of that name, and pages with the identity of one.
+    /// `A___B.md` and `A/B.md` are one identity, so only the last part counts.
+    pub(crate) fn suffix_for(file_name: &str) -> String {
+        let identity = visionclaw_domain::vault::page_name_from_path(file_name);
+        format!("{}.md", identity.rsplit('/').next().unwrap_or_default())
+    }
+
     /// Repository paths of the pages named `file_name` whose recorded text is
     /// `content`.
     fn paths_of<'a>(&'a self, file_name: &'a str, content: &str) -> Vec<&'a str> {
