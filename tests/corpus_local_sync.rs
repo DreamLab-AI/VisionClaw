@@ -853,6 +853,37 @@ async fn frontmatter_relations_are_typed_edges_and_a_class_wins_its_working_twin
     );
 }
 
+/// Two pages can get one node id: by the same slug, or by different slugs with the same hash. Then
+/// only one of them is in the graph, and every sync says so, also one that reads no page again.
+#[actix_rt::test]
+async fn pages_that_share_a_node_are_reported() {
+    let h = harness().await;
+    let first = h.service.sync_graphs().await.expect("first sync");
+    assert!(first.pages_sharing_a_node.is_empty(), "twins are one page");
+
+    for name in ["C", "C++", "Page 16092", "Page 44560"] {
+        std::fs::write(
+            h.vault.path().join(format!("knowledge/{name}.md")),
+            format!("---\npublic: true\n---\n\n# {name}\n"),
+        )
+        .unwrap();
+    }
+    for sync in ["with them", "without a change"] {
+        let stats = h.service.sync_graphs().await.expect(sync);
+        let mut groups = stats.pages_sharing_a_node;
+        groups.sort();
+        assert_eq!(
+            groups,
+            [["C", "C++"], ["Page 16092", "Page 44560"]],
+            "{sync}"
+        );
+    }
+    let graph = h.kg_repo.load_graph().await.expect("graph");
+    let stored = |name: &str| graph.nodes.iter().any(|n| n.metadata_id == name);
+    assert!(stored("C") != stored("C++"));
+    assert!(stored("Page 16092") != stored("Page 44560"));
+}
+
 #[actix_rt::test]
 async fn a_second_sync_skips_unchanged_pages() {
     let h = harness().await;
