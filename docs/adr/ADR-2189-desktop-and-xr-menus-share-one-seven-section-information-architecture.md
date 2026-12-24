@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: e48fe44e3fa273f5cc597134b5161bc6fcda7e3d
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -437,3 +437,9 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 `RightDrawer.tsx` is as checked at `cc2c20111`. No section or its order changes.
 
 **The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).
+
+## Re-verified 2026-12-24 (`e48fe44e3`)
+
+`MacroBar.tsx`: the button that opens Explore has a magnifier and, unless the dock is compact, the word "Explore", in place of an unlabelled funnel. What it opens, the sections and their order are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests).

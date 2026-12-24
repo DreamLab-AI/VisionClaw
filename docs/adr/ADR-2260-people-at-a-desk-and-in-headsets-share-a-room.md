@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: e48fe44e3fa273f5cc597134b5161bc6fcda7e3d
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -60,3 +60,9 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 `presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
 
 **The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+
+## Re-verified 2026-12-24 (`e48fe44e3`)
+
+`RoomStrip.tsx`: the open room panel is marked as covering the canvas, so labels and a framed selection stay clear of it. Joining, leaving and what is sent are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests). No server or headset test was run again, as neither changed.
