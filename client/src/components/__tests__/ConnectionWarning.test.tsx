@@ -42,7 +42,7 @@ describe('ConnectionWarning', () => {
     expect(container.innerHTML).toBe('');
     act(() => socket.notify(false));
     pass(QUIET_MS);
-    expect(screen.getByRole('button').textContent).toMatch(/^Not live since/);
+    expect(screen.getByText(/^Connection to the server lost/)).toBeTruthy();
   });
 
   it('tells a signed-out visitor to sign in, not that the server is down', () => {
@@ -149,6 +149,17 @@ describe('ConnectionWarning', () => {
     pass(STEADY_MS);
     cut();
     expect(alerts).toBe(2);
+  });
+
+  it('announces a loss soon after a slow first connection', () => {
+    render(<ConnectionWarning />);
+    pass(QUIET_MS);
+    expect(screen.getByRole('alert').textContent).toMatch(/cannot be reached/);
+    act(() => socket.notify(true));
+    pass(1000);
+    act(() => socket.notify(false));
+    pass(QUIET_MS);
+    expect(screen.getByRole('alert').textContent).toMatch(/Last heard/);
   });
 
   it('gives the time the server was last heard, not the time the loss was noticed', () => {

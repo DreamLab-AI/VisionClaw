@@ -68,7 +68,8 @@ export const ConnectionWarning: React.FC = () => {
     if (notice === 'quiet') {
       const speak = setTimeout(() => {
         setNotice(announced.current ? 'folded' : 'banner');
-        announced.current = true;
+        // A slow first connection is no loss: one that follows it is still announced.
+        if (lostAt !== null) announced.current = true;
       }, QUIET_MS);
       return () => clearTimeout(speak);
     }
