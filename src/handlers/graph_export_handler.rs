@@ -2,7 +2,7 @@ use crate::adapters::sqlite_share_repository::{AccessClaim, SqliteShareRepositor
 use crate::middleware::RequireAuth;
 use crate::models::graph_export::*;
 use crate::services::graph_serialization::GraphSerializationService;
-use crate::services::share_contents::{as_of_today, Contents};
+use crate::services::share_contents::{as_of_today, read_pages, remove_stored, Contents};
 use crate::AppState;
 use crate::{
     bad_request, error_json, forbidden, not_found, ok_json, too_many_requests, unauthorized,
@@ -276,6 +276,7 @@ async fn download_for(
     };
     let contents = match read_as_of_today(
         bytes,
+        file.path.clone(),
         file.compressed,
         file.format.clone(),
         graph,
@@ -298,9 +299,11 @@ async fn download_for(
     Ok(response.body(contents.bytes))
 }
 
-/// [`as_of_today`] off the async workers: a large file takes a while to read.
+/// [`as_of_today`] off the async workers: a large file takes a while to read. `path` is where
+/// `bytes` came from; the record of its pages lies beside it.
 async fn read_as_of_today(
     bytes: Vec<u8>,
+    path: std::path::PathBuf,
     compressed: bool,
     format: ExportFormat,
     graph: Arc<GraphData>,
@@ -310,6 +313,7 @@ async fn read_as_of_today(
     tokio::task::spawn_blocking(move || {
         as_of_today(
             bytes,
+            read_pages(&path)?.as_ref(),
             compressed,
             &format,
             &graph,
@@ -320,8 +324,9 @@ async fn read_as_of_today(
     .await?
 }
 
-/// The headers of a stored graph file. How many pages were left out is said to its maker only: to
-/// anyone else the number would be news about pages they may not see.
+/// The headers of a stored graph file. Only its maker is told how many pages were left out. It is
+/// no secret from others: gaps in the node numbers show that nodes are missing, as in every partial
+/// view of the graph.
 fn stored_file_answer(
     format: &ExportFormat,
     compressed: bool,
@@ -392,7 +397,7 @@ pub async fn share_graph(
         Ok((shared_graph, share_response)) => match handler.shares.insert(&shared_graph).await {
             Ok(()) => ok_json!(share_response),
             Err(e) => {
-                if let Err(rm) = std::fs::remove_file(&shared_graph.file_path) {
+                if let Err(rm) = remove_stored(shared_graph.file_path.as_ref()) {
                     log::warn!("Failed to remove unrecorded share file: {}", rm);
                 }
                 error_json!("Failed to record shared graph: {}", e)
@@ -471,6 +476,7 @@ async fn open_share(
     let to_maker = maker.is_some() && maker.as_deref() == caller;
     let contents = match read_as_of_today(
         bytes,
+        shared_graph.file_path.clone().into(),
         shared_graph.compressed,
         shared_graph.original_format.clone(),
         graph,
@@ -547,7 +553,7 @@ pub async fn delete_shared_graph(
 
     match removed_graph {
         Some(graph) => {
-            if let Err(e) = std::fs::remove_file(&graph.file_path) {
+            if let Err(e) = remove_stored(graph.file_path.as_ref()) {
                 log::warn!("Failed to delete shared graph file: {}", e);
             }
 
@@ -786,6 +792,57 @@ mod tests {
             on_disk,
             "the stored file is not rewritten"
         );
+    }
+
+    /// The record of a GEXF share is used when it is opened, and goes with it.
+    #[actix_rt::test]
+    async fn the_record_of_a_share_lies_beside_it_until_it_is_deleted() {
+        use crate::services::share_contents::pages_path;
+        use crate::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
+
+        let mut page = visionclaw_domain::models::node::Node::new("Page".into());
+        page.label = "Old title".into();
+        page.metadata = HashMap::from([
+            ("source_file".to_string(), "Page.md".to_string()),
+            ("public".to_string(), "true".to_string()),
+        ]);
+        let mut graph = GraphData::new();
+        graph.nodes.push(page);
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        let request = ShareRequest {
+            export_format: ExportFormat::Gexf,
+            ..Default::default()
+        };
+        let (share, _) = handler
+            .serialization_service
+            .create_shared_graph(&graph, &request, Some("maker".into()))
+            .await
+            .unwrap();
+        handler.shares.insert(&share).await.unwrap();
+        let file = std::path::PathBuf::from(&share.file_path);
+        assert!(pages_path(&file).exists());
+
+        // Only the record can tell that the page is still there under another title.
+        graph.nodes[0].label = "New title".into();
+        let id = share.id.to_string();
+        let present = async { Ok(Arc::new(graph)) };
+        let answer = open_share(&handler, &id, &HashMap::new(), None, present)
+            .await
+            .unwrap();
+        let body = answer.into_body().try_into_bytes().unwrap();
+        assert_eq!(body, std::fs::read(&file).unwrap());
+
+        let maker = OptionalAuth(Some(AuthenticatedUser {
+            pubkey: "maker".into(),
+            is_power_user: false,
+        }));
+        let deleted = delete_shared_graph(handler.clone(), id.into(), maker).await;
+        assert_eq!(deleted.unwrap().status(), 200);
+        assert!(!file.exists() && !pages_path(&file).exists());
     }
 
     /// The link an export returns is a route that serves the file: to the

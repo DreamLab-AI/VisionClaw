@@ -26,23 +26,26 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 - The graph and the markdown mirror already follow the corpus (ADR-2040).
 
 ## Decision
-1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the mentions of its name in the other nodes. The stored file, its record and the formats do not change, so a page that returns is shown again.
+1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
 2. **The maker's view decides, not the reader's.** A share of the maker's own private pages works for as long as the maker sees them. A share without a recorded maker shows public pages only.
 3. **A node that never was a page stays** (an agent, a class added at runtime), unless it is in the graph and hidden from the maker.
 4. **No graph, no share.** If the graph or the file cannot be read, the answer is an error, and no access is counted.
-5. **Only the maker is told how many nodes were left out** (`X-Nodes-Left-Out`). To anybody else the number would be news about pages they may not see.
+5. **Only the maker is told how many nodes were left out** (`X-Nodes-Left-Out`). It is not a secret: the nodes that stay keep their numbers, and gaps in these show any reader that nodes are missing, as in every partial view of the graph. The edges of a GEXF file are numbered anew.
 6. **The 24-hour exports follow the same rule**, by the same code.
-7. **What a format can tell.** JSON holds whole nodes and is judged by page identity. GEXF and DOT hold only a title, so every node goes whose title the maker does not see today. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
+7. **What a format can tell.** JSON holds whole nodes and is judged by page identity. GEXF and DOT hold only a title. With a new file of these formats the server therefore records which page each node was, beside the file and never given out (`<file>.pages.json`), and judges by identity too. For an older file every node goes whose title the maker does not see today, and every link unless the maker sees one today between two nodes of these titles. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
 
 ## Consequences
-- From a GEXF or DOT share a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go.
-- A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, new shares would have to record which page each number was.
+- From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
+- Plain words are not links: a page's name written out in another page's text stays.
+- The same function serves the graph views. The ontology reads (class description and page text), SPARQL answers and the page mirror do not pass through it: they hide classes and pages, but give the text of a public page as written.
+- A page's aliases are known from the first sync that reads it after this change; until then a link by an alias stays.
+- A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, the record would have to be made for these formats too.
 - A page that is still public but was edited keeps the text of the day it was shared. So does one whose `knowledge/` page was withdrawn while a public `working/` page of the same name took its node over: both have one identity.
-- The text remains in the file under `data/shared/` until the share expires or is deleted. Erasing it still means deleting the share.
+- The text remains in the file under `data/shared/`, and the names in its record, until the share expires or is deleted. Erasing it still means deleting the share.
 - Opening a share waits for the graph after a restart, and reads the whole file once.
 - `PUBKEY_VISIBILITY_FILTER=0` hides nothing from a maker, so then only pages that are gone are left out.
 
 ## Verification
-Unit tests in `src/services/share_contents.rs` (each format, private pages, nodes that are no pages, one title twice, unreadable files) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
+Unit tests in `src/services/share_contents.rs` (each format, with and without a record, private pages, nodes that are no pages, one title twice, a title that differs from the file name, unreadable files), `crates/visionclaw-domain/src/utils/visibility_filter.rs` (every form of a name) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
 
 **Partial**: no running server has opened a share for this record.

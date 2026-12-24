@@ -925,7 +925,9 @@ async fn main() -> std::io::Result<()> {
     {
         Ok(paths) => {
             for path in &paths {
-                if let Err(e) = std::fs::remove_file(path) {
+                if let Err(e) =
+                    visionclaw_server::services::share_contents::remove_stored(path.as_ref())
+                {
                     warn!("main: failed to remove expired share file {}: {}", path, e);
                 }
             }
