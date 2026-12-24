@@ -88,7 +88,7 @@ pub const CLUSTERING_ALGORITHMS: [&str; 2] = ["leiden", "louvain"];
 /// Modularity resolution of community detection (`clustering_resolution`). Canonical default 1.0.
 pub const CLUSTERING_RESOLUTION: Bound = (0.1, 10.0);
 
-/// Passes of community detection (`clustering_iterations`). Canonical default 50.
+/// The most rounds of community detection (`clustering_iterations`); it stops when a round gains nothing. Canonical default 50.
 pub const CLUSTERING_ITERATIONS: Bound = (1.0, 1000.0);
 
 /// The known detector of that name, whatever its case.

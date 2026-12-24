@@ -30,6 +30,8 @@ pub enum ExecutionPath {
     /// Computed on the CPU over the caller's visible subgraph (ADR-060): a deliberate path for a
     /// caller whose view hides nodes, not a GPU failure, so it is not a fallback.
     CpuVisibleSubgraph,
+    /// Executed on the CPU by design: Louvain and Leiden move one node at a time (ADR-2061).
+    Cpu,
 }
 
 impl ExecutionPath {
@@ -49,6 +51,7 @@ impl ExecutionPath {
             ExecutionPath::Gpu => "gpu",
             ExecutionPath::CpuFallback => "cpu_fallback",
             ExecutionPath::CpuVisibleSubgraph => "cpu_visible_subgraph",
+            ExecutionPath::Cpu => "cpu",
         }
     }
 }
@@ -166,10 +169,11 @@ pub fn record_execution(kernel: AnalyticsKernel, path: ExecutionPath) -> Executi
                 GPU_RUNS[i].load(Ordering::Relaxed),
             );
         }
-        ExecutionPath::CpuVisibleSubgraph => {
+        ExecutionPath::CpuVisibleSubgraph | ExecutionPath::Cpu => {
             log::debug!(
-                "analytics-gpu-telemetry: kernel={} path=cpu_visible_subgraph",
-                kernel.as_str()
+                "analytics-gpu-telemetry: kernel={} path={}",
+                kernel.as_str(),
+                path.as_str()
             );
         }
     }

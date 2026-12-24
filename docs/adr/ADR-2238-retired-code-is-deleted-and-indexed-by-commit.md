@@ -129,16 +129,16 @@ caller.
 | Connected-components PTX and `PTXModule::GpuConnectedComponents` | `build.rs`, `crates/visionclaw-gpu/src/ptx_loader.rs` | the linked function in the same `.cu` |
 | Shared-memory PageRank iteration (`pagerank_iteration_optimized_kernel`, `pagerank_iterate_optimized`) | `cuda/pagerank.cu` | `pagerank_iteration_kernel`, which gave the same bits in less time; `useOptimized` is accepted and ignored |
 | Second bounding-box kernel (`compute_connected_aabb_reduction_kernel`) | `cuda/visionclaw_unified.cu` | `compute_aabb_reduction_kernel` with a degree-weight buffer |
-| Contraction of Louvain communities on the GPU (`louvain_relabel_nodes_kernel`, `louvain_aggregate_edges_kernel`) | `cuda/gpu_clustering_kernels.cu` | `contract` in `ugc/community.rs`: the threads' order changed the result (ADR-2061) |
+| Contraction of Louvain communities on the GPU (`louvain_relabel_nodes_kernel`, `louvain_aggregate_edges_kernel`) | `cuda/gpu_clustering_kernels.cu` | the host: the threads' order changed the result (ADR-2061) |
+| Louvain and Leiden on the GPU (`louvain_local_pass_kernel`, `community_slot`, `compute_node_degrees_kernel`, `run_leiden_community_detection` with its refinement, `contract`, `modularity_csr`), and the first-phase search for callers with a restricted view (`local_moving`) | `cuda/gpu_clustering_kernels.cu`, `cuda/visionclaw_unified.cu`, `ugc/leiden.rs`, `ugc/community.rs`, `visible_analytics.rs`; last in `dada54ded` | `src/utils/communities.rs`, one search for all callers: all nodes moving at once never settled on even graphs (ADR-2061) |
 | PTX smoke test, diagnostic report, metrics report, environment fix-up | `src/utils/gpu_diagnostics.rs` | PTX validation and launch checks in the same file |
 | Kernel-timing store and its statistics, memory-usage fields, `GPUPerformanceMetrics`, `update_memory_usage`, `log_gpu_error` method | `ugc/metrics.rs`, `ugc/types.rs` | the PageRank log line, unchanged |
 | `execute_physics_step`, `download_csr`, `set_mode`, `build_relationship_gpu_buffer` | `ugc/execution.rs`, `ugc/memory.rs`, `src/gpu/semantic_forces.rs` | `execute_physics_step_with_bypass` |
 | `load_all_ptx_modules_sync`, `load_ptx`, `compile_ptx_fallback_sync`, `get_compiled_ptx_path_legacy`, `COMPILED_PTX_PATH` | `crates/visionclaw-gpu/src/ptx_loader.rs` | `load_ptx_module_sync` |
 | `SafetyStatus`, `HealthLevel`, the `legacy` type aliases | `src/gpu/visual_analytics.rs`, `src/gpu/types.rs` | nothing used them |
 
-Kept although the server does not launch or call it: `louvain_relabel_nodes_kernel` (the Louvain
-conformance test drives it; `init_communities_kernel`, kept for the same reason, went on 2026-12-24 when the
-test began to seed its own partition: `0c68f021e` has the source);
+`init_communities_kernel`, which only the Louvain conformance test called, went on 2026-12-24 (`0c68f021e` has
+the source). Kept although the server does not launch or call it:
 `build_compute_mask_kernel`, `set_compute_mask` and `clear_compute_mask` (ADR-2191);
 `enable_sssp_spring_adjust` and `is_sssp_spring_adjust_enabled` (the runtime input ADR-2029 names);
 `gpu_safety.rs` and `memory_bounds.rs` (tested host-side checks). The PageRank PTX is loaded

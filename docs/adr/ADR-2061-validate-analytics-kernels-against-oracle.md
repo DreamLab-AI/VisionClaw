@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
+verified_commit: b7daef001aee5760fb973e464039e43729485bc1
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -391,11 +391,7 @@ Two things made the communities of an unchanged graph differ from run to run:
 `leiden_finds_the_same_communities_every_time`, `a_weighted_graph_has_the_same_communities_every_time` and
 `a_sparse_weighted_graph_has_the_same_communities_every_time` check all three, 20 runs per case.
 
-**Open:** a community that Leiden returns can consist of parts that no link joins. The labels come from the
-last local move, not from the refinement, so what the module's name promises holds only between levels.
-
-On 40
-unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
+On 40 unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
 the same.
 
 **New link weights detect the communities again.** Switching the weighting mode or hub damping gave the
@@ -423,5 +419,49 @@ The host adds up community weights between Louvain passes, in node order (ADR-20
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Amendment — 2026-12-24: Louvain and Leiden run on the host
+
+`src/utils/communities.rs` replaces the GPU kernel and its two drivers. It serves the engine (cohesion force
+and the detection route) and callers with a restricted view, who until now got only the first phase of
+Louvain. PageRank, DBSCAN, LOF and label propagation stay on the GPU.
+
+**Why.** On the GPU all nodes chose at once, by the state before the pass. On an evenly linked graph they
+follow each other round and never settle: a ring of 1,000 nodes ran out its passes with 978 communities. A
+community could also come back in parts that no link joins (a 30 x 30 grid: 284 communities in 449 parts).
+Splitting them did not help the grid, whose partition stayed poor. One node after the other, every move
+raises the modularity, so the search ends by itself.
+
+**What it does.** Levels as Leiden has them (Traag, Waltman and van Eck, 2019): move nodes, split communities
+into their connected parts, refine (Leiden), contract. Then further rounds from the communities found, until
+a round gains less than 0.001. `clusteringIterations` and `max_iterations` limit the rounds; the graphs below
+needed two to five. No random numbers, no threads: the same graph gives the same communities on any machine.
+
+Modularity, and the time of one detection on the HP (RTX 6000 Ada before, one core of its processor after):
+
+| Graph | Louvain before | Louvain now | Leiden before | Leiden now | Time now, Louvain / Leiden |
+|---|---|---|---|---|---|
+| grid, 900 nodes | 0.596 | 0.830 | 0.261 | 0.830 | 0.3 / 0.7 ms |
+| ring, 1,000 nodes | 0.021 | 0.937 | 0.021 | 0.937 | 0.2 / 0.3 ms |
+| 3,000 nodes, 4 random links each | 0.187 to 0.199 | 0.334 to 0.337 | 0.297 to 0.302 | 0.345 to 0.346 | 5 to 6 / 15 ms |
+| the same in groups of 100 | 0.650 to 0.663 | 0.732 to 0.739 | 0.695 to 0.700 | 0.733 to 0.739 | 4 / 7 to 8 ms |
+| 10,000 nodes, 3 links each, groups of 50 | 0.668 to 0.674 | 0.742 to 0.744 | 0.699 to 0.708 | 0.744 to 0.747 | 11 / 22 ms |
+| 10,000 nodes, 8 links each, groups of 200 | 0.762 to 0.763 | the same | 0.762 to 0.763 | the same | 15 / 29 ms |
+| 100,000 nodes, 5 links each | 0.779 | 0.798 | 0.789 | 0.799 | 198 / 397 ms |
+| 100,000 nodes, 1 link each | 0.993 | 0.994 | 0.994 | 0.994 | 40 / 61 ms |
+
+Whole detections on the GPU took 20 to 90 ms at 10,000 nodes and 390 to 610 ms at 100,000 nodes with about a
+million directed links. The real graph of 9,909 nodes, with its weights, went from modularity 0.5898 to
+0.5998, 12 communities both times (Leiden; 61 ms on a busy machine).
+
+**Consequences.** Community ids change once after the update; colours follow the usual matching. The run's
+`executionPath` says `cpu`. The bars of this record for Louvain are checked without a GPU
+(`matches_the_oracle`); what the *Decision* says of Louvain as a stochastic kernel no longer applies. The engine stays locked while a detection runs, as before.
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
 **The decision holds.**
