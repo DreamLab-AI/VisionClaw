@@ -26,7 +26,7 @@ vi.mock('../../services/nostrAuthService', () => ({
 }));
 
 import { useSettingsStore } from '../../store/settingsStore';
-import { ConnectionWarning, QUIET_MS, STEADY_MS } from '../ConnectionWarning';
+import { ConnectionWarning, HELD_MS, QUIET_MS, STEADY_MS } from '../ConnectionWarning';
 
 describe('ConnectionWarning', () => {
   beforeEach(() => { vi.useFakeTimers(); socket.ready = false; socket.heard = null; auth.signedIn = true; });
@@ -39,6 +39,7 @@ describe('ConnectionWarning', () => {
     pass(QUIET_MS);
     expect(screen.getByText('The server cannot be reached')).toBeTruthy();
     act(() => socket.notify(true));
+    pass(HELD_MS);
     expect(container.innerHTML).toBe('');
     act(() => socket.notify(false));
     pass(QUIET_MS);
@@ -106,7 +107,8 @@ describe('ConnectionWarning', () => {
       act(() => { vi.advanceTimersByTime(8000); });
       expect(screen.queryByRole('alert')).toBeNull();
       act(() => socket.notify(true));
-      act(() => { vi.advanceTimersByTime(60_000); });
+      pass(HELD_MS);
+      pass(60_000);
       act(() => socket.notify(false));
       pass(QUIET_MS);
       expect(screen.getByRole('alert')).toBeTruthy();
@@ -160,6 +162,25 @@ describe('ConnectionWarning', () => {
     act(() => socket.notify(false));
     pass(QUIET_MS);
     expect(screen.getByRole('alert').textContent).toMatch(/Last heard/);
+  });
+
+  it('keeps its notice while attempts open for a moment and close again', () => {
+    socket.ready = true;
+    render(<ConnectionWarning />);
+    act(() => socket.notify(false));
+    pass(QUIET_MS);
+    const banner = screen.getByRole('alert');
+    const attempt = () => { act(() => socket.notify(true)); pass(50); act(() => socket.notify(false)); };
+    attempt();
+    // The same element: one put in anew would be announced again.
+    expect(screen.getByRole('alert')).toBe(banner);
+    pass(8000);
+    expect(screen.getByRole('button').textContent).toMatch(/^Not live since/);
+    attempt();
+    expect(screen.getByRole('button').textContent).toMatch(/^Not live since/);
+    act(() => socket.notify(true));
+    pass(HELD_MS);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('gives the time the server was last heard, not the time the loss was noticed', () => {

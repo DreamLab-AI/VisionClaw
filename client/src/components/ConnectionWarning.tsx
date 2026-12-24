@@ -14,6 +14,8 @@ export const QUIET_MS = 3000;
 const FOLD_AFTER_MS = 8000;
 /** A connection that has held this long is steady again. A loss before that belongs to the one already announced. */
 export const STEADY_MS = 30_000;
+/** Behind a proxy whose server is down an attempt opens and closes at once: that is not yet a connection. */
+export const HELD_MS = 1000;
 
 /**
  * What is on screen while there is no connection: the chip alone at first, then the banner (once for a
@@ -26,6 +28,8 @@ export const ConnectionWarning: React.FC = () => {
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [notice, setNotice] = useState<Notice>('quiet');
   const announced = useRef(false);
+  const shown = useRef<Notice>(notice);
+  shown.current = notice;
   /** When the server was last heard before the connection was lost; null while none has been open yet. */
   const [lostAt, setLostAt] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState(() => nostrAuth.isAuthenticated());
@@ -34,7 +38,13 @@ export const ConnectionWarning: React.FC = () => {
   useEffect(() => {
 
     let open = webSocketService.isReady();
+    let held: ReturnType<typeof setTimeout> | undefined;
     const handleConnectionChange = (connected: boolean) => {
+      clearTimeout(held);
+      if (connected && !open && shown.current !== 'quiet') {
+        held = setTimeout(() => { open = true; setIsConnected(true); }, HELD_MS);
+        return;
+      }
       setIsConnected(connected);
       if (open && !connected) {
         logger.warn('Lost connection to backend server');
@@ -53,6 +63,7 @@ export const ConnectionWarning: React.FC = () => {
     const unsubscribeAuth = nostrAuth.onAuthStateChanged((state) => setSignedIn(state.authenticated));
 
     return () => {
+      clearTimeout(held);
       unsubscribeAuth();
       if (typeof unsubscribe === 'function') {
         unsubscribe();
