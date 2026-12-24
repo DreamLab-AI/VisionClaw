@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.10
+version: 0.4.11
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
   - "0.4.10 (2026-12-23): ADR-2243 (proposed): overview edge alpha follows density and zoom; the focus fit takes the body that holds the graph and frames its outline; a selected node is framed with its neighbours and the rest recedes; long legend lists fold; Explore for visitors who cannot use the memory cloud; a colour per corpus domain. No invariant changed."
   - "0.4.9 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.4.8 (2026-12-21): Workspace count is 19 members (visionclaw-backup added); query-string token note corrected; Agentbox item removed."
@@ -358,6 +359,13 @@ owning ADR (the Protocol Registry becomes its owner).
   the nodes (`utils/sceneFitBounds.ts`); and a selected node is framed with its
   neighbours, clear of the panels, while every other node recedes to the
   grey-out level (`hooks/useGraphSelection.ts`, `state/highlightMask.ts`).
+
+  ADR-2251 (proposed) covers a client without the position stream, such as a
+  signed-out visitor under public reads: it asks
+  `GET /api/graph/data?positions_only=true` (nodes without edges or metadata) at
+  growing intervals, at most four times a load, until the layout is at rest or
+  nearly still, and moves the nodes it holds
+  (`managers/dataManager/layoutFollow.ts`). The stream, when up, owns positions.
 
   Remaining gaps (2026-11-06):
   - With overview edges off (`graphView.overviewEdges.enabled`, off in the dev

@@ -1,4 +1,5 @@
 import { heldCamera } from '../state/heldView';
+import { LAYOUT_PLACED_EVENT } from '../managers/dataManager/layoutFollow';
 import { useRef, useEffect, useCallback } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -167,6 +168,23 @@ export function useCameraAutoFit(
   useEffect(() => holdCamera, [holdCamera]);
   const nodeCountRef = useRef(nodeCount);
   nodeCountRef.current = nodeCount;
+  // Where the last fit left the camera, while the user has not pressed or scrolled since.
+  const fittedRef = useRef<{ target: FitTarget; at: THREE.Vector3; facing: THREE.Quaternion } | null>(null);
+  const untouched = useCallback(() => {
+    const fitted = fittedRef.current;
+    return fitted !== null && camera.position.distanceTo(fitted.at) < 0.5
+      && camera.quaternion.angleTo(fitted.facing) < 0.005;
+  }, [camera]);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const touch = () => { fittedRef.current = null; };
+    canvas.addEventListener('pointerdown', touch);
+    canvas.addEventListener('wheel', touch, { passive: true });
+    return () => {
+      canvas.removeEventListener('pointerdown', touch);
+      canvas.removeEventListener('wheel', touch);
+    };
+  }, [gl]);
 
   const performFit = useCallback((target: FitTarget) => {
     holdCamera();
@@ -179,10 +197,12 @@ export function useCameraAutoFit(
     };
     const at = new THREE.Vector3();
     const facing = new THREE.Quaternion();
+    const fitted = { target, at, facing };
     const apply = (fit: { pose: FitPose; reach: number }) => {
       applyFit(camera, controls as Controls, fit);
       at.copy(camera.position);
       facing.copy(camera.quaternion);
+      fittedRef.current = fitted;
       logger.info(`Camera auto-fit (${target}): distance=${camera.position.distanceTo(new THREE.Vector3(...fit.pose.target)).toFixed(1)}, nodes=${nodeCountRef.current}`);
     };
     const first = compute();
@@ -196,8 +216,7 @@ export function useCameraAutoFit(
     overlays.update(occluderKey(canvas), performance.now());
     const timer = setInterval(() => {
       const now = performance.now();
-      const untouched = camera.position.distanceTo(at) < 0.5 && camera.quaternion.angleTo(facing) < 0.005;
-      if (!untouched || now > until) return stop();
+      if (!untouched() || now > until) return stop();
       const panels = overlays.update(occluderKey(canvas), now);
       if (!panels && now < measureAt) return;
       measureAt = now + REFIT_MEASURE_MS;
@@ -220,7 +239,7 @@ export function useCameraAutoFit(
     canvas.addEventListener('pointerdown', stop);
     canvas.addEventListener('wheel', stop, { passive: true });
     watchRef.current = stop;
-  }, [camera, controls, gl, nodePositionsRef, holdCamera]);
+  }, [camera, controls, gl, nodePositionsRef, holdCamera, untouched]);
 
   // Listen for explicit fit requests from outside the Canvas
   useEffect(() => {
@@ -236,6 +255,18 @@ export function useCameraAutoFit(
     window.addEventListener(CAMERA_FIT_EVENT, handler);
     return () => window.removeEventListener(CAMERA_FIT_EVENT, handler);
   }, []);
+
+  // ADR-2251: nodes placed from a later snapshot can outgrow the frame after the follow-up of
+  // the first fit has ended. A camera still where that fit left it follows them.
+  useEffect(() => {
+    const handler = () => {
+      if (!untouched()) return;
+      pendingTargetRef.current = fittedRef.current!.target;
+      pendingFitRef.current = true;
+    };
+    window.addEventListener(LAYOUT_PLACED_EVENT, handler);
+    return () => window.removeEventListener(LAYOUT_PLACED_EVENT, handler);
+  }, [untouched]);
 
   // Called from useFrame in GraphManager — checks if a fit is needed
   const tickFit = useCallback(() => {

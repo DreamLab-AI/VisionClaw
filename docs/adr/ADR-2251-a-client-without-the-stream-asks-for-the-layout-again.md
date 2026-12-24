@@ -1,0 +1,46 @@
+---
+id: ADR-2251
+title: A client without the position stream asks for the layout again
+date: 2026-12-24
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: ba67ad362709f6dfd07457812468f1e248240f3c
+verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
+relates: [ADR-2141, ADR-2243]
+owner: jjohare
+review_trigger: "The stream is opened to signed-out visitors; the repeated reads show up in server load; the server reports rest for a large layout."
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class: source+test
+acceptance_boundary: "Vitest unit tests and software-rendered captures of the live corpus against a stub server replaying recorded layout steps, with /wss refused. Cost measured on a serialise-and-compress harness holding the recorded graph, not on the server. Not run against a real server or on a real GPU."
+---
+
+# ADR-2251 — A client without the position stream asks for the layout again
+
+## Context
+Under public reads a signed-out visitor may read the graph, but `/wss` refuses them. `GET /api/graph/data` was therefore their only source of positions, and it was read once. Just after a server start it answers with a layout that has barely begun, and that picture stayed until a reload.
+On a page without shared memory (not cross-origin isolated) even that answer was not drawn, because the renderer waited for a stream frame.
+
+## Decision
+- While the stream is down, the desktop client asks `GET /api/graph/data?positions_only=true` after a load, 5, 15, 40 and 100 seconds after the answer before. It never asks more than four times for one load.
+- `positions_only=true` answers the caller's nodes without edges or metadata, behind the same visibility gate and in the same shape. The repeat sends no population or node filter, so that no held node is left behind. It is not retried at once when it fails.
+- It stops early when the server reports a measured settled layout, when nodes moved on average no more than 2% of their mean distance from the centre between two answers, when the stream is up, or when the read is refused (401, 403). "Settled" with zero counters is not a measurement: the server may say so when it has no physics telemetry.
+- It waits while the tab is hidden, and after a failure without an HTTP answer while the browser is offline. `navigator.onLine` alone is not trusted. It does not ask when asking would open the signer's prompt.
+- A repeated answer only moves nodes the client already holds, matched by id and label. It adds, removes and filters nothing. A later full load moves held nodes the same way. A camera the user has not touched since its last fit follows.
+- When the stream is up it owns positions; a late REST answer is dropped. Once a look has found the stream up, a later drop does not start the follow again: the visitor holds positions from the stream, the socket reconnects by itself, and every client asking at once when a server drops them all would add load at the worst moment. The next graph load starts a new follow if the stream is still down.
+- The topology load and each streamed frame give the renderer positions with or without shared memory.
+- `/wss` stays closed to signed-out visitors, and no wire format changes.
+
+## Consequences
+- A visitor who opens the page during start-up ends on the finished layout without a reload.
+- The first load is unchanged: on the recorded graph (9,909 nodes, 179,996 edges) 50 MB of JSON, 7.9 MB with brotli or 9.0 MB with gzip, 330 ms to parse. A repeat is 2.5 MB, 0.6 to 0.8 MB compressed, 22 ms. Fifty at once cost about 15 to 19 CPU seconds and 1.2 to 1.5 GB of memory at peak, against 51 to 87 CPU seconds and 4 to 6 GB for whole-graph reads.
+- A large running layout is not reported as settled, so `/api/graph/settlement` cannot save a repeat that the first answer's own `settlementState` does not.
+- A server without `positions_only` ignores it and sends the whole graph.
+- After the last repeat the visitor sees no further changes until a reload, and the signed-out notice says so.
+- A layout slower than about 160 seconds is left at the last answer. A layout that moves under 2% in one gap is taken for finished.
+
+## Verification
+`npx vitest run src/features/graph src/components` in `client/` and `cargo test -p visionclaw-server --lib -- positions_only` at `verified_commit`. Captures with the recorded graph and layout steps against a stub server, `/wss` refused, with and without shared memory: the client asked with `positions_only` and ended on the gathered layout.

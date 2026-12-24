@@ -7,12 +7,17 @@ import type { GraphData, Node, Edge } from '../graphWorkerProxy';
 
 const logger = createLogger('GraphDataManager.restClient');
 
+/** The server's word on its layout when it answered. */
+export interface Settlement { isSettled: boolean; stableFrameCount: number; kineticEnergy: number }
+
+export interface FetchedGraph extends GraphData { settlement?: Settlement }
+
 /** Shape returned by the REST `/graph/data` endpoint. */
 interface RawGraphResponse {
   nodes?: unknown[];
   edges?: unknown[];
   metadata?: Record<string, unknown>;
-  settlementState?: { isSettled: boolean; stableFrameCount: number; kineticEnergy: number };
+  settlementState?: Settlement;
 }
 
 /**
@@ -37,8 +42,10 @@ export async function fetchGraphData(
   graphTypeFilter: GraphTypeFilter = null,
   excludeLinkedPages: boolean = false,
   nodeFilterSnapshot: string | null = null,
-): Promise<GraphData> {
-  const maxRetries   = 3;
+  positionsOnly: boolean = false,
+): Promise<FetchedGraph> {
+  // A repeat for positions has its own schedule; retrying a slow one at once only adds load.
+  const maxRetries   = positionsOnly ? 1 : 3;
   const initialDelay = 500;
 
   // Build the request URL. `graph_type` scopes the population; the orthogonal
@@ -56,6 +63,10 @@ export async function fetchGraphData(
   // its /wss filter_update) so the REST load drops the same nodes the stream does.
   if (nodeFilterSnapshot) {
     params.set('node_filter', nodeFilterSnapshot);
+  }
+  // ADR-2251: nodes without edges or metadata. An older server ignores it and sends the lot.
+  if (positionsOnly) {
+    params.set('positions_only', 'true');
   }
   const qs = params.toString();
   const requestUrl = qs ? `/graph/data?${qs}` : '/graph/data';
@@ -152,7 +163,7 @@ export async function fetchGraphData(
         logger.info(`Received ${nodes.length} nodes, ${edges.length} edges (physics settled: ${settlementState.isSettled})`);
       }
 
-      return { nodes, edges };
+      return { nodes, edges, settlement: settlementState };
 
     } catch (error) {
       logger.error(`Attempt ${attempt} failed:`, createErrorMetadata(error));
