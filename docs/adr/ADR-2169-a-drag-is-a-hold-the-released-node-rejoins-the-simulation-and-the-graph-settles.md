@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 27aab6e1c8e672214a7473ba901b3fbe4ebe467a
+verified_commit: d9e7d7510b96a134bd7b0bfc5a1af8dc32864afe
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -368,5 +368,11 @@ The community search runs on a copy of the links while the layout goes on (ADR-2
 ## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
 
 Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d9e7d7510`, a test of the community search corrected)
+
+Only a test changed. What this record describes is as it was.
 
 **The decision holds.**

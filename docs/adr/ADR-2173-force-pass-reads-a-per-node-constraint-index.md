@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 27aab6e1c8e672214a7473ba901b3fbe4ebe467a
+verified_commit: d9e7d7510b96a134bd7b0bfc5a1af8dc32864afe
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -253,5 +253,11 @@ The community search runs on a copy of the links while the layout goes on (ADR-2
 ## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
 
 Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d9e7d7510`, a test of the community search corrected)
+
+Only a test changed. What this record describes is as it was.
 
 **The decision holds.**
