@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 85ab3f5621a2c392ea28f07cb58d9205c494f35d
+verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -303,5 +303,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
 
 **The decision holds.**

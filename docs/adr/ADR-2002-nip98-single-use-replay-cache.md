@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
+verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -438,5 +438,11 @@ The first start-up check refuses the same variables as the profile check. The ci
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
 
 **The decision holds.**
