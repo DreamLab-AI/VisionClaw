@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 4522892bdf5bc2dffe62bf46d1a5dc40400bfbfb
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -702,3 +702,7 @@ The held-node change and the kernel clean-up from main now stand beside the init
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_optimized` choice and a doc comment in `shared.rs` names the surviving step method. The crate split is unchanged. Decision unaffected.

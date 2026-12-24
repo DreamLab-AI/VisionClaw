@@ -23,6 +23,7 @@ sources:
   - src/models/force_channels.rs
   - crates/visionclaw-domain/src/models/simulation_params.rs
   - crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu
+  - crates/visionclaw-gpu/tests/kernel_names.rs
   - crates/visionclaw-gpu/build.rs
   - crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs
   - crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu

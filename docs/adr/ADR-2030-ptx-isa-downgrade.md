@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 4522892bdf5bc2dffe62bf46d1a5dc40400bfbfb
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -278,3 +278,7 @@ design. A stale copy with the right settings size but older kernels is therefore
 `build.rs` and `ptx_loader.rs` list five modules instead of nine. The ISA rewrite, the fallback and the validation are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `build.rs` builds one PTX module fewer (connected components, never loaded), links `thrust_sort.cu` in place of the unified and semantic files and rebuilds the library from empty; `ptx_loader.rs` lost that module and uncalled entry points. The ISA rewrite, fallback and validation are unchanged. Decision unaffected.
