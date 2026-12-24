@@ -518,6 +518,29 @@ pub fn build_drag_msg(
     serde_json::json!({ "type": msg_type, "data": data }).to_string()
 }
 
+/// What the headset sends as it takes, moves or lets go of `node_id`: the page is the one it was
+/// taken with, whatever has the number in `store` by now.
+pub fn drag_frame(
+    store: &crate::render_store::RenderStore,
+    held: &mut HeldPages,
+    msg_type: &str,
+    node_id: u32,
+    position: Option<[f32; 3]>,
+) -> String {
+    let page = held.page_for(msg_type, node_id, store.meta_id_of(node_id));
+    build_drag_msg(msg_type, node_id, &page, position)
+}
+
+/// What the headset sends to pin `node_id` where it is drawn now, or to unpin it.
+pub fn node_pin_frame(
+    store: &crate::render_store::RenderStore,
+    node_id: u32,
+    pinned: bool,
+) -> String {
+    let position = pinned.then(|| store.position_of(node_id));
+    build_node_pin_msg(node_id, &store.meta_id_of(node_id), position)
+}
+
 /// Whether a node's class bit is set in `mask`; false for an unrecorded class.
 fn class_in_mask(class: Option<u8>, mask: i64) -> bool {
     mask > 0 && class.is_some_and(|c| c < 63 && mask & (1i64 << c) != 0)
@@ -1592,12 +1615,8 @@ impl BinaryProtocolClient {
         let Some(tx) = self.outbound.as_ref() else {
             return false;
         };
-        let position = pinned.then(|| self.store.position_of(node_id));
-        let page = self.store.meta_id_of(node_id);
-        tx.send(crate::transport::Outbound::Text(build_node_pin_msg(
-            node_id, &page, position,
-        )))
-        .is_ok()
+        let frame = node_pin_frame(&self.store, node_id, pinned);
+        tx.send(crate::transport::Outbound::Text(frame)).is_ok()
     }
 
     // --- WP1 colour mode -------------------------------------------------------
@@ -2757,12 +2776,8 @@ impl BinaryProtocolClient {
             return;
         };
         let pos = position.map(|p| [p.x, p.y, p.z]);
-        let page = self
-            .held_pages
-            .page_for(msg_type, node_id, self.store.meta_id_of(node_id));
-        let _ = tx.send(crate::transport::Outbound::Text(build_drag_msg(
-            msg_type, node_id, &page, pos,
-        )));
+        let frame = drag_frame(&self.store, &mut self.held_pages, msg_type, node_id, pos);
+        let _ = tx.send(crate::transport::Outbound::Text(frame));
     }
 
     fn emit_frame(&mut self, bytes: &[u8]) {
@@ -3958,6 +3973,67 @@ mod tests {
         // drag-end carries only nodeId (no position field).
         assert_eq!(end["data"]["nodeId"], 7);
         assert!(end["data"].get("position").is_none());
+    }
+
+    /// A graph in which number 7 is `page`, drawn at (1, 2, 3).
+    fn graph_with(page: &str) -> crate::render_store::RenderStore {
+        let mut store = crate::render_store::RenderStore::new();
+        store.upsert(7, [1.0, 2.0, 3.0], 0, 0.0, 0.0);
+        store.set_meta(
+            7,
+            page.into(),
+            "A title".into(),
+            String::new(),
+            String::new(),
+        );
+        store
+    }
+
+    #[test]
+    fn what_is_sent_of_a_held_node_names_the_page_it_was_taken_with() {
+        let (gate, wall) = (graph_with("Gate"), graph_with("Wall"));
+        let mut held = HeldPages::default();
+        let mut sent = |store, kind, position| -> serde_json::Value {
+            serde_json::from_str(&drag_frame(store, &mut held, kind, 7, position)).unwrap()
+        };
+        let at = Some([4.0, 5.0, 6.0]);
+        let place = serde_json::json!({"x": 4.0, "y": 5.0, "z": 6.0});
+        assert_eq!(
+            sent(&gate, DRAG_START_TYPE, at),
+            serde_json::json!({"type": "nodeDragStart",
+                "data": {"nodeId": 7, "metadataId": "Gate", "position": place}})
+        );
+        // The graph is loaded again while the node is in the hand.
+        assert_eq!(
+            sent(&wall, DRAG_UPDATE_TYPE, at),
+            serde_json::json!({"type": "nodeDragUpdate",
+                "data": {"nodeId": 7, "metadataId": "Gate", "position": place}})
+        );
+        assert_eq!(
+            sent(&wall, DRAG_END_TYPE, None),
+            serde_json::json!({"type": "nodeDragEnd", "data": {"nodeId": 7, "metadataId": "Gate"}})
+        );
+        assert_eq!(
+            sent(&wall, DRAG_START_TYPE, at)["data"]["metadataId"],
+            "Wall"
+        );
+    }
+
+    #[test]
+    fn what_is_sent_of_a_pin_names_the_page_and_the_place_it_is_drawn_at() {
+        let store = graph_with("Gate");
+        let sent = |pinned| -> serde_json::Value {
+            serde_json::from_str(&node_pin_frame(&store, 7, pinned)).unwrap()
+        };
+        assert_eq!(
+            sent(true),
+            serde_json::json!({"type": "nodePin", "data": {"nodeId": 7, "metadataId": "Gate",
+                "position": {"x": 1.0, "y": 2.0, "z": 3.0}}})
+        );
+        assert_eq!(
+            sent(false),
+            serde_json::json!({"type": "nodeUnpin", "data": {"nodeId": 7, "metadataId": "Gate"}})
+        );
     }
 
     #[test]
