@@ -281,6 +281,6 @@ Since the last stamp, `execution.rs` changed in one test comment only. The merge
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
-The GPU clean-up on main (ADR-2261) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). Holds, release and settling are unchanged here.
+The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). Holds, release and settling are unchanged here.
 
 **The decision holds.**

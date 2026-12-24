@@ -727,6 +727,6 @@ Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_op
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
-The GPU clean-up on main (ADR-2261) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
+The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
 
 **The decision holds.**
