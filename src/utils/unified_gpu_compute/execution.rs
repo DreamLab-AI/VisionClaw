@@ -5073,6 +5073,53 @@ mod adr_2204_repulsion_gpu_tests {
         g
     }
 
+    /// The same across levels. Fewer links than in the test above: there the sums of the contraction
+    /// decide equal gains, which they do not on the graph with four links a node.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_sparse_weighted_graph_has_the_same_communities_every_time() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let n = 3000;
+        let mut random = Random(990);
+        let mut rows = vec![Vec::new(); n];
+        for i in 0..n {
+            let j = random.below(n);
+            link(&mut rows, i, j);
+            if i % 2 == 0 {
+                let j = random.below(n);
+                link(&mut rows, i, j);
+            }
+        }
+        let mut changed = Vec::new();
+        for (weights, weight) in [
+            ("0.1", (|_, _| 0.1) as fn(usize, usize) -> f32),
+            ("0.3", |_, _| 0.3),
+        ] {
+            let mut g = engine_of(&ptx, &rows, weight);
+            for leiden in [false, true] {
+                let mut detect = || {
+                    if leiden {
+                        g.run_leiden_community_detection(100, 1.0, 0)
+                    } else {
+                        g.run_louvain_community_detection(100, 1.0, 0)
+                    }
+                    .expect("detect")
+                    .0
+                };
+                let first = detect();
+                let moved = (1..20)
+                    .map(|_| detect().iter().zip(&first).filter(|(a, b)| a != b).count())
+                    .max();
+                if moved != Some(0) {
+                    changed.push(format!(
+                        "{weights} weights, leiden {leiden}: {moved:?} of {n}"
+                    ));
+                }
+            }
+        }
+        assert!(changed.is_empty(), "relabelled nodes: {changed:?}");
+    }
+
     /// The order in which threads run must not decide anything. Sums of weights that a float cannot
     /// hold exactly depend on the order of the addends, and equal gains then go either way.
     #[test]
