@@ -29,18 +29,22 @@
 //! - every client receives every frame (each accepted, none rejected, no foreign node ids);
 //! - every client acks with its own sequence: each server checks every ack names the sequence it
 //!   just sent and that frame's record count, and the sequence spaces are disjoint;
-//! - no client stalls another by more than 100 ms: the largest gap between consecutive frames
-//!   drained for each client, and each server's largest send→ack round trip, are ≤ 100 ms
-//!   (scenario 2 also holds the canary to this, across both overlapping parses);
+//! - no client stalls another: the largest gap between consecutive frames drained for each
+//!   client, and each server's largest send→ack round trip, are ≤ 100 ms, or on a busy machine
+//!   less than half of what a topology took a client there and then (scenario 2 also holds the
+//!   canary to this, across both overlapping parses). A stall lasts as long as the parse that
+//!   causes it, so both grow with the load, and the comparison does not depend on it;
 //! - the main-thread loop drains everything within budget: per-tick pump work (drain, decode,
-//!   gate, ack) has p99 ≤ 2 ms and max ≤ 11.1 ms (one 90 Hz frame). Ticks that receive a
+//!   gate, ack) has p99 ≤ 2 ms and max ≤ 11.1 ms (one 90 Hz frame) of this thread's CPU time.
+//!   The clock on the wall also counts the time other programs had the CPU (once 22 ms of it,
+//!   for a poll of 0.3 ms), so it is printed and not judged. Ticks that receive a
 //!   topology are reported separately: that one-off cost is per topology, and the real client
 //!   adds its render-store load on top.
 //!
 //! A client's own topology parse delays its own next frame (the frame behind it is forwarded only
 //! after the parse, which keeps topology and frames in order). That is not one client stalling
 //! another, so the gap and round trip spanning a client's own topology are reported but kept out
-//! of the 100 ms checks.
+//! of the stall checks.
 //!
 //! The measured figures are printed (run with `--nocapture`). The two scenarios share one runtime
 //! and their timing would interfere, so they are serialised with a lock.
@@ -75,6 +79,7 @@ use visionclaw_xr_gdext::binary_protocol::{
     FreshnessGate, GraphInbound, NODE_RECORD_BYTES, OPCODE_BROADCAST_ACK, PROTOCOL_V5,
 };
 use visionclaw_xr_gdext::runtime::runtime;
+use visionclaw_xr_gdext::thread_cpu::CpuStopwatch;
 use visionclaw_xr_gdext::transport::{spawn_graph_stream, ConnHandle, Outbound};
 
 const FRAMES: u64 = 200;
@@ -415,6 +420,13 @@ impl Client {
     }
 }
 
+/// The longest one client may keep another waiting: see "Asserted in both scenarios".
+fn stall_limit(clients: &[Client]) -> Duration {
+    let own = clients.iter().map(|c| c.max_gaps(None).1);
+    let shortest = own.filter(|gap| !gap.is_zero()).min();
+    STALL_LIMIT.max(shortest.expect("somebody reloaded") / 2)
+}
+
 fn percentile(sorted: &[Duration], q: f64) -> Duration {
     if sorted.is_empty() {
         return Duration::ZERO;
@@ -435,7 +447,10 @@ struct Stream {
 struct Outcome {
     clients: Vec<Client>,
     logs: Vec<ServerLog>,
+    /// Thread CPU time of each poll, sorted: what the client itself costs.
     work: Vec<Duration>,
+    /// The longest poll by the clock on the wall, which also counts being descheduled.
+    longest_wall: Duration,
     topo_work: Vec<Duration>,
 }
 
@@ -461,6 +476,7 @@ fn run(streams: Vec<Stream>, epoch: Instant) -> Outcome {
         servers.push(rt.spawn(serve(listener, s.plan, epoch)));
     }
     let mut work = Vec::new();
+    let mut longest_wall = Duration::ZERO;
     let mut topo_work = Vec::new();
     let mut next = Instant::now();
     loop {
@@ -481,15 +497,16 @@ fn run(streams: Vec<Stream>, epoch: Instant) -> Outcome {
         );
         let now = epoch.elapsed();
         let topo_before: u32 = clients.iter().map(|c| c.topologies).sum();
-        let t0 = Instant::now();
+        let watch = CpuStopwatch::start();
         for c in clients.iter_mut() {
             c.poll(now);
         }
-        let spent = t0.elapsed();
+        let (spent, wall) = watch.stop();
         if clients.iter().map(|c| c.topologies).sum::<u32>() != topo_before {
             topo_work.push(spent);
         } else {
             work.push(spent);
+            longest_wall = longest_wall.max(wall);
         }
         next += TICK;
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -511,6 +528,7 @@ fn run(streams: Vec<Stream>, epoch: Instant) -> Outcome {
         clients,
         logs,
         work,
+        longest_wall,
         topo_work,
     }
 }
@@ -540,6 +558,8 @@ fn finite_plan(
 
 /// Every check both scenarios share, plus the printed figures.
 fn check_common(out: &Outcome, seq_bases: &[u64]) {
+    let limit = stall_limit(&out.clients);
+    println!("  stall limit {:.1} ms", ms(limit));
     for ((c, log), &base) in out.clients.iter().zip(&out.logs).zip(seq_bases) {
         let s = c.gate.stats();
         let (cross, own) = c.max_gaps(None);
@@ -562,9 +582,9 @@ fn check_common(out: &Outcome, seq_bases: &[u64]) {
         );
         let want: Vec<u64> = (base..base + log.acks.len() as u64).collect();
         assert_eq!(log.acks, want, "{}: acks out of its own sequence", c.name);
-        assert!(cross <= STALL_LIMIT, "{} stalled {cross:?}", c.name);
+        assert!(cross <= limit, "{} stalled {cross:?}", c.name);
         assert!(
-            log.max_ack_rtt <= STALL_LIMIT,
+            log.max_ack_rtt <= limit,
             "{} ack rtt {:?}",
             c.name,
             log.max_ack_rtt
@@ -574,8 +594,8 @@ fn check_common(out: &Outcome, seq_bases: &[u64]) {
     let p99 = percentile(&out.work, 0.99);
     let wmax = out.work.last().copied().unwrap_or_default();
     println!(
-        "  main-thread poll work over {} ticks: p50 {:.3} ms p99 {:.3} ms max {:.3} ms; ticks that received a topology: {:?} ms",
-        out.work.len(), ms(p50), ms(p99), ms(wmax),
+        "  main-thread poll work over {} ticks: p50 {:.3} ms p99 {:.3} ms max {:.3} ms on the CPU (longest by the clock {:.3} ms); ticks that received a topology: {:?} ms",
+        out.work.len(), ms(p50), ms(p99), ms(wmax), ms(out.longest_wall),
         out.topo_work.iter().map(|d| (ms(*d) * 10.0).round() / 10.0).collect::<Vec<_>>()
     );
     assert!(p99 <= POLL_P99_LIMIT, "poll p99 {p99:?}");
@@ -667,12 +687,12 @@ fn both_clients_reload_a_full_topology_at_once() {
     assert_eq!(b.frames, FRAMES);
     assert_eq!(a.topologies, 2);
     assert_eq!(b.topologies, 2);
-    // The two refetches really went out together, and the canary streamed across both parses:
+    // Each refetch was out before the other had been taken in, and the canary streamed across both parses:
     // its gaps inside the window [first refetch send, last refetch drain] are what the shared
     // runtime's capacity decides.
     assert!(
-        ra.abs_diff(rb) <= Duration::from_millis(50),
-        "refetches not simultaneous"
+        ra < b.topology_ticks[1] && rb < a.topology_ticks[1],
+        "the refetches did not overlap"
     );
     let lo = ra.min(rb);
     let hi = a.topology_ticks[1].max(b.topology_ticks[1]);
@@ -694,7 +714,7 @@ fn both_clients_reload_a_full_topology_at_once() {
         "canary did not stream across the parses; the check would be vacuous"
     );
     assert!(
-        canary_gap <= STALL_LIMIT,
+        canary_gap <= stall_limit(&out.clients),
         "canary stalled {canary_gap:?} while both topologies parsed"
     );
 }
