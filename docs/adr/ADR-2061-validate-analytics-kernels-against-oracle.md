@@ -513,7 +513,9 @@ away from what a fresh search finds; the widest gap seen was 0.004. It costs abo
 
 A search used to stop when a round gained less than 0.001. What it left undone the next one did: on a sparse
 graph a repeat moved up to 3.5 % of the nodes although nothing had changed. It now goes on until a round gains
-nothing, and a repeat moves no node (`a_repeated_search_changes_nothing`; also on the real graph). One search from
+nothing, and that round is not used: a repeat runs the same round again and stays, so it moves no node (`a_repeated_search_changes_nothing`; also on the real graph).
+If a link weighs more one way than the other, nodes could follow each other for ever; `local_move` stops after 100 looks
+per node on average, where the graphs measured need fewer than 5. The live links weigh the same both ways. One search from
 nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a busy machine), beside the layout.
 
 - **Detection route:** starts from the communities on the wire, by node id, if algorithm and resolution are the same.
