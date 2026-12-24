@@ -56,6 +56,7 @@ fn server(dir: &tempfile::TempDir) -> Command {
         .env_remove("VISIONCLAW_DEV_MODE")
         .env_remove("ALLOW_INSECURE_DEFAULTS")
         .env_remove("SETTINGS_AUTH_BYPASS")
+        .env_remove("DEV_AUTH_LOOPBACK")
         .env_remove("DOCKER_ENV")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -273,6 +274,7 @@ mod release_build {
                 "ALLOW_INSECURE_DEFAULTS",
             ),
             (&[("SETTINGS_AUTH_BYPASS", "true")], "SETTINGS_AUTH_BYPASS"),
+            (&[("DEV_AUTH_LOOPBACK", "1")], "DEV_AUTH_LOOPBACK"),
             // Not meant, but there: a development configuration all the same.
             (&[("VISIONCLAW_DEV_MODE", "0")], "VISIONCLAW_DEV_MODE"),
             (
