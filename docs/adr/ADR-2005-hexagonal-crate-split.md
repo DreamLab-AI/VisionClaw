@@ -1003,4 +1003,12 @@ Main merged; the cited code holds.
 
 The cited code holds.
 
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
+## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
+
+Main merged; the cited code holds.
+
 **The decision holds.**
