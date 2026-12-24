@@ -125,6 +125,8 @@ import { agentTelemetry } from '../../telemetry/AgentTelemetry';
 import { clearToasts, toast, Toaster } from '../../features/design-system/components/Toast';
 import { useOntologyContributionStore } from '../../features/ontology/hooks/useOntologyStore';
 import { useUnsavedWork } from '../../services/unsavedWork';
+import { sendRelayFrame } from '../../features/visualisation/memoryCloud/memoryCloudInstance';
+import { processMessageQueue } from '../../store/websocket/connectionManager';
 import { settingsApi } from '../../api/settingsApi';
 import { useGraphDoubt } from '../../store/websocket/graphDoubt';
 import { useGraphLoadStatus } from '../../features/graph/managers/graphLoadStatus';
@@ -296,6 +298,27 @@ describe('sign-out in every order', () => {
     rememberJoinAs(ANNE);
     await bensStay();
     expect(rememberedJoin()).toEqual({ name: '', room: '' });
+  });
+
+  it.each<[string, () => unknown]>([
+    ['a message', () => useWebSocketStore.getState().sendMessage('nodeDragStart', { nodeId: 1 })],
+    ['a binary frame', () => useWebSocketStore.getState().sendRawBinaryData(new ArrayBuffer(4))],
+    ['a memory query', () => sendRelayFrame({ type: 'memory_query' } as never)],
+    ['a queued message', () => { useWebSocketStore.setState({ messageQueue: [{ type: 'text', data: '{}', timestamp: 1, retries: 0 }] }); return processMessageQueue(useWebSocketStore.getState, useWebSocketStore.setState as never); }],
+  ])('%s is not sent on the open socket once another tab has changed the sign-in', async (_, send) => {
+    await annesStay();
+    const socket = open()[0];
+    socket.send.mockClear();
+    await act(async () => { await send(); });
+    expect(socket.send).toHaveBeenCalledTimes(1); // while she is signed in it goes out
+    socket.send.mockClear();
+    localStorage.setItem('nostr_user', JSON.stringify({ pubkey: BEN })); // no event yet
+    await act(async () => { await send(); });
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(who()).toBeUndefined();
+    expect(open()).toHaveLength(0);
+    expect(useWebSocketStore.getState().messageQueue).toEqual([]);
+    localStorage.removeItem('nostr_user');
   });
 
   it('what telemetry kept of the agents goes with the person', async () => {
