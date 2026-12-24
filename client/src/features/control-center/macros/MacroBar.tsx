@@ -44,9 +44,9 @@ const PHYSICS_FIELD: RegistryField = {
 };
 
 const FIT_TARGET_LABELS: Record<FitTarget, string> = {
-  knowledge: 'Knowledge body',
-  graphs: 'Both graphs',
-  scene: 'Whole scene',
+  knowledge: 'Fit knowledge',
+  graphs: 'Fit both graphs',
+  scene: 'Fit everything',
 };
 
 const dockButton =
@@ -189,7 +189,7 @@ const ResetLayoutButton: React.FC = () => {
 };
 
 /**
- * Fit (ADR-2180): frames the stored fit scope (graphView.fitTarget). The chevron
+ * Fit (ADR-2180), named after what it frames, since the default leaves the rest cut off: frames the stored fit scope (graphView.fitTarget). The chevron
  * picks the scope, saves it and fits to it. Fit used to be a canvas button that
  * the Status chip covered (audit finding 1).
  */
@@ -201,12 +201,12 @@ const FitButton: React.FC = () => {
     <button
       type="button"
       data-testid="dock-fit"
-      aria-label={`Fit view: ${FIT_TARGET_LABELS[target]}`}
-      title={`Fit view · ${FIT_TARGET_LABELS[target]}`}
+      title={target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
       onClick={() => requestFit()}
       className={dockButton}
     >
       <Maximize2 size={15} aria-hidden="true" />
+      <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>
     </button>
   );
 
