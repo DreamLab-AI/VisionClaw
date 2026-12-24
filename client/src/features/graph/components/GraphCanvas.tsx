@@ -3,7 +3,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Stats } from '@react-three/drei';
 import { StudioEnvironment } from '../../../rendering/StudioEnvironment';
 import * as THREE from 'three';
-import { createGemRenderer } from '../../../rendering/rendererFactory';
+import { createGemRenderer, releaseRenderer } from '../../../rendering/rendererFactory';
 import { createLogger } from '../../../utils/loggerConfig';
 
 const logger = createLogger('GraphCanvas');
@@ -74,11 +74,10 @@ const CameraAspectSync: React.FC = () => {
 
   useEffect(() => {
     const w = window as any;
-    w.__camera = camera;
-    w.__scene = scene;
-    w.__gl = gl;
-    w.__controls = controls;
-    w.__invalidate = invalidate;
+    const handles = { __camera: camera, __scene: scene, __gl: gl, __controls: controls, __invalidate: invalidate };
+    Object.assign(w, handles);
+    // Left in place they would keep a scene that is gone, and its renderer.
+    return () => Object.entries(handles).forEach(([name, held]) => { if (w[name] === held) delete w[name]; });
   }, [camera, scene, gl, controls, invalidate]);
 
   useEffect(() => {
@@ -177,6 +176,8 @@ function detectSoftwareRenderer(ctx: WebGL2RenderingContext): { isSoftware: bool
   }
 }
 
+const RELEASE_DELAY_MS = 600;
+
 // Main GraphCanvas component
 const GraphCanvas: React.FC = () => {
 
@@ -206,6 +207,12 @@ const GraphCanvas: React.FC = () => {
     const [nodeCount, setNodeCount] = useState(0);
     const [edgeCount, setEdgeCount] = useState(0);
     const [canvasReady, setCanvasReady] = useState(false);
+
+    useEffect(() => {
+        const canvas = containerRef.current?.querySelector('canvas');
+        // After React Three Fiber's own clean-up, which it puts off by 500 ms and which still uses the renderer.
+        return () => { if (canvas) setTimeout(() => void releaseRenderer(canvas), RELEASE_DELAY_MS); };
+    }, []);
 
     useEffect(() => {
         let mounted = true;
