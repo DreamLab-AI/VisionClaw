@@ -2071,6 +2071,24 @@ mod graph_fingerprint_tests {
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::node::Node;
 
+    /// Review: the engine names the saved layout from the last graph it was given. A page renamed,
+    /// or swapped for another with the same ids and links, must reach it, or the old name stays
+    /// in saved-layout.json.
+    #[test]
+    fn another_page_in_the_same_slot_is_another_graph() {
+        let graph = |name: &str| {
+            let mut graph = GraphData::new();
+            let mut node = Node::new_with_id(name.to_string(), None);
+            node.id = 0;
+            graph.nodes.push(node);
+            graph
+        };
+        assert_ne!(
+            graph_fingerprint(&graph("erased page")),
+            graph_fingerprint(&graph("new page"))
+        );
+    }
+
     fn g(ids: &[u32], edges: &[(u32, u32, f32)]) -> GraphData {
         GraphData {
             nodes: ids

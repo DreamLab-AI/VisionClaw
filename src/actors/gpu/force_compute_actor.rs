@@ -6819,6 +6819,79 @@ mod freeze_tests {
         );
     }
 
+    #[derive(actix::Message)]
+    #[rtype(result = "()")]
+    struct Stall;
+
+    impl actix::Handler<Stall> for ForceComputeActor {
+        type Result = ();
+
+        fn handle(&mut self, _: Stall, _: &mut Self::Context) {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+
+    /// Review: physics is switched off while a step is in flight and a graph that lost a page is
+    /// uploaded. The step's read-back is of the old graph, and must not be saved under the names
+    /// of the new one.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_step_in_flight_over_a_graph_change_saves_each_page_at_its_own_place() {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let graph = |names: &[&str]| {
+            let mut g = GraphData::new();
+            for (i, name) in names.iter().enumerate() {
+                let mut node = Node::new_with_id((*name).to_string(), None);
+                node.id = i as u32;
+                // Far apart, by name, so that one step cannot confuse them.
+                let at = 200.0 * f32::from(name.as_bytes()[0] - b'a');
+                (node.data.x, node.data.y, node.data.z) = (at, 10.0, 10.0);
+                g.nodes.push(node);
+            }
+            g.edges = (1..names.len() as u32)
+                .map(|i| Edge::new(i - 1, i, 1.0))
+                .collect();
+            Arc::new(g)
+        };
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file.clone());
+        actor.receive_params(params(true)).unwrap();
+        actor.initialize_own_gpu_context();
+        actor.pending_graph_data = Some(graph(&["a", "b", "c", "d", "e"]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "uploaded");
+        let a = actor.start();
+
+        a.do_send(ComputeForces {
+            correlation_id: None,
+        });
+        // Once this is answered the step is on the blocking pool. `Stall` then keeps the actor
+        // busy while the step reads the old graph, so its result waits behind the two messages.
+        a.send(GetSettlementState).await.unwrap().unwrap();
+        a.do_send(Stall);
+        a.do_send(UpdateSimulationParams {
+            params: params(false),
+        });
+        a.send(UpdateGPUGraphData {
+            graph: graph(&["b", "c", "d", "e"]),
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        actix::clock::sleep(std::time::Duration::from_secs(2)).await;
+
+        let saved = saved_layout::read(&file).unwrap().expect("saved");
+        let places = saved.places();
+        for (name, at) in [("b", 200.0), ("c", 400.0), ("d", 600.0), ("e", 800.0)] {
+            let x = places[name][0].x;
+            assert!((x - at).abs() < 100.0, "{name} saved at x={x}, it is at {at}");
+        }
+    }
+
     /// ADR-2252: a new process puts the graph back where the last one left it, by identity, and
     /// does not lay a frozen one out again.
     #[test]

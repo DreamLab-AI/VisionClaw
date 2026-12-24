@@ -481,6 +481,70 @@ async fn the_first_ordinary_sync_brings_the_classes_and_later_ones_keep_runtime_
     assert!(second.iter().any(|c| c.iri == runtime));
 }
 
+/// Review: a store without classes may still hold runtime statements in the assert graph (every
+/// store filled by ordinary syncs has no class). The first-class bootstrap must not clear them.
+#[actix_rt::test]
+async fn an_ordinary_sync_keeps_runtime_axioms_and_properties_in_a_store_without_classes() {
+    use visionclaw_domain::ports::ontology_repository::{AxiomType, OwlAxiom, OwlProperty};
+    let h = harness().await;
+    let property = h
+        .onto_repo
+        .add_owl_property(&OwlProperty {
+            iri: "urn:ngm:property:added-at-runtime".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.onto_repo
+        .add_axiom(&OwlAxiom {
+            id: None,
+            axiom_type: AxiomType::SubClassOf,
+            subject: "urn:ngm:class:runtime-child".to_string(),
+            object: "urn:ngm:class:runtime-parent".to_string(),
+            annotations: Default::default(),
+        })
+        .await
+        .unwrap();
+    let held = || {
+        let ask = "ASK { GRAPH <urn:ngm:graph:ontology:assert> { \
+                   ?a <https://narrativegoldmine.com/ns/v1#axiomSubject> \
+                   <urn:ngm:class:runtime-child> } }";
+        matches!(
+            h.onto_repo.store().query(ask).unwrap(),
+            oxigraph::sparql::QueryResults::Boolean(true)
+        )
+    };
+    assert!(held());
+
+    h.service.sync_graphs().await.expect("ordinary sync");
+
+    let property_kept = h.onto_repo.get_owl_property(&property).await.unwrap().is_some();
+    assert_eq!(
+        (held(), property_kept),
+        (true, true),
+        "(runtime axiom, runtime property) still asserted"
+    );
+}
+
+/// Review: one class added at runtime before the first sync finishes must not keep the corpus
+/// ontology out of a new install.
+#[actix_rt::test]
+async fn a_runtime_class_does_not_keep_the_corpus_classes_out_of_a_new_install() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let h = harness().await;
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: "urn:ngm:class:added-before-the-first-sync".to_string(),
+            label: Some("Early".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("first sync");
+    let classes = h.onto_repo.get_classes().await.unwrap();
+    assert!(classes.len() > 1, "corpus classes missing: {}", classes.len());
+}
+
 /// The live store on 2 Oct held what every pre-fix process left behind: an
 /// older root at a process-counter id with `hierarchical` spokes and no
 /// provenance. A sync must replace that state, not add a second root beside it.

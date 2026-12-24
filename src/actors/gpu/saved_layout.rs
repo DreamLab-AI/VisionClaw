@@ -192,6 +192,17 @@ mod tests {
         assert_eq!(read(&path).unwrap(), None);
     }
 
+    /// Review: a crash or a full disk during `write` leaves the part file, which names every page.
+    /// A reset, the one way this module has to discard the layout, must take it too.
+    #[test]
+    fn removing_the_layout_leaves_no_copy_of_the_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(path.with_extension("json.part"), "[\"a private page\"").unwrap();
+        remove(&path).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn a_file_that_cannot_be_trusted_is_refused() {
         let dir = tempfile::tempdir().unwrap();
