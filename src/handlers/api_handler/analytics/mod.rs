@@ -106,25 +106,23 @@ pub async fn run_anomaly_detection(
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     debug!("Structural anomaly detection request: {:?}", request);
 
-    let gate = crate::handlers::graph_access::caller_node_gate(
-        &app_state.graph_service_addr,
-        Some(auth.pubkey.as_str()),
+    let numbering = clustering_handlers::numbering_now(&app_state);
+    let run = anomaly::run_gpu_anomaly_detection(
+        &app_state,
+        &request.method,
+        request.k_neighbors,
+        request.radius,
+        request.feature_data.clone(),
+        request.threshold,
     )
     .await;
-    let result = match gate {
-        Ok(gate) => anomaly::run_gpu_anomaly_detection(
-            &app_state,
-            &request.method,
-            request.k_neighbors,
-            request.radius,
-            request.feature_data.clone(),
-            request.threshold,
-        )
-        .await
-        .map(|anomalies| match gate {
-            Some(gate) => visible_results::gate_anomalies(anomalies, gate.ids()),
-            None => anomalies,
-        }),
+    let result = match run {
+        Ok(found) => {
+            let supervisor = &app_state.graph_service_addr;
+            crate::handlers::graph_access::graph_numbered(supervisor, numbering)
+                .await
+                .map(|graph| visible_results::visible_anomalies(found, &graph, &auth.pubkey))
+        }
         Err(e) => Err(e),
     };
     match result {

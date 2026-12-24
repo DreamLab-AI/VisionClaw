@@ -196,6 +196,24 @@ pub async fn caller_node_gate(
     Ok(node_gate_for_graph_with(&graph, pubkey, true))
 }
 
+/// The present graph, for results that name nodes by the numbers of a graph of this `numbering`
+/// ([`GraphData::numbering`], read before the run). Ask after the run and decide by the answer
+/// what the caller may see: an earlier view would pass a hidden page that has got the number of a
+/// visible one since.
+pub async fn graph_numbered(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    numbering: u64,
+) -> Result<Arc<GraphData>, String> {
+    same_numbers(current_graph(supervisor).await?, numbering)
+}
+
+fn same_numbers(graph: Arc<GraphData>, numbering: u64) -> Result<Arc<GraphData>, String> {
+    if graph.numbering != numbering {
+        return Err("The graph changed during the run; try again in a moment".to_string());
+    }
+    Ok(graph)
+}
+
 /// The ontology class IRIs this caller may not see: the `owl_class_iri` of every node in the
 /// whole graph that is not in the caller's view. The Oxigraph store still holds a formal class
 /// whose page is private, so every ontology read surface drops these IRIs (and every edge and
@@ -278,6 +296,17 @@ pub async fn current_graph(
 mod gate_keying_tests {
     use super::*;
     use visionclaw_domain::models::node::Node;
+
+    #[test]
+    fn results_of_a_graph_with_other_numbers_get_no_graph_to_be_judged_by() {
+        let graph = Arc::new(GraphData {
+            numbering: 2,
+            ..GraphData::default()
+        });
+        assert!(same_numbers(graph.clone(), 2).is_ok());
+        let refused = same_numbers(graph, 1).unwrap_err();
+        assert!(refused.contains("changed during the run"), "{refused}");
+    }
 
     /// A non-compact graph, as after a `remove_node`: ids 0, 2, 3 at positions 0, 1, 2.
     /// Node 3 is private to nobody we know, so it is hidden from an anonymous caller.

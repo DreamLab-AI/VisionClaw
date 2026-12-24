@@ -106,36 +106,34 @@ pub async fn focus_cluster(
     info!("Focusing on cluster: {}", request.cluster_id);
     let numbering = numbering_now(&app_state);
 
-    let cluster = {
-        let tasks = CLUSTERING_TASKS.lock().await;
-        // Cluster ids repeat from run to run: the newest one is meant.
-        tasks
-            .values()
-            .filter_map(|task| {
-                let clusters = task.clusters.as_ref()?;
-                let cluster = clusters.iter().find(|c| c.id == request.cluster_id)?;
-                Some((task.started_at, task.numbering, cluster))
-            })
-            .max_by_key(|&(started_at, numbering, _)| (numbering, started_at))
-            .map(|(_, numbering, cluster)| (cluster.clone(), numbering))
+    let nothing = "Cluster not found or no centroid available";
+    // Cluster ids repeat from run to run: the newest run is meant, and no older one answers for it.
+    let cluster = match latest_clusters_in(CLUSTERING_TASKS.lock().await.values(), numbering) {
+        Some(Ok(clusters)) => {
+            let found = clusters.iter().find(|c| c.id == request.cluster_id);
+            found.cloned().ok_or(nothing)
+        }
+        // Said of the run, whatever cluster was asked for: that a hidden one existed stays unsaid.
+        Some(Err(outdated)) => Err(outdated),
+        None => Err(nothing),
     };
     // ADR-060: the task store is shared, so the cluster is narrowed to this caller's view; a
     // cluster with no visible member answers as one that does not exist, and the centroid is
     // taken over the visible members only. No graph, or one whose numbers mean other pages than at
     // the run, means no decision: treat it as not found.
     let cluster = match cluster {
-        Some((c, numbering)) => {
+        Ok(c) => {
             let one = std::slice::from_ref(&c);
             match caller_clusters(&app_state, &auth.pubkey, one, numbering).await {
-                Some(Some((mut gated, _))) => gated.pop(),
-                Some(None) => Some(c),
-                None => None,
+                Some(Some((mut gated, _))) => gated.pop().ok_or(nothing),
+                Some(None) => Ok(c),
+                None => Err(nothing),
             }
         }
-        None => None,
+        Err(reason) => Err(reason),
     };
 
-    if let Some(cluster) = cluster {
+    if let Ok(cluster) = &cluster {
         if let Some(centroid) = cluster.centroid {
             let focus_request = SetFocusRequest {
                 node_id: None,
@@ -154,11 +152,7 @@ pub async fn focus_cluster(
         }
     }
 
-    // Said of the last run, whatever cluster was asked for: that a hidden one existed stays unsaid.
-    let reason = match latest_clusters_in(CLUSTERING_TASKS.lock().await.values(), numbering) {
-        Some(Err(outdated)) => outdated,
-        _ => "Cluster not found or no centroid available",
-    };
+    let reason = cluster.err().unwrap_or(nothing);
     ok_json!(super::types::FocusResponse {
         success: true,
         focus_node: None,
@@ -352,13 +346,14 @@ pub async fn run_dbscan_clustering(
 }
 
 /// The present `GraphData::numbering`.
-fn numbering_now(app_state: &AppState) -> u64 {
+pub(super) fn numbering_now(app_state: &AppState) -> u64 {
     let table = app_state.node_analytics.read();
     table.unwrap_or_else(PoisonError::into_inner).numbering()
 }
 
 /// `clusters` of a graph of this `numbering`, as `pubkey` may see them. `None` when the graph
-/// cannot be read or has other numbers by now (no visibility decision is possible); `Some(None)` when the caller sees the whole graph (unchanged);
+/// cannot be read or has other numbers by now (no visibility decision is possible); `Some(None)`
+/// when the caller sees the whole graph (unchanged);
 /// `Some(Some((clusters, visible node count)))` otherwise. Cluster members are node ids
 /// (DBSCAN translates GPU indices), so they are filtered by id ([`CallerGate::ids`]).
 ///
@@ -369,13 +364,11 @@ async fn caller_clusters(
     clusters: &[Cluster],
     numbering: u64,
 ) -> Option<Option<(Vec<Cluster>, usize)>> {
-    let graph = crate::handlers::graph_access::current_graph(&app_state.graph_service_addr)
+    let supervisor = &app_state.graph_service_addr;
+    let graph = crate::handlers::graph_access::graph_numbered(supervisor, numbering)
         .await
-        .map_err(|e| warn!("clustering: graph unavailable for the visibility gate: {e}"))
+        .map_err(|e| warn!("clustering: no graph for the visibility gate: {e}"))
         .ok()?;
-    if graph.numbering != numbering {
-        return None;
-    }
     let gate = crate::handlers::graph_access::gate_for_graph(&graph, Some(pubkey));
     Some(gate.map(|gate| {
         (

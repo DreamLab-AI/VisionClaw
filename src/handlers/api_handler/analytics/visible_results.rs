@@ -6,12 +6,28 @@
 //! influence, so the route only drops hidden members. Communities, PageRank, SSSP, components
 //! and APSP are computed over the view instead (`visible_analytics`).
 
+use std::sync::Arc;
+
 use super::Anomaly;
-use crate::handlers::graph_access::VisibleIds;
+use crate::handlers::graph_access::{node_gate_for_graph_with, VisibleIds};
+use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::utils::visibility_filter::filter_enabled;
+
+/// What `pubkey` may see of `anomalies`, whose numbers are those of `graph`.
+pub(crate) fn visible_anomalies(
+    anomalies: Vec<Anomaly>,
+    graph: &Arc<GraphData>,
+    pubkey: &str,
+) -> Vec<Anomaly> {
+    match node_gate_for_graph_with(graph, Some(pubkey), filter_enabled()) {
+        Some(gate) => gate_anomalies(anomalies, gate.ids()),
+        None => anomalies,
+    }
+}
 
 /// Structural anomalies restricted to visible nodes. `node_id` is a graph node id; one that is
 /// not a number is dropped (fail closed).
-pub(crate) fn gate_anomalies(anomalies: Vec<Anomaly>, visible: &VisibleIds) -> Vec<Anomaly> {
+fn gate_anomalies(anomalies: Vec<Anomaly>, visible: &VisibleIds) -> Vec<Anomaly> {
     anomalies
         .into_iter()
         .filter(|a| {
@@ -26,8 +42,6 @@ pub(crate) fn gate_anomalies(anomalies: Vec<Anomaly>, visible: &VisibleIds) -> V
 mod tests {
     use super::*;
     use crate::handlers::graph_access::gate_for_graph_with;
-    use std::sync::Arc;
-    use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
 
     fn anomaly(node_id: &str) -> Anomaly {
