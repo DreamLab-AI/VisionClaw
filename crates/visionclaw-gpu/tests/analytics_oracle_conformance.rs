@@ -947,8 +947,8 @@ fn louvain_contract(gpu: &Gpu, lg: &LevelGraph, raw: &[i32]) -> Option<(Vec<usiz
         let next = dense.len() as i32;
         dense.entry(c).or_insert(next);
     }
-    // `remap` is indexed by RAW community id, which `init_communities_kernel`
-    // seeds to the node's own index, so raw ids stay inside [0, n).
+    // `remap` is indexed by RAW community id. A node starts in the community with its
+    // own index, so raw ids stay inside [0, n).
     for (&raw_id, &dense_id) in dense.iter() {
         remap[raw_id as usize] = dense_id;
     }

@@ -368,6 +368,7 @@ Measured on an RTX A6000, old and new kernel started from the same state at ever
 | 1,000 nodes, 20 graphs | 960 | 0 of 847,483 | 17 to 20 ms | 2 ms |
 | 10,000 nodes, 20 graphs | 785 | 0 of 7,255,286 | 49 to 55 ms | 1.7 to 1.8 ms |
 | 100,000 nodes, 6 graphs | 807 | 0 of 31,011,254 | 84 to 106 ms | 3.0 to 3.6 ms |
+| 10,000 nodes with one hub of 5,000 links, 4 graphs, first passes only | 92 | 0 of 557,680 | 449 to 510 ms | 5.7 ms |
 | the real 9,909-node graph, largest hub 1,801 links | 228 | 0 of 1,011,416 | 20 to 24 ms | 1.0 to 1.2 ms |
 
 Half the runs had weighted links. In a server with that graph, one whole detection while the layout ran took

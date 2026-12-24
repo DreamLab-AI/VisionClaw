@@ -135,8 +135,9 @@ caller.
 | `load_all_ptx_modules_sync`, `load_ptx`, `compile_ptx_fallback_sync`, `get_compiled_ptx_path_legacy`, `COMPILED_PTX_PATH` | `crates/visionclaw-gpu/src/ptx_loader.rs` | `load_ptx_module_sync` |
 | `SafetyStatus`, `HealthLevel`, the `legacy` type aliases | `src/gpu/visual_analytics.rs`, `src/gpu/types.rs` | nothing used them |
 
-Kept although the server does not launch or call it: `init_communities_kernel` and
-`louvain_relabel_nodes_kernel` (the Louvain conformance test drives them);
+Kept although the server does not launch or call it: `louvain_relabel_nodes_kernel` (the Louvain
+conformance test drives it; `init_communities_kernel`, kept for the same reason, went on 2026-12-24 when the
+test began to seed its own partition: `0c68f021e` has the source);
 `build_compute_mask_kernel`, `set_compute_mask` and `clear_compute_mask` (ADR-2191);
 `enable_sssp_spring_adjust` and `is_sssp_spring_adjust_enabled` (the runtime input ADR-2029 names);
 `gpu_safety.rs` and `memory_bounds.rs` (tested host-side checks). The PageRank PTX is loaded

@@ -383,20 +383,6 @@ __global__ void compute_zscore_kernel(
 // REAL Louvain Community Detection Implementation
 // =============================================================================
 
-// Initialize communities (each node in its own community)
-__global__ void init_communities_kernel(
-    int* __restrict__ node_communities,
-    float* __restrict__ community_weights,
-    const float* __restrict__ node_weights,
-    const int num_nodes)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-
-    node_communities[idx] = idx;
-    community_weights[idx] = node_weights[idx];
-}
-
 // The weight that ties one node to each community around it: an open-addressing table with two slots
 // per edge, so it is never more than half full. Every node has its own part of the two scratch
 // buffers, [2 * edge_offsets[node], 2 * edge_offsets[node + 1]), so no thread touches another's.
