@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
-verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
+verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_export.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -144,3 +144,9 @@ Source and test, re-verified at `407d7d16326de969bd3af2fafa4fc85e440a6459` after
 Header changed from `partial`/`inactive` to `complete`/`staged`; `decision_status` and the body above are unchanged. Evidence, read in git at the golden-thread branch's base `a33927b16` (`git cat-file -e a33927b16:<path>`): `crates/visionclaw-adapters/src/temporal_rewrite.rs` (the v2-to-v3 store rewrite), `crates/visionclaw-adapters/src/legacy_v2.rs` (the guard's and the rewrite's retired-term constants) and `crates/visionclaw-adapters/tests/fixtures/temporal/estate-temporal-v3.json` (the vendored v3 vectors) are all present, so the stated implementation scope exists. Activation is `staged`, not `live`: the 2026-12-04 section records the rewrite applied to a copy of the live store and copied back, but this record holds no runtime acceptance of the build serving that store (profile, loaded artefact identity, observed result), which the status contract requires before `live`. No test was re-run for this note.
 
 The two header fields `evidence_class` and `acceptance_boundary` were added in the same pass, as the status contract requires of a record dated after 2026-10-31 that reaches `complete`.
+
+## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+
+Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
