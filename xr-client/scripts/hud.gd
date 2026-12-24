@@ -144,6 +144,11 @@ var _signer_request_id: String = ""
 var _confirm_outcome: String = ""
 var _confirm_armed_ms: int = 0
 var _confirm_timer: Timer = null
+# Likewise for the buttons that change the graph for everyone and cannot be undone.
+var _shared_armed: Button = null
+var _shared_armed_text: String = ""
+var _shared_armed_ms: int = 0
+var _shared_timer: Timer = null
 var _open_case_count: int = 0
 var _pulse_time: float = 0.0
 
@@ -427,6 +432,10 @@ func _ready() -> void:
 	_confirm_timer.one_shot = true
 	_confirm_timer.timeout.connect(_disarm_confirmation)
 	add_child(_confirm_timer)
+	_shared_timer = Timer.new()
+	_shared_timer.one_shot = true
+	_shared_timer.timeout.connect(_disarm_shared)
+	add_child(_shared_timer)
 	if decide_http != null:
 		decide_http.request_completed.connect(_on_decide_completed)
 		# Bound every decide POST: without a finite timeout a stalled connection
@@ -909,7 +918,8 @@ func _build_layout_page() -> VBoxContainer:
 	page.add_child(row)
 	page.add_child(_group_header("Forces"))
 	var g1 := _grid(3)
-	g1.add_child(_action_btn("Reset Layout", "reset_layout", "Volumes back to the ring and default size; re-randomise positions & reset physics"))
+	g1.add_child(_action_btn("Reset Layout", "reset_layout", "Volumes back to the ring and default size; re-randomise positions & reset physics, for everyone (press twice)",
+			"Press again to reset for everyone"))
 	g1.add_child(_action_btn("Spread +", "spread_plus", "Push nodes apart (increase repulsion)"))
 	g1.add_child(_action_btn("Spread -", "spread_minus", "Pull nodes together (decrease repulsion)"))
 	page.add_child(g1)
@@ -1412,7 +1422,8 @@ func _build_pins_page() -> VBoxContainer:
 	page.add_child(_group_header("Pinned Nodes"))
 	_pins_count_label = _mk_label("0 pinned", "Nodes you have pinned this session")
 	page.add_child(_pins_count_label)
-	_unpin_all_button = _action_btn("Unpin All", "unpin_all", "Release every node you pinned (hands them back to physics)")
+	_unpin_all_button = _action_btn("Unpin All", "unpin_all", "Release every node you pinned (hands them back to physics; press twice)",
+			"Press again to unpin")
 	page.add_child(_unpin_all_button)
 	var region := _scroll_region(360)
 	_pins_list = VBoxContainer.new()
@@ -1930,19 +1941,45 @@ func _grid(cols: int) -> GridContainer:
 
 # A button that re-broadcasts a named control_pressed intent (GraphScene owns the
 # effect). Carries a hover hint and a ≥56px hit target.
-func _action_btn(text: String, action: String, hint: String) -> Button:
+# With `again`, the first press only relabels the button `again`; a second one does it.
+func _action_btn(text: String, action: String, hint: String, again: String = "") -> Button:
 	var b := _press_fire(Button.new()) as Button
 	b.text = text
 	b.custom_minimum_size = Vector2(0, BTN_H)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.set_meta(HINT_META, hint)
 	b.set_meta(HINT_BASE_META, hint)
-	b.pressed.connect(func() -> void: emit_signal("control_pressed", action))
+	b.pressed.connect(func() -> void:
+		if again.is_empty() or _second_press(b, again):
+			emit_signal("control_pressed", action))
 	if not _action_buttons.has(action):
 		_action_buttons[action] = []
 	(_action_buttons[action] as Array).append(b)
 	_apply_cap_to_button(b, action)
 	return b
+
+
+func _second_press(b: Button, again: String) -> bool:
+	if _shared_armed == b:
+		if Time.get_ticks_msec() - _shared_armed_ms < CONFIRM_MIN_GAP_MS:
+			return false
+		_disarm_shared()
+		return true
+	_disarm_shared()
+	_shared_armed = b
+	_shared_armed_text = b.text
+	_shared_armed_ms = Time.get_ticks_msec()
+	b.text = again
+	_shared_timer.start(CONFIRM_SECONDS)
+	return false
+
+
+func _disarm_shared() -> void:
+	if _shared_timer != null:
+		_shared_timer.stop()
+	if _shared_armed != null:
+		_shared_armed.text = _shared_armed_text
+	_shared_armed = null
 
 
 # Grey a control whose backend lacks the route, swapping its hint for the
@@ -2324,7 +2361,7 @@ func set_control_states(hierarchy_on: bool, is_flat: bool, pinned_count: int, pl
 	if _flat_toggle_button != null:
 		_flat_toggle_button.text = "View: Flat" if is_flat else "View: 3D"
 		_flat_toggle_button.add_theme_color_override("font_color", ACCENT if is_flat else IDLE)
-	if _unpin_all_button != null:
+	if _unpin_all_button != null and _unpin_all_button != _shared_armed:
 		_unpin_all_button.text = "Unpin All (%d)" % pinned_count if pinned_count > 0 else "Unpin All"
 	if _pins_count_label != null:
 		_pins_count_label.text = "%d pinned" % pinned_count
