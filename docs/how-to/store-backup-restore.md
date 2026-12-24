@@ -162,3 +162,23 @@ NAS directory, and `UMask=0077` applies inside and outside the container. The
 example host-binary unit remains a template, not an installer. Both approaches
 must refuse a missing NAS mount. Keep the one-shot's image and executable when
 reclaiming old runtime images.
+
+## The server refuses to start: "SST file is ahead of WALs"
+
+**For this one error only**, on a store that was run by a build of `main` from 2026-12-24 between #104
+and #109. Those builds could leave a finished log that RocksDB takes for damage (ADR-2253). With any other
+error, or a store no such build has run, a log may hold data that is nowhere else: restore a checkpoint
+instead.
+
+1. Stop the server. **Copy the whole `${DATA_DIR}/oxigraph` folder first**, and keep that copy untouched
+   until the end. Do nothing in the original.
+2. Make a second copy to work on. In it, list the `.log` files with a number for a name, such as
+   `000679.log`. (`LOG` and `LOG.old.*` are RocksDB's own messages: leave them.)
+3. Move every numbered `.log` except the one with the highest number to another folder. Delete nothing.
+4. Start a server on the working copy, with `DATA_DIR` pointing to a folder that holds it. Compare the
+   number of pages and links with what you expect.
+5. If it is right, put the working copy in place of the original. If it does not open or something is
+   missing, stop: go back to the first copy, and restore a checkpoint or run a forced full sync. A forced
+   sync does not bring back what exists only in the store.
+
+This opened all 52 broken test stores with every quad, and one copy of a real store.

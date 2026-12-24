@@ -3739,8 +3739,6 @@ dependencies = [
 [[package]]
 name = "oxigraph"
 version = "0.4.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86b57a5334aab94d88e1d24b238c093c5efb0d309614b16ac920f23ad77ee77d"
 dependencies = [
  "dashmap",
  "getrandom 0.2.16",
