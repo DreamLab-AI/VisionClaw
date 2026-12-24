@@ -511,25 +511,6 @@ pub struct PerformanceMetrics {
     pub last_validation_time: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub enum HealthLevel {
-    Healthy,
-    Warning,
-    Critical,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SafetyStatus {
-    pub health_level: HealthLevel,
-    pub should_use_cpu_fallback: bool,
-    pub memory_usage_percentage: f64,
-    pub active_allocations: usize,
-    pub current_memory_mb: f32,
-    pub max_memory_mb: f32,
-    pub frames_processed: u32,
-    pub average_kernel_time_ms: f32,
-}
-
 // Import canonical RenderData from gpu::types
 // Note: frame field changed from i32 to u32 in canonical definition
 pub use crate::gpu::types::RenderData;

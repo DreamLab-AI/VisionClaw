@@ -208,21 +208,6 @@ use static_assertions::const_assert_eq;
 const_assert_eq!(std::mem::size_of::<BinaryNodeData>(), 28);
 const_assert_eq!(std::mem::align_of::<BinaryNodeData>(), 4);
 
-// =============================================================================
-// Migration Helpers
-// =============================================================================
-
-/// Migration helper for code using old import paths
-pub mod legacy {
-    use super::*;
-
-    /// Re-export for backwards compatibility with visual_analytics
-    pub type VisualAnalyticsRenderData = RenderData;
-
-    /// Re-export for backwards compatibility with socket messages
-    pub type BinaryNodeDataClient = BinaryNodeData;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
