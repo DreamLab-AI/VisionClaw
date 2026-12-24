@@ -5244,7 +5244,7 @@ mod adr_2204_repulsion_gpu_tests {
         assert!(g.community_count_active > 1);
         let one = crate::utils::communities::Communities {
             labels: vec![0; N],
-            sizes: vec![N],
+            sizes: vec![N as i32],
             modularity: 0.0,
             rounds: 1,
             converged: true,
