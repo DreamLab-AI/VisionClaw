@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 49df7500625b89274a21c956b9c1173eff0e737f
+verified_commit: 4b0d4a351f6596f575b99086e4a39323b99f1720
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -100,5 +100,11 @@ The host adds up community weights between Louvain passes, in node order (ADR-20
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
+
+Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
 
 **The decision holds.**
