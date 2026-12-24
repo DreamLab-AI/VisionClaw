@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -234,3 +234,15 @@ The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`
 `beat_pulse.gd`: when the beat's microphone stops, the device is switched off at once, unless hold to talk has it. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
+
+Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.

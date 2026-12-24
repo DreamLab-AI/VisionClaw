@@ -301,26 +301,25 @@ impl ClusteringActor {
                 }
                 CommunityDetectionAlgorithm::Louvain => {
                     let r = unified_compute
-                        .run_louvain_community_detection(max_iterations, resolution, seed)
+                        .run_louvain_community_detection(max_iterations, resolution)
                         .map_err(|e| {
-                            error!("GPU Louvain community detection failed: {}", e);
+                            error!("Louvain community detection failed: {}", e);
                             format!("Louvain community detection failed: {}", e)
                         })?;
-                    // Task #74: GPU-only Louvain. Record the path on success.
-                    record_execution(AnalyticsKernel::Louvain, ExecutionPath::Gpu);
+                    record_execution(AnalyticsKernel::Louvain, ExecutionPath::Cpu);
                     r
                 }
                 CommunityDetectionAlgorithm::Leiden => {
-                    // Leiden: refined Louvain with a connected-community guarantee —
+                    // Leiden: Louvain with a refinement between levels —
                     // the same detector that drives the Community Cohesion force, so
                     // analytics coloring matches cohesion grouping.
                     let r = unified_compute
-                        .run_leiden_community_detection(max_iterations, resolution, seed)
+                        .run_leiden_community_detection(max_iterations, resolution)
                         .map_err(|e| {
-                            error!("GPU Leiden community detection failed: {}", e);
+                            error!("Leiden community detection failed: {}", e);
                             format!("Leiden community detection failed: {}", e)
                         })?;
-                    record_execution(AnalyticsKernel::Leiden, ExecutionPath::Gpu);
+                    record_execution(AnalyticsKernel::Leiden, ExecutionPath::Cpu);
                     r
                 }
             };
@@ -354,12 +353,8 @@ impl ClusteringActor {
 
         let actual_community_sizes: Vec<usize> =
             communities.iter().map(|c| c.nodes.len()).collect();
-        // ADR-031 D1: there is ONE modularity implementation — the canonical Newman
-        // Q computed by `modularity_csr` (unified_gpu_compute/community.rs) on the
-        // final partition over the original CSR. The GPU detection path already
-        // returns exactly that value in `modularity`; the shadow
-        // `calculate_modularity` heuristic (which double-counted bridge edges and
-        // clamped to [0,1]) has been removed. The stats field and the gate now agree.
+        // ADR-031 D1: the detection's own modularity (`utils::communities`), on the links of the
+        // original graph, is the one the stats and the gate use.
         let actual_modularity = modularity;
 
         // ADR-031 D1 modularity gate: a partition below Q=0.3 has no meaningful
@@ -963,10 +958,12 @@ fn community_run(
     accepted: bool,
     ranks: &[i32],
 ) -> crate::services::community_labels::CommunityRun {
-    let (algorithm, resolution) = match algorithm {
-        CommunityDetectionAlgorithm::Leiden => ("leiden", Some(resolution)),
-        CommunityDetectionAlgorithm::Louvain => ("louvain", Some(resolution)),
-        CommunityDetectionAlgorithm::LabelPropagation => ("label_propagation", None),
+    let (algorithm, resolution, execution_path) = match algorithm {
+        CommunityDetectionAlgorithm::Leiden => ("leiden", Some(resolution), ExecutionPath::Cpu),
+        CommunityDetectionAlgorithm::Louvain => ("louvain", Some(resolution), ExecutionPath::Cpu),
+        CommunityDetectionAlgorithm::LabelPropagation => {
+            ("label_propagation", None, ExecutionPath::Gpu)
+        }
     };
     crate::services::community_labels::CommunityRun {
         algorithm,
@@ -976,7 +973,7 @@ fn community_run(
         community_count: Some(ranks.iter().max().map_or(0, |&top| (top + 1) as usize)),
         unassigned_count: Some(ranks.iter().filter(|&&rank| rank < 0).count()),
         computed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        execution_path: ExecutionPath::Gpu,
+        execution_path,
     }
 }
 

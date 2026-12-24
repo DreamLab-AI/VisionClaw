@@ -164,6 +164,8 @@ pub struct UnifiedGPUCompute {
     /// whose counts and fingerprint match the previous one is not a graph change, so the
     /// node-indexed state other uploads set is kept (two actors upload the same graph).
     pub(crate) graph_fingerprint: Option<u64>,
+    /// `graph_fingerprint` with the links' weights: what the communities depend on.
+    pub(crate) links_fingerprint: Option<u64>,
     /// Test hook: makes the next growing `resize_buffers` fail while carrying positions, after
     /// the fresh buffers are allocated, to prove a failed resize leaves the engine intact.
     #[cfg(test)]
@@ -225,7 +227,6 @@ pub struct UnifiedGPUCompute {
     pub labels_next: DeviceBuffer<i32>,
     pub label_counts: DeviceBuffer<i32>,
     pub convergence_flag: DeviceBuffer<i32>,
-    pub community_degrees: DeviceBuffer<f32>,
     pub community_sizes: DeviceBuffer<i32>,
     pub label_mapping: DeviceBuffer<i32>,
     pub rand_states: DeviceBuffer<curandState>,
@@ -247,7 +248,7 @@ pub struct UnifiedGPUCompute {
 
     /// FA2 repulsion factor minus one, per node (ADR-2204 D4). Written only by
     /// [`UnifiedGPUCompute::upload_repulsion`] and the CSR upload that keeps it matched to the
-    /// weights; community detection writes `community_degrees`.
+    /// weights.
     pub repulsion_strength: DeviceBuffer<f32>,
     /// The stored `repulsionMode` the buffer was last filled for.
     pub(crate) repulsion_mode: RepulsionMode,
@@ -416,7 +417,6 @@ impl UnifiedGPUCompute {
             community_centroids_z,
             community_sizes,
             min_distances,
-            community_degrees,
             labels_current,
             labels_next,
             label_counts,
@@ -529,6 +529,7 @@ impl UnifiedGPUCompute {
             sssp_available: false,
             sssp_edge_weight_range: (0.0, 0.0),
             graph_fingerprint: None,
+            links_fingerprint: None,
             #[cfg(test)]
             inject_resize_carry_failure: false,
             sssp_device_distances: None,
@@ -570,7 +571,6 @@ impl UnifiedGPUCompute {
             labels_next,
             label_counts,
             convergence_flag,
-            community_degrees,
             community_sizes,
             label_mapping,
             rand_states,

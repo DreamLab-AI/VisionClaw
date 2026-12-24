@@ -15,9 +15,8 @@
 //!   existing `https://narrativegoldmine.com/ns/v1#` base (ADR-100 D1),
 //!   reusing the existing named-graph and content-addressed-axiom discipline.
 //! - **Deterministic node IDs** (`NodeIdHasher`): a seeded SHA-256 derivation
-//!   (replaces the non-deterministic `DefaultHasher`). Collisions between two
-//!   *distinct* slugs are detected, logged, and rejected — never silently
-//!   merged (ADR-100 D2, DDD invariant §5.6).
+//!   (replaces the non-deterministic `DefaultHasher`). Different pages
+//!   that share an ID are reported by each sync (`identities_sharing_a_node`).
 //!
 //! ## Why SHA-256, not `DefaultHasher`
 //!
@@ -28,7 +27,7 @@
 //! SHA-256 over a fixed seed + the canonical slug. This is the same content-
 //! addressing discipline already used for axiom IRIs (`sha256-12`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -113,42 +112,10 @@ pub fn canonical_iri(domain: &str, basis: &str) -> String {
     format!("{VC_NS}{d}/{s}")
 }
 
-/// Deterministic node-ID derivation with collision detection (ADR-100 D2).
-///
-/// Holds the reverse map `id → slug` so that when two *distinct* slugs hash to
-/// the same 31-bit ID the second is detected and rejected (logged), rather
-/// than silently overwriting the first node — the historical
-/// `DefaultHasher` collision-merge bug.
-#[derive(Debug, Default)]
-pub struct NodeIdHasher {
-    /// id → canonical slug that owns it. Used to distinguish a re-hash of the
-    /// same slug (idempotent, fine) from a true collision (rejected).
-    owners: HashMap<u32, String>,
-    /// Count of rejected collisions, surfaced for the ≥95%-coverage gate.
-    collisions: u64,
-}
-
-/// Outcome of resolving a slug to a node ID.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NodeIdResolution {
-    /// A fresh, unique ID for this slug.
-    Fresh(u32),
-    /// The same slug resolved again — idempotent, returns the same ID.
-    Existing(u32),
-    /// A DIFFERENT slug hashed to an already-owned ID. Rejected: the caller
-    /// MUST NOT create a node, to avoid silently merging two entities.
-    Collision {
-        id: u32,
-        existing: String,
-        attempted: String,
-    },
-}
+/// Deterministic node-ID derivation (ADR-100 D2).
+pub struct NodeIdHasher;
 
 impl NodeIdHasher {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Pure, stateless derivation: seeded SHA-256 over the canonical slug,
     /// folded to the 31-bit `[1, 0x7FFF_FFFE]` range (0 reserved as sentinel;
     /// stays clear of the high flag bits the binary protocol reserves).
@@ -168,50 +135,22 @@ impl NodeIdHasher {
             raw
         }
     }
+}
 
-    /// Resolve a *page name / label* to its node ID. The input is slugified
-    /// first so `Camera`, `camera`, and `urn:ngm:class:camera`'s local-name
-    /// all resolve identically (the cross-graph join the pipeline relies on).
-    ///
-    /// Returns [`NodeIdResolution`]; collisions are recorded and the caller is
-    /// responsible for honouring the rejection (no node created).
-    pub fn resolve(&mut self, basis: &str) -> NodeIdResolution {
-        let slug = slugify(basis);
-        let id = Self::derive_id(&slug);
-        match self.owners.get(&id) {
-            None => {
-                self.owners.insert(id, slug);
-                NodeIdResolution::Fresh(id)
-            }
-            Some(existing) if existing == &slug => NodeIdResolution::Existing(id),
-            Some(existing) => {
-                self.collisions += 1;
-                log::error!(
-                    "node-ID collision REJECTED: id={id} owned by '{existing}', \
-                     attempted by '{slug}' — node not created (ADR-100 D2)"
-                );
-                NodeIdResolution::Collision {
-                    id,
-                    existing: existing.clone(),
-                    attempted: slug,
-                }
-            }
-        }
+/// The page identities that end up on one node although they differ, a group for each such node:
+/// their slugs are the same (`C` and `C++`), or the 31-bit hashes of their slugs are. Only one
+/// page of a group gets into the graph.
+pub fn identities_sharing_a_node(identities: impl IntoIterator<Item = String>) -> Vec<Vec<String>> {
+    let mut by_id: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
+    for identity in identities {
+        let id = NodeIdHasher::derive_id(&slugify(&identity));
+        by_id.entry(id).or_default().insert(identity);
     }
-
-    /// Total rejected collisions so far (release-gate metric).
-    pub fn collision_count(&self) -> u64 {
-        self.collisions
-    }
-
-    /// Distinct node IDs minted so far.
-    pub fn len(&self) -> usize {
-        self.owners.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.owners.is_empty()
-    }
+    by_id
+        .into_values()
+        .filter(|identities| identities.len() > 1)
+        .map(|identities| identities.into_iter().collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -302,43 +241,23 @@ mod tests {
     #[test]
     fn node_id_same_slug_via_different_casing_collapses() {
         // page name vs IRI-local-name vs lowercased all resolve identically.
-        let mut h = NodeIdHasher::new();
-        let first = h.resolve("Camera");
-        let again = h.resolve("camera");
-        match (first, again) {
-            (NodeIdResolution::Fresh(a), NodeIdResolution::Existing(b)) => assert_eq!(a, b),
-            other => panic!("expected Fresh then Existing, got {other:?}"),
-        }
-        assert_eq!(h.collision_count(), 0);
-        assert_eq!(h.len(), 1);
+        let id = |name| NodeIdHasher::derive_id(&slugify(name));
+        assert_eq!(id("Camera"), id("camera"));
     }
 
     #[test]
-    fn node_id_collision_is_rejected_not_merged() {
-        // Force a collision by pre-registering a foreign slug onto the id a
-        // target slug would hash to. We cannot easily find a natural SHA-256
-        // collision, so we seed the owners map directly to exercise the guard.
-        let mut h = NodeIdHasher::new();
-        let target = "transformer-models";
-        let id = NodeIdHasher::derive_id(target);
-        h.owners.insert(id, "a-different-prior-entity".to_string());
-
-        match h.resolve(target) {
-            NodeIdResolution::Collision {
-                id: cid,
-                existing,
-                attempted,
-            } => {
-                assert_eq!(cid, id);
-                assert_eq!(existing, "a-different-prior-entity");
-                assert_eq!(attempted, target);
-            }
-            other => panic!("expected Collision, got {other:?}"),
-        }
+    fn different_pages_on_one_node_are_found() {
+        let shared =
+            |names: &[&str]| identities_sharing_a_node(names.iter().map(|n| n.to_string()));
+        // Two different slugs with the same hash.
+        let id = |name| NodeIdHasher::derive_id(&slugify(name));
+        assert_eq!(id("Page 16092"), id("Page 44560"));
         assert_eq!(
-            h.collision_count(),
-            1,
-            "collision must be counted, not merged"
+            shared(&["Page 44560", "Camera", "Page 16092", "Lens"]),
+            [["Page 16092", "Page 44560"]]
         );
+        assert_eq!(shared(&["C++", "D", "C"]), [["C", "C++"]]);
+        // One page listed twice, as a working twin of a knowledge page is.
+        assert!(shared(&["Camera", "Lens", "Camera"]).is_empty());
     }
 }

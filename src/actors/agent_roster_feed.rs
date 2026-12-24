@@ -35,7 +35,8 @@
 //!   an agent, and it is sent once. The clients drop an agent they have not heard of for a
 //!   while, so one that stops to wait for its user used to vanish just when it was wanted. The
 //!   feed names these agents too with every keep-alive ([`RosterFeed::hear`]), on the node of
-//!   their last action. Nobody knows that it still works, so after [`HUB_NO_WORD_MS`] the
+//!   their last action. They say its name, never what it said about its work: that
+//!   could reach people who may not see the node it was about. Nobody knows that it still works, so after [`HUB_NO_WORD_MS`] the
 //!   payload also carries `quiet_s`, the seconds since that action. `state` stays `working`:
 //!   the desktop takes any other word for an ordinary action and would draw a beam for each
 //!   keep-alive. Nobody says when such an agent leaves, so it is `retired` after
@@ -135,7 +136,6 @@ struct Live {
 struct Heard {
     target: u32,
     name: String,
-    intent: String,
     done: bool,
     /// Time since its last action.
     quiet_ms: u64,
@@ -394,7 +394,6 @@ impl RosterFeed {
         let h = self.heard.entry(id).or_insert(Heard {
             target: 0,
             name: String::new(),
-            intent: String::new(),
             done: false,
             quiet_ms: 0,
         });
@@ -403,20 +402,16 @@ impl RosterFeed {
         if event.target_node_id != 0 {
             h.target = event.target_node_id;
         }
-        for (kept, new) in [(&mut h.name, text("name")), (&mut h.intent, text("intent"))] {
-            if !new.is_empty() {
-                *kept = new.to_string();
-            }
+        if !text("name").is_empty() {
+            h.name = text("name").to_string();
         }
     }
 
     fn heard_event(&mut self, id: u32, state: &str, now_ts: u32) -> Option<AgentActionEvent> {
         let h = self.heard.get(&id)?;
         let mut payload = serde_json::json!({ "state": state });
-        for (key, value) in [("name", &h.name), ("intent", &h.intent)] {
-            if !value.is_empty() {
-                payload[key] = serde_json::Value::from(value.as_str());
-            }
+        if !h.name.is_empty() {
+            payload["name"] = serde_json::Value::from(h.name.as_str());
         }
         if state == STATE_WORKING && h.quiet_ms >= HUB_NO_WORD_MS {
             payload["quiet_s"] = serde_json::Value::from(h.quiet_ms / 1_000);
@@ -617,6 +612,30 @@ mod tests {
         }
     }
 
+    /// An event is hidden by the number of its target alone (`broadcast_agent_actions`). The agent
+    /// moves on, and the number can pass to another page, so what was said about a private node
+    /// would reach people who may not see it.
+    #[test]
+    fn what_an_agent_said_about_its_work_is_never_repeated() {
+        let mut f = RosterFeed::new();
+        let said = serde_json::json!({ "name": "coder 1", "intent": "Editing my diary" });
+        f.hear(&mut action(7, 2, 1_000), &said);
+        let mut words = Vec::new();
+        for (target, now) in [(2, 6_000), (0, 11_000), (1, 16_000)] {
+            f.hear(&mut action(7, target, now - 100), &serde_json::Value::Null);
+            words.extend(f.tick(KEEPALIVE_MS, now));
+        }
+        assert_eq!(
+            words.iter().map(|e| e.target_node_id).collect::<Vec<_>>(),
+            [2, 2, 1]
+        );
+        for event in &words {
+            let payload: serde_json::Value = serde_json::from_slice(&event.payload).unwrap();
+            let want = serde_json::json!({ "state": STATE_WORKING, "name": "coder 1" });
+            assert_eq!(payload, want);
+        }
+    }
+
     /// An agent on no roster that stops to wait for its user stays named, on its node.
     #[test]
     fn an_agent_known_only_by_its_actions_is_named_until_it_has_long_been_quiet() {
@@ -634,7 +653,6 @@ mod tests {
                     assert_eq!(state_of(&ev), STATE_WORKING);
                     let v: serde_json::Value = serde_json::from_slice(&ev.payload).unwrap();
                     assert_eq!(v["name"], "coder 1");
-                    assert_eq!(v["intent"], "Which gate?");
                     let quiet = (second >= 60).then_some(second);
                     assert_eq!(v["quiet_s"].as_u64(), quiet, "after {second} s");
                     named += 1;

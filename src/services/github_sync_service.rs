@@ -106,6 +106,9 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
+    /// Different pages of the corpus that have one node id, a group for each such node. Only one
+    /// page of a group can be in the graph; renaming the others brings them in.
+    pub pages_sharing_a_node: Vec<Vec<String>>,
 }
 
 /// Build a graph node directly from a canonical entity.
@@ -264,7 +267,11 @@ pub struct GitHubSyncService {
     /// `set_gpu_manager_addr`; `OnceLock` because the service is shared behind
     /// `Arc` and the address is not known at construction time. When unset (e.g.
     /// the `sync_github` CLI binary), the constraint dispatch is skipped.
-    gpu_manager_addr: OnceLock<actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>>,
+    /// With it the numbers of the loaded graph's nodes, which the constraints name.
+    gpu_manager_addr: OnceLock<(
+        actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>,
+        crate::actors::node_numbers::NodeNumbers,
+    )>,
 }
 
 impl GitHubSyncService {
@@ -295,8 +302,9 @@ impl GitHubSyncService {
     pub fn set_gpu_manager_addr(
         &self,
         addr: actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>,
+        numbers: crate::actors::node_numbers::NodeNumbers,
     ) {
-        if self.gpu_manager_addr.set(addr).is_err() {
+        if self.gpu_manager_addr.set((addr, numbers)).is_err() {
             debug!("GitHubSyncService: GPUManagerActor address already set; ignoring");
         }
     }
@@ -367,6 +375,7 @@ impl GitHubSyncService {
             assert_digest: None,
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
+            pages_sharing_a_node: Vec::new(),
         };
         Quarantine::global().clear();
 
@@ -424,6 +433,13 @@ impl GitHubSyncService {
             files.len()
         );
         let vault_ctx = visionclaw_domain::vault::VaultContext::new(&vault_index, &base_paths);
+        stats.pages_sharing_a_node =
+            visionclaw_ontology::services::canonical_iri::identities_sharing_a_node(
+                files.iter().filter_map(|f| vault_ctx.identity_of(&f.path)),
+            );
+        for pages in &stats.pages_sharing_a_node {
+            warn!("These pages have one node id, so only one of them can be in the graph; rename the others: {pages:?}");
+        }
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
@@ -1834,7 +1850,7 @@ impl GitHubSyncService {
         inferred_axioms: Vec<OwlAxiom>,
         graph: visionclaw_domain::models::graph::GraphData,
     ) {
-        let Some(gpu_addr) = self.gpu_manager_addr.get() else {
+        let Some((gpu_addr, numbers)) = self.gpu_manager_addr.get() else {
             info!(
                 "Post-sync reasoning: GPUManagerActor address not registered — {} asserted + {} inferred axioms NOT pushed as constraints (CLI/headless run)",
                 asserted_axioms.len(),
@@ -1858,6 +1874,7 @@ impl GitHubSyncService {
         let msg = crate::actors::messages::ApplyMaterializedAxioms {
             axioms: materialized,
             graph_data: graph,
+            numbers: numbers.current(),
         };
 
         match gpu_addr.send(msg).await {

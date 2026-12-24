@@ -52,6 +52,11 @@ impl GraphReadiness {
         self.tx.send_replace(GraphLoad::Ready);
     }
 
+    /// Record that a load has succeeded but is not to be served yet, also after a failed one.
+    pub fn mark_loading(&self) {
+        self.tx.send_replace(GraphLoad::Loading);
+    }
+
     /// Record a failed load; wakes waiters so they answer at once. A later
     /// successful load moves the gate to ready.
     pub fn mark_failed(&self) {

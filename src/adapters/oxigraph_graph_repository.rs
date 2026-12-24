@@ -125,6 +125,9 @@ fn access<E: std::fmt::Display>(e: E) -> GraphRepositoryError {
 /// docs for the named-graph layout and the position-snapshot model.
 pub struct OxigraphGraphRepository {
     store: Arc<Store>,
+    /// Makes `load_graph` fail, as a busy or damaged store would.
+    #[cfg(test)]
+    pub(crate) fail_loads: std::sync::atomic::AtomicBool,
 }
 
 impl OxigraphGraphRepository {
@@ -132,7 +135,11 @@ impl OxigraphGraphRepository {
     /// be shared with the ontology and settings adapters in the
     /// destination architecture (single-binary, single-writer, ADR-11 §D1).
     pub fn from_store(store: Arc<Store>) -> Self {
-        Self { store }
+        Self {
+            store,
+            #[cfg(test)]
+            fail_loads: Default::default(),
+        }
     }
 
     /// Convenience accessor for tests + migration tooling.
@@ -860,6 +867,10 @@ fn kg_err(e: GraphRepositoryError) -> KnowledgeGraphRepositoryError {
 #[async_trait]
 impl KnowledgeGraphRepository for OxigraphGraphRepository {
     async fn load_graph(&self) -> KgResult<Arc<GraphData>> {
+        #[cfg(test)]
+        if self.fail_loads.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(KnowledgeGraphRepositoryError::DatabaseError("busy".into()));
+        }
         self.get_graph().await.map_err(kg_err)
     }
 

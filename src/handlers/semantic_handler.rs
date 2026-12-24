@@ -17,7 +17,7 @@ use visionclaw_domain::models::graph::GraphData;
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::handlers::api_handler::analytics::visible_analytics::{
-    local_moving, modularity, pagerank_over,
+    communities_of_view, modularity, pagerank_over,
 };
 use crate::handlers::graph_access::{caller_pubkey, caller_view_for, current_graph};
 use crate::utils::handler_commons::StandardResponse;
@@ -67,8 +67,8 @@ pub struct ShortestPathResponse {
     pub computation_time_ms: f32,
 }
 
-/// Local-moving sweeps allowed per community request.
-const COMMUNITY_SWEEPS: u32 = 100;
+/// Rounds allowed per community request.
+const COMMUNITY_ROUNDS: u32 = 100;
 /// L1 change at which PageRank stops, as the analytics route uses.
 const PAGERANK_EPSILON: f32 = 1e-6;
 
@@ -203,7 +203,7 @@ fn source_out_of_range(id: u32) -> String {
 /// modularity.
 fn communities_of(view: &GraphData) -> CommunitiesResponse {
     let start = Instant::now();
-    let (labels, _, _) = local_moving(view, COMMUNITY_SWEEPS);
+    let (labels, _, _) = communities_of_view(view, COMMUNITY_ROUNDS);
     let modularity = modularity(view, &labels);
     let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for (&id, &label) in &labels {
