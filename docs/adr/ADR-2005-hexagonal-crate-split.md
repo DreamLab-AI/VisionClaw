@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
+verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -970,5 +970,11 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until its next action (ADR-2266, decision 8), as described above at `b7f975fce`. No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+Main is merged in, with the analytics that move with their pages. This branch changes no file of the record beyond what is described above.
 
 **The decision holds.** Checked by reading the diff.

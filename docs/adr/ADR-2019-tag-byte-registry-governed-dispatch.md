@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
+verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -396,5 +396,11 @@ No tag byte, dispatch arm or registry entry changes.
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. No tag is added.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. No tag and no frame changes.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
+verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -384,5 +384,11 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. Records and envelopes are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. Records and envelopes are untouched.
 
 **The decision holds.** Checked by reading the diff.

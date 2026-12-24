@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
+verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -70,5 +70,11 @@ The changes are the ones decision 7 describes.
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 The changes are the ones decisions 8 and 9 describe.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. How agents' frames are read is untouched.
 
 **The decision holds.** Checked by reading the diff.
