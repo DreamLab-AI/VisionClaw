@@ -71,6 +71,11 @@ const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 /// one changes, a sync reads every page again, changed or not.
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 
+/// Sync-database key that is "1" from before a full sync empties the store until its outcome is
+/// recorded. The page markers outlive the emptied store, so if the server stops in between, only
+/// this tells the next sync that the pages are not stored.
+const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
+
 /// What comes before the roster's digest in the recorded rule.
 const ROSTER_PART: &str = ";roster=";
 
@@ -555,8 +560,19 @@ impl GitHubSyncService {
             .collect();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
 
+        let unfinished = self
+            .sync_db
+            .get_sync_config(FULL_SYNC_UNFINISHED_KEY)
+            .await
+            .map_err(|e| format!("Reading whether a full sync was stopped failed: {e}"))?
+            .as_deref()
+            == Some("1");
+        if unfinished {
+            warn!("The last full sync did not finish, so this one is full");
+        }
         let force_full_sync = force_full_override
             || base_path_changed
+            || unfinished
             || std::env::var("FORCE_FULL_SYNC")
                 .map(|v| v == "1" || v.to_lowercase() == "true")
                 .unwrap_or(false);
@@ -635,6 +651,10 @@ impl GitHubSyncService {
         // an unchanged corpus leaves the store empty after the clear + no-op
         // batch loop, wiping out the previous good state.
         if force_full_sync {
+            self.sync_db
+                .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "1")
+                .await
+                .map_err(|e| format!("Not emptying the store, noting it failed: {e}"))?;
             if let Err(e) = self.kg_repo.clear_graph().await {
                 error!("Failed to clear graph before sync: {}", e);
                 stats.errors.push(format!("clear_graph: {}", e));
@@ -2765,7 +2785,8 @@ impl GitHubSyncService {
     }
 
     /// Record what this sync settled: each page's marker, the pages that left
-    /// the corpus, and last the publication rule all of it was judged by.
+    /// the corpus, the publication rule all of it was judged by, and last that
+    /// no full sync is unfinished.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
@@ -2784,6 +2805,10 @@ impl GitHubSyncService {
             .map_err(failed)?;
         self.sync_db
             .set_sync_config(PUBLICATION_RULE_KEY, publication_rule)
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "0")
             .await
             .map_err(failed)
     }

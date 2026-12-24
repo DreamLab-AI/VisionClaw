@@ -912,6 +912,66 @@ async fn a_second_sync_skips_unchanged_pages() {
     );
 }
 
+/// The vault, but one page never arrives.
+struct Stalls(LocalDirectorySource);
+
+#[async_trait::async_trait]
+impl CorpusSource for Stalls {
+    fn describe(&self) -> SourceDescriptor {
+        self.0.describe()
+    }
+    fn base_paths(&self) -> &[String] {
+        self.0.base_paths()
+    }
+    async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+        self.0.list_pages().await
+    }
+    async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
+        self.0.list_pages_under(prefix).await
+    }
+    async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+        if page.path.ends_with("Page 05.md") {
+            std::future::pending::<()>().await;
+        }
+        self.0.fetch_page(page).await
+    }
+}
+
+/// A full sync empties the store first. If the server stops in the middle of it, the next
+/// ordinary sync must not take the pages for stored.
+#[actix_rt::test]
+async fn an_ordinary_sync_finishes_a_full_one_that_was_stopped() {
+    let h = harness().await;
+    h.service.sync_graphs().await.expect("first sync");
+    let ids = |graph: Arc<visionclaw_domain::models::graph::GraphData>| {
+        let mut ids: Vec<u32> = graph.nodes.iter().map(|n| n.id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let whole = ids(h.kg_repo.load_graph().await.unwrap());
+
+    let stalls = GitHubSyncService::new(
+        Arc::new(Stalls(LocalDirectorySource::new(
+            h.vault.path(),
+            vec!["knowledge".into(), "working".into()],
+        ))),
+        h.kg_repo.clone() as Arc<dyn KnowledgeGraphRepository>,
+        h.onto_repo.clone(),
+        h.sync_db.clone(),
+        h.engine.clone(),
+    );
+    let stopped = std::time::Duration::from_secs(3);
+    let full = tokio::time::timeout(stopped, stalls.sync_graphs_with(true)).await;
+    assert!(full.is_err(), "stopped in the middle");
+    assert_ne!(ids(h.kg_repo.load_graph().await.unwrap()), whole);
+
+    let next = h.service.sync_graphs().await.expect("ordinary sync");
+    assert_no_stage_failed(&next);
+    assert_eq!(ids(h.kg_repo.load_graph().await.unwrap()), whole);
+    let later = h.service.sync_graphs().await.expect("one more");
+    assert_eq!(later.skipped_files, later.total_files, "it is finished now");
+}
+
 /// PRD-sovereign-corpus §5 acceptance 3, without a deploy: a full sync of the
 /// REAL vault through `LocalDirectorySource`, reporting the node, edge and
 /// ontology-class counts to set against the pre-change GitHub-ingest baseline
