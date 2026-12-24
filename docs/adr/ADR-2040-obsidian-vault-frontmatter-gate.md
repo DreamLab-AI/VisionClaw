@@ -383,12 +383,10 @@ The markdown mirror was filled once and did not follow the corpus afterwards. Th
 - **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not.
 - **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone.
 
-A page edited after it was mirrored is therefore not served until the mirror is emptied and filled again; a restart alone does not refill it. The gate itself is unchanged.
+A page edited after it was mirrored was therefore not served until the mirror was emptied and filled again. The amendment below changes that: the sync that reads it writes its new text. The gate itself is unchanged.
 
-Known limits, found by the independent review:
+The independent review found three limits. The amendment "the mirror follows each sync" below lifts the first two: a copy listed for the other page of its name was not deleted, and one page that could not be read stopped all deletion silently. The third remains:
 
-- When two pages share one flat name, the mirror's list can name one page while the file holds the other's text. Such a copy is not served, but it is not deleted either.
-- One page that cannot be read on every sync stops all deletion, and nothing in the log says so.
 - Until a sync has seen a change at the source, the server serves what it last knew.
 
 **The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. The independent review ran real servers against a faked GitHub: pages made private, deleted, edited and renamed answered as unknown ones after the sync, after a restart and after a full sync, for every role and signed out.
@@ -404,3 +402,32 @@ Each sync now names different pages of the corpus that share one node id. No id,
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
+## Amended 2026-12-24 (a page that is not listed is not always gone)
+
+A sync took every recorded page that the listing lacked as deleted. GitHub cuts a long listing short, and the fallback listing skips a folder it cannot read, so pages that still existed left the graph. The rule now:
+
+- **An incomplete listing removes nothing.** A page it leaves out keeps its node, its links, its ontology class and its sync record. Links to it and a page that shares its node are judged as if it had been listed. A full sync then reads every listed page but clears neither the graph nor the ontology. If the corpus source itself has changed, the store is still replaced: it holds another corpus.
+- **A listed page is judged as always.** If it is no longer public, it is withdrawn. If it shared its node with a page that is not listed, that page is read by its path and takes the node over if it is public. If it cannot be read, the node goes, because it may show the refused page; the other page returns when it is listed again.
+- **A changed publication rule** also reaches the pages that are not listed: they are read by their path. One that cannot be read stays as it was until it is listed.
+- **The answer and the log say so**, with the number of known pages that were not listed.
+
+Tests: `tests/an_incomplete_listing_removes_nothing.rs`.
+
+## Amended 2026-12-24 (one sync at a time)
+
+Two syncs over one database take turns; the second waits for the first. At once, the older could store a page again after the newer had withdrawn it, and the sync record would then call that page settled.
+
+## Amended 2026-12-24 (the mirror follows each sync)
+
+This replaces the rule "The mirror" in the note on `21c4d32b0`. Which copies are served is unchanged.
+
+- **A copy is judged by its own text**, not by what the list says of it. Two pages with one flat name can leave the text of one and the list entry of the other; the entry is then put right, and the copy goes when neither page has that text any more.
+- **A sync writes what it read.** A published page that a sync reads goes into the mirror with its present text, so an edited page is served again after that sync, and so is one that was withdrawn and returns. If two pages have one flat name, the text is that of the page that holds the node. A sync puts nothing into an empty mirror: the next start fills that, and would not if one page were in it.
+- **One page that cannot be read holds up no other.** After every recorded sync, copies of pages known to be gone, withdrawn or changed go. A copy stays, and is not served, if its page could not be read, if its page was never recorded and the listing was incomplete, or if its text is not one the mirror is known to have written. The log then gives the number, the first ten names and the reasons.
+
+A page that failed when the mirror was first filled is not tried again by a start. It comes with the next sync that reads it: after an edit, or a full sync.
+
+Copies whose page was withdrawn before this change, and whose text is not that of their list entry, stay. They are not served, and the log names them.
+
+Tests: `tests/mirror_follows_the_corpus.rs`, `src/services/markdown_mirror.rs`.

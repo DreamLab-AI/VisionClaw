@@ -176,11 +176,13 @@ pub fn visible_subgraph(
     if !filter_on {
         return Arc::clone(graph);
     }
-    let kept: Vec<&Node> = graph
-        .nodes
-        .iter()
-        .filter(|n| node_is_visible(n, session_pubkey))
-        .collect();
+    subgraph_where(graph, |n| node_is_visible(n, session_pubkey))
+}
+
+/// The part of `graph` whose nodes satisfy `keep`, without the names of the others: the rules of
+/// [`visible_subgraph`] for a reader who decides differently which nodes stay.
+pub fn subgraph_where(graph: &Arc<GraphData>, keep: impl Fn(&Node) -> bool) -> Arc<GraphData> {
+    let kept: Vec<&Node> = graph.nodes.iter().filter(|n| keep(n)).collect();
     let kept_metadata_ids: HashSet<&str> = kept.iter().map(|n| n.metadata_id.as_str()).collect();
     let nothing_removed = kept.len() == graph.nodes.len()
         && graph

@@ -584,17 +584,14 @@ impl AppState {
         let ontology_inference_engine = Arc::new(RwLock::new(
             crate::adapters::whelk_inference_engine::WhelkInferenceEngine::new(),
         ));
-        let github_sync_service = Arc::new(
-            GitHubSyncService::new(
-                corpus_source,
-                graph_adapter.clone()
-                    as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
-                ontology_repository.clone(),
-                sqlite_settings_repository.clone(),
-                ontology_inference_engine.clone(),
-            )
-            .with_mirror(crate::services::markdown_mirror::MirrorPaths::from_env()),
-        );
+        let github_sync_service = Arc::new(GitHubSyncService::for_server(
+            corpus_source,
+            graph_adapter.clone()
+                as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
+            ontology_repository.clone(),
+            sqlite_settings_repository.clone(),
+            ontology_inference_engine.clone(),
+        ));
 
         info!("[AppState::new] Starting GitHub data sync in background (non-blocking)...");
 
