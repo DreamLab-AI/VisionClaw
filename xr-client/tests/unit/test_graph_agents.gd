@@ -126,3 +126,104 @@ func test_an_agent_not_heard_from_says_for_how_long_instead_of_its_task() -> voi
 	assert_false(agent.badge.text.contains("no word"))
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+# Two agents in one line of sight: neither badge may lie on the other, and the one pointed at has
+# its own place at once (ADR-2268).
+func test_badges_in_one_line_of_sight_make_room_for_each_other() -> void:
+	var scene: Node3D = await _make_scene()
+	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
+	cam.current = true
+	cam.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1.6, 0))
+	for i: int in 2:
+		scene.spawn_agent("a%d" % i, "Agent %d" % i, "did:nostr:%064x" % (i + 1), true)
+	var agents: Array = [scene._agents["a0"], scene._agents["a1"]]
+	var place := func(times: int) -> void:
+		for i: int in times:
+			for k: int in 2:
+				agents[k].global_position = Vector3(0.9 + 0.25 * k, 1.6, -1.6 - 0.6 * k)
+				agents[k].set_viewer_distance(cam.global_position.distance_to(agents[k].global_position))
+				agents[k].set_feature_mask(5)
+			scene._give_badges_room(cam.global_transform, 0.1)
+	place.call(2)
+	assert_eq(scene._badge_room.place_of("a0").choice, 0, "the nearer one stands where it is")
+	assert_ne(scene._badge_room.place_of("a1").choice, 0)
+	# Look at the farther one: the first is out of the way.
+	cam.look_at(Vector3(1.15, 1.6, -2.2))
+	place.call(8)
+	assert_eq(scene._looked_at, "a1")
+	assert_eq(scene._badge_room.place_of("a1").choice, 0, "the one looked at comes first")
+	assert_ne(scene._badge_room.place_of("a0").choice, 0)
+	assert_true(agents[1].badge.no_depth_test, "and no node hides it")
+	assert_false(agents[0].badge.no_depth_test)
+	var rects: Array[Rect2] = scene._name_rects(cam.global_transform)
+	assert_between(rects.size(), 1, 2, "node titles keep clear of the badges on show")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+# An agent that needs its user is to be seen first.
+func test_a_blocked_agent_stays_blocked_and_its_badge_goes_first() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	_say(scene, 1000, '{"intent":"Which gate?","name":"coder 1","state":"blocked"}')
+	for i: int in 700:
+		scene._update_agents(0.02)
+	var agent: Node3D = scene._agents["agent_7"]
+	_say(scene, 2000, '{"name":"coder 1","state":"working","blocked":true}')
+	assert_eq(agent.activity(), 2, "amber, and still after a keep-alive")
+	assert_eq(agent._badge_second, "Which gate?", "with what it asks")
+	scene._badge_clock = INF
+	scene._update_agents(0.02)
+	assert_true(agent.badge.no_depth_test, "no node hides it")
+	_say(scene, 3000, '{"intent":"Gate 3"}')
+	assert_eq(agent.activity(), 1)
+	scene.queue_free()
+	await get_tree().process_frame
+
+func test_a_body_drawn_smaller_is_as_much_smaller_to_hit() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.spawn_agent("near", "Near", "did:nostr:%064x" % 9, true)
+	var agent: Node3D = scene._agents["near"]
+	agent.global_position = Vector3(0.1, 0, -0.5)
+	agent.set_viewer_distance(0.5)
+	assert_almost_eq(agent.body_scale(), 0.25, 0.01)
+	assert_eq(scene._agent_on_ray(Vector3.ZERO, Vector3.FORWARD, 0.2), "", "past the small body")
+	agent.set_viewer_distance(3.0)
+	assert_eq(scene._agent_on_ray(Vector3.ZERO, Vector3.FORWARD, 0.2), "near")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_swarm_list_has_the_blocked_agent_first() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	_say_of(scene, 3, 1000, '{"name":"busy","state":"working"}')
+	_say_of(scene, 7, 1000, '{"name":"waiting","state":"working","blocked":true}')
+	scene._update_swarm_roster()
+	await get_tree().process_frame
+	var seen := PackedStringArray()
+	for row: Node in scene.hud._swarm_list.get_children():
+		if not row.is_queued_for_deletion():
+			for label: Node in row.find_children("*", "", true, false) + [row]:
+				if "text" in label:
+					seen.append(String(label.text))
+	var all: String = " ".join(seen)
+	assert_true(all.find("waiting") >= 0 and all.find("waiting") < all.find("busy"), all)
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func _say_of(scene: Node3D, who: int, at: int, payload: String) -> void:
+	var text: PackedByteArray = payload.to_utf8_buffer()
+	var b := PackedByteArray()
+	b.resize(20)
+	b.encode_u8(0, 0x23)
+	b.encode_u16(1, 1)
+	b.encode_u16(3, 15 + text.size())
+	b.encode_u32(5, 0x80000000 | who)
+	b.encode_u32(9, 42)
+	b.encode_u32(14, at)
+	b.append_array(text)
+	scene._binary_client.ingest(b)

@@ -1,10 +1,13 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.52
+version: 0.1.55
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.55 (2026-12-24): ADR-2266 and ADR-2268 are accepted; the 12 degrees of an agent's body are open until somebody has worn them. The scripts tell the engine only of the bodies and texts that changed. Hulls that the frame budget cut come back when there has been room for a while, and the panel says once that some or all are left out. Room marks have their person's own colour. Invariants untouched. Headless GUT and software-GL evidence only, no headset."
+  - "0.1.54 (2026-12-24): an agent that says it is blocked stays so until its next action, and its badge and row come first (ADR-2266, decision 8). A settings file that does not say whether the headset is muted starts it muted, and is written so that it cannot be cut short. Hands and rays have their old colour back. A text keeps its old letters until its new ones are ready; accents, Greek and Cyrillic are prepared. Hulls turned on after the first second show: the frame budget used to grant as many as were on show, so none. A far node is one triangle, and the shipping check judges the allocator's own verdict and keeps four calls free (ADR-2268). Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.53 (2026-12-24): people and agents are drawn a part at a time, so a crowd costs no more calls than a few; an agent near the wearer gets smaller, and agents' badges make room for one another (ADR-2268, proposed). Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.52 (2026-12-24): an agent known only by its actions and silent for a minute is shown as silent, with the time, and no longer as at work (ADR-2266). Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.51 (2026-12-24): review of 0.1.49 and 0.1.50: a letter the batch lacks no longer goes missing, texts keep their order as the wearer walks, hands and rays are one draw call, and the shipping check holds a scene in use to the budget. Links lose at most a quarter of their strength as they breathe, and nothing under Reduced motion. An agent known only by its actions stays while it waits (ADR-2266). A damaged settings file starts muted. Community 0 means none and nothing else. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.50 (2026-12-24): Mute works: while it is on nothing in the headset opens the microphone, and it is kept between sessions (ADR-2262). A badge, name or node label stops growing near the wearer. Invariant 10 gains Mute. Headless GUT and software-GL evidence only, no headset."
@@ -209,7 +212,7 @@ head is on its way) → re-task; a lapsed work record relaxes onto
 the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
 registry and despawns; the server names every agent every 5 s, one it knows only by its actions
 for half an hour after the last of them (ADR-2266). After a minute without one it shows as silent, not as
-at work: it stays at its node and holds still, and its badge says "no word for 12 min". The done run is the desktop's rule, one definition in ADR-2135:
+at work: it stays at its node and holds still, and its badge says "no word for 12 min", after an hour "no word for over an hour". One that said it is blocked stays amber until its next action, however long that takes; its badge is given room before the others and its row in the Swarm tab stands first. The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a
@@ -217,7 +220,10 @@ procedural role frame (`scripts/agent_role.gd`: Architect cage, Analyst ring,
 Coder chevrons, Reviewer diamond, Tester fins, Optimizer hoops, generic hoop;
 role inferred from name then task) with a 0.09 m pointer cone aimed at the
 target and a world-size badge "AR  Name" whose task caption shows only while
-announcing or selected. Work cues — the beam (`AgentMulti`, origin synchronised
+announcing or selected. The body fills at most 12 degrees of the view, so nearer than 2 m it is drawn smaller,
+and no badge lies on another: the one pointed at, looked at or selected comes first, then the nearest,
+and the rest move up, are cut to the name or are left out and counted ("+2") (`scripts/badge_room.gd`,
+ADR-2268). Work cues — the beam (`AgentMulti`, origin synchronised
 to the body via `set_agent_anchors`), a pulsing node ring, hand-off packet beads
 along the real edge, an arrival flash and a completion burst
 (`scripts/agent_effects.gd` under `AgentEffectsRoot`) — follow the registry. The **conversation layer** (`spawn_agent`, did:nostr keyed) is the
@@ -435,8 +441,9 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
   colours and one of eight markings, the same on every headset; two people can share a look. The colours are
   kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
-  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
-  in 4 draws, and up to 4 more draws for the name and badge.
+  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles.
+  Everybody's heads are one draw, and so are the bodies, the left hands and the right hands
+  (`scripts/crowd_view.gd`, ADR-2268); the names and badges are in the text batch.
 - **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
   (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is
   clear of them, and otherwise moves its own `XROrigin3D` to the first clear spot, facing the boxes, in the
@@ -470,7 +477,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Mute** (System › Connection) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "Microphone muted" and where to turn it off; every page's header says MIC MUTED. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
-  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so. The button says "voice and beat" only while hold to talk can be used, else "beat only".
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, or does not hold that line, the headset starts muted and says so. Every write puts the line in, and writes a new file beside the old one that then takes its place. The button says "voice and beat" only while hold to talk can be used, else "beat only".
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
@@ -722,7 +729,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   triangles and 48 draw calls: 5 % of each budget is held back for
   frame-to-frame variance. Minimums, in priority order: `other_tris` (HUD,
   controllers, avatars, measured by the scene on the root viewport), the
-  graph's far tiers (an impostor quad per node, a ribbon quad per edge,
+  graph's far tiers (an impostor triangle per node, a ribbon quad per edge,
   labelled nodes on the full mesh), the route at one sample per hop, 2 000
   cloud sprites, 16 gem nodes. Growth to demand in the same order: route curve
   detail (up to 121 centreline samples), cloud (up to 8 000 one-triangle
@@ -785,9 +792,12 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   batch alone was not enough: 52 calls. Hands and rays became one call (`scripts/held_view.gd`)
   and the menu renders on demand. In use it is now **47 calls** with the panel up, 44 in the
   overview, 43 before the knowledge volume, and at most 91 422 triangles.
-  Agents and people are not in the allocator's call count: each agent and each person in view
-  costs four calls. **Known limit:** a crowd of 5 people and 10 agents takes 70 to 72 calls, over the
-  budget. The cure, one MultiMesh for each part of a figure, is not built yet.
+  Then the bodies of people and agents became one call for each part (`scripts/crowd_view.gd`,
+  ADR-2268), which the allocator counts, and the check measures every view a second time with a
+  crowd of 5 people and 10 agents, where it had taken 70 to 72 calls. Now, software GL: **41 calls** and
+  91 582 triangles at most with the few, **39 calls** and **99 152 triangles** with the crowd. **Known
+  limit:** the triangles are 848 under the budget with the crowd, and each person more adds about 1 000,
+  so a fuller room goes over it in the overview, where the graph is already at its least detail.
 
   Before the HUD fixes the same combined row read 103 236 triangles / 80 calls
   (idle-HUD reserve), then 95 004 / 81 with the dirty frame reserved.
@@ -852,10 +862,10 @@ halo was a `next_pass` shell — and every drawn edge was a capped 8-sided cylin
   badge and query-pulse modifiers, label-fade alpha. Close-up before/after on HP
   (same three nodes, production materials): 0.59 % of pixels differ by > 8/255,
   at ring edges. Low cost hides the layer and reduced motion stops its query pulse
-  (`spatial_environment.gd`); `crystal_orb.tres` (avatar cores) keeps the old pass.
+  (`spatial_environment.gd`); the glow of the agents' cores (`crowd_view.gd`) keeps the old pass.
 - **Node tiers.** The nearest `NEAR_CAP = 80` drawn nodes within `NEAR_RADIUS_M =
   1.0` m of the eye keep the gem (80 × 290 = 23 200 triangles); every other drawn
-  node is a 2-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
+  node is a one-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
   sphere, main-camera billboard, opaque with discard) in `NodesImpostorMulti`.
   Labelled nodes stay on the full mesh and count against the cap.
 - **Edge tiers.** The `NEAR_EDGE_CAP = 96` edges whose midpoint is nearest the eye
@@ -1085,9 +1095,12 @@ new MultiMesh was added and the draw-call count is unchanged.
     (Chinese, Devanagari, Thai, Georgian, an emoji) draws itself whole, with the system's fonts,
     at two calls, which the frame budget counts. The far texts come first in the call and the
     near ones over them, sorted again when the wearer has walked round.
-  - **The atlas** holds 256 letters. ASCII and the marks are drawn when the scene loads. Others
-    are drawn on a worker thread, as one takes milliseconds: a text with new letters appears
-    some frames late. When it is full, letters that no text on show uses give up their room.
+  - **The atlas** holds 640 letters (10 MB). ASCII and the marks are drawn when the scene loads. Others
+    are drawn on a worker thread, as one takes milliseconds: first those a text waits for, then
+    Latin with its accents, Greek and Cyrillic, about 400 in the first seconds. A label whose new text has letters
+    still to come shows its old text until then, unless it was hidden or has jumped to another
+    node. When the atlas is full, letters that no text on show uses give up their room. A text
+    that finds none draws itself, and is tried again every 90 frames.
   - **What is lost by one call.** It has one place in the order of see-through things, after
     the spheres' glow, the agents' beams, the memory cloud and the boxes. So a glow or a beam
     that stands in front of a text does not dim it: the text reads as if it were nearer. Solid
