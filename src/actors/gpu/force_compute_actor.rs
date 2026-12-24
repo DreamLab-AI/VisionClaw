@@ -1788,9 +1788,8 @@ impl ForceComputeActor {
                     &self.simulation_params.semantic,
                 );
                 if let Some(before) = &self.semantic_graph {
-                    if !self.holds.positions().is_empty() {
-                        self.holds.renumber(&new_numbers(before, graph_data));
-                    }
+                    self.holds
+                        .renumber(&new_numbers(before, graph_data), Instant::now());
                 }
                 self.semantic_graph = Some(graph_data.clone());
                 self.saved_places = saved_places;
@@ -7366,7 +7365,13 @@ mod freeze_tests {
         actor.pending_graph_data = Some(named(&["d", "b"]));
         actor.try_upload_pending_graph_data();
         assert_eq!(actor.holds.holder_of(0), Some(7), "still in the same hand");
-        assert_eq!(actor.holds.release(7, 0), Release::Rejoined);
+        actor.holds.hold(7, 3, [5.0; 3], Instant::now());
+        assert_eq!(
+            actor.holds.positions()[&0],
+            Vec3::splat(5.0),
+            "by its old number"
+        );
+        assert_eq!(actor.holds.release(7, 3), Release::Rejoined);
         assert!(actor.holds.is_explicit(1));
     }
 

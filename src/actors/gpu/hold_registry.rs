@@ -46,6 +46,18 @@ pub struct HoldRegistry {
     ///
     /// [`expire`]: HoldRegistry::expire
     touched: HashMap<u32, Instant>,
+    /// Numbers a holder still uses for nodes that got another number while in its hand: its client
+    /// goes on sending the old one until it has read the new graph.
+    former: HashMap<(u64, u32), Former>,
+}
+
+/// What a holder's old number stands for now.
+#[derive(Debug, Clone, Copy)]
+struct Former {
+    /// The node's number, or `None` when the node is gone.
+    now: Option<u32>,
+    /// When the holder last used the old number.
+    used: Instant,
 }
 
 impl HoldRegistry {
@@ -57,6 +69,16 @@ impl HoldRegistry {
     /// Hold `node` at `pos` for `holder`. The last write wins: a different holder takes the node
     /// over. Returns true when the pinned set or the pinned position changed.
     pub fn hold(&mut self, holder: u64, node: u32, pos: [f32; 3], now: Instant) -> bool {
+        let node = match self.former.get_mut(&(holder, node)) {
+            Some(former) => {
+                former.used = now;
+                match former.now {
+                    Some(node) => node,
+                    None => return false,
+                }
+            }
+            None => node,
+        };
         let v = Vec3::from(pos);
         self.touched.insert(node, now);
         let owner_changed = self.held.insert(node, holder) != Some(holder);
@@ -66,6 +88,17 @@ impl HoldRegistry {
 
     /// End `holder`'s grab on `node`.
     pub fn release(&mut self, holder: u64, node: u32) -> Release {
+        match self.former.remove(&(holder, node)) {
+            Some(Former { now: None, .. }) => Release::Ignored,
+            Some(Former {
+                now: Some(node), ..
+            }) => self.end(holder, node),
+            None => self.end(holder, node),
+        }
+    }
+
+    /// End `holder`'s grab on the node that has the number `node` now.
+    fn end(&mut self, holder: u64, node: u32) -> Release {
         if self.held.get(&node) != Some(&holder) {
             return Release::Ignored;
         }
@@ -87,9 +120,10 @@ impl HoldRegistry {
             .filter(|(_, h)| **h == holder)
             .map(|(n, _)| *n)
             .collect();
+        self.former.retain(|(h, _), _| *h != holder);
         owned
             .into_iter()
-            .map(|n| (n, self.release(holder, n)))
+            .map(|n| (n, self.end(holder, n)))
             .collect()
     }
 
@@ -107,9 +141,11 @@ impl HoldRegistry {
             })
             .map(|(n, h)| (*n, *h))
             .collect();
+        self.former
+            .retain(|_, f| now.saturating_duration_since(f.used) <= max_age);
         stale
             .into_iter()
-            .map(|(n, h)| (n, self.release(h, n)))
+            .map(|(n, h)| (n, self.end(h, n)))
             .collect()
     }
 
@@ -132,10 +168,19 @@ impl HoldRegistry {
         false
     }
 
-    /// True while any connection holds a node.
     /// The graph was replaced and its nodes have new numbers. What is held or pinned follows its
-    /// node; the holds and pins of nodes that are gone end.
-    pub fn renumber(&mut self, new_number: &HashMap<u32, u32>) {
+    /// node; the holds and pins of nodes that are gone end. A holder may go on using the numbers it
+    /// knows for what it has in hand, until it lets go.
+    pub fn renumber(&mut self, new_number: &HashMap<u32, u32>, now: Instant) {
+        for former in self.former.values_mut() {
+            former.now = former.now.and_then(|node| new_number.get(&node).copied());
+        }
+        for (node, holder) in &self.held {
+            self.former.entry((*holder, *node)).or_insert(Former {
+                now: new_number.get(node).copied(),
+                used: self.touched.get(node).copied().unwrap_or(now),
+            });
+        }
         fn follow<V>(old: &mut HashMap<u32, V>, new_number: &HashMap<u32, u32>) {
             *old = std::mem::take(old)
                 .into_iter()
@@ -152,6 +197,7 @@ impl HoldRegistry {
             .collect();
     }
 
+    /// True while any connection holds a node.
     pub fn any_held(&self) -> bool {
         !self.held.is_empty()
     }
@@ -344,5 +390,73 @@ mod tests {
         assert!(r
             .expire(t0 + Duration::from_secs(8), Duration::from_secs(5))
             .is_empty());
+    }
+
+    /// The numbers of a new graph, from pairs (old, new).
+    fn numbers(pairs: &[(u32, u32)]) -> HashMap<u32, u32> {
+        pairs.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_hand_that_uses_the_old_number_still_moves_and_drops_its_node() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 5, [1.0; 3], t());
+        r.renumber(&numbers(&[(5, 6), (4, 5)]), t());
+        assert!(r.hold(A, 5, [2.0; 3], t()));
+        assert_eq!(r.positions(), &HashMap::from([(6, Vec3::splat(2.0))]));
+
+        r.renumber(&numbers(&[(6, 8), (5, 7)]), t());
+        r.hold(A, 5, [3.0; 3], t());
+        assert_eq!(r.positions(), &HashMap::from([(8, Vec3::splat(3.0))]));
+        assert_eq!(r.release(A, 5), Release::Rejoined);
+        assert!(r.positions().is_empty());
+
+        r.hold(A, 5, [4.0; 3], t());
+        assert_eq!(r.holder_of(5), Some(A), "a new grab means the new number");
+    }
+
+    #[test]
+    fn two_hands_whose_nodes_swap_numbers_keep_their_own_node() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 1, [1.0; 3], t());
+        r.hold(B, 2, [2.0; 3], t());
+        r.renumber(&numbers(&[(1, 2), (2, 1)]), t());
+        r.hold(A, 1, [3.0; 3], t());
+        r.hold(B, 2, [4.0; 3], t());
+        assert_eq!((r.holder_of(2), r.holder_of(1)), (Some(A), Some(B)));
+        assert_eq!(r.positions()[&2], Vec3::splat(3.0));
+        assert_eq!(r.positions()[&1], Vec3::splat(4.0));
+        assert_eq!(r.release_holder(A), vec![(2, Release::Rejoined)]);
+        assert_eq!(r.holder_of(1), Some(B));
+    }
+
+    #[test]
+    fn a_hand_whose_node_is_gone_moves_nothing_else() {
+        let mut r = HoldRegistry::new();
+        r.hold(A, 5, [1.0; 3], t());
+        r.renumber(&numbers(&[(6, 5)]), t());
+        assert!(!r.hold(A, 5, [2.0; 3], t()));
+        assert!(!r.any_held() && r.positions().is_empty());
+        r.hold(B, 5, [3.0; 3], t());
+        assert_eq!(r.release(A, 5), Release::Ignored);
+        assert_eq!(r.holder_of(5), Some(B));
+    }
+
+    #[test]
+    fn an_old_number_nobody_uses_any_more_is_forgotten() {
+        let mut r = HoldRegistry::new();
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(4);
+        r.hold(A, 5, [1.0; 3], t0);
+        r.renumber(&numbers(&[(5, 6)]), t0);
+        r.hold(A, 5, [2.0; 3], later);
+        let at_7 = t0 + Duration::from_secs(7);
+        assert!(r.expire(at_7, Duration::from_secs(5)).is_empty(), "in use");
+        assert_eq!(
+            r.expire(later + Duration::from_secs(6), Duration::from_secs(5)),
+            vec![(6, Release::Rejoined)]
+        );
+        r.hold(A, 5, [3.0; 3], later);
+        assert_eq!(r.holder_of(5), Some(A));
     }
 }
