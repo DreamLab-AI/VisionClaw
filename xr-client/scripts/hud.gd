@@ -1631,7 +1631,7 @@ func _key_sections() -> Array:
 		{"title": "Nodes", "rows": [
 			[[community_swatch(1), community_swatch(2), community_swatch(3), community_swatch(4)],
 				"Community hue", "Colour: Community — each node takes a golden-ratio hue keyed by its community"],
-			[[KEY_NO_COMMUNITY], "Community 0 or none", "Colour: Community — grey is the first community found, or no community"],
+			[[KEY_NO_COMMUNITY], "No community", "Colour: Community — a grey node is in no community"],
 			[KEY_HULL_SWATCHES, "Cluster hulls", "Hulls: translucent shell around each server cluster (largest 32, at least 4 members)"],
 			[[KEY_ANOMALY], "Anomaly (blends to red)", "Anomalous nodes blend toward warning red; brighter rim = higher centrality"],
 			[[query_swatch(0), query_swatch(1), query_swatch(2), query_swatch(3)],
@@ -1660,7 +1660,7 @@ func _key_sections() -> Array:
 			[[KEY_BURST_ACCESS], "Other access", "Any other memory access; the namespace nudges the hue"],
 		]},
 		{"title": "Edges", "rows": [
-			[[KEY_EDGE_FLOW], "Link", "Ordinary graph edge (breathes slowly; flow pulses along it)"],
+			[[KEY_EDGE_FLOW], "Link", "Ordinary graph edge (brightens and dims a little; still under Reduced motion)"],
 			[[KEY_EDGE_SUBCLASS], "Subclass-of", "Ontology subclass / hierarchy edge"],
 			[[KEY_EDGE_INFERRED], "Inferred", "Edge inferred by the reasoner, not asserted"],
 		]},
