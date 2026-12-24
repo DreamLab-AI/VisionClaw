@@ -383,6 +383,81 @@ func _assert_let_go(scene: Node3D, spy: DragSpy, why: String) -> void:
 	assert_eq(spy.calls, [], "%s: and nothing moves it after" % why)
 
 
+# Every way out of a held node tells the server once, and nothing is sent for it after.
+func test_every_way_out_of_a_drag_sends_exactly_one_end() -> void:
+	var ways: Dictionary = {
+		"release": func(_s: Node3D) -> void: _trigger(RIGHT, 0.0),
+		"tracking lost": func(s: Node3D) -> void:
+			_lose(RIGHT)
+			_tick(s, 20),
+		"controller gone": func(_s: Node3D) -> void: XRServer.remove_tracker(_trackers[RIGHT]),
+		"focus": func(s: Node3D) -> void: s._set_hands_focus(false),
+		"disconnect": func(s: Node3D) -> void: s._on_conn_connected_changed(&"visionclaw", false),
+		"new ids": func(s: Node3D) -> void: s._on_conn_topology_changed(&"visionclaw", 2),
+		"room change": func(s: Node3D) -> void: s._on_portal_entered_changed(&"ontology"),
+		"twice at once": func(s: Node3D) -> void:
+			_trigger(RIGHT, 0.0)
+			s._on_conn_topology_changed(&"visionclaw", 2)
+			s._release_grab(),
+	}
+	for way: String in ways:
+		var scene: Node3D = await _make_scene()
+		var spy: DragSpy = _hold(scene)
+		ways[way].call(scene)
+		_tick(scene, 3)
+		assert_eq(spy.kinds().count("start"), 1, way)
+		assert_eq(spy.kinds().count("end"), 1, way)
+		assert_eq(spy.kinds().back(), "end", way)
+		await _free(scene)
+		if way == "controller gone":
+			XRServer.add_tracker(_trackers[RIGHT])
+
+
+func test_two_hands_on_two_nodes_each_end_their_own() -> void:
+	var scene: Node3D = await _make_scene()
+	for h: int in 2:
+		_trigger(h, 0.0)
+	var s := _spied(scene)
+	var spy: DragSpy = s[1]
+	_aim_node(scene, RIGHT, s[0][5])
+	_aim_node(scene, LEFT, s[0][7])
+	_tick(scene, 2)
+	for h: int in 2:
+		_trigger(h, 0.9)
+	_tick(scene, 30)
+	assert_eq([scene._grab_id[LEFT], scene._grab_id[RIGHT]], [7, 5], "precondition")
+	_trigger(RIGHT, 0.0)
+	_tick(scene, 3)
+	assert_eq(spy.calls.filter(func(c: Array) -> bool: return c[0] == "end"), [["end", 5]])
+	assert_eq(spy.calls.back()[1], 7, "the other hand's node is still carried")
+	_lose(LEFT)
+	_tick(scene, 20)
+	assert_eq(spy.calls.filter(func(c: Array) -> bool: return c[0] == "end"), [["end", 5], ["end", 7]])
+	assert_eq(spy.kinds().count("start"), 2)
+	await _free(scene)
+
+
+func test_letting_go_inside_the_drag_delay_sends_nothing_at_all() -> void:
+	var scene: Node3D = await _make_scene()
+	_trigger(RIGHT, 0.0)
+	var s := _spied(scene)
+	_aim_node(scene, RIGHT, s[0][5])
+	_tick(scene, 2)
+	for way: int in 3:
+		_trigger(RIGHT, 0.9)
+		_tick(scene, 5)
+		assert_eq(scene._grab_id[RIGHT], 5, "precondition")
+		match way:
+			0: _trigger(RIGHT, 0.0)
+			1: scene._release_grab()
+			2: scene._on_conn_topology_changed(&"visionclaw", 2)
+		_trigger(RIGHT, 0.0)
+		_tick(scene, 3)
+		scene._dc_last_id[RIGHT] = -1
+	assert_eq((s[1] as DragSpy).calls, [])
+	await _free(scene)
+
+
 func test_refitting_or_resetting_the_boxes_lets_go_first() -> void:
 	for action: String in ["fit_view", "reset_layout"]:
 		var scene: Node3D = await _make_scene()
