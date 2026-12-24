@@ -78,7 +78,7 @@ class GraphDataManager {
   /** Asks for the positions again while no stream brings them (ADR-2251). */
   private readonly layoutFollow = new LayoutFollow({
     streamLive: () => this.webSocketService?.isReady() ?? true,
-    ask: () => this.requestGraph(),
+    ask: () => this.requestGraph(true),
     place: nodes => this.placeKnownNodes(nodes),
   });
 
@@ -273,16 +273,21 @@ class GraphDataManager {
     setGraphLoadStatus({ phase: 'failed', reason });
   }
 
-  private requestGraph(): Promise<FetchedGraph> {
+  /**
+   * `positionsOnly` asks to move the nodes already held: no edges or metadata, and neither the
+   * population nor the node filter, which could leave out some of them and strand those in place.
+   */
+  private requestGraph(positionsOnly = false): Promise<FetchedGraph> {
     // Drop linked_page stubs at source unless the user has opted to include
     // them — mirrors the ingestion gate in setGraphData and the server param.
     const includeLinkedPages =
       useSettingsStore.getState().settings?.nodeFilter?.includeLinkedPages ?? false;
     return fetchGraphData(
       this.graphType,
-      this.graphTypeFilter,
+      positionsOnly ? null : this.graphTypeFilter,
       !includeLinkedPages,
-      restNodeFilterSnapshot(),
+      positionsOnly ? null : restNodeFilterSnapshot(),
+      positionsOnly,
     );
   }
 

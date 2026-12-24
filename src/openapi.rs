@@ -145,6 +145,9 @@ pub async fn get_health() {}
     tag = "graph",
     summary = "Get graph data with node positions",
     description = "Returns all nodes (with 3D positions and velocities), edges, and metadata.",
+    params(
+        ("positions_only" = Option<bool>, Query, description = "Nodes only, without edges or metadata (ADR-2251)"),
+    ),
     responses(
         (status = 200, description = "Graph data", body = StandardResponseGraph),
         (status = 500, description = "Internal error", body = StandardResponseUnit),

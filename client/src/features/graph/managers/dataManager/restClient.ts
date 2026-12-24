@@ -42,8 +42,10 @@ export async function fetchGraphData(
   graphTypeFilter: GraphTypeFilter = null,
   excludeLinkedPages: boolean = false,
   nodeFilterSnapshot: string | null = null,
+  positionsOnly: boolean = false,
 ): Promise<FetchedGraph> {
-  const maxRetries   = 3;
+  // A repeat for positions has its own schedule; retrying a slow one at once only adds load.
+  const maxRetries   = positionsOnly ? 1 : 3;
   const initialDelay = 500;
 
   // Build the request URL. `graph_type` scopes the population; the orthogonal
@@ -61,6 +63,10 @@ export async function fetchGraphData(
   // its /wss filter_update) so the REST load drops the same nodes the stream does.
   if (nodeFilterSnapshot) {
     params.set('node_filter', nodeFilterSnapshot);
+  }
+  // ADR-2251: nodes without edges or metadata. An older server ignores it and sends the lot.
+  if (positionsOnly) {
+    params.set('positions_only', 'true');
   }
   const qs = params.toString();
   const requestUrl = qs ? `/graph/data?${qs}` : '/graph/data';

@@ -123,4 +123,14 @@ describe('the layout is followed over REST while there is no stream', () => {
     expect(placeNodes).toHaveBeenCalledTimes(1);
     expect(Array.from(placeNodes.mock.calls[0][1] as Float32Array)).toEqual([90, 0, 0, 180, 0, 0, 270, 0, 0]);
   });
+
+  it('asks for positions only, without the filters that would leave held nodes behind', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    graphDataManager.setGraphTypeFilter('knowledge');
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    graphDataManager.setGraphTypeFilter(null);
+    const [, filter, excludeLinkedPages, nodeFilter, positionsOnly] = rest.mock.calls[1];
+    expect([filter, excludeLinkedPages, nodeFilter, positionsOnly]).toEqual([null, true, null, true]);
+  });
 });
