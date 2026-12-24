@@ -2456,6 +2456,8 @@ func _wire_hud() -> void:
 		hud.join_requested.connect(_on_hud_join_requested)
 	if hud.has_method("configure_intervention"):
 		hud.configure_intervention(_http_base(), _nostr_auth)
+	if "decision_blocked" in hud:
+		hud.decision_blocked = _decision_blocked
 	if hud.has_signal("control_pressed"):
 		hud.control_pressed.connect(_on_hud_control)
 	if hud.has_signal("reconnect_pressed"):
@@ -3778,6 +3780,26 @@ func _hud_in_view() -> bool:
 	var to: Vector3 = (panel.global_position - cam.global_position).normalized()
 	return to.dot(-cam.global_transform.basis.z) >= cos(deg_to_rad(HUD_SEEN_DEG)) \
 			and to.dot(panel.global_transform.basis.z) < 0.0
+
+
+# An approval counts only from a wearer who can read the whole card: the panel is before them,
+# its face to them, and no node menu is drawn over it.
+const DECIDE_DEG: float = 45.0
+
+
+func _decision_blocked() -> String:
+	if _radial != null and _radial.visible:
+		return "Close the node menu before you decide."
+	if _portals != null and _portals.is_transitioning():
+		return "Wait until the view has changed before you decide."
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam == null:
+		return ""
+	var card: Transform3D = (hud.get_node("HudPanel") as Node3D).global_transform
+	var to: Vector3 = card.origin - card.basis.y * HUD_QUAD_H * 0.25 - cam.global_position  # the card is in the lower half
+	if to.dot(card.basis.z) >= 0.0 or to.normalized().dot(-cam.global_transform.basis.z) < cos(deg_to_rad(DECIDE_DEG)):
+		return "Look at the card while you decide."
+	return ""
 
 
 # Something the user should see has opened on the panel: tick both hands and, when the

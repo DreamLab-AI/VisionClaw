@@ -2677,6 +2677,11 @@ func _process(delta: float) -> void:
 			else:
 				_hint_bar.remove_theme_font_size_override("font_size")
 		_hint_bar.text = ("⚠ " + _notice_text) if notice else (_credits_line if credits else "ⓘ " + hint)
+	# The hint strip is hidden with the pages while a case is open, so its card says it.
+	if attribution_notice != null and intervention_panel.visible:
+		var line: String = "⚠ " + _notice_text if _notice_active() else HEADSET_DECISION_NOTICE
+		if attribution_notice.text != line:
+			attribution_notice.text = line
 	# Ambient ACSP glow: pulse amber while cases are open, transparent when clear.
 	if acsp_glow != null:
 		if _open_case_count > 0:
@@ -2898,6 +2903,13 @@ func _on_deny_pressed() -> void:
 # The first press of a decision button arms it; the second, on the same button
 # and for the same case, submits.
 func _press_decision(outcome: String) -> void:
+	if Time.get_ticks_msec() - _card_shown_ms < CARD_SETTLE_MS:
+		return
+	var why: String = str(decision_blocked.call()) if decision_blocked.is_valid() else ""
+	if why != "":
+		_disarm_confirmation()
+		flash_notice(why, 4.0)
+		return
 	if _confirm_outcome == outcome:
 		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
 			_confirm_armed_ms = Time.get_ticks_msec()
@@ -3030,6 +3042,7 @@ func _close_reasoning_keyboard() -> void:
 	if _reasoning_keyboard_box == null:
 		return
 	_set_reasoning_typing(false)
+	_card_shown_ms = Time.get_ticks_msec()  # Approve and Deny come back where the keys were
 
 
 func _set_reasoning_typing(typing: bool) -> void:

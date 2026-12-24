@@ -4,6 +4,112 @@ extends "res://tests/unit/xr_rig.gd"
 # (ADR-2033, ADR-2263). The real GraphScene and panel, driven by scripted controllers.
 
 
+# A case open before the wearer, with its buttons and the decisions submitted.
+func _case(scene: Node3D) -> Dictionary:
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).position = Vector3(0.0, 1.6, 0.0)
+	scene.summon_hud()
+	var decided := []
+	scene.hud.decision_submitted.connect(func(id: String, what: String) -> void: decided.append([id, what]))
+	var c: Array = await _open_case(scene)
+	return {"approve": c[0], "decided": decided}
+
+
+func _read(scene: Node3D) -> void:
+	scene.hud._card_shown_ms -= scene.hud.CARD_SETTLE_MS
+
+
+func _press_on(scene: Node3D, c: Control) -> void:
+	_aim_hud(scene, RIGHT, c)
+	_step(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_step(scene, 2)
+	_trigger(RIGHT, 0.0)
+	_step(scene, 2)
+
+
+func test_two_deliberate_presses_decide() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	_press_on(scene, c["approve"])
+	assert_eq(c["decided"], [], "one press asks")
+	scene.hud._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	_press_on(scene, c["approve"])
+	assert_eq(c["decided"], [["case-1", "approve"]])
+	await _free(scene)
+
+
+func test_presses_meant_for_what_was_there_before_the_card_do_not_decide() -> void:
+	# Typing on the panel's keyboard, say, when a case opens under the ray.
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	var b: Button = c["approve"]
+	for i: int in 4:  # 0.35 s apart, from the moment it opens
+		b.pressed.emit()
+		scene.hud._card_shown_ms -= 350
+		scene.hud._confirm_armed_ms -= 350
+	assert_eq(c["decided"], [], "no run of quick presses adds up to a decision")
+	await _free(scene)
+
+
+func test_a_card_uncovered_under_a_pressing_ray_waits_to_be_read() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	for how: String in ["page", "keyboard"]:
+		_read(scene)
+		if how == "page":
+			scene.hud.document_panel.visible = true
+			scene.hud._refresh_overlay_shield()
+			scene.hud.hide_document()
+		else:
+			scene.hud.open_reasoning_keyboard()
+			scene.hud._on_reasoning_key("cancel")
+		c["approve"].pressed.emit()
+		assert_eq(scene.hud._confirm_outcome, "", how)
+	await _free(scene)
+
+
+func test_nobody_approves_what_is_out_of_their_sight() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
+	cam.rotation.y = PI  # the panel is now behind the wearer
+	for i: int in 2:
+		_press_on(scene, c["approve"])
+		scene.hud._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	assert_eq(c["decided"], [])
+	assert_eq(scene.hud._confirm_outcome, "", "not even the first press counts")
+	cam.rotation.y = 0.0
+	_press_on(scene, c["approve"])
+	assert_eq(scene.hud._confirm_outcome, "approve", "before them again, it does")
+	scene.hud._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	cam.rotation.y = PI
+	_press_on(scene, c["approve"])
+	assert_eq(c["decided"], [], "nor the second, once they have turned away")
+	await _free(scene)
+
+
+func test_nobody_approves_a_card_the_node_menu_covers() -> void:
+	var scene: Node3D = await _make_scene()
+	var c: Dictionary = await _case(scene)
+	_read(scene)
+	# Over the summary, leaving the buttons clear.
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	scene._radial.open([{"label": "One", "action": "none"}], panel.global_position + Vector3.UP * 0.3 - panel.global_transform.basis.z * 0.2)
+	for i: int in 2:
+		_press_on(scene, c["approve"])
+		scene.hud._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	assert_eq(c["decided"], [])
+	assert_true(scene._radial.visible, "precondition: the presses missed the menu")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_string_contains(scene.hud.attribution_notice.text, "node menu", "and the card says why")
+	assert_true(scene.hud.attribution_notice.is_visible_in_tree())
+	await _free(scene)
+
+
 func test_a_panel_seen_from_behind_takes_no_press() -> void:
 	# Its back is not drawn, so a press there was for something else.
 	var scene: Node3D = await _make_scene()
