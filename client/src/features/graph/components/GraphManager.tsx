@@ -314,9 +314,11 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
 
   // ADR-2183 D2: useGraphSelection is the sole writer of the selection and
   // neighbour emphasis sources; GraphManager only owns hover.
+  // A new graph can give the number under the pointer to another page, so hover starts again.
   useEffect(() => () => {
+    animationStateRef.current.hoveredNode = null
     setHoveredNodeEmphasis(null)
-  }, [])
+  }, [graphData.nodes])
 
   // Fly-to interpolation state: captured start endpoints + which destination we
   // captured them for (object identity distinguishes a NEW fly). Interpolating

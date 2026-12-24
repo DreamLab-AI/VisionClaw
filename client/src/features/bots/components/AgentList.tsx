@@ -57,7 +57,8 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
                 {!row.live && <span title="No activity or state frame in the last minute, so no marker is drawn">no live signal</span>}
               </div>
             )}
-            {row.intent && (
+            {/* What is said about a page goes only with the page: it can name one that may no longer be read. */}
+            {row.intent && (row.targetNodeId === undefined || nodeLabel(row.targetNodeId) !== undefined) && (
               <div data-testid="agent-intent" className="pl-3.5 break-words" title="The intent the agent declared">
                 {row.intent}
               </div>

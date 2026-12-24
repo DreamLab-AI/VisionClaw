@@ -5,24 +5,16 @@
  */
 import { useEffect } from 'react';
 import { useAgentTargetStore } from '../../store/agentTargetStore';
-import { useSettingsStore } from '../../store/settingsStore';
-import { restNodeFilterSnapshot } from '../../store/websocket/filterSync';
 import { graphInDoubt, useGraphDoubt } from '../../store/websocket/graphDoubt';
 import { webSocketService } from '../../store/websocketStore';
 import { getActualNodeId } from '../../types/binaryProtocol';
 import { graphDataManager, type GraphData } from '../graph/managers/graphDataManager';
 import { isLinkedPageStub } from '../graph/managers/dataManager/nodeUtils';
+import { maybeHidden } from '../graph/utils/hiddenPages';
 import { pageOf } from '../graph/managers/dataManager/topology';
 import { useAgentActivityStore } from './agentActivityStore';
 
 interface Held { page: string; stub: boolean }
-
-/** Whether the user's own choices can be why this page is not in the graph. */
-function maybeHidden({ stub }: Held): boolean {
-  return (graphDataManager.getGraphTypeFilter() ?? 'all') !== 'all'
-    || restNodeFilterSnapshot() !== null
-    || (stub && !useSettingsStore.getState().settings?.nodeFilter?.includeLinkedPages);
-}
 
 export function useForgetPages(): void {
   useEffect(() => {
@@ -36,7 +28,7 @@ export function useForgetPages(): void {
       if (now.size === 0) return;
       const gone = (id: number) => {
         const held = pages.get(id) ?? pages.get(getActualNodeId(id));
-        return held !== undefined && !now.has(id) && !now.has(getActualNodeId(id)) && !maybeHidden(held);
+        return held !== undefined && !now.has(id) && !now.has(getActualNodeId(id)) && !maybeHidden(held.stub);
       };
       forgetPages(gone);
       forgetTargets(gone);

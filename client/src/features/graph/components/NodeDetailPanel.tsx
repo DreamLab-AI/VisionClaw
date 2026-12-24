@@ -38,6 +38,8 @@ export interface NodeSelectionDetail {
   /** One entry per edge; absent for selections that are not graph nodes (agent markers). */
   connections?: NodeConnection[];
   attribution?: NodeAttribution;
+  /** The page is missing from the graph held; nothing else here says anything about it. */
+  notShown?: boolean;
 }
 
 /**
@@ -76,8 +78,10 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
       setVisible(true);
     } else {
       setVisible(false);
+      // The drawer hides at once, so nothing of the page need stay behind it.
+      if (embedded) setDetail(null);
     }
-  }, []);
+  }, [embedded]);
 
   // Fresh data for the node already shown. It never makes the panel visible, and an
   // update for another node (an agent marker is showing) is ignored.
@@ -122,6 +126,15 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   }, [detail]);
 
   if (!detail) return null;
+
+  if (detail.notShown) {
+    return (
+      <div data-testid="node-detail-panel" className="p-4 text-[13px] text-muted-foreground">
+        <p>The selected page is not in the graph shown.</p>
+        <p className="mt-2">A filter or the population chosen may hide it, or it may have been withdrawn. Its details come back with it.</p>
+      </div>
+    );
+  }
 
   const connections = detail.connections ?? [];
   const contentPreview = extractContentPreview(detail.metadata);

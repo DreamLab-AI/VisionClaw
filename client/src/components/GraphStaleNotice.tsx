@@ -9,25 +9,27 @@ export const GraphStaleNotice: React.FC = () => {
   const { inDoubt, failures, retrying } = useGraphDoubt();
   // Without a connection ConnectionWarning says so.
   const connected = useWebSocketStore((s) => s.isConnected);
-  if (!inDoubt || failures === 0 || !connected) return null;
+  const shown = inDoubt && failures > 0 && connected;
 
   return (
     <div
-      role="status"
       // h-auto: base.css makes every direct child div of #root full height.
-      className="fixed h-auto top-2 left-1/2 -translate-x-1/2 z-40 flex items-center space-x-2 max-w-md px-2.5 py-1.5 bg-orange-800 text-white rounded-md text-xs pointer-events-auto"
+      className={`fixed h-auto top-2 left-1/2 -translate-x-1/2 z-40 ${shown
+        ? 'flex items-center space-x-2 max-w-md px-2.5 py-1.5 bg-orange-800 text-white rounded-md text-xs pointer-events-auto'
+        : 'pointer-events-none'}`}
     >
-      <span>
-        The graph shown may be out of date: loading the present one failed.
-        {retrying && ' The page keeps trying.'}
+      {/* Always there: a screen reader reads what enters a live region, not one that comes with its text. */}
+      <span role="status">
+        {shown && 'The graph shown may be out of date: loading the present one failed.'}
+        {shown && retrying && ' The page keeps trying.'}
       </span>
-      <button
+      {shown && <button
         onClick={loadGraphNow}
         className="flex shrink-0 items-center space-x-1 px-2 py-1 bg-white/20 hover:bg-white/30 rounded-md transition-colors"
       >
         <RefreshCw className="h-3 w-3" aria-hidden="true" />
         <span className="font-medium">Load now</span>
-      </button>
+      </button>}
     </div>
   );
 };
