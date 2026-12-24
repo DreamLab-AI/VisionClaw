@@ -47,12 +47,6 @@ func write(conn_id: StringName, client: RefCounted, bit: int, ids: PackedInt32Ar
 	return true
 
 
-## Clear every bit this writer set on `conn_id` (selection dropped, connection reset).
-func clear_conn(conn_id: StringName, client: RefCounted) -> void:
-	for bit: int in BITS:
-		write(conn_id, client, bit, PackedInt32Array())
-
-
 ## Forget what was written for `conn_id` (its store was reset by a new graph).
 func forget(conn_id: StringName) -> void:
 	_written.erase(conn_id)

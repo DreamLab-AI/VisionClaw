@@ -827,6 +827,24 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`src/actors/presence_actor.rs` now encodes the room frame through `visionclaw_xr_presence::room_frame` instead of by hand. The crate split is what makes that possible, and the dependency already existed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`src/actors/agent_roster_feed.rs` and `agent_beam_actor.rs`: agents known only by their hub actions are named with the keep-alives (ADR-2266). No file moved, no crate boundary changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`agent_roster_feed.rs`: a keep-alive for an agent known only by its actions says how long it has been silent (ADR-2266). No crate boundary changed.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
@@ -898,3 +916,15 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.

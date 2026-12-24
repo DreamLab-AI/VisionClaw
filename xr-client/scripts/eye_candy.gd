@@ -64,7 +64,6 @@ const GPU_ZERO_FALLBACK_FRAMES: int = 180
 ## The fall-back ceiling: frame time can only vouch for the ribbons.
 const FRAME_FALLBACK_MAX_TIER: int = 2
 
-signal tier_applied(tier: int)
 
 ## The tier the controller currently draws.
 var applied_tier: int = 0
@@ -88,7 +87,6 @@ var _gpu_zero_run: int = 0
 var _apply_accum: float = APPLY_SEC
 var _measuring: bool = false
 var _viewport_rid: RID
-var _last_wanted: int = -1
 var _spec: Dictionary = {}
 ## One allocator-table object for cost lookups (RefCounted; made once in _ready).
 var _fb: Object = null
@@ -279,11 +277,8 @@ func apply_tier(tier: int) -> void:
 			n = _mote_count(false)
 		_motes.visible = n > 0
 		_motes.multimesh.visible_instance_count = n
-	var changed: bool = t != applied_tier
 	applied_tier = t
 	_report_applied()
-	if changed:
-		tier_applied.emit(t)
 
 
 ## Triangles and draw calls the drawn extras cost now, from the allocator's own

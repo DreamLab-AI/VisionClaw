@@ -185,14 +185,17 @@ fn project_action(envelope: &agent_events::schema::AgentActionEnvelope) -> Agent
 
 /// [`project_action`], then join the action to the roster agent its metadata names
 /// (`taskId`), so a real agent's work and its presence are one registry entry on both
-/// clients, on one timestamp clock (ADR-2142 amendment 2026-11-01).
+/// clients, on one timestamp clock (ADR-2142 amendment 2026-11-01). An action that names no
+/// roster agent is remembered, so that whoever sent it goes on being named (ADR-2266).
 fn project_joined(
     envelope: &agent_events::schema::AgentActionEnvelope,
     feed: &Mutex<RosterFeed>,
 ) -> AgentActionEvent {
     let mut event = project_action(envelope);
     if let Ok(mut f) = feed.lock() {
-        f.join(&mut event, &envelope.metadata);
+        if !f.join(&mut event, &envelope.metadata) {
+            f.hear(&mut event, &envelope.metadata);
+        }
     }
     event
 }
@@ -303,7 +306,8 @@ impl Actor for AgentBeamActor {
         let mut rx = agent_events::hub::subscribe();
         let feed = Arc::clone(&self.feed);
 
-        // Roster keep-alives: every live agent's state every 5 s, under the clients' TTL.
+        // Keep-alives: the state of every agent, on a roster or known by its actions, every
+        // 5 s, under the clients' TTL.
         ctx.run_interval(ROSTER_TICK, |act, _ctx| {
             let events = match act.feed.lock() {
                 Ok(mut f) => f.tick(ROSTER_TICK.as_millis() as u64, now_wire_ts()),
@@ -507,6 +511,16 @@ mod tests {
             0,
             "target carries no agent flag"
         );
+    }
+
+    #[test]
+    fn whoever_sent_an_action_that_names_no_task_is_named_again() {
+        let feed = Mutex::new(RosterFeed::new());
+        project_joined(&envelope(7, 4242), &feed);
+        let kept = feed.lock().unwrap().tick(5_000, 1_000);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].source_agent_id, 0x80000007);
+        assert_eq!(kept[0].target_node_id, 4242);
     }
 
     #[test]

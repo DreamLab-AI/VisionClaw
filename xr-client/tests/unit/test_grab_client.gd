@@ -399,23 +399,34 @@ func _inc_text() -> String:
 	return FileAccess.get_file_as_string("res://materials/edge_flow_common.gdshaderinc")
 
 
-func test_breathe_is_36_seconds_and_deep() -> void:
+func test_breathe_is_36_seconds_and_never_hides_a_link() -> void:
 	var t := _inc_text()
 	assert_true(t.contains("uniform float breathe_period = 36.0;"), "36 s divides Godot's 3600 s TIME rollover")
-	assert_true(t.contains("uniform float breathe_depth = 0.8;"))
+	assert_true(t.contains("uniform float breathe_depth = 0.25;"))
 	var mat := load("res://materials/edge_flow.tres") as ShaderMaterial
 	assert_almost_eq(float(mat.get_shader_parameter("breathe_period")), 36.0, 1e-6)
-	assert_almost_eq(float(mat.get_shader_parameter("breathe_depth")), 0.8, 1e-6)
+	assert_almost_eq(float(mat.get_shader_parameter("breathe_depth")), 0.25, 1e-6)
 	assert_eq(3600 % 36, 0)
 
 
-func test_breathe_scales_brightness_with_the_alpha_swell_and_is_not_motion_gated() -> void:
+func test_breathe_scales_brightness_with_the_alpha_swell() -> void:
 	var t := _inc_text()
 	assert_true(t.contains("albedo *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;"), "albedo swells with the alpha")
 	assert_true(t.contains("alpha *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;"))
-	var sw := t.find("float swell")
-	assert_gt(sw, 0)
-	assert_false(t.substr(sw, 400).contains("reduced"), "whole-edge breathe stays on under reduced motion")
+
+
+func test_links_hold_still_under_reduced_motion_and_never_nearly_vanish() -> void:
+	var scene: Node3D = await _make_scene()
+	var space: Node = scene.get_node("SpatialEnvironment")
+	var link: ShaderMaterial = space._edge_material
+	for over_room: bool in [false, true]:
+		space.set_over_room(over_room)
+		space.set_visual_comfort(true, false)
+		assert_eq(float(link.get_shader_parameter("breathe_depth")), 0.0)
+		space.set_visual_comfort(false, false)
+		assert_almost_eq(float(link.get_shader_parameter("breathe_depth")), 0.25, 1e-6)
+	scene.queue_free()
+	await get_tree().process_frame
 
 
 # ================================================================================
@@ -735,7 +746,7 @@ func test_an_off_axis_catch_does_not_snap_the_node() -> void:
 func test_the_shader_comment_states_the_true_trough() -> void:
 	var t := _inc_text()
 	assert_false(t.contains("dim to a fifth"), "the old claim: a fifth of peak is wrong under blend_mix")
-	assert_true(t.contains("0.04"), "(1 - 0.8)^2: albedo and alpha both fall to a fifth, so the trough is ~0.04 of peak")
+	assert_true(t.contains("(1 - 0.25)^2 = 56 %"), "albedo and alpha both fall, so the trough is their product")
 
 
 # --- reconnect and resume (audit D11, D2) ------------------------------------------

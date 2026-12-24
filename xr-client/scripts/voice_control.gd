@@ -11,6 +11,8 @@ extends Node
 ## The control is a click of the right thumbstick or trackpad, or the button on the
 ## Headset page, which a bare hand holds by pinching. The scene calls `interrupt` when it
 ## loses the wearer's attention; an interrupted press is dropped, never recognised.
+##
+## While the wearer has muted the microphone (Mute, System › Connection) no press opens it.
 
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
@@ -31,6 +33,8 @@ const RETRY_MAX_SEC := 30.0
 const STICK_CENTRE := 0.3
 const READ_SEC := 6.0
 const HELP_SEC := 20.0
+const MUTED_TITLE := "Microphone muted"
+const MUTED_HELP := "Turn Mute off on System › Connection to be heard."
 const CHOICE_DISTANCE_M := 1.0
 const CHOICE_RAISE_M := 0.1
 
@@ -52,6 +56,7 @@ var _dialled: bool = false
 # The names on offer: [{id, label}], while the menu that shows them is open.
 var _choices: Array[Dictionary] = []
 var _case_was: bool = false    # an approval case was open at the last step
+var _muted: bool = false
 
 
 func setup(scene: Node3D, hud: Node3D) -> void:
@@ -114,6 +119,15 @@ func _on_permission(granted: bool) -> void:
 		_begin_connecting()
 	else:
 		turn_off("The microphone is not allowed. It can be allowed in the headset's settings.")
+
+
+## Mute on or off. On, a recording stops at once and what was said is not used.
+func set_muted(on: bool) -> void:
+	_muted = on
+	if on and state in [State.LISTENING, State.RECOGNISING]:
+		_drop()
+		_say(MUTED_TITLE, "Nothing was used. " + MUTED_HELP, VoiceCard.AMBER)
+	_show_state()
 
 
 func turn_off(why: String) -> void:
@@ -244,9 +258,12 @@ func _press() -> void:
 		if is_on() and _hud.has_method("set_voice_state"):
 			_hud.set_voice_state(true, state >= State.READY, "Not while an approval is waiting. Decide it first.")
 		return
+	if state == State.OFF:
+		return  # the wearer has not asked for this control to do anything
+	if _muted:
+		_say(MUTED_TITLE, MUTED_HELP, VoiceCard.AMBER)
+		return
 	match state:
-		State.OFF:
-			return  # the wearer has not asked for this control to do anything
 		State.ASKING:
 			_say("Not yet", "Allow the microphone first, then hold again.", VoiceCard.AMBER)
 			return
@@ -620,7 +637,9 @@ var _line: String = ""
 func _show_state(line: String = _line) -> void:
 	_line = line
 	if _hud != null and _hud.has_method("set_voice_state"):
-		_hud.set_voice_state(is_on(), state >= State.READY, line)
+		var ready_to_hear: bool = state >= State.READY
+		var shown: String = "%s. %s" % [MUTED_TITLE, MUTED_HELP] if _muted and ready_to_hear else line
+		_hud.set_voice_state(is_on(), ready_to_hear, shown)
 
 
 func _show_live(live: bool) -> void:
