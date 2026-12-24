@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a205453067c30de8ecf291b0486b714d2a264d44
+verified_commit: 3981e6773457361215eb971584cec37e88798583
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -428,5 +428,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
 
 Point 16 names every route; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3981e6773`, the candidate)
+
+The cited code holds.
 
 **The decision holds.**
