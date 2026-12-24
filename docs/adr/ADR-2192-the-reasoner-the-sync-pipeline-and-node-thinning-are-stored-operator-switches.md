@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 31a4379bca8ae03b8dc62dc4cf73b3b16b0aa7c7
+verified_commit: 2aba5fabe25d8f033570715ea1b8e9feb821adfe
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -370,5 +370,11 @@ Community searches start from the previous groups, one at a time, and a communit
 ## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
 
 Main with #120 and #121, and #122, are in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2aba5fabe`, a round that gains nothing is not used)
+
+The community search keeps the grouping it had when a round gains nothing, and stops after a fixed number of looks. Main taken in.
 
 **The decision holds.**
