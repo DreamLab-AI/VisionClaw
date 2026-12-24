@@ -250,6 +250,6 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 ## Re-verified 2026-12-24 (`c954fd445`, client fixes)
 
-The governed client files gained the page-local effects reduction (`GraphCanvas.tsx`) and the test for modes the server places once (`layoutApi.ts`). Neither touches what this record decides.
+`layoutApi.ts` gained the test for modes the server places once. The cycle analysis calls are untouched.
 
 **The decision holds.**

@@ -322,6 +322,6 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 ## Re-verified 2026-12-24 (`c954fd445`, client fixes)
 
-The governed client files gained the page-local effects reduction (`GraphCanvas.tsx`) and the test for modes the server places once (`layoutApi.ts`). Neither touches what this record decides.
+`GraphCanvas.tsx` now passes the page-local effects reduction to the ambient particles. The memory cloud layer is untouched.
 
 **The decision holds.**
