@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// --- visionclaw_unified.cu (thrust_wrapper) ---
+// --- thrust_sort.cu (thrust_wrapper) ---
 void thrust_sort_key_value(const void *k_in, void *k_out, const void *v_in, void *v_out,
                            int n, int key_size, int val_size, void *stream) {}
 

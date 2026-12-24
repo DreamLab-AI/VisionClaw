@@ -41,6 +41,8 @@ fn main() {
     for cuda_file in &cuda_files {
         println!("cargo:rerun-if-changed={}", cuda_file);
     }
+    // Linked only, never loaded as PTX, so not in the list above.
+    println!("cargo:rerun-if-changed=src/cuda_sources/thrust_sort.cu");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CUDA_ARCH");
     println!("cargo:rerun-if-env-changed=CUDA_PATH");
@@ -298,7 +300,7 @@ fn main() {
     // These three .cu files export host-callable FFI symbols and must be linked
     // as a static library so the webxr binary can call them.
     let link_sources = [
-        ("src/cuda_sources/visionclaw_unified.cu", "thrust_wrapper"),
+        ("src/cuda_sources/thrust_sort.cu", "thrust_wrapper"),
         ("src/cuda_sources/pagerank.cu", "pagerank"),
         (
             "src/cuda_sources/gpu_connected_components.cu",
