@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5c73dea65708dce2f6ea7085f4dcf729d06f67f7
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -289,3 +289,9 @@ The merge joins two sides that were each verified above. The only file outside t
 `hud.gd`: Reset Layout and Unpin All take a second press (ADR-2263). The Shapes tab and the cycle overlay are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`: when a second press and a decision count. The Shapes tab and the cycle overlay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

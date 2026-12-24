@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5c73dea65708dce2f6ea7085f4dcf729d06f67f7
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -271,3 +271,9 @@ Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`:
 `hud.gd`, `HUD.tscn`, `radial_menu.gd`: two buttons take a second press, and the panel and node menu skip the depth test so no node covers them (ADR-2263). Palette, typography and surfaces are unchanged.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hud.gd`, `radial_menu.gd`, `xr_theme.gd`: the panel and node menu write their own depth after they are drawn, and the wearer's hands and aim rays draw after them. The order in the note on held rays is now route 10, selection marks 15, panel and node menu 20, hands and rays 25. The panel and the menu each cost two more draw calls; there is still no screen-space pass. Two presses on a shared button are 0.6 s apart. Palette and typography are unchanged.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.

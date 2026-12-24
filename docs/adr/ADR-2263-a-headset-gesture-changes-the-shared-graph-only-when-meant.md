@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 5c73dea65708dce2f6ea7085f4dcf729d06f67f7
-verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
+verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
 repo: visionclaw
@@ -17,7 +17,7 @@ domain: XR-client
 depends_on: [ADR-2169, ADR-2172, ADR-2260]
 relates: [ADR-2242]
 evidence_class: source+test
-acceptance_boundary: headless GUT drives the real scene with scripted controller trackers; it establishes what is and is not sent and which holds end, not how 0.3 s, 5 cm or the second press feel, nor how a Quest reports a controller it has lost
+acceptance_boundary: headless GUT drives the real scene with scripted controller trackers; it establishes what is and is not sent, which holds end and when a decision counts, not how 0.3 s, 5 cm, 2 degrees or the second press feel, nor how a Quest reports a controller it has lost
 ---
 
 # ADR-2263 — A headset gesture changes the shared graph only when the wearer meant it
@@ -40,10 +40,11 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 
 ## Consequences
 - A panel drawn over a node that is physically nearer may be uncomfortable to fuse in stereo; only a headset can say. The panel also covers another person's avatar that passes in front of it: nobody can hide an approval card by standing before it.
+- The panel and the node menu each cost two more draw calls, for the depth they write. The cost on a Quest is not measured.
 - A click is now free of effect on the shared graph. A drag begins a fraction later, and a node on a moving graph may step back to the hand when it does.
 - Item 3 is a courtesy of this client, not a lock: the server still takes the last write (ADR-2169), and the room's news lags by up to about a quarter of a second.
 - A tracking dropout longer than 0.15 s drops the node; it stays where it was.
 - Other shared controls (spread, hierarchy, flat, layout mode, forces, fold) still act on one press: they can be undone by pressing back.
 
 ## Verification
-`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.
+`xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. A second review drove `test_decisions.gd`, `test_one_aim.gd` and `test_panel_order.gd` too and planted 30 more: 23 were caught, and the seven that were not have tests now that catch them. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.

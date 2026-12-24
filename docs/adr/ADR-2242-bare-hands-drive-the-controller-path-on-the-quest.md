@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c73dea65708dce2f6ea7085f4dcf729d06f67f7
+verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -66,3 +66,9 @@ The review of this record's first implementation: decisions 2 and 3 above now st
 `hand_input.gd`: the palm hint draws over the panel (ADR-2263). Gestures and the virtual trackers are unchanged.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+
+## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
+
+`hand_input.gd`: the drawn joints and the palm hint come after the panels in draw order. Gestures and what counts as a bare hand are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
