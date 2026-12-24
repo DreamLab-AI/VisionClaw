@@ -1734,6 +1734,28 @@ impl RenderStore {
         heap.into_sorted_vec().into_iter().map(|h| h.id).collect()
     }
 
+    /// The nodes of `classes` (a class bit mask, as the volumes use) that a spoken name
+    /// means (ADR-2262). It looks through what is on screen: labels this client was sent,
+    /// of nodes that have a place and that no fold, type switch or filter hides.
+    pub fn find_named(
+        &self,
+        name: &str,
+        class_of: impl Fn(u32) -> bool,
+    ) -> crate::voice_command::Found {
+        let labels = self.meta.iter().filter(|(&id, _)| {
+            self.id_index.contains_key(&id)
+                && class_of(id)
+                && !self.fold_hidden.contains(&id)
+                && self.fold_target(id) == id
+                && !self.type_excluded(id)
+                && !self.is_filtered_out(id)
+        });
+        crate::voice_command::find(
+            name,
+            labels.map(|(&id, m)| (id, m.label.as_str(), self.centrality_of(id))),
+        )
+    }
+
     /// Ids of nodes within `radius` (server space) of `center`, nearest first,
     /// capped at `max`. A plain O(N) scan — fine at 13k for a few-Hz query.
     pub fn nodes_near(&self, center: [f32; 3], radius: f32, max: usize) -> Vec<u32> {
