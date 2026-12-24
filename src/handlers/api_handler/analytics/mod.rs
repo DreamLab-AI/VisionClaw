@@ -21,6 +21,7 @@ pub mod pagerank_handlers;
 
 // New submodules from split
 mod anomaly_handlers;
+mod caller;
 mod clustering_handlers;
 mod community_labels_handlers;
 mod cycles_handlers;
@@ -69,18 +70,26 @@ pub async fn run_community_detection(
     request: web::Json<community::CommunityDetectionRequest>,
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     debug!("Community detection request: {:?}", request);
+    let caller = caller::Caller::of(&app_state, Some(&auth.pubkey), node_gate_for_graph);
+    let routes = gpu_routes::GpuAnalyticsRoutes::of(&app_state);
+    answer_communities(&caller, routes.as_ref(), &request).await
+}
 
+async fn answer_communities(
+    caller: &caller::Caller,
+    routes: Option<&gpu_routes::GpuAnalyticsRoutes>,
+    request: &community::CommunityDetectionRequest,
+) -> Result<actix_web::HttpResponse, actix_web::Error> {
     // ADR-060: a caller whose view hides nodes never gets the whole-graph GPU run. Their
     // communities, numbering and modularity are computed over the view on the CPU, so no
     // grouping, label or score is shaped by a hidden node.
-    let result = whole_or_view(
-        || current_graph(&app_state.graph_service_addr),
-        |graph| node_gate_for_graph(graph, Some(&auth.pubkey)),
-        |gate| Ok(community::visible_community_response(gate, &request)),
-        community::run_gpu_community_detection(&app_state, &request),
-    )
-    .await
-    .and_then(|answer| answer);
+    let result = caller
+        .whole_or_view(
+            |gate| Ok(community::visible_community_response(gate, request)),
+            community::run_gpu_community_detection(routes, request),
+        )
+        .await
+        .and_then(|answer| answer);
     match result {
         Ok(response) => ok_json!(response),
         Err(e) => {
