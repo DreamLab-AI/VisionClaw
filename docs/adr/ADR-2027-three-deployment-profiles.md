@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
+verified_commit: d349432f348571a011c2a4b3b99167affc1d059a
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -608,5 +608,11 @@ Main merged; the cited code is unchanged in substance.
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
 `src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
 
 **The decision holds.** Checked by reading the diff.
