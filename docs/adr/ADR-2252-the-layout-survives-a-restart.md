@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 140610a7f14f2116beaed83d0a625d6c348fd953
+verified_commit: 33dd859623802faed42922ee3132e037be433db7
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -124,5 +124,11 @@ The store is no longer flushed after a sync, because it could then refuse to ope
 ## Re-verified 2026-12-24 (`140610a7f`, with main)
 
 Main's removal of the flush and this branch's reload touch different code; both notes above stand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
+
+Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0ab0f13a19f42d8383db70609d9b92e413d2b390
+verified_commit: 33dd859623802faed42922ee3132e037be433db7
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -746,5 +746,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
 
 A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
+
+Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
 
 **The decision holds.**
