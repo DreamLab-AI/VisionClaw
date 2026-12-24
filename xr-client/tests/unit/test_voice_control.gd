@@ -509,9 +509,10 @@ func test_the_real_microphone_and_link_are_quiet_until_asked() -> void:
 
 
 func test_the_card_lies_behind_all_of_its_text() -> void:
-	_load_graph(["Harbour"])
+	# A name with nowhere to break, as an address or an identifier has.
+	_load_graph(["Harbour", "Agent_" + "x".repeat(70), "Agent_" + "y".repeat(70)])
 	_ready_to_hear()
-	for text: String in ["help", "find harbour", "a long sentence that is no command at all and has to be broken over several lines to be read"]:
+	for text: String in ["help", "find harbour", "find agent", "z".repeat(90), "a long sentence that is no command at all and has to be broken over several lines to be read"]:
 		_hear(text)
 		await get_tree().process_frame
 		await get_tree().process_frame

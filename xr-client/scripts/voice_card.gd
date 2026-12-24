@@ -73,10 +73,12 @@ func show_text(title: String, body: String, colour: Color, seconds: float) -> vo
 	visible = true
 
 
-# Label3D measures itself only when it is next drawn, so the font is asked.
+# Label3D measures itself only when it is next drawn, so the font is asked, to break the
+# lines as the label does: a name with nowhere to break is broken all the same.
 func _height(l: Label3D) -> float:
 	var font: Font = l.font if l.font != null else ThemeDB.fallback_font
-	return font.get_multiline_string_size(l.text, l.horizontal_alignment, l.width, l.font_size).y * PIXEL
+	var breaks: int = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	return font.get_multiline_string_size(l.text, l.horizontal_alignment, l.width, l.font_size, -1, breaks).y * PIXEL
 
 
 func text() -> String:
