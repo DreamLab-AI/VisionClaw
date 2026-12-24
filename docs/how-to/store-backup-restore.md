@@ -176,44 +176,49 @@ data, and putting the logs back did not bring it back. Only the untouched copy f
 The current build does not repair such a store by itself. Never run or go back to a build from #104 to
 #109: they break new stores, at the third start in our tests.
 
-1. Stop the server. **Copy the whole `${DATA_DIR}/oxigraph` folder, and the checkpoint folder
-   (`ONTOLOGY_CHECKPOINT_DIR`), to another place.** Keep both copies untouched until the end. A server that
+1. Stop the server. **Copy the whole `$DATA_DIR` and the checkpoint folder (`ONTOLOGY_CHECKPOINT_DIR`) to
+   another place**, such as `/srv/recovery/safe`. Keep both copies untouched until the end. A server that
    starts writes a checkpoint and keeps only two, so two trial starts would remove your good ones.
-2. Make a second copy of the store to work on. In it, list the `.log` files with a number for a name, such
-   as `000679.log`. (`LOG` and `LOG.old.*` are RocksDB's own messages: leave them.)
-3. In the working copy, move every numbered `.log` except the one with the highest number to another
+2. Make a second copy of `$DATA_DIR` to work on, such as `/srv/recovery/trial`. Do nothing in the original:
+   even the count in step 4 changes the SQLite files of the folder it reads (their pending log is merged).
+   In `trial/oxigraph`, list the `.log` files with a number for a name, such as `000679.log`. (`LOG` and
+   `LOG.old.*` are RocksDB's own messages: leave them.)
+3. In `trial/oxigraph`, move every numbered `.log` except the one with the highest number to another
    folder. Delete nothing.
 4. Count what it holds, without a server:
 
    ```bash
-   visionclaw-backup backup --data-dir "$DATA_DIR" --oxigraph-dir <working copy> --dest <empty folder>
-   grep '"quads"' <empty folder>/*/manifest.json               # the working copy
-   cat <copy of the checkpoints>/checkpoint-*/checkpoint.json  # "triples": the same count, at that time
+   env -u VISIONCLAW_BACKUP_CHECKPOINT_DIR -u VISIONCLAW_BACKUP_OXIGRAPH_DIR \
+     visionclaw-backup backup --data-dir /srv/recovery/trial --dest /srv/recovery/count   # a new, empty folder
+   grep '"quads"' /srv/recovery/count/*/manifest.json                    # the trial copy
+   cat /srv/recovery/safe/checkpoints/checkpoint-*/checkpoint.json       # "triples": the same count, at that time
    ```
 
-   The count should be close to that of the newest checkpoint, and differ only by what changed since. **Do
-   not judge by the pages a running server shows:** a sync fills even an empty store with all pages, but
-   not with what exists only in the store, such as the provenance records.
-5. If the count is right, put the working copy in place of the original and start the server. If the copy
-   does not open or the count is too low, stop, and restore the checkpoint.
+   Never use the folder of your regular backups for `--dest`: the tool removes old runs there. The count
+   should be close to that of the newest checkpoint, and differ only by what changed since. **Do not judge
+   by the pages a running server shows:** a sync fills even an empty store with all pages, but not with
+   what exists only in the store, such as the provenance records.
+5. If the count is right, move the original `$DATA_DIR/oxigraph` aside, copy `trial/oxigraph` into its place
+   and start the server. If the count fails or is too low, stop, and restore the checkpoint.
 
 If you must start a server on a trial copy, set `ONTOLOGY_CHECKPOINT_INTERVAL_SECS=0`, so that it writes
 and removes no checkpoints.
 
-**To restore a checkpoint**, with the server stopped: move `${DATA_DIR}/oxigraph` away and copy
-`checkpoint-<newest>/store` to `${DATA_DIR}/oxigraph`. What was written after the checkpoint is missing;
-the next sync brings back the pages.
+**To restore a checkpoint**, with the server stopped: move `$DATA_DIR/oxigraph` away and copy
+`checkpoint-<newest>/store` from the safe copy to `$DATA_DIR/oxigraph`. What was written after the
+checkpoint is missing; the next sync brings back the pages.
 
 **With Docker volumes**, reach the folders through a container, while the server's container is stopped:
 
 ```bash
 docker run --rm -v visionclaw-data:/data:ro -v visionclaw-checkpoints:/checkpoints:ro -v /srv/recovery:/to \
-  alpine sh -c 'cp -a /data/oxigraph /to/first-copy && cp -a /checkpoints /to/checkpoints'
+  alpine sh -c 'mkdir -p /to/safe && cp -a /data /to/safe/data && cp -a /checkpoints /to/safe/checkpoints'
 ```
 
 `cp -a` as root keeps each file's owner. Other ways of copying can leave files that the server's user
 cannot write; compare `ls -ln` with the original before you start it.
 
 Tested on copies: the log steps opened all 52 broken test stores and, in the review, 17 of 17 broken by a
-real server, each complete. The count, the checkpoint switch and the checkpoint restore were run on a copy
-of a real store with 2.4 million quads. The Docker commands were not run.
+real server, each complete. All steps were run as written on a copy of a real store with 2.4 million quads:
+no file of the original or of the checkpoints changed before step 5. Three starts after it then removed
+both original checkpoints, and the safe copies were still unchanged. The Docker commands were not run.
