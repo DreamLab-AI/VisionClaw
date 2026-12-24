@@ -1,6 +1,7 @@
 import { createLogger } from '../utils/loggerConfig';
 import { settingsApi } from '../api/settingsApi';
 import { SettingsPath } from '../features/settings/config/settings';
+import { inOrder } from './settingsWriteOrder';
 import { useSettingsSyncStatus } from './settingsSyncStatus';
 
 const logger = createLogger('SettingsRetryManager');
@@ -16,6 +17,7 @@ interface RetryableUpdate {
 export class SettingsRetryManager {
   private retryQueue: Map<SettingsPath, RetryableUpdate> = new Map();
   private retryInterval: number | null = null;
+  private retrying = false;
   /** With the back-off below, about nine minutes: longer than a restart or a rate limit. */
   private maxRetries = 20;
   private baseRetryDelay = 1000;
@@ -113,6 +115,11 @@ export class SettingsRetryManager {
   }
 
 
+  clear() {
+    this.retryQueue.clear();
+  }
+
+
   private async sendAlone(update: RetryableUpdate) {
     // Forgotten while the ones before it were sent.
     if (this.retryQueue.get(update.path) !== update) return;
@@ -157,9 +164,11 @@ export class SettingsRetryManager {
     if (this.retryInterval) return;
 
     this.retryInterval = window.setInterval(() => {
-      this.processRetryQueue().catch(error => {
-        logger.error('Error in retry processor:', error);
-      });
+      if (this.retrying) return;
+      this.retrying = true;
+      inOrder(() => this.processRetryQueue())
+        .catch(error => logger.error('Error in retry processor:', error))
+        .finally(() => { this.retrying = false; });
     }, 5000);
   }
 

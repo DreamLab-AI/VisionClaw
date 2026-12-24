@@ -2,6 +2,7 @@ import { createLogger } from '../utils/loggerConfig';
 import { settingsApi } from '../api/settingsApi';
 import { settingsRetryManager } from './settingsRetryManager';
 import { useSettingsSyncStatus, type UnsavedReason } from './settingsSyncStatus';
+import { inOrder } from './settingsWriteOrder';
 import { serverBucketForPath } from '../api/settings/schemaMappings';
 
 interface BatchOperation {
@@ -72,8 +73,7 @@ export class AutoSaveManager {
   queueChanges(changes: Map<string, any>) {
     const paths = [...changes.keys()].filter((path) => !this.isClientOnlyPath(path));
     if (paths.length === 0) return;
-    for (const path of paths) this.latest.set(path, changes.get(path));
-    settingsRetryManager.forget(paths);
+    this.supersede(new Map(paths.map((path) => [path, changes.get(path)])));
     if (!this._syncEnabled) {
       this.markUnsaved(paths, 'sync-off');
       return;
@@ -87,6 +87,27 @@ export class AutoSaveManager {
     logger.debug(`[SETTINGS-DIAG] autoSaveManager.queueChanges: ${paths.length} changes`, paths);
     this.scheduleFlush();
   }
+
+
+  /** These values replace every older one still waiting to be sent. */
+  supersede(changes: Map<string, any>) {
+    for (const [path, value] of changes) {
+      this.latest.set(path, value);
+      this.pendingChanges.delete(path);
+    }
+    settingsRetryManager.forget([...changes.keys()]);
+  }
+
+
+  /** The settings were reset: nothing chosen before may be sent any more. */
+  discardAll() {
+    this.pendingChanges.clear();
+    this.latest.clear();
+    settingsRetryManager.clear();
+  }
+
+
+  private isLatest = ({ path, value }: BatchOperation) => Object.is(this.latest.get(path), value);
 
 
   private scheduleFlush() {
@@ -109,25 +130,29 @@ export class AutoSaveManager {
   }
 
 
-  private async flushPendingChanges(): Promise<void> {
+  private flushPendingChanges(): Promise<void> {
+    return inOrder(() => this.sendPendingChanges());
+  }
+
+
+  private async sendPendingChanges(): Promise<void> {
     if (this.pendingChanges.size === 0) return;
 
     const sent: BatchOperation[] = Array.from(this.pendingChanges.entries())
       .map(([path, value]) => ({ path, value }));
-    let updates = sent;
 
     // Clear pending immediately to avoid re-sending on next flush
     this.pendingChanges.clear();
 
-    logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush: ${updates.length} updates`, updates.map(u => `${u.path}=${JSON.stringify(u.value)}`));
+    logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush: ${sent.length} changes`, sent.map(u => `${u.path}=${JSON.stringify(u.value)}`));
 
     try {
-      await settingsApi.updateSettingsByPaths(updates);
-      logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush SUCCESS: ${updates.length} updates sent to server`);
-      useSettingsSyncStatus.getState().markSaved(updates.map((u) => u.path));
+      await settingsApi.updateSettingsByPaths(sent);
+      logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush SUCCESS: ${sent.length} changes sent to server`);
+      useSettingsSyncStatus.getState().markSaved(sent.filter(this.isLatest).map((u) => u.path));
     } catch (error) {
       // A path changed again while this was in flight is the newer change's business.
-      updates = sent.filter(({ path, value }) => Object.is(this.latest.get(path), value));
+      const updates = sent.filter(this.isLatest);
       if (updates.length === 0) return;
       // ADR-2192: the server refused the values (validation, HTTP 400). Retrying would resend
       // a value it will always refuse while the control keeps showing it, so revert the store

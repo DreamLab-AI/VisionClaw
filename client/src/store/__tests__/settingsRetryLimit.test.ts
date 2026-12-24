@@ -85,6 +85,30 @@ it('never sends an old value after a newer one was saved', async () => {
   settingsRetryManager.stopRetryProcessor();
 });
 
+it('a newer save waits for a slow retry, so the newer value is the last to arrive', async () => {
+  const arrived: unknown[] = [];
+  one.mockImplementation(async (_path: string, value: unknown) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    arrived.push(value);
+  });
+  many.mockImplementation(async (all: { value: unknown }[]) => { arrived.push(all[0].value); });
+  const saver = new AutoSaveManager();
+  saver.setInitialized(true);
+  settingsRetryManager.addFailedUpdate('a', 'old');
+  await vi.advanceTimersByTimeAsync(5_100);
+  saver.queueChange('a', 'new');
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(arrived).toEqual(['old', 'new']);
+  settingsRetryManager.stopRetryProcessor();
+});
+
+it('forgets a queued setting inside one that is written whole', () => {
+  manager.addFailedUpdate('a.b', 1);
+  manager.addFailedUpdate('ab', 1);
+  manager.forget(['a']);
+  expect(manager.getRetryStatus().items.map((i) => i.path)).toEqual(['ab']);
+});
+
 it('a retry in flight does not mark a newer value as saved', async () => {
   let answer: () => void = () => undefined;
   one.mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
