@@ -577,6 +577,9 @@ pub async fn get_fold_plan(
     let graph_type = query.graph_type.clone();
     let pinned = parse_pinned(query.pinned.as_deref());
 
+    if let Some(unavailable) = super::graph_unavailable(&state).await {
+        return unavailable;
+    }
     let (graph, whole_graph) = match fetch_graph_view(&state, &caller).await {
         Ok(g) => g,
         Err(e) => {

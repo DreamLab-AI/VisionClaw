@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 92c7738ce6e11da298c4a918549de9b8ddc25c16
+verified_commit: 45242ca9af622d01b5cb192d3f79038345d07427
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -803,6 +803,12 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
@@ -820,3 +826,15 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 `src/actors/gpu/physics_bounds.rs` gains bounds on the detector settings (main, #116). No code moves between crates and no new dependency between layers appears.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
+
+Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**

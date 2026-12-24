@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
+verified_commit: 45242ca9af622d01b5cb192d3f79038345d07427
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -66,6 +66,18 @@ node count.
 12. **A reload from the store keeps every node where it is served.** The store has the positions of the
     last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
     would correct them. Only new nodes take the stored ones.
+13. **Pins and holds follow their node.** A page added or removed gives the nodes after it other
+    numbers; a pin used to stay on the number, so on another page. A pin or hold ends when its page
+    leaves the graph, is renamed or is made private, and does not come back with it. While a hand holds
+    a node, its client may go on using the number it knows; that ends when it lets go. The
+    engine's own mask goes by index, so it is written for every new graph, also when the last pin has
+    just ended. A hold that nobody refreshes ends after 5 s, with physics off too. The desktop keeps its
+    pins by page, so "Unpin all" releases the right nodes after a change.
+14. **The first graph is served once the engine has placed it.** Until then every graph route answers
+    `graph_loading`, for at most 6 s: without a GPU, or with an engine slower than that, the stored
+    positions are served then. Before, a page opened right after a start showed the positions of the
+    last import and then jumped. A first load that fails and then succeeds answers `graph_loading`
+    during that wait, no longer `graph_load_failed`.
 
 ## Consequences
 
@@ -86,6 +98,13 @@ node count.
   fails, or a decision page is added later, they wait for a forced sync.
 - A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
+- A server without a GPU answers its first graph request 6 s later than it could.
+- A pin set by a client that has not yet read the changed graph still lands on the node that has that
+  number now. Numbers that never change would end this; the reasoner's constraints number the nodes
+  themselves and would have to follow first.
+- "Unpin all" pressed after the server has renumbered and before the desktop has read the new graph
+  sends the old numbers. A second tab does not hear of a pin released in the first.
+- A page added while the server runs is served at its stored place until the engine's next frame.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
 
 ## Verification
@@ -153,5 +172,17 @@ The one-engine start and the reload that keeps places (#111) meet here. The merg
 ## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
 **The decision holds.**

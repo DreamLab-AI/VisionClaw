@@ -152,6 +152,25 @@ impl Node {
         self
     }
 
+    /// Put the node where the layout has it. The optional top-level fields repeat the position in
+    /// some API answers; those that are set follow.
+    pub fn move_to(&mut self, [x, y, z]: [f32; 3], [vx, vy, vz]: [f32; 3]) {
+        (self.data.x, self.data.y, self.data.z) = (x, y, z);
+        (self.data.vx, self.data.vy, self.data.vz) = (vx, vy, vz);
+        for (repeated, value) in [
+            (&mut self.x, x),
+            (&mut self.y, y),
+            (&mut self.z, z),
+            (&mut self.vx, vx),
+            (&mut self.vy, vy),
+            (&mut self.vz, vz),
+        ] {
+            if let Some(repeated) = repeated {
+                *repeated = value;
+            }
+        }
+    }
+
     pub fn with_velocity(mut self, vx: f32, vy: f32, vz: f32) -> Self {
         self.data.vx = vx;
         self.data.vy = vy;

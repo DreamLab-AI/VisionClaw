@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ba67ad362709f6dfd07457812468f1e248240f3c
+verified_commit: c7a4b36ae2c8a2dc796c8e77b7aaa01d8887e244
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -44,3 +44,9 @@ On a page without shared memory (not cross-origin isolated) even that answer was
 
 ## Verification
 `npx vitest run src/features/graph src/components` in `client/` and `cargo test -p visionclaw-server --lib -- positions_only` at `verified_commit`. Captures with the recorded graph and layout steps against a stub server, `/wss` refused, with and without shared memory: the client asked with `positions_only` and ended on the gathered layout.
+
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
