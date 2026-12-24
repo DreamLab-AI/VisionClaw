@@ -32,8 +32,9 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 
 ## Consequences
 - A connection lost for over a minute empties the scene of agents. They return with the first frames.
-- A producer must name its agents at least once a minute. Both of today's do: the roster every 5 s, the demo within 26 s.
-- The headset waits twice as long as the desktop, so for half a minute the two can differ. One value for both is the owner's choice.
+- A producer must name its agents at least once a minute. Both of today's do: the roster every 5 s, the demo within about 31 s.
+- **Why not the desktop's 30 s.** A demo agent sends nothing while it rests, which is up to 26 s, and its last frame can be up to 5 s before the rest begins (`agent_demo_director.rs`: `REST_MAX_MS`, `KEEPALIVE_MS`). So it can be silent for about 31 s with nothing lost, and at 30 s its body would now and then vanish and come back. On a slow link more is lost: the server skips a frame for a client whose queue is full, and a headset that lost its connection waits 2 s, 4 s, 8 s and so on before it dials again. 60 s bears a rest and a few such losses.
+- Until the desktop waits as long, the two can differ for half a minute, and the desktop can blink a resting demo agent for a second. One time for both means 60 s there, or a server that names resting demo agents too.
 - ADR-2109's `server_clock_ms` and ADR-2034's `agent_evidence_counters` lose their doors to Godot, which nothing called (ADR-2238).
 
 ## Verification

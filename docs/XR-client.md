@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.49
+version: 0.1.50
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.50 (2026-12-24): Mute works: while it is on nothing in the headset opens the microphone, and it is kept between sessions (ADR-2262). A badge, name or node label stops growing near the wearer. Invariant 10 gains Mute. Headless GUT and software-GL evidence only, no headset."
   - "0.1.49 (2026-12-24): an agent nothing names for a minute leaves the headset (ADR-2266, proposed); labels, badges and names are one draw call; `perf/shipping_scene.gd` holds the real scene to the budget. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.48 (2026-12-24): room sign-in (ADR-2264, proposed): the headset signs a NIP-98 event for the address it dialled, the room and the challenge; a server that cannot take one is sent nothing. No headset evidence."
   - "0.1.47 (2026-12-24): hold to talk (ADR-2262, proposed): a fixed set of spoken navigation commands, recognised by the operator's own service through `/ws/speech`. Invariant 10 now names two uses of the microphone. Rust, headless GUT and software-GL evidence only, no headset."
@@ -462,6 +463,10 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
+- **Mute** (System › Connection) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
+  the card says "Microphone muted" and where to turn it off; every page's header says MIC MUTED. Turned on while the wearer speaks, it
+  stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice. The button says "voice and beat" only while hold to talk can be used, else "beat only".
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
@@ -768,7 +773,8 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   nodes, 26 000 edges, a 6 000-row cloud, two people, four agents, eight labels, the voice
   card, the panel redrawing every frame) and fails above 50 calls or 100 000 triangles in
   the worst of five views. First run, 2026-12-24, software GL: **68 calls** in front of the
-  knowledge volume and 60 with the panel up, over budget; 90 392 triangles, within it. Text
+  knowledge volume and 60 with the panel up, over budget; 90 392 triangles, within it (the check
+  as committed, run on `b40706b0b`, gives the same). Text
   was the cost, so it was batched (see Label budget) and the voice card lost its outlines:
   **45 calls** and 43, 90 392 triangles. Agents and people are not in the
   allocator's call count: each agent and each person in view costs four calls.
@@ -1066,6 +1072,11 @@ new MultiMesh was added and the draw-call count is unchanged.
     distance-field atlas of the same font. The nodes stay Label3Ds to the code that writes
     them. One whose letters the font lacks draws itself, at two calls. The atlas's ASCII
     letters are drawn once, when the scene loads.
+  - **Near the wearer.** No badge, person's name or node label fills more than 2.5° in the
+    height of its letters or 25° in the length of its longest line: nearer than that it
+    stops growing (`TextBatch.near_scale`). For a badge that is at 0.8 m, for a node title at 0.44 m.
+    A long line never takes the letters under 1.2°, so past about 40 letters it runs wider than 25°.
+    An agent's task line fades out between 0.6 and 0.35 m; a line that says who somebody is does not.
   - **See-through.** Only pinned labels and those within 0.5 m
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
     30 % see-through pass, so a sphere at arm's length does not hide the titles behind
@@ -1442,7 +1453,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
     two uses. Beat sync (Mic toggle) analyses in memory and transmits nothing (ADR-2134).
     Hold to talk (Voice toggle) captures only while its control is held, at most ten
     seconds, and sends the audio only to the server the graph comes from (ADR-2262).
-    The two never capture at once.
+    The two never capture at once, and while Mute is on neither captures at all.
 11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
     A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
     role or by list, unless its operator has opened it (ADR-2236, ADR-2237).
