@@ -23,12 +23,13 @@ const RESYNC_ENDPOINT = '/admin/sync';
 
 /** Live GPU constraint statistics (mirrors OntologyConstraintStats server-side). */
 export interface ConstraintStats {
-  /** Constraints currently driving GPU forces. */
-  activeConstraints: number;
+  /** Constraints currently driving GPU forces. Null, like the next two, when the server does not
+   *  tell: they count the whole store, and some page is hidden from this person. */
+  activeConstraints: number | null;
   /** Total constraints uploaded (== active post-dispatch). */
-  totalConstraints: number;
+  totalConstraints: number | null;
   /** Distinct OWL axioms consumed by the mapper. */
-  axiomsProcessed: number;
+  axiomsProcessed: number | null;
   /** GPU constraint-evaluation passes since last dispatch. */
   constraintEvaluationCount: number;
   /** Wall-clock ms of the last constraint upload. */
@@ -50,9 +51,9 @@ export const EMPTY_CONSTRAINT_STATS: ConstraintStats = {
 };
 
 interface RawConstraintStats {
-  activeConstraints?: number;
-  totalConstraints?: number;
-  axiomsProcessed?: number;
+  activeConstraints?: number | null;
+  totalConstraints?: number | null;
+  axiomsProcessed?: number | null;
   constraintEvaluationCount?: number;
   lastUpdateTimeMs?: number;
   gpuFailureCount?: number;
@@ -60,6 +61,8 @@ interface RawConstraintStats {
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+const told = (v: unknown): number | null => (v === null ? null : num(v));
 
 /**
  * Fetch live GPU constraint stats. Empty-safe: returns EMPTY_CONSTRAINT_STATS
@@ -72,9 +75,9 @@ export async function fetchConstraintStats(): Promise<ConstraintStats> {
     const body = res.data as RawConstraintStats & { data?: RawConstraintStats };
     const d: RawConstraintStats = body?.data ?? body ?? {};
     return {
-      activeConstraints: num(d.activeConstraints),
-      totalConstraints: num(d.totalConstraints),
-      axiomsProcessed: num(d.axiomsProcessed),
+      activeConstraints: told(d.activeConstraints),
+      totalConstraints: told(d.totalConstraints),
+      axiomsProcessed: told(d.axiomsProcessed),
       constraintEvaluationCount: num(d.constraintEvaluationCount),
       lastUpdateTimeMs: num(d.lastUpdateTimeMs),
       gpuFailureCount: num(d.gpuFailureCount),

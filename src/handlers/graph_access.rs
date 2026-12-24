@@ -153,6 +153,17 @@ pub fn gate_for_graph_with(
     })
 }
 
+/// Whether no page of the present graph is hidden from this caller, so that a figure about the
+/// whole graph or store tells them nothing. An empty graph is no proof of that: the supervisor
+/// also answers with one when it cannot reach the graph actor.
+pub async fn sees_every_page(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    pubkey: Option<&str>,
+) -> Result<bool, String> {
+    let graph = current_graph(supervisor).await?;
+    Ok(!graph.nodes.is_empty() && node_gate_for_graph(&graph, pubkey).is_none())
+}
+
 /// [`gate_for_graph`] over the current graph. `Ok(None)` means nothing is hidden from this
 /// caller, and the graph is not fetched at all when the filter is off. `Err` means the graph
 /// could not be read; the route must then answer with an error rather than an unfiltered

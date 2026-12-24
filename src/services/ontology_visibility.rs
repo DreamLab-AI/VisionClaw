@@ -265,8 +265,8 @@ impl HiddenClasses {
     }
 
     /// A validation report without the violations and inferred triples that name a hidden
-    /// class. Its whole-graph totals (`total_triples`, `statistics`) are the validator's own and
-    /// are left as computed.
+    /// class. Its totals over the whole ontology stay in it: what goes to a caller is
+    /// [`Self::told_report`].
     pub fn validation_report(&self, mut report: ValidationReport) -> ValidationReport {
         if self.is_empty() {
             return report;
@@ -279,6 +279,19 @@ impl HiddenClasses {
             !self.contains(&t.subject) && !self.contains(&t.predicate) && !self.contains(&t.object)
         });
         report
+    }
+
+    /// [`Self::validation_report`] as a reply. The totals count hidden classes too, and cannot be
+    /// taken over the rest without validating again, so they are `null` for somebody from whom a
+    /// class is hidden.
+    pub fn told_report(&self, report: ValidationReport) -> serde_json::Value {
+        let mut told = serde_json::json!(self.validation_report(report));
+        if !self.is_empty() {
+            for total in ["total_triples", "statistics", "constraint_summary"] {
+                told[total] = serde_json::Value::Null;
+            }
+        }
+        told
     }
 
     /// A provenance chain as for an entity never stored when its root is hidden (no nodes),
