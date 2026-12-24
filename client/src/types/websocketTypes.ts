@@ -702,4 +702,6 @@ export interface WebSocketStatistics {
   messagesByType: Record<string, number>;
   errors: number;
   lastActivity: number;
+  /** Wall-clock ms of the last message from the server; null before the first. */
+  lastReceived: number | null;
 }

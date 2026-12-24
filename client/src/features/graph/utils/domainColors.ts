@@ -45,3 +45,8 @@ export function getDomainColor(domain?: string): string {
     ? DOMAIN_COLORS[key]
     : DEFAULT_DOMAIN_COLOR;
 }
+
+/** A domain slug as words ("earth-observation" → "earth observation"). */
+export function domainWords(slug: string): string {
+  return slug.replace(/[-_]+/g, ' ').trim();
+}

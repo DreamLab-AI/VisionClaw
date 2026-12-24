@@ -645,6 +645,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   // never handed off and the overview was a solid disc.
   const spriteMode = spritePopulation(populationMeshes.map(p => ({ mode: p.mode as OverviewPopulationMode, count: p.nodes.length })))
   const spriteGemRef = populationMeshes.find(p => p.mode === spriteMode)?.ref ?? knowledgeGemRef
+  const otherGemRefs = [knowledgeGemRef, ontologyGemRef, agentGemRef].filter(ref => ref !== spriteGemRef)
 
   return (
     <>
@@ -718,6 +719,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodePositionsRef={nodePositionsRef}
         nodeCount={graphData.nodes.length}
         spriteGemRef={spriteGemRef}
+        otherGemRefs={otherGemRefs}
       >
         <InferredEdges nodeIdToIndexMap={nodeIdToIndexMap} />
       </OverviewLayer>

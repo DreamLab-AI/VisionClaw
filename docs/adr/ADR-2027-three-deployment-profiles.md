@@ -592,3 +592,9 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 A drag under way is found by the number the client used for it.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.

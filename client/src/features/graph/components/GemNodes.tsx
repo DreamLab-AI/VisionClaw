@@ -108,6 +108,8 @@ export interface GemOverviewSource {
   colors: Float32Array;
   count: number;
   colorVersion: number;
+  /** Bumps when `renderIndex` is rewritten: other nodes may be drawn at the same count. */
+  memberVersion: number;
   /** Gem LOD per instance (1 = gem drawn), null while every gem is drawn; `gemVersion` bumps when it changes. */
   gems: Uint8Array | null;
   gemVersion: number;
@@ -143,6 +145,7 @@ const getDominantMode = (
 };
 
 const _mat = new THREE.Matrix4();
+const IDENTITY_MATRIX = new THREE.Matrix4();
 const _col = new THREE.Color();
 // Highlight → visual scratch (ADR-2183): one shared result, zero per-node alloc.
 const _hv = createHighlightVisual();
@@ -241,6 +244,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   const posSnapshotRef = useRef(new PositionSnapshot());
   const lastWriteRef = useRef({ scaleHash: '', lodVersion: -1, visCount: -1, gpu: false, mesh: null as THREE.InstancedMesh | null, waving: false });
   const colorVersionRef = useRef(0);
+  const memberVersionRef = useRef(0);
+  const drawnMembersRef = useRef<{ nodes: unknown; index: unknown }>({ nodes: null, index: null });
+  /** Read every frame, so one object is filled again each time. */
+  const overviewSourceRef = useRef<GemOverviewSource | null>(null);
   const prevMetaHashRef = useRef('');
   // Attention-heat re-upload throttle (task V1). The bucket advances at ~2Hz
   // while heat is live (driving the fade) and once more on settle; folding it
@@ -432,14 +439,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // mesh while the committed live mesh kept the flat-emissive +
     // CPU-instanceMatrix fallback. useMemo runs for the committed mesh, so
     // applying here reaches the live one. The async augments are fire-and-forget
-    // and mutate only this material; transform flips gpuTransform on only if this
-    // mesh is still the live one when it resolves.
+    // and mutate only this material; the mesh itself records that its material
+    // now places the gems, whichever render of this component created it.
     const emissiveAugment = dominant === 'ontology' ? createTslCrystalOrbMaterial
       : dominant === 'agent' ? createTslAgentCapsuleMaterial
       : createTslGemMaterial;
     void emissiveAugment(matResult.material as THREE.MeshStandardMaterial, metaTex, metaTexW, metaTexH);
     void applyTslInstanceTransform(matResult.material as THREE.MeshStandardMaterial, xformTex, metaTexW, metaTexH)
-      .then(ok => { if (ok && meshRef.current === inst) gpuTransformRef.current = true; });
+      .then(ok => { inst.userData.gpuTransform = ok; });
 
     meshRef.current = inst;
     return { mesh: inst, uniforms: matResult.uniforms };
@@ -482,10 +489,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       const ri = posIdxCacheRef.current;
       const cols = m?.instanceColor?.array as Float32Array | undefined;
       if (!m || !ri || !cols) return null;
-      return {
-        renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current,
-        gems: lodActiveRef.current ? lodFlagsRef.current : null, gemVersion: lodVersionRef.current,
-      };
+      const out = overviewSourceRef.current ??= { renderIndex: ri, colors: cols, count: 0, colorVersion: 0, memberVersion: 0, gems: null, gemVersion: 0 };
+      out.renderIndex = ri; out.colors = cols;
+      out.count = Math.min(nodesRef.current.length, ri.length);
+      out.colorVersion = colorVersionRef.current;
+      out.memberVersion = memberVersionRef.current;
+      out.gems = lodActiveRef.current ? lodFlagsRef.current : null;
+      out.gemVersion = lodVersionRef.current;
+      return out;
     },
   }), [mesh]);
 
@@ -805,6 +816,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       prevColorHashRef.current = '';
     }
 
+    // Other nodes at the same count: the hashes below only see how many there are.
+    const members = drawnMembersRef.current;
+    if (members.nodes !== currentNodes || members.index !== props.nodeIdToIndexMap) {
+      members.nodes = currentNodes; members.index = props.nodeIdToIndexMap;
+      prevScaleHashRef.current = '';
+      prevColorHashRef.current = '';
+    }
+
     // --- Scale + posIdx caches: recompute only when affecting inputs change --
     const cacheLen = capacityRef.current || nextPowerOf2(Math.max(nodeCount, 4096));
     // ADR-04 D10 compliance: these are GROW-ONLY caches, not per-frame
@@ -846,6 +865,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const scaleHash = `${nodeCount}-${connectionCountMap.size}-${baseScale}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
     if (scaleHash !== prevScaleHashRef.current) {
       prevScaleHashRef.current = scaleHash;
+      memberVersionRef.current++;
       for (let i = 0; i < nodeCount; i++) {
         const node = currentNodes[i];
         const nodeIdStr = String(node.id);
@@ -992,7 +1012,15 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // mesh creation). Off WebGPU we keep the CPU mat4 path (setMatrixAt). Both
     // paths read the SAME position/scale/wave inputs so the visual output
     // (sizing scheme, selection wave) is identical.
-    const gpuXform = gpuTransformRef.current;
+    const gpuXform = inst.userData.gpuTransform === true;
+    gpuTransformRef.current = gpuXform;
+    // three applies the instance matrix before positionNode, so the matrices of
+    // the frames before the switch would place every gem a second time.
+    if (gpuXform && inst.userData.matrixPlaced) {
+      for (let i = 0; i < inst.instanceMatrix.count; i++) inst.setMatrixAt(i, IDENTITY_MATRIX);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.userData.matrixPlaced = false;
+    }
     const xformBuf = gpuXform ? (xformTexRef.current?.image?.data as Float32Array | undefined) : undefined;
     xformBufRef.current = xformBuf ?? null;
     visibleCountRef.current = visCount;
@@ -1053,6 +1081,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (xformTexRef.current) xformTexRef.current.needsUpdate = true;
     } else {
       inst.instanceMatrix.needsUpdate = true;
+      inst.userData.matrixPlaced = true;
     }
     }
 

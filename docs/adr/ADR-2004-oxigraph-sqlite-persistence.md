@@ -439,3 +439,9 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/app_state.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No store is opened or closed differently.
+
+**The decision holds.** Checked by reading the diff.

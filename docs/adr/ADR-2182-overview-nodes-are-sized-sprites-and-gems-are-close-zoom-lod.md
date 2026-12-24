@@ -66,3 +66,7 @@ None yet. Each decision has its own check:
 ## Status at integration (2026-11-06)
 
 Partial: sprites, gem LOD, encoding-driven colour, the fault fallback and emphasis-only bloom are built. Ontology and agent populations keep full gems by scope decision (see the implementation notes). Emphasis bloom was seen on the WebGL2 backend (2026-11-06) with emphasised halos. The real WebGPU backend is unverified because the sidecar has no adapter.
+
+## Note 2026-12-24: small graphs
+
+In a graph where no population reaches 1,000 nodes the sprites mirrored the knowledge pages while all their gems were drawn too, so from afar a gem lay over the coloured dot of its own node. The knowledge pages now hand over from gem to sprite at `gemLodDistance` in a graph of any size, as D1 and D2 say. Ontology and agents below that size keep their gems at every zoom, as before. Also, a gem is placed once: matrices written before the GPU transform had loaded were applied again on top of it, and drew ontology gems away from their links. Checked by `spritePopulation.test.ts`, `GemNodes.gpuTransform.test.tsx` and software-rendered captures; not on a real GPU.

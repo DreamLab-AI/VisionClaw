@@ -39,9 +39,11 @@ interface SwarmObservabilityPanelProps {
   className?: string;
   selectedKey?: string;
   onSelectAgent?: (row: AgentRow) => void;
+  /** What the agents did: shown under the list of them, before the figures. */
+  children?: React.ReactNode;
 }
 
-export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = ({ className, selectedKey, onSelectAgent }) => {
+export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = ({ className, selectedKey, onSelectAgent, children }) => {
   const context = useBotsDataOptional();
   const botsData = context?.botsData ?? null;
   const rosterDown = !!context?.pollingStatus?.error;
@@ -87,105 +89,81 @@ export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = (
 
   return (
     <div className={className} data-testid="swarm-observability">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold">Swarm Observability</h3>
-        <span
-          className="text-[10px] px-2 py-0.5 rounded-full"
-          style={{
-            background: kgUp === true ? 'rgba(16,185,129,0.15)' : kgUp === false ? 'rgba(239,68,68,0.15)' : 'rgba(107,114,128,0.15)',
-            color: kgUp === true ? '#10b981' : kgUp === false ? '#ef4444' : '#9ca3af',
-          }}
-          title="KG backend liveness (LivenessHarness watchdog)"
-        >
-          KG {kgUp === true ? 'up' : kgUp === false ? 'down' : '—'}
-        </span>
-      </div>
-
       {rosterDown && (
         <p role="status" data-testid="roster-unavailable" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
           Agent roster unavailable: the last request for it failed. Roster records shown are the last received. Retrying.
         </p>
       )}
 
-      {/* Aggregate tiles */}
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <Tile label="Agents" value={`${activeCount}/${rows.length}`} sub="active/total" />
-        {summary.successRatePct !== undefined && (
-          <Tile label="Success" value={`${summary.successRatePct.toFixed(1)}%`} sub="task success rate" />
-        )}
-        {summary.totalTokens !== undefined && (
-          <Tile label="Tokens" value={summary.totalTokens.toLocaleString()} sub="cost proxy" />
-        )}
-        {summary.totalTasks !== undefined && (
-          <Tile label="Tasks" value={`${summary.completedTasks ?? '?'}/${summary.totalTasks}`} sub="done/total" />
-        )}
-      </div>
+      <h3 className="mb-1 text-sm font-semibold">
+        At work <span className="font-normal text-muted-foreground">({activeCount} of {rows.length})</span>
+      </h3>
+      <AgentList rows={rows} selectedKey={selectedKey} onSelect={onSelectAgent} />
 
-      {/* Topology */}
-      {Object.keys(summary.topology).length > 0 && (
-        <div className="mb-3">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Topology</div>
-          <div className="flex flex-wrap gap-1">
-            {Object.entries(summary.topology).map(([type, count]) => (
-              <span key={type} className="text-[10px] px-2 py-0.5 rounded bg-white/5">
-                {type} × {count}
-              </span>
-            ))}
+      {children}
+
+      <section aria-label="Agent figures" className="mt-3 border-t border-white/10 pt-2">
+        <h3 className="mb-1 text-sm font-semibold">Figures</h3>
+        {(summary.successRatePct !== undefined || summary.totalTokens !== undefined || summary.totalTasks !== undefined) && (
+          <div className="grid grid-cols-2 gap-2 mb-2">
+            {summary.successRatePct !== undefined && (
+              <Tile label="Success" value={`${summary.successRatePct.toFixed(1)}%`} sub="of finished tasks" />
+            )}
+            {summary.totalTasks !== undefined && (
+              <Tile label="Tasks" value={`${summary.completedTasks ?? '?'}/${summary.totalTasks}`} sub="done of all" />
+            )}
+            {summary.totalTokens !== undefined && (
+              <Tile label="Tokens" value={summary.totalTokens.toLocaleString()} sub="used so far" />
+            )}
           </div>
-        </div>
-      )}
-
-      {/* MAST failure tags — rendered only when agentbox emits them. */}
-      {mastTags && mastTags.length > 0 && (
-        <div className="mb-3" data-testid="mast-failures">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">MAST failures</div>
-          <div className="flex flex-wrap gap-1">
-            {mastTags.map(({ tag, count }) => (
-              <span key={tag} className="text-[10px] px-2 py-0.5 rounded bg-red-500/15 text-red-400">
-                {tag}: {count}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Agent list */}
-      <div className="mb-2">
-        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
-          Agents ({rows.length})
-        </div>
-        <AgentList rows={rows} selectedKey={selectedKey} onSelect={onSelectAgent} />
-      </div>
-
-      {/* Canary status */}
-      {canary && canary.canaries.length > 0 && (
-        <div className="pt-2 border-t border-white/10">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Canaries</div>
-          <ul className="space-y-0.5">
-            {canary.canaries.map((c) => {
-              const id = c.canary_id ?? c.canaryId ?? '';
-              const fired = !!c.fired;
-              return (
-                <li key={id} className="flex items-center justify-between text-[10px]">
-                  <span className="truncate mr-2 font-mono">{id}</span>
-                  <span style={{ color: fired ? '#10b981' : '#9ca3af' }}>
-                    {fired ? 'fired' : 'armed'}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+        )}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+          {Object.keys(summary.topology).length > 0 && (
+            <>
+              <dt className="text-muted-foreground">Kinds</dt>
+              <dd>{Object.entries(summary.topology).map(([type, count]) => `${count} ${type}`).join(', ')}</dd>
+            </>
+          )}
+          <dt className="text-muted-foreground">Graph store</dt>
+          <dd style={{ color: kgUp === true ? '#10b981' : kgUp === false ? '#f87171' : undefined }}>
+            {kgUp === true ? 'answering' : kgUp === false ? 'not answering' : 'state not reported'}
+          </dd>
+          {/* Rendered only when agentbox emits them. */}
+          {mastTags && mastTags.length > 0 && (
+            <>
+              <dt className="text-muted-foreground">Failures</dt>
+              <dd className="text-red-400" data-testid="mast-failures">{mastTags.map(({ tag, count }) => `${count} ${tag}`).join(', ')}</dd>
+            </>
+          )}
+        </dl>
+        {canary && canary.canaries.length > 0 && (
+          <details className="mt-1 text-[11px]">
+            <summary className="cursor-pointer text-muted-foreground">
+              Liveness checks: {canary.canaries.filter((c) => c.fired).length} of {canary.canaries.length} seen
+            </summary>
+            <ul className="mt-1 space-y-0.5">
+              {canary.canaries.map((c) => {
+                const id = c.canary_id ?? c.canaryId ?? '';
+                return (
+                  <li key={id} className="flex items-center justify-between">
+                    <span className="truncate mr-2 font-mono">{id}</span>
+                    <span style={{ color: c.fired ? '#10b981' : '#9ca3af' }}>{c.fired ? 'seen' : 'not yet'}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
+      </section>
     </div>
   );
 };
 
 const Tile: React.FC<{ label: string; value: string; sub: string }> = ({ label, value, sub }) => (
   <div className="rounded bg-white/5 p-2">
-    <div className="text-[10px] text-muted-foreground">{label}</div>
+    <div className="text-[11px] text-muted-foreground">{label}</div>
     <div className="text-sm font-semibold">{value}</div>
-    <div className="text-[9px] text-muted-foreground">{sub}</div>
+    <div className="text-[11px] text-muted-foreground">{sub}</div>
   </div>
 );
 

@@ -5,7 +5,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '.
 import { Button } from '../../design-system/components/Button';
 import { Input } from '../../design-system/components/Input';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
-import { agentState, stateColour } from '../agentState';
+import { agentState, agentStateText, stateColour } from '../agentState';
 import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
@@ -178,10 +178,10 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             {}
             <div className="flex items-center gap-3">
               <div data-testid="agent-state-dot" aria-hidden="true" className="w-3 h-3 rounded-full" style={{ background: stateColour(state) }} />
-              <div>
-                <h4 className="font-semibold">{selectedAgent.name || selectedAgent.id}</h4>
+              <div className="min-w-0">
+                <h4 className="break-words font-semibold">{selectedAgent.name || selectedAgent.id}</h4>
                 <p className="text-sm text-muted-foreground">
-                  {selectedAgent.type} • {state}
+                  {selectedAgent.type} • {agentStateText(lifecycle, selectedAgent)}
                 </p>
               </div>
             </div>

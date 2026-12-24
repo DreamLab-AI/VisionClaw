@@ -5,9 +5,10 @@ use serde_json::json;
 use std::sync::Arc;
 
 use crate::handlers::admin_sync_handler::{pages_stored, sync_and_reload};
-use crate::services::file_service::MARKDOWN_DIR;
 use crate::services::github_sync_service::GitHubSyncService;
+use crate::services::markdown_mirror::{MirrorPaths, SyncedPages};
 use crate::AppState;
+use visionclaw_domain::models::graph::GraphData;
 
 /// `POST /api/files/process`: sync the configured corpus and reload the graph.
 /// The reply names the published pages the sync stored, and counts its errors in
@@ -42,16 +43,59 @@ pub async fn fetch_and_process_files(
 }
 
 pub async fn get_file_content(
-    _state: web::Data<AppState>,
+    state: web::Data<AppState>,
+    sync_service: web::Data<Arc<GitHubSyncService>>,
     file_name: web::Path<String>,
     caller: crate::settings::OptionalAuth,
 ) -> HttpResponse {
-    serve_file_content(
-        std::path::Path::new(MARKDOWN_DIR),
+    // Without a GitHub corpus nothing fills or follows the mirror, so whatever
+    // lies there is no page of this server.
+    let Some(mirror) = MirrorPaths::from_env() else {
+        return file_not_found(&file_name);
+    };
+    // Asked for before the page is looked up, whatever the name.
+    let graph = state
+        .graph_service_addr
+        .send(crate::actors::messages::GetGraphData)
+        .await
+        .ok()
+        .and_then(|graph| {
+            graph
+                .map_err(|e| error!("No graph to judge a page by: {}", e))
+                .ok()
+        });
+    let synced = sync_service
+        .synced_pages()
+        .await
+        .map_err(|e| error!("No sync record to judge a page by: {}", e))
+        .ok();
+    serve_mirrored_page(
+        &mirror.pages,
         &file_name,
+        graph.as_deref().zip(synced.as_ref()),
         caller.0.as_ref().map(|u| u.pubkey.as_str()),
         visionclaw_domain::utils::visibility_filter::filter_enabled(),
     )
+}
+
+/// Serve a page from the mirror only while its copy is the present text of a
+/// page the loaded graph shows this caller. With no graph or no sync record
+/// (`corpus` is `None`) nothing is served.
+pub fn serve_mirrored_page(
+    base_dir: &std::path::Path,
+    file_name: &str,
+    corpus: Option<(&GraphData, &SyncedPages)>,
+    caller: Option<&str>,
+    filter_on: bool,
+) -> HttpResponse {
+    serve_file_if(base_dir, file_name, caller, filter_on, &|content| {
+        corpus.is_some_and(|(graph, synced)| {
+            synced.shows(graph, file_name, content, |node| {
+                !filter_on
+                    || visionclaw_domain::utils::visibility_filter::node_is_visible(node, caller)
+            })
+        })
+    })
 }
 
 /// The one "no such file" reply. A page the caller may not see gets exactly this too, so a
@@ -67,12 +111,13 @@ fn file_not_found(file_name: &str) -> HttpResponse {
 /// markdown page whose frontmatter says `public: true` is served, judged by the same
 /// `vault_core` reading the sync uses to mark a node public (`page_parser.rs`), then put
 /// through the node policy (`node_is_visible`). Anything else, including a page that does not
-/// parse, answers as missing (fail closed).
-pub(crate) fn serve_file_content(
+/// parse, answers as missing (fail closed). So does a copy that `is_current` refuses.
+fn serve_file_if(
     base_dir: &std::path::Path,
     file_name: &str,
     caller: Option<&str>,
     filter_on: bool,
+    is_current: &dyn Fn(&str) -> bool,
 ) -> HttpResponse {
     // SECURITY: Reject path traversal attempts
     if file_name.contains("..") || file_name.starts_with('/') || file_name.contains('\0') {
@@ -123,12 +168,24 @@ pub(crate) fn serve_file_content(
             None
         }
     };
-    let visible =
-        !filter_on || page_is_visible(file_name, content.as_deref().unwrap_or(""), caller);
+    let text = content.as_deref().unwrap_or("");
+    let current = is_current(text);
+    let visible = (!filter_on || page_is_visible(file_name, text, caller)) && current;
     match content {
         Some(content) if visible => HttpResponse::Ok().body(content),
         _ => file_not_found(file_name),
     }
+}
+
+/// [`serve_file_if`] by the page's own text alone, for the tests of that reading.
+#[cfg(test)]
+pub(crate) fn serve_file_content(
+    base_dir: &std::path::Path,
+    file_name: &str,
+    caller: Option<&str>,
+    filter_on: bool,
+) -> HttpResponse {
+    serve_file_if(base_dir, file_name, caller, filter_on, &|_| true)
 }
 
 /// Whether the caller may read this page: project it to the node a sync would build (public iff

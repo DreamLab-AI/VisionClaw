@@ -32,6 +32,7 @@ import { useMemoryCloudStore } from '../../visualisation/memoryCloud/memoryCloud
 import { useControlCenterUI, type DrawerTab } from '../state/useControlCenterUI';
 import { ExplorePanel } from '../integrationSlots';
 import MemoryExplorerPanel from '../../visualisation/memoryCloud/MemoryExplorerPanel';
+import { isDemoAgentDetail } from '../../bots/agentSelection';
 import { NodeDetailPanel } from '../../graph/components/NodeDetailPanel';
 
 export const DRAWER_TABS: ReadonlyArray<{ id: DrawerTab; label: string }> = [
@@ -111,7 +112,7 @@ export const RightDrawer: React.FC = () => {
     const onSelected = (e: Event) => {
       const detail = (e as CustomEvent<NodeSelected | null>).detail;
       if (detail) {
-        const label = detail.label ? String(detail.label) : 'Selected node';
+        const label = `${detail.label ? String(detail.label) : 'Selected node'}${isDemoAgentDetail({ ...detail, nodeId: String(detail.nodeId) }) ? ' (demo agent)' : ''}`;
         nodeIdRef.current = detail.nodeId === undefined ? null : String(detail.nodeId);
         setNodeLabel(label);
         setAnnounce(`Node details: ${label}`);
