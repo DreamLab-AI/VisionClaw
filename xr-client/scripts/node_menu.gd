@@ -10,14 +10,17 @@ extends RefCounted
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 const AGENT_CLASS := 2
 const ANSWER_MS := 8000
+## What `requires` says when the wearer's role, or the server as a whole, allows no pin.
+const ROLE_NEEDS := ["editor", "writable_server"]
 
 ## page → the number it has now: pins of this session the server has acknowledged. The server keeps
 ## a pin on its page when a new graph gives the page another number, so they are kept by page here.
 var pinned: Dictionary = {}
 
 var _scene: Node3D = null
-# The number a request was sent with, which the answer repeats → {page, due}: `due` is
-# when the answer is overdue (msec), INF once that has been said. A late answer still counts.
+# The number a request was sent with, which the answer repeats → {page, pin, due}: `due` is when
+# the answer is overdue (msec), INF once it has been. A late answer still counts, unless the number
+# has been asked about again.
 var _asked: Dictionary = {}
 var _refused: String = ""          # the server told this wearer once that pins are not theirs to set
 
@@ -77,15 +80,19 @@ func _before_all() -> String:
 func ask(id: int, pin: bool) -> void:
 	if not _scene._gate_for_volume(_scene._volume_of_node(id), BackendCaps.PIN, "pins"):
 		return
+	# The answer names only the number, so two pages do not wait under one.
+	if _asked.has(id) and _asked[id]["page"] != _page(id) and _asked[id]["due"] != INF:
+		_scene.hud.flash_notice("The server has not yet answered about another page, so this one has to wait. Try again in a moment.")
+		return
 	if not _scene._binary_client.send_node_pin(id, pin):
 		_scene.hud.flash_notice("Not connected, so nothing was %s." % ("pinned" if pin else "unpinned"))
 		return
-	_asked[id] = {"page": _page(id), "due": Time.get_ticks_msec() + ANSWER_MS}
+	_asked[id] = {"page": _page(id), "pin": pin, "due": Time.get_ticks_msec() + ANSWER_MS}
 
 
 ## `nodePinAck` or `nodeUnpinAck`.
 func answered(id: int, pin: bool) -> void:
-	if not _asked.has(id):
+	if not _waits(id, pin):
 		return
 	var about: Dictionary = _asked[id]
 	_asked.erase(id)
@@ -98,17 +105,22 @@ func answered(id: int, pin: bool) -> void:
 		_scene._say_of_node("%s is %s, for everyone." % [_called(now), "pinned where it is" if pin else "no longer pinned"], 4.0)
 
 
-## `layoutWriteRefused` for a pin: the wearer's role does not allow any, which the server says once
-## only, or this one page is not in the graph, which says nothing about the others.
+## `layoutWriteRefused` for a pin or unpin. What is known of the pin stays: `page_in_graph` is said
+## of a page that has gone, but also while the server is busy with the graph, and a page that has
+## gone loses its pin with the next topology (`keep_known`).
 func refused(id: int, why: Dictionary) -> void:
-	if not _asked.has(id):
+	if not _waits(id, why.get("action") == "nodePin"):
 		return
-	var about: Dictionary = _asked[id]
 	_asked.erase(id)
-	if str(why.get("requires", "")) == "page_in_graph":
-		pinned.erase(about["page"])
-	else:
-		_refused = str(why.get("message", ""))
+	if why.get("requires") in ROLE_NEEDS:
+		var said: String = str(why.get("message", ""))
+		_refused = said if said != "" else "Your role does not allow this."
+
+
+# Whether a request of this kind is out for number `id`. The answer to an earlier one of the other
+# kind says nothing about it.
+func _waits(id: int, pin: bool) -> bool:
+	return _asked.has(id) and _asked[id]["pin"] == pin
 
 
 ## A request without an answer is given up aloud.
@@ -118,8 +130,10 @@ func step() -> void:
 	for id: int in _asked.keys():
 		if Time.get_ticks_msec() > _asked[id]["due"]:
 			_asked[id]["due"] = INF
-			_scene._say_of_node(_refused if _refused != "" else \
-					"The server did not answer, so %s may not be pinned or unpinned. Try again." % _called(_number_of(_asked[id]["page"], id)))
+			var now: int = _number_of(_asked[id]["page"], id)
+			if now != -1:  # nothing names a page that has gone
+				_scene._say_of_node(_refused if _refused != "" else \
+						"The server did not answer, so %s may not be pinned or unpinned. Try again." % _called(now))
 
 
 ## A new topology: a pinned page may have another number, or be gone, which ends its pin.
@@ -128,9 +142,6 @@ func keep_known() -> void:
 		pinned[page] = _number_of(page, pinned[page])
 		if pinned[page] == -1:
 			pinned.erase(page)
-	for id: int in _asked.keys():
-		if _number_of(_asked[id]["page"], id) == -1:
-			_asked.erase(id)  # and nothing names it any more
 
 
 ## A new connection: another server's ids, or another role, perhaps.
