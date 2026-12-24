@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8dd1d2bcae3e3780d79b6c5ee1c8576530f50fd3
+verified_commit: a37812d8212f158ab9b303f3f0d8011c2f69f08a
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -154,5 +154,11 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 ## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
 
 Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
+
+Only tests changed. What this record describes is as it was.
 
 **The decision holds.**
