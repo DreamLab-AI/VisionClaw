@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
+verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -317,5 +317,11 @@ Two uniforms no script set and no line of the shader read left `spatial_floor.gd
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `agent_avatar.gd` draws nothing any more: `crowd_view.gd` draws every agent's body with the same shapes and colours, smaller when nearer than 2 m (ADR-2268). `hud.gd`: one more row in the Key. Nothing new glows or moves by itself.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`agent_avatar.gd` sets its badge and pointer only when they move. It looks as it did; nothing new glows or moves by itself.
 
 **The decision holds.** Checked by reading the diff.

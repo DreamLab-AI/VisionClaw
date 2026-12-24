@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
+verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -439,5 +439,11 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. `render_store.rs`: a blocked state and the wording of silence. `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. Poses still have one owner, and agents still come in through the one ingest path.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. `agent_avatar.gd` sets its badge and pointer only when they move. The choreography is still the one owner of a work agent's position and alpha.
 
 **The decision holds.** Checked by reading the diff.

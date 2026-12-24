@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 261b929221834f53a783ea9097560489801ddab6
+verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -952,5 +952,11 @@ Main taken in after #122, #125 and #127; no code of this record changed on both 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until its next action (ADR-2266, decision 8), as described above at `b7f975fce`. No crate boundary moves.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 261b929221834f53a783ea9097560489801ddab6
+verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -597,5 +597,11 @@ Main taken in after #122, #125 and #127; no code of this record changed on both 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `PROTOCOL-registry.md` 0.1.39 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`PROTOCOL-registry.md` 0.1.39 joins the payload keys of `0x23` state frames with main's 0.1.38. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.

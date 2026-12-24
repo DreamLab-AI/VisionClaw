@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
+verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -256,5 +256,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. `xr_prefs.gd`: every write names the mute state and replaces the file whole; no other key changes. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. The merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.
