@@ -15,6 +15,7 @@ use super::shared::SharedGPUContext;
 use super::supervisor_messages::*;
 use super::{AnomalyDetectionActor, ClusteringActor, PageRankActor};
 use crate::actors::messages::*;
+use crate::services::node_analytics::SharedNodeAnalytics;
 
 /// Tracks state of a supervised actor
 #[derive(Debug)]
@@ -55,11 +56,6 @@ impl SupervisedActorState {
 /// Analytics Supervisor Actor
 /// Manages the lifecycle of analytics-related GPU actors with proper error isolation.
 /// Analytics actors are considered non-critical - failures don't block physics.
-/// Type alias for the shared node analytics map: node_id -> NodeAnalytics
-type NodeAnalyticsMap = Arc<
-    std::sync::RwLock<std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>>,
->;
-
 pub struct AnalyticsSupervisor {
     /// Shared GPU context for analytics actors
     shared_context: Option<Arc<SharedGPUContext>>,
@@ -68,7 +64,7 @@ pub struct AnalyticsSupervisor {
     graph_service_addr: Option<Addr<crate::actors::GraphServiceSupervisor>>,
 
     /// Shared node analytics map for cluster_id / anomaly_score / community_id (ADR-014 DL4 fix)
-    node_analytics: Option<NodeAnalyticsMap>,
+    node_analytics: Option<SharedNodeAnalytics>,
 
     /// Child actor addresses
     clustering_actor: Option<Addr<ClusteringActor>>,
@@ -434,31 +430,6 @@ impl Handler<SetNodeAnalytics> for AnalyticsSupervisor {
         info!("AnalyticsSupervisor: Received SetNodeAnalytics — distributing to children");
         self.node_analytics = Some(msg.node_analytics);
         self.distribute_node_analytics();
-    }
-}
-
-impl Handler<WriteClusterAnalytics> for AnalyticsSupervisor {
-    type Result = ();
-
-    fn handle(&mut self, msg: WriteClusterAnalytics, _ctx: &mut Self::Context) {
-        // Forward to the single writer (ADR-031 D3): ClusteringActor. Mirrors the
-        // SetNodeAnalytics fan-out path so the clustering spawn task's final
-        // assignment reaches node_analytics through the canonical owner.
-        // Not gated on clustering_state.is_running: this is the terminal result-write
-        // emitted *after* perform_clustering returns (when is_running has already
-        // flipped false), and msg carries the computed clusters as a self-contained
-        // payload — gating it here silently drops the write and leaves hulls empty.
-        match &self.clustering_actor {
-            Some(addr) => {
-                addr.do_send(msg);
-            }
-            None => {
-                warn!(
-                    "AnalyticsSupervisor: WriteClusterAnalytics dropped — ClusteringActor \
-                     not available; node_analytics.cluster_id not written this run"
-                );
-            }
-        }
     }
 }
 

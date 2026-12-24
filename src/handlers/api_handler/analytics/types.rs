@@ -296,8 +296,18 @@ pub struct ClusteringTask {
     pub status: String,
     pub progress: f32,
     pub started_at: u64,
+    /// `GraphData::numbering` from before the run. The members are numbers of that graph.
+    pub numbering: u64,
     pub clusters: Option<Vec<Cluster>>,
     pub error: Option<String>,
+}
+
+impl ClusteringTask {
+    /// The clusters, if their numbers mean the same pages in a graph of this `numbering`.
+    pub fn clusters_in(&self, numbering: u64) -> Option<&[Cluster]> {
+        let clusters = self.clusters.as_deref()?;
+        (self.numbering == numbering).then_some(clusters)
+    }
 }
 
 #[derive(Debug, Default, Clone)]
