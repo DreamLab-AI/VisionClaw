@@ -94,7 +94,7 @@ fn validate_required_env_vars() -> Result<(), String> {
 ///
 /// In release builds (no `debug_assertions`, no `--features dev-auth`) the binary
 /// physically cannot honour `SETTINGS_AUTH_BYPASS`, `VISIONCLAW_DEV_MODE`,
-/// `ALLOW_INSECURE_DEFAULTS`, or `--allow-skip-auth` — the codepaths are
+/// `ALLOW_INSECURE_DEFAULTS`, `DEV_AUTH_LOOPBACK` or `--allow-skip-auth` — the codepaths are
 /// `#[cfg]`-stripped. But the presence of those vars/flags at deploy time is a
 /// strong signal that someone promoted a dev configuration to production. This
 /// hook surfaces that as an immediate hard-fail at boot, with status code 2
@@ -112,14 +112,11 @@ fn enforce_release_env_hygiene() {
         std::process::exit(1);
     }
 
-    // 2) Env-var refusal — D11 SUSPECT_ENVS (V3).
-    const SUSPECT_ENVS: &[&str] = &[
-        "SETTINGS_AUTH_BYPASS",
-        "ALLOW_INSECURE_DEFAULTS",
-        "VISIONCLAW_DEV_MODE",
-    ];
+    // 2) Env-var refusal — D11 (V3). The same variables as the profile check before the
+    // listener binds; here they are refused before a store or the GPU is touched.
+    use visionclaw_server::config::security_profile::FORBIDDEN_DEV_VARS;
     let mut offending: Vec<&str> = Vec::new();
-    for var in SUSPECT_ENVS {
+    for var in FORBIDDEN_DEV_VARS {
         if std::env::var(var).is_ok() {
             offending.push(var);
         }
@@ -384,6 +381,7 @@ async fn main() -> std::io::Result<()> {
     debug!("Successfully loaded AppFullSettings");
 
     info!("Starting WebXR application...");
+    visionclaw_server::services::proposal_spine::log_signature_setting();
     debug!("main: Beginning application startup sequence.");
 
     // SQLite settings repository for routes (ADR-11 §D5).

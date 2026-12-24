@@ -54,8 +54,8 @@ use std::fmt;
 pub const SECURITY_PROFILE_ENV: &str = "VISIONCLAW_SECURITY_PROFILE";
 
 /// Development variables whose mere presence indicates a promoted dev config.
-/// Extends the ADR-2026 `SUSPECT_ENVS` list with the dev-token opt-in
-/// (ADR-2012) that the original hygiene check did not cover.
+/// Two checks refuse them in a release build: the first thing the binary does (ADR-2026), and
+/// the profile check before the listener binds.
 pub const FORBIDDEN_DEV_VARS: &[&str] = &[
     "SETTINGS_AUTH_BYPASS",
     "ALLOW_INSECURE_DEFAULTS",
