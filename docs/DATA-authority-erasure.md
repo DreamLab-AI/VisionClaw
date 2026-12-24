@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.8
+version: 0.2.9
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.9 (2026-12-24): what becomes of a withdrawn page in the markdown mirror, and where else text of a page may remain (ADR-2040). No invariant changed."
   - "0.2.8 (2026-12-24): held speech from a headset (ADR-2262, proposed) added to what becomes of audio and transcripts. No invariant changed."
   - "0.2.7 (2026-12-24): the saved layout added to the store table (ADR-2252, proposed)."
   - "0.2.6 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
@@ -106,6 +107,32 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
   files are kept, so an entry goes only when about 40 MB newer has been written;
   no age limit applies. To erase one sooner, delete the files.
+
+### Pages that are withdrawn or deleted
+
+A page leaves the graph at the next sync after it is withdrawn or deleted. The
+markdown mirror (`/workspace/ext/data/markdown`, GitHub corpus only) follows it
+(ADR-2040):
+
+- `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph
+  shows the caller that page, and only if the copy is the page's present text. For
+  anything else, and when the graph or the sync record cannot be read, it answers as
+  for an unknown page. With a local corpus it has nothing to serve.
+- A sync that read its source completely deletes the copies of pages that are
+  withdrawn, gone or changed, if the mirror wrote them
+  (`src/services/markdown_mirror.rs`). A failed or partial listing deletes nothing.
+
+Text or facts of the page can remain elsewhere, and no sync removes them:
+
+| Where | What | Until |
+|---|---|---|
+| Graph shares (`data/shared/`) | the sharer's view at that time, with names, definitions and links | the expiry the sharer set, or deletion; none is set by default |
+| Graph exports | the same, for the maker only | 24 hours |
+| Derived graph `:summary` | what approved proposals wrote about a class | kept: it is rebuilt from the stored decisions |
+| RuVector `ontology-classes` (off by default) | a class's condensed summary | deletion there |
+| Provenance graph | class typing and relations of public pages, no text | kept by design (ADR-2016) |
+| Enrichment proposals (`data/enrichment.sqlite3`) | what a proposal quoted | kept as the decision's record |
+| Checkpoints and backups | everything above and the graph store | their rotation |
 
 ### Linearisation of dual-writes
 

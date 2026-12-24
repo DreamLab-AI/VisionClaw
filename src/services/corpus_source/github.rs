@@ -16,6 +16,8 @@ pub struct GitHubSource {
     content_api: Arc<EnhancedContentAPI>,
     base_paths: Vec<String>,
     location: String,
+    /// Listings through the Contents API, which skips a folder it cannot read.
+    fallback_listings: std::sync::atomic::AtomicU64,
 }
 
 impl GitHubSource {
@@ -27,6 +29,7 @@ impl GitHubSource {
             content_api,
             base_paths,
             location,
+            fallback_listings: Default::default(),
         }
     }
 }
@@ -65,6 +68,8 @@ impl CorpusSource for GitHubSource {
             }
             Err(e) => {
                 warn!("Trees API failed ({}), falling back to Contents API", e);
+                self.fallback_listings
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 self.content_api
                     .list_markdown_files("")
                     .await
@@ -72,6 +77,13 @@ impl CorpusSource for GitHubSource {
             }
         };
         Ok(files.into_iter().map(page_from_metadata).collect())
+    }
+
+    fn incomplete_listings(&self) -> u64 {
+        self.content_api.truncated_listings()
+            + self
+                .fallback_listings
+                .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
