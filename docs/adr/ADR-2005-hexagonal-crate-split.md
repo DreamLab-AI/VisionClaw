@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: 43bfc6b29f1c3eb080e114dc186eded51be3a990
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -743,6 +743,10 @@ The merge joins two sides that were each verified above. The only file outside t
 
 **The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
 
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
+
 ## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
 
 Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
@@ -792,5 +796,15 @@ Main with the headset's voice service (#115) taken in. It shares no code with th
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`43bfc6b29`, main with the store's log reuse off)
+
+Main with the patched Oxigraph (#113) taken in; it changes how the store reuses its logs, and nothing this record describes.
 
 **The decision holds.**
