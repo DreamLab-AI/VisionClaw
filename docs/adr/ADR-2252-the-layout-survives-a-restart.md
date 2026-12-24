@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -147,5 +147,11 @@ Tests only, from the independent review, and main taken in (headset hands, #114)
 ## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
 
 The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
 **The decision holds.**

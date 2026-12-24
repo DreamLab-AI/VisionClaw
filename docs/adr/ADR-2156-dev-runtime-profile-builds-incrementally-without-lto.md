@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -160,3 +160,9 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 `Cargo.toml` gains `rmp-serde`. `[profile.dev-runtime]` and `[profile.release]` are unchanged.
 
 **The decision holds.** Checked by reading the diff; no build was timed.
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**

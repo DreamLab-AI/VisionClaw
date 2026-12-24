@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: acb40e6c15bcf9912da2e33b7505c6c7bf9d2892
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -62,3 +62,9 @@ quads is compared at every start.
 | Heavy writing, RocksDB flushes by itself | 0 of 24 | |
 
 No run lost a quad. All 52 refusing stores opened, complete, with the older log set aside.
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**

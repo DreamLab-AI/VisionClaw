@@ -45,11 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-<<<<<<< HEAD
-_179 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
-=======
-_180 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
->>>>>>> origin/main
+_181 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
