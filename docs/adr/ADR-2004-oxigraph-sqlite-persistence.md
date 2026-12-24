@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
+verified_commit: 5f1241563947b7628931ee320b445a9e9ead7ad7
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -457,5 +457,11 @@ Main merged; the cited code is unchanged in substance.
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`5f1241563`, main with #130)
+
+Main merged; the cited code holds.
 
 **The decision holds.**
