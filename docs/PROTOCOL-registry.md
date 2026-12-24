@@ -5,7 +5,7 @@ version: 0.1.37
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.37 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: not dense, and kept from run to run. No frame changes."
+  - "0.1.37 (2026-12-24): `community_id @44` of VisionClaw is the community's stable id (ADR-2206 amendment), no longer its rank by size: kept from run to run, with gaps. No frame changes."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."

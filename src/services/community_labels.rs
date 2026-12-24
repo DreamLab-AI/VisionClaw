@@ -424,6 +424,11 @@ pub fn build_labels(
 /// Minimum Jaccard overlap for a community to keep its predecessor's identity.
 const JACCARD_MIN: f64 = 0.5;
 
+/// Published runs an id stays unused after its community is gone, so that nobody takes the next
+/// holder for the old community. After that it is given again: ids stay small, and small ids get
+/// colours that differ.
+const ID_REST_RUNS: u64 = 10;
+
 /// What the latest community detection run was, for a reader who needs to know how the grouping
 /// on screen came about. The shape is fixed: a figure that does not apply is `null`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -452,7 +457,8 @@ pub struct CommunityRun {
 #[derive(Debug, Default)]
 pub struct StableRegistry {
     generation: u64,
-    next_stable: u64,
+    /// Ids whose community is gone, with the generation that last had them.
+    resting: HashMap<u64, u64>,
     prev: Vec<(u64, HashSet<u32>)>,
     by_community: HashMap<u32, u64>,
     runs: u64,
@@ -481,8 +487,9 @@ impl StableRegistry {
         Self::default()
     }
     /// The stable id of each community in `assignments` (`(node id, community id)`, community 0 is
-    /// ignored): that of the community of the last published run it matches, or a new one.
-    pub fn assign(&mut self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
+    /// ignored): that of the community of the last published run it matches, or the
+    /// lowest free one.
+    pub fn assign(&self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
         let now = members_of(assignments);
         // Every (old, new) pair with Jaccard >= 0.5, best first; each side is claimed once.
         let mut pairs: Vec<(f64, usize, u32)> = Vec::new();
@@ -510,23 +517,33 @@ impl StableRegistry {
         }
         let mut ids: Vec<u32> = now.keys().copied().collect();
         ids.sort_unstable();
+        let taken: HashSet<u64> = self.prev.iter().map(|(id, _)| *id).collect();
+        let mut free = (1..).filter(|id| !taken.contains(id) && !self.resting.contains_key(id));
         for c in ids {
-            if !by_community.contains_key(&c) {
-                self.next_stable += 1;
-                by_community.insert(c, self.next_stable);
-            }
+            by_community
+                .entry(c)
+                .or_insert_with(|| free.next().expect("there is always a higher number"));
         }
         by_community
     }
     /// Record a detection run that clients see now, with the ids they see and the stable id of
     /// each, and return its generation.
     pub fn publish(&mut self, assignments: &[(u32, u32)], by_community: HashMap<u32, u64>) -> u64 {
+        for (id, _) in self.prev.drain(..) {
+            self.resting.insert(id, self.generation);
+        }
         self.prev = members_of(assignments)
             .into_iter()
             .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
         self.by_community = by_community;
         self.generation += 1;
+        for (id, _) in &self.prev {
+            self.resting.remove(id);
+        }
+        let generation = self.generation;
+        self.resting
+            .retain(|_, last| generation - *last < ID_REST_RUNS);
         self.generation
     }
     #[cfg(test)]
@@ -813,6 +830,37 @@ mod tests {
             assert!(l.exemplars.iter().all(|x| x.id < 20));
         }
         assert_eq!(public_only[0].size, 3, "size counts the view only");
+    }
+
+    /// One community after the other is replaced by other nodes, over ten thousand runs.
+    #[test]
+    fn ids_rest_before_they_are_given_again_and_stay_small() {
+        const GROUPS: u32 = 12;
+        let mut r = StableRegistry::new();
+        let mut first: Vec<u32> = (0..GROUPS).map(|g| g * 3).collect();
+        let mut last_seen: HashMap<u64, u64> = HashMap::new();
+        let mut highest = 0;
+        for run in 0..10_000u64 {
+            let replaced = (run * 7 % u64::from(GROUPS)) as usize;
+            first[replaced] = (GROUPS + run as u32) * 3;
+            let nodes: Vec<(u32, u32)> = (1..)
+                .zip(&first)
+                .flat_map(|(c, &at)| (at..at + 3).map(move |id| (id, c)))
+                .collect();
+            r.observe(&nodes);
+            let ids: HashSet<u64> = r.stable_ids().into_values().collect();
+            assert_eq!(ids.len(), GROUPS as usize, "no id twice");
+            for id in ids {
+                if let Some(last) = last_seen.insert(id, run) {
+                    assert!(
+                        run - last == 1 || run - last > ID_REST_RUNS,
+                        "{id} at {run}"
+                    );
+                }
+                highest = highest.max(id);
+            }
+        }
+        assert!(highest <= u64::from(GROUPS) + ID_REST_RUNS + 1, "{highest}");
     }
 
     /// The numbers clients see are the stable ids: a community that is no longer the largest keeps

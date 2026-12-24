@@ -90,5 +90,15 @@ Worktree `feat/adr-2206-community-hulls`; `implementation_status: partial` and `
 `community_id` was a community's rank by size. When two communities changed places, a client that colours by the
 number alone, as the headset does, swapped their colours. Now `StableRegistry::assign` matches a run first and
 `community_id` is the matched id, so `communityId` and `stableId` are equal in answers over the whole graph's run.
-The frame, the endpoint and 0 for "none" are as they were; the numbers are not dense and grow over the life of the
-server. After a restart they begin at 1 again, largest first.
+The frame, the endpoint and 0 for "none" are as they were. After a restart the numbers begin at 1, largest first.
+
+- **Numbers stay small.** The number of a community that is gone rests for ten runs, then the lowest free one goes
+  to the next new community. With 12 communities, one of them replaced at each of 10,000 runs, no number is above 23.
+- **Colours in the headset.** Its hue is `fract(number * 0.618)`. Up to 12 the hues of any two numbers are at least 0.056
+  of the circle apart, up to 20 at least 0.034, up to 33 at least 0.021. So two large communities can look alike when many have come and
+  gone; the desktop's palette by size does not have that limit.
+- **Restricted views.** The numbers on a socket and on the labels endpoint are those of the whole graph's run for every
+  caller, as before (D4). As ranks they had no gaps, so a gap told a caller that a community exists of which they see
+  nothing, and every rank could move with a hidden change. Now numbers are missing for other reasons too, and one
+  stays while its community does. That a visible node's grouping was found with hidden nodes in it remains, as D4 accepts.
+  The detection route for such a caller numbers its own groups from their view alone.
