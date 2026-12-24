@@ -76,4 +76,6 @@ pub struct GetOntologyReport {
 pub struct ApplyMaterializedAxioms {
     pub axioms: Vec<visionclaw_domain::ports::owl_types::OwlAxiom>,
     pub graph_data: visionclaw_domain::models::graph::GraphData,
+    /// The numbers of the graph loaded now: the coming load of `graph_data` follows from them.
+    pub numbers: std::sync::Arc<std::collections::HashMap<u32, u32>>,
 }

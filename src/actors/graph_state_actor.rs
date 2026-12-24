@@ -50,6 +50,7 @@
 //! ```
 
 use crate::actors::graph_readiness::GraphLoad;
+use crate::actors::node_numbers::{self, NodeNumbers};
 use actix::prelude::*;
 use log::{debug, error, info, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -88,6 +89,8 @@ pub struct GraphStateActor {
     /// After remapping, graph_data.nodes[i].id == i, so compact_to_original[i] gives
     /// the original node ID needed when persisting changes back to the Oxigraph store.
     compact_to_persistent: Vec<u32>,
+    /// The nodes' numbers, shared with whoever has to number the same graph.
+    numbers: NodeNumbers,
 
     /// Boot gate released when the first loaded graph has the engine's positions, or none came.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
@@ -110,6 +113,12 @@ impl GraphStateActor {
         self
     }
 
+    /// Share the node numbers owned by `AppState` instead of the actor's private ones.
+    pub fn with_numbers(mut self, numbers: NodeNumbers) -> Self {
+        self.numbers = numbers;
+        self
+    }
+
     pub fn new(repository: Arc<dyn KnowledgeGraphRepository>) -> Self {
         info!("Initializing GraphStateActor with repository injection");
         Self {
@@ -124,6 +133,7 @@ impl GraphStateActor {
             ontology_property_ids: HashSet::new(),
             agent_node_ids: HashSet::new(),
             compact_to_persistent: Vec::new(),
+            numbers: NodeNumbers::default(),
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
             awaits_first_frame: false,
         }
@@ -170,7 +180,8 @@ impl GraphStateActor {
     /// Nodes that were in the graph `before` stay where it has them.
     fn remap_to_compact_ids(&mut self, before: &GraphData) {
         let graph_data = Arc::make_mut(&mut self.graph_data);
-        self.compact_to_persistent = remap_graph_to_compact(graph_data);
+        self.compact_to_persistent = remap_graph_to_compact(graph_data, &self.numbers.current());
+        self.numbers.record(&self.compact_to_persistent);
         keep_places(before, graph_data);
 
         // Rebuild node_map with compact IDs
@@ -1089,15 +1100,14 @@ fn keep_places(before: &GraphData, graph: &mut GraphData) {
 
 /// Remap a graph's node IDs to compact `0..N-1` and translate edge endpoints.
 ///
-/// Returns the compact → persistent table. Nodes are first put in a canonical
-/// order (persistent id, then `metadata_id`) and edges in a canonical order
-/// after translation, so the result does not depend on the order the
-/// repository happened to yield rows in. Without that, every graph reload
-/// reshuffled every compact ID while the GPU kept the old mapping.
-pub(crate) fn remap_graph_to_compact(graph_data: &mut GraphData) -> Vec<u32> {
-    graph_data
-        .nodes
-        .sort_by(|a, b| (a.id, &a.metadata_id).cmp(&(b.id, &b.metadata_id)));
+/// Returns the compact → persistent table. A node keeps the number it has in `before`
+/// ([`node_numbers`]); edges are put in a canonical order after translation, so the result does not
+/// depend on the order the repository happened to yield rows in.
+pub(crate) fn remap_graph_to_compact(
+    graph_data: &mut GraphData,
+    before: &HashMap<u32, u32>,
+) -> Vec<u32> {
+    node_numbers::arrange(graph_data, before);
 
     let mut persistent_to_compact: HashMap<u32, u32> =
         HashMap::with_capacity(graph_data.nodes.len());
@@ -1171,8 +1181,8 @@ mod compact_id_stability {
     fn compact_ids_do_not_depend_on_load_order() {
         let mut a = graph(&[40, 7, 1000, 3, 55], &[(7, 40), (3, 1000), (55, 7)]);
         let mut b = graph(&[3, 55, 40, 1000, 7], &[(55, 7), (7, 40), (3, 1000)]);
-        let ma = remap_graph_to_compact(&mut a);
-        let mb = remap_graph_to_compact(&mut b);
+        let ma = remap_graph_to_compact(&mut a, &HashMap::new());
+        let mb = remap_graph_to_compact(&mut b, &HashMap::new());
         assert_eq!(ma, mb, "compact→persistent table must be identical");
         assert_eq!(ma, vec![3, 7, 40, 55, 1000]);
         let key = |g: &GraphData| -> Vec<(u32, String)> {
@@ -1387,7 +1397,7 @@ mod boot_gate_tests {
         .unwrap()
         .unwrap();
 
-        // "new" comes first in the order of ids, so "a" and "b" get other compact ids.
+        // "new" comes first in the order of ids. "a" and "b" keep their numbers all the same.
         repo.save_graph(&stored(vec![page(10, "new"), page(20, "a"), page(30, "b")]))
             .await
             .unwrap();
@@ -1398,7 +1408,7 @@ mod boot_gate_tests {
             .iter()
             .map(|n| (n.id, n.metadata_id.as_str(), n.data.x))
             .collect();
-        assert_eq!(served, [(0, "new", 1.0), (1, "a", 100.0), (2, "b", 200.0)]);
+        assert_eq!(served, [(0, "a", 100.0), (1, "b", 200.0), (2, "new", 1.0)]);
     }
 }
 
@@ -1533,22 +1543,22 @@ mod reload_keeps_only_places_tests {
     async fn places_follow_identity_and_a_returning_node_takes_the_stored_one() {
         let (repo, addr) = started(vec![page(20, "a", 1.0), page(30, "b", 2.0)]).await;
         addr.send(frame(2)).await.unwrap().unwrap();
-        // "a" leaves, "b" takes its compact id, "c" takes b's.
-        repo.save_graph(&graph(vec![page(30, "b", 2.0), page(40, "c", 7.0)]))
+        // "a" leaves. The graph is smaller, so "b" has to take its number.
+        repo.save_graph(&graph(vec![page(30, "b", 2.0)]))
             .await
             .unwrap();
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         let served = addr.send(GetGraphData).await.unwrap().unwrap();
         assert_eq!(place(&served.nodes[0]), moved_to(110.0));
-        assert_eq!(served.nodes[1].data.x, 7.0);
 
+        // "a" comes back and gets the next free number.
         repo.save_graph(&graph(vec![page(20, "a", 5.0), page(30, "b", 2.0)]))
             .await
             .unwrap();
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         let served = addr.send(GetGraphData).await.unwrap().unwrap();
-        assert_eq!(served.nodes[0].data.x, 5.0);
-        assert_eq!(place(&served.nodes[1]), moved_to(110.0));
+        assert_eq!(place(&served.nodes[0]), moved_to(110.0));
+        assert_eq!(served.nodes[1].data.x, 5.0);
     }
 
     /// A frame (a drag, say) that arrives while the store is being read is not undone by the

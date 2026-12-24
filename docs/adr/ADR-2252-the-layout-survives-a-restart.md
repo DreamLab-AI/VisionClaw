@@ -66,14 +66,21 @@ node count.
 12. **A reload from the store keeps every node where it is served.** The store has the positions of the
     last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
     would correct them. Only new nodes take the stored ones.
-13. **Pins and holds follow their node.** A page added or removed gives the nodes after it other
-    numbers; a pin used to stay on the number, so on another page. A pin or hold ends when its page
-    leaves the graph, is renamed or is made private, and does not come back with it. While a hand holds
-    a node, its client may go on using the number it knows; that ends when it lets go.
+13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
+    number, so on another page. A pin or hold ends when its page leaves the graph, is renamed or is made
+    private, and does not come back with it. While a hand holds a node, its client may go on using the
+    number it knows; that ends when it lets go.
 14. **The first graph is served once the engine has placed it.** Until then every graph route answers
     `graph_loading`, for at most 6 s: without a GPU, or with an engine slower than that, the stored
     positions are served then. Before, a page opened right after a start showed the positions of the
     last import and then jumped.
+15. **A node keeps its number when the graph is loaded again.** New nodes take the numbers of removed
+    ones, then the next free ones. The numbers stay without gaps, as the engine indexes its buffers with
+    them, so only a graph that shrinks renumbers nodes: those past its new end. Before, one new page gave
+    every node after it another number, and a browser that had not read the new graph yet put positions,
+    selections and groups on other pages. The ontology constraints are mapped before the graph is loaded
+    and use the same rule and the same earlier numbers (`src/actors/node_numbers.rs`). A restart numbers
+    the nodes afresh, in the order of their stored ids.
 
 ## Consequences
 

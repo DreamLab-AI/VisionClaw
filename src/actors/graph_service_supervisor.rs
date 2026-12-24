@@ -360,6 +360,8 @@ pub struct GraphServiceSupervisor {
     graph_update_notify_pending: bool,
     /// Boot gate shared with `AppState`; handed to the graph state actor.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
+    /// The nodes' numbers; they outlive a restart of the graph state actor.
+    numbers: crate::actors::node_numbers::NodeNumbers,
 }
 
 impl GraphServiceSupervisor {
@@ -386,6 +388,7 @@ impl GraphServiceSupervisor {
             graph_revision: 0,
             graph_update_notify_pending: false,
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
+            numbers: Default::default(),
         }
     }
 
@@ -395,6 +398,12 @@ impl GraphServiceSupervisor {
         readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
     ) -> Self {
         self.readiness = readiness;
+        self
+    }
+
+    /// Share the node numbers owned by `AppState` with the graph state actor.
+    pub fn with_numbers(mut self, numbers: crate::actors::node_numbers::NodeNumbers) -> Self {
+        self.numbers = numbers;
         self
     }
 
@@ -488,6 +497,7 @@ impl GraphServiceSupervisor {
                 self.graph_state = Some(
                     GraphStateActor::new(kg_repo.clone())
                         .with_readiness(self.readiness.clone())
+                        .with_numbers(self.numbers.clone())
                         .start(),
                 );
             }

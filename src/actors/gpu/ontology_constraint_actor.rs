@@ -86,19 +86,20 @@ struct LiveMapping {
 /// what `IriNodeResolver` needs for its local-name fallback. The GPU, however, indexes COMPACT
 /// ids `0..N-1`. Resolution therefore runs on the persistent graph, and each resulting node
 /// index is translated through `remap_graph_to_compact` — the very function
-/// `GraphStateActor` applies before the GPU upload, a pure function of the node set — so the two
-/// agree. A constraint naming a node with no compact id is dropped and counted, never mapped to
+/// `GraphStateActor` applies before the GPU upload, a pure function of the node set and of the
+/// `numbers` of the graph before — so the two agree. A constraint naming a node with no compact id is dropped and counted, never mapped to
 /// a different node.
 fn map_to_live_constraints(
     domain_axioms: &[DomainOwlAxiom],
     graph_data: &visionclaw_domain::models::graph::GraphData,
+    numbers: &std::collections::HashMap<u32, u32>,
 ) -> LiveMapping {
     let mut resolver = IriNodeResolver::from_nodes(&graph_data.nodes);
     let mapped = map_axioms_to_constraints(domain_axioms, &mut resolver);
 
     let mut compact_graph = graph_data.clone();
     let compact_to_persistent =
-        crate::actors::graph_state_actor::remap_graph_to_compact(&mut compact_graph);
+        crate::actors::graph_state_actor::remap_graph_to_compact(&mut compact_graph, numbers);
     let persistent_to_compact: std::collections::HashMap<u32, i32> = compact_to_persistent
         .iter()
         .enumerate()
@@ -287,6 +288,7 @@ impl OntologyConstraintActor {
         &mut self,
         domain_axioms: Vec<DomainOwlAxiom>,
         graph_data: &visionclaw_domain::models::graph::GraphData,
+        numbers: &std::collections::HashMap<u32, u32>,
     ) -> Result<usize, String> {
         let start_time = Instant::now();
 
@@ -297,7 +299,7 @@ impl OntologyConstraintActor {
             graph: graph_data,
             unresolved,
             dropped_unmappable,
-        } = map_to_live_constraints(&domain_axioms, graph_data);
+        } = map_to_live_constraints(&domain_axioms, graph_data, numbers);
         let graph_data = &graph_data;
         if dropped_unmappable > 0 {
             warn!(
@@ -534,7 +536,7 @@ impl Handler<crate::actors::messages::ApplyMaterializedAxioms> for OntologyConst
             msg.axioms.len(),
             msg.graph_data.nodes.len()
         );
-        self.ingest_domain_axioms(msg.axioms, &msg.graph_data)
+        self.ingest_domain_axioms(msg.axioms, &msg.graph_data, &msg.numbers)
     }
 }
 
@@ -828,7 +830,7 @@ mod tests {
             sub_class_of("urn:vc:class:Dog", "urn:vc:class:Animal"),
             sub_class_of("urn:vc:class:Cat", "urn:vc:class:Animal"),
         ];
-        let m = map_to_live_constraints(&axioms, &graph);
+        let m = map_to_live_constraints(&axioms, &graph, &Default::default());
         assert!(!m.constraints.is_empty());
         let index = build_constraint_index(&m.constraints, 3);
         assert!(!index.ids.is_empty(), "constraint index must have entries");
@@ -854,6 +856,31 @@ mod tests {
         assert_eq!(m.dropped_unmappable, 0);
     }
 
+    /// The constraints are mapped before the graph itself is loaded. They must name the nodes by
+    /// the numbers that load will give, not by those of a graph loaded for the first time.
+    #[test]
+    fn constraints_use_the_numbers_the_coming_load_will_give() {
+        let mut graph = visionclaw_domain::models::graph::GraphData::new();
+        graph.nodes = vec![
+            class_node(10, "urn:vc:class:New", 0.0),
+            class_node(20, "urn:vc:class:Dog", 40.0),
+            class_node(30, "urn:vc:class:Animal", 80.0),
+        ];
+        let numbers = crate::actors::node_numbers::NodeNumbers::default();
+        numbers.record(&[30, 20]);
+        let axioms = [sub_class_of("urn:vc:class:New", "urn:vc:class:Animal")];
+        let mapped = map_to_live_constraints(&axioms, &graph, &numbers.current());
+        crate::actors::graph_state_actor::remap_graph_to_compact(&mut graph, &numbers.current());
+        let number = |name: &str| {
+            let node = graph.nodes.iter().find(|n| n.metadata_id.contains(name));
+            node.expect(name).id as i32
+        };
+        assert_eq!((number("Animal"), number("Dog"), number("New")), (0, 1, 2));
+        let mut named = mapped.constraints[0].node_idx[..2].to_vec();
+        named.sort();
+        assert_eq!(named, [0, 2]);
+    }
+
     /// An axiom naming an IRI that is not in the graph yields no constraint (counted unresolved),
     /// never one pointing at another node.
     #[test]
@@ -861,7 +888,7 @@ mod tests {
         let mut graph = visionclaw_domain::models::graph::GraphData::new();
         graph.nodes = vec![class_node(5, "urn:vc:class:A", 0.0)];
         let axioms = [sub_class_of("urn:vc:class:A", "urn:vc:class:Missing")];
-        let m = map_to_live_constraints(&axioms, &graph);
+        let m = map_to_live_constraints(&axioms, &graph, &Default::default());
         assert!(m.constraints.is_empty());
         assert!(m.unresolved > 0);
     }
@@ -943,6 +970,7 @@ mod tests {
             .send(ApplyMaterializedAxioms {
                 axioms: vec![sub_class_of("urn:vc:class:Dog", "urn:vc:class:Animal")],
                 graph_data: graph,
+                numbers: Default::default(),
             })
             .await
             .unwrap()
