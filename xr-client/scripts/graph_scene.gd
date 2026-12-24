@@ -831,6 +831,7 @@ func _end_box_grip() -> void:
 ## "Reset layout" (and the arrangement half of it): every box back on its ring
 ## slot at its default size.
 func reset_volume_layout() -> void:
+	_release_grab()  # the boxes jump: a held node would be carried across the graph
 	_end_box_grip()
 	if _portals != null:
 		_portals.force_leave()
@@ -1804,6 +1805,7 @@ func toggle_merged_splat_space() -> bool:
 func step_merged_splat_scale(dir: int) -> bool:
 	if _portals == null or not _portals.is_merged():
 		return false
+	_release_grab()
 	var cam: XRCamera3D = _portal_camera()
 	var head := Vector3.ZERO if cam == null else cam.global_position
 	var mult: float = SpacePortalsScript.step_scale(_portals.merged_scale(), dir)
@@ -2274,6 +2276,7 @@ func _set_edge_share(share: float) -> void:
 ## content to its box. The physics layout is not touched. ADR-2180's fit scopes
 ## (focus body, both graphs, whole scene) are not built in XR.
 func fit_focused_volume() -> void:
+	_release_grab()  # the content rescales under the hand
 	_manual_transform = false
 	_two_hand_active = false
 	_manip_session_base_scale = -1.0
@@ -2775,6 +2778,10 @@ func _apply_type_toggle(spec: String) -> void:
 	var visible: bool = parts[1] == "1"
 	_binary_client.set_type_visible(class_code, visible)
 	_hidden_types[class_code] = not visible
+	for hand: int in 2:  # nobody drags what they cannot see
+		if not visible and _grab_id[hand] != -1 and _shares_ids(_grab_vol[hand]) \
+				and _vc_conn.class_of(_grab_id[hand]) == class_code:
+			_end_grab(hand)
 	# Agent type (2): also toggle the embodiments and their work-cue effects so
 	# they hide alongside the Rust render store's MultiMesh spheres. Visual only:
 	# the choreography, registry and selection handles keep running untouched.
@@ -2905,6 +2912,15 @@ func _on_fold_completed(result: int, response_code: int, _headers: PackedStringA
 			reps.push_back(rep)
 	if _binary_client != null and _binary_client.has_method("set_fold_plan"):
 		_binary_client.set_fold_plan(hidden, members, reps)
+		_folded = {}
+		for id: int in hidden:
+			_folded[id] = true
+		for i: int in members.size():
+			if members[i] != reps[i]:
+				_folded[members[i]] = true
+		for hand: int in 2:  # nor a node folded away
+			if _shares_ids(_grab_vol[hand]) and _folded.has(_grab_id[hand]):
+				_end_grab(hand)
 	_fold_level = _fold_staged_level
 	_selection_dirty = true  # force one node/edge buffer rebuild with the new plan
 	_refresh_controls_status()
@@ -4288,10 +4304,12 @@ func _update_interaction(delta: float = 0.0) -> void:
 		if _grab_id[hand] == -1:
 			continue
 		var held_ctrl: XRController3D = _ctrl_at(hand)
-		if held_ctrl == null or _controller_trigger(held_ctrl) < GRAB_RELEASE:
+		# A box easing or a room changing moves the content under a still hand.
+		if _controller_trigger(held_ctrl) < GRAB_RELEASE or _grab_locked():
 			_end_grab(hand)
 		else:
-			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z, held_ctrl.global_transform.basis)
+			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z,
+					held_ctrl.global_transform.basis, delta)
 
 	_targeted_now = false
 	for controller: XRController3D in [left_controller, right_controller]:
@@ -4387,7 +4405,8 @@ func _entered_volume() -> StringName:
 # through either, because the grab depth is measured at the old transform and each
 # drive would slide the node across server space (ADR-2172 F4).
 func _grab_locked() -> bool:
-	if _portals != null and _portals.is_transitioning():
+	# A glide to a node carries the hand, and a held node with it.
+	if _teleport_active or (_portals != null and _portals.is_transitioning()):
 		return true
 	return _arrangement != null and _arrangement.is_easing()
 
@@ -5534,6 +5553,8 @@ const STATE_SEC: float = 0.2
 var _room_marks: Node3D = null
 # Node classes switched off on the HUD: their nodes keep a position but are not drawn.
 var _hidden_types: Dictionary = {}
+# Nodes the fold has put away, likewise.
+var _folded: Dictionary = {}
 var _state_wait: float = 0.0
 
 
@@ -5556,7 +5577,7 @@ func _show_participants(people: Array) -> void:
 # Where a mark on node `id` of the knowledge graph goes, or empty while it is not drawn.
 func _mark_place(id: int) -> Array:
 	var cls: int = _vc_conn.class_of(id) if _vc_conn != null else -1
-	if cls < 0 or _hidden_types.get(cls, false):
+	if cls < 0 or _hidden_types.get(cls, false) or _folded.has(id):
 		return []
 	var vid: StringName = _volume_of_node(id)
 	var v: Node3D = _volumes.get(vid, null)
@@ -6116,6 +6137,9 @@ func _refresh_topology_additive() -> void:
 func _teleport_to_node(node_id: int) -> void:
 	var origin: XROrigin3D = _find_xr_origin()
 	if _binary_client == null or origin == null:
+		return
+	if _any_grab_id() != -1:
+		_say_in_view("Let go of the node before travelling")
 		return
 	if _reduced_motion and _portals != null:
 		if not _portals.change_in_dark(_teleport_cut.bind(node_id)):
