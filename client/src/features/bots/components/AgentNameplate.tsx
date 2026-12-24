@@ -91,7 +91,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
       {tier !== 'hidden' && (
         // drei's `center` is itself a transform, which this one would replace: centre here.
         <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translate(-50%, calc(-100% - 6px))' }}>
-          <div ref={plateRef} data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black', padding: '1px 5px', borderRadius: '4px', background: 'rgba(0, 0, 20, 0.72)' }}>
+          <div ref={plateRef} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', border: `1px solid ${color}`, borderLeftWidth: '4px', background: 'rgba(0, 0, 20, 0.92)' }}>
             <div>{text}</div>
             {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}
           </div>
