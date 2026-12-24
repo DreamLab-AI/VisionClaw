@@ -212,7 +212,6 @@ pub enum PTXModule {
     // ADR-098 D3: OntologyConstraints PTX retired — OWL axioms now drive the
     // generic live force_pass_kernel constraint loop, not a separate kernel.
     Pagerank,
-    GpuConnectedComponents,
     /// Type-aware semantic forces (DAG, type/physicality/role clustering, collision, ...).
     SemanticForces,
 }
@@ -223,7 +222,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => "visionclaw_unified.cu",
             PTXModule::GpuClusteringKernels => "gpu_clustering_kernels.cu",
             PTXModule::Pagerank => "pagerank.cu",
-            PTXModule::GpuConnectedComponents => "gpu_connected_components.cu",
             PTXModule::SemanticForces => "semantic_forces.cu",
         }
     }
@@ -233,7 +231,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => "VISIONCLAW_UNIFIED_PTX_PATH",
             PTXModule::GpuClusteringKernels => "GPU_CLUSTERING_KERNELS_PTX_PATH",
             PTXModule::Pagerank => "PAGERANK_PTX_PATH",
-            PTXModule::GpuConnectedComponents => "GPU_CONNECTED_COMPONENTS_PTX_PATH",
             PTXModule::SemanticForces => "SEMANTIC_FORCES_PTX_PATH",
         }
     }
@@ -250,7 +247,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_PATH"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_PATH"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_PATH"),
-            PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_PATH"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_PATH"),
         }
     }
@@ -263,7 +259,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_TAG"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_TAG"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_TAG"),
-            PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_TAG"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_TAG"),
         }
     }
@@ -273,7 +268,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified,
             PTXModule::GpuClusteringKernels,
             PTXModule::Pagerank,
-            PTXModule::GpuConnectedComponents,
             PTXModule::SemanticForces,
         ]
     }
@@ -765,7 +759,7 @@ mod tests {
 
     #[test]
     fn all_modules_lists_every_variant() {
-        assert_eq!(PTXModule::all_modules().len(), 5);
+        assert_eq!(PTXModule::all_modules().len(), 4);
     }
 
     #[test]
@@ -976,7 +970,7 @@ mod tests {
         // Contract: prefer the compile-time baked path; otherwise fall back to
         // the runtime env override. With the env unset, the result equals the
         // baked path (when this build baked one) or None (when it did not).
-        let m = PTXModule::GpuConnectedComponents;
+        let m = PTXModule::SemanticForces;
         std::env::remove_var(m.env_var());
         match m.compiled_ptx_path() {
             Some(baked) => {
@@ -1057,7 +1051,7 @@ mod tests {
     #[test]
     fn identity_is_not_checked_without_a_recorded_tag() {
         assert!(verify_build_identity(
-            PTXModule::GpuConnectedComponents,
+            PTXModule::SemanticForces,
             Path::new("p"),
             "x",
             None

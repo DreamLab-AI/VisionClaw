@@ -34,7 +34,6 @@ fn main() {
         "src/cuda_sources/gpu_clustering_kernels.cu",
         "src/cuda_sources/semantic_forces.cu",
         "src/cuda_sources/pagerank.cu",
-        "src/cuda_sources/gpu_connected_components.cu",
     ];
 
     // Rebuild triggers
@@ -43,6 +42,7 @@ fn main() {
     }
     // Linked only, never loaded as PTX, so not in the list above.
     println!("cargo:rerun-if-changed=src/cuda_sources/thrust_sort.cu");
+    println!("cargo:rerun-if-changed=src/cuda_sources/gpu_connected_components.cu");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CUDA_ARCH");
     println!("cargo:rerun-if-env-changed=CUDA_PATH");
