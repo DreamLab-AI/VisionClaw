@@ -317,7 +317,7 @@ When running multiple `visionclaw` replicas, the WebSocket physics broadcast pat
 | `livekit` | Stateful room server; participants connect to a specific room | LiveKit Cloud or LiveKit distributed mode with Redis-backed room registry |
 | `ruvector-postgres` | External singleton; owns the embedding pipeline | Patroni HA + read replicas for the vector store; write path must remain single-primary |
 
-The GPU physics engine (`visionclaw` with CUDA) is a special case. The `ForceComputeActor` self-initialises GPU context at startup and broadcasts positions to all connected clients. This actor is inherently stateful and single-instance per deployment. Horizontal scaling of the physics engine would require partitioning the graph across GPU workers and a synchronisation protocol for cross-partition edge forces — this is not implemented in the current architecture.
+The GPU physics engine (`visionclaw` with CUDA) is a special case. The `ForceComputeActor` gets its GPU context from the supervisor (it builds one itself only if none arrives, ADR-2053) and broadcasts positions to all connected clients. This actor is inherently stateful and single-instance per deployment. Horizontal scaling of the physics engine would require partitioning the graph across GPU workers and a synchronisation protocol for cross-partition edge forces — this is not implemented in the current architecture.
 
 ---
 

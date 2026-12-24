@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 84591dca94cb74c4630378346c05789af26abcba
+verified_commit: c3b1e7c09ae018a7992b50a82469d948d4433bfa
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -182,6 +182,12 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
 
+## Re-verified 2026-12-24 (`3c3bc5eb7`, CUDA start-up)
+
+The engine's constructor now starts CUDA before it opens the device. No buffer is declared, sized or resized differently.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
 Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused scan wrapper, three unread helpers and the second bounding-box kernel, and `compute_aabb_reduction_kernel` gained a nullable degree-weight filter; no force, integration, grid-build or constraint code changed; `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper; `construction.rs` lost the unread metrics field and `memory.rs` two uncalled methods. The buffer table and SSSP handling are unchanged. Decision unaffected.
@@ -189,3 +195,15 @@ Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused sc
 ## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
 
 Since the last stamp, `execution.rs` changed in one test comment only. The buffer table and SSSP handling are unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`cd1759d41`, CUDA start-up, on main)
+
+Main's GPU clean-up (#106) and saved layout (#104) are merged in. The constructor still only starts CUDA before it opens the device; no buffer is declared, sized or resized differently.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
+
+**The decision holds.**

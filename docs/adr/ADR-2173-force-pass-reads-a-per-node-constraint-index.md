@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
+verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -179,5 +179,17 @@ Since the last stamp, `execution.rs` changed in one test comment only. The const
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). The per-node constraint index and the force pass are unchanged here.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
+
+The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
 **The decision holds.**

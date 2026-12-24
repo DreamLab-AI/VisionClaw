@@ -185,5 +185,10 @@ the supervisor chain. That is deliberate and is recorded here as such.
   health view, so memory limits and `GetSubsystemHealth` do not cover it. Treat it as a
   degraded path, not a second authority: a boot log line `GPU context self-initialized
   successfully` means the supervisor path failed.
+- **Corrected 2026-12-24.** Until then it did not wait: every start tried it first. It always failed,
+  because nothing had started CUDA, so the supervisor's engine was the only one. Now CUDA is started by
+  whichever engine is built first, and the fallback runs only when a graph has waited 10 s without an
+  engine, checked on a timer and no longer at start or on a step. If the supervisor's engine still comes
+  after that, it takes over the graph and the positions as they stand.
 - **Review trigger.** Remove the fallback once context delivery has been boot-reliable
   across a release, or fold it into the supervisor so the context is registered there.

@@ -52,7 +52,7 @@ use crate::signer::NostrSigner;
 const GRAPH_REQUEST_INITIAL: &str = r#"{"type":"requestInitialData"}"#;
 
 /// Build the same signed upgrade a browser uses. Credentials never enter a URL.
-fn graph_upgrade_request(
+pub(crate) fn signed_upgrade_request(
     url: &str,
     secret: &str,
 ) -> Result<tokio_tungstenite::tungstenite::http::Request<()>, String> {
@@ -110,12 +110,12 @@ pub enum Outbound {
     Binary(Vec<u8>),
 }
 
-type WsConn = WebSocketStream<Box<dyn Io>>;
+pub(crate) type WsConn = WebSocketStream<Box<dyn Io>>;
 
 /// Open a WebSocket, encrypted if its address is `wss` ([`Dialler::open`] decides whom to
 /// trust). A [`ReadClock`] sits on the TCP stream, under any encryption, so the graph pump's
 /// read deadline counts bytes, not whole messages.
-async fn connect_ws(
+pub(crate) async fn connect_ws(
     dialler: &Dialler,
     request: tokio_tungstenite::tungstenite::http::Request<()>,
     progress: Arc<ReadProgress>,
@@ -246,7 +246,7 @@ async fn graph_pump(
     outbound: mpsc::UnboundedReceiver<Outbound>,
     liveness: LivenessConfig,
 ) {
-    let request = match graph_upgrade_request(&url, &nostr_secret_hex) {
+    let request = match signed_upgrade_request(&url, &nostr_secret_hex) {
         Ok(request) => request,
         Err(error) => {
             error!("graph stream: invalid upgrade request: {error}");
@@ -827,13 +827,13 @@ mod tests {
             .await
             .unwrap();
         });
-        let request = graph_upgrade_request(&url, &signer.secret_hex()).unwrap();
+        let request = signed_upgrade_request(&url, &signer.secret_hex()).unwrap();
         let progress = ReadProgress::new(std::time::Instant::now());
         connect_ws(Dialler::shared(), request, progress)
             .await
             .unwrap();
         server.await.unwrap();
-        assert!(graph_upgrade_request("ws://localhost/wss", "malformed").is_err());
+        assert!(signed_upgrade_request("ws://localhost/wss", "malformed").is_err());
     }
 
     #[tokio::test]

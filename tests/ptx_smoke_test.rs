@@ -14,6 +14,10 @@ fn should_run() -> bool {
 }
 
 fn try_create_context() -> Option<Context> {
+    if let Err(e) = cust::init(cust::CudaFlags::empty()) {
+        eprintln!("[PTX-SMOKE] CUDA does not start: {e}");
+        return None;
+    }
     match Device::get_device(0) {
         Ok(device) => match Context::new(device) {
             Ok(ctx) => Some(ctx),

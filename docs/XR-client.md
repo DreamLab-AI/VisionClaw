@@ -1,10 +1,12 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.46
+version: 0.1.48
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.48 (2026-12-24): room sign-in (ADR-2264, proposed): the headset signs a NIP-98 event for the address it dialled, the room and the challenge; a server that cannot take one is sent nothing. No headset evidence."
+  - "0.1.47 (2026-12-24): hold to talk (ADR-2262, proposed): a fixed set of spoken navigation commands, recognised by the operator's own service through `/ws/speech`. Invariant 10 now names two uses of the microphone. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.46 (2026-12-24): review of the guards (ADR-2263, proposed): hands and rays show in front of the panel; hover, select, node menu and drag pick one node; a decision needs a card in view and settled; quick presses never make the second press; taking the headset off lets go. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.45 (2026-12-24): hand and controller guards (ADR-2263, proposed): a controller without tracking presses and holds nothing; a click selects without dragging; another person's hold is left to them; a hold ends before the graph moves or hides under it; Reset Layout and Unpin All take two presses; no node covers the panel, the node menu or the hand hint. Invariants untouched. Headless GUT only, no headset."
   - "0.1.44 (2026-12-24): people at desks (ADR-2260, proposed): what the others hold or have selected is marked in the graph, the Session page names who is at a desk, and the headset tells the room what its user points at. Invariants untouched. Rust and headless GUT evidence only, no headset."
@@ -359,7 +361,8 @@ gives the same certificate to Godot's HTTP requests, which follow no redirect. `
 before; to another host it works and is marked "not encrypted". There is no way to skip
 the check. `connection_guide.gd` runs the panel (System › Connection › Server…), and
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
-(401, 403, room close code 4403) is retried once a minute. Voice opens no connection yet.
+(401, 403, room close code 4403) is retried once a minute. Hold to talk opens
+`/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
 
 **Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
 event that names the address it dialled, the room it wants and the server's challenge
@@ -437,6 +440,27 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
   put out; every other loss is retried.
+
+### Hold to talk (ADR-2262, proposed)
+Off at every start; System › Headset › Voice turns it on for the session. The wearer then holds
+the right stick or trackpad click, or the **Hold to talk** button on that page (a bare hand pinches it), speaks and
+lets go. A card in front of them says that it is listening, then what was heard and what was done, or why nothing was.
+
+| Say | Effect |
+|---|---|
+| "go to …", "find …" | Finds a node by name in the VisionClaw volumes on show, selects it and goes to it. Several matches are offered, at most five |
+| "one" to "five" | Takes one of the names on offer |
+| "open document" | Opens the selected node's page |
+| "clear selection", "reset view" | As the HUD's controls |
+| "show labels", "hide labels" | For this session; the stored setting is not changed |
+| "next volume", "switch to …" | Changes the volume in use |
+| "help" | Lists these |
+
+- **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
+- **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
+- **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
+- **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
+- **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
 ### People at desks (ADR-2260, proposed)
 - **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a shell round each node somebody
@@ -536,9 +560,8 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   once). Pressing a sampled hit
   replays the guide cue towards that point (`ActiveRoute::focus_row`; the
   answer ring is not highlighted while the cue points elsewhere); an unsampled
-  hit flashes a notice instead. Running a query turns the cloud on. There is
-  no voice entry: the headset's only microphone path is the beat analyser,
-  whose audio never leaves the device (Invariant 10). Drift:
+  hit flashes a notice instead. Running a query turns the cloud on. A query
+  cannot be spoken: hold to talk (ADR-2262) finds nodes by name only. Drift:
   `rust/tests/fixtures/memory_query_response.json` is parsed by the headset
   (`tests/memory_query_parity.rs`) and round-tripped by the server's
   `MemoryCloudQueryResponse` (`crates/visionclaw-memory-cloud/src/wire.rs`);
@@ -1157,7 +1180,7 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   The 90 fps figure (13,164 nodes / 145,692 edges) was validated only on VIVE Pro
   + dual-RTX-6000 desktop OpenXR (README line 226). No Quest performance number
   exists. Legacy PRD-008 treats Quest as the primary; that is aspirational.
-- **LiveKit / spatial voice incomplete.** `SpatialVoiceRouter`
+- **LiveKit / spatial voice incomplete.** (Calls between people. Hold to talk, ADR-2262, is separate and carries no voice to another person.) `SpatialVoiceRouter`
   (`webrtc_audio.rs`) owns only the routing maths and per-avatar position map;
   the livekit-android AAR media transport (PRD-008 §5.5) that would consume it is
   not wired on any built target (`webrtc_audio.rs:1-5`). Voice is design-complete,
@@ -1397,10 +1420,12 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 9. The demo enters only through the real registry door (`ingest`, from the server's `0x23`
    frames) and leaves through `retire_agents`; no scene-side demo rendering branch, no synthetic
    position frames, no client-side producer (ADR-2109, ADR-2142).
-10. Microphone capture is opt-in per session (HUD Mic toggle, off by default),
-    shows the `● MIC` header badge while active, and its audio is only analysed
-    in memory: never recorded, stored or transmitted (ADR-2134,
-    `permissions-required.md`).
+10. Microphone capture is opt-in per session, off by default, shows the `● MIC` header
+    badge while active, and is never stored or logged (`permissions-required.md`). It has
+    two uses. Beat sync (Mic toggle) analyses in memory and transmits nothing (ADR-2134).
+    Hold to talk (Voice toggle) captures only while its control is held, at most ten
+    seconds, and sends the audio only to the server the graph comes from (ADR-2262).
+    The two never capture at once.
 11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
     A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
     role or by list, unless its operator has opened it (ADR-2236, ADR-2237).

@@ -27,7 +27,7 @@ production (frontend `:3001`, API `:4000`).
 | `/wss` | `socket_flow_handler` | bidirectional | JSON control + binary position stream | `permessage-deflate` (echoed) |
 | `/wss/agent-events` | `agent_events_ws` | inbound (server-to-server) | JSON only | `vc-agent-events.v1` |
 | `/ws/presence` | `ws_presence` | bidirectional | JSON handshake + binary pose | none |
-| `/ws/speech` | `speech_socket_handler` | bidirectional | binary Opus audio | none |
+| `/ws/speech` | `speech_socket_handler` | bidirectional | JSON control + binary audio | none |
 | `/ws/mcp-relay` | `mcp_relay_handler` | bidirectional | JSON MCP relay | none |
 | `/ws/client-messages` | `client_messages_handler` | bidirectional | JSON client-to-client | none |
 
@@ -443,6 +443,10 @@ except `authenticate`, is sent nothing but the greeting, and is closed with code
 read again for every frame. A connection receives only its own user's transcripts
 and speech. Limits: 1 MiB a frame (close code 1009); 200 frames or 4 MiB in 10
 seconds (1008).
+
+A headset sends *held speech* here: `utterance_start`, binary 24 kHz mono 16-bit PCM,
+`utterance_end`, and is answered with `utterance` frames. At most 12 seconds, one at a
+time, 20 a minute for each user. Frames: [protocol registry](../PROTOCOL-registry.md).
 
 **Signed-challenge gate (`/ws/presence`).** Rather than a pre-issued token, the
 presence socket issues a fresh nonce per connection and verifies a `did:nostr`

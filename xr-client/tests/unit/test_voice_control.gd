@@ -1,0 +1,833 @@
+extends "res://addons/gut/test.gd"
+
+# Hold to talk (ADR-2262) in the production scene: every way the microphone must stop, what a
+# press may and may not start, and what each sentence does. The microphone and the socket are
+# stand-ins; the grammar, the search and the scene are the real ones.
+
+const NetTrust := preload("res://scripts/net_trust.gd")
+const State := preload("res://scripts/voice_control.gd").State
+const DT := 0.1
+
+
+class Mic:
+	extends RefCounted
+	signal answered(granted: bool)
+	var allowed := true
+	var asked := 0
+	var works := true
+	var gives := true
+	var running := false
+	var starts := 0
+
+	func granted() -> bool:
+		return allowed
+
+	func ask() -> void:
+		asked += 1
+
+	func start() -> bool:
+		starts += 1
+		running = works
+		return works
+
+	func stop() -> void:
+		running = false
+
+	func rate() -> float:
+		return 48000.0
+
+	func read() -> PackedVector2Array:
+		var out := PackedVector2Array()
+		if running and gives:
+			out.resize(4800)
+			out.fill(Vector2(0.1, 0.1))
+		return out
+
+
+class Link:
+	extends RefCounted
+	var url := ""
+	var opened := 0
+	var log: Array[String] = []
+	var frames := 0
+	var events: Array[Dictionary] = []
+	var id := 0
+
+	func open(to: String, _secret: String) -> bool:
+		url = to
+		opened += 1
+		return true
+
+	func close() -> void:
+		log.append("close")
+
+	func start(_rate: float) -> int:
+		id += 1
+		frames = 0
+		log.append("start")
+		return id
+
+	func push(f: PackedVector2Array) -> void:
+		frames += f.size()
+
+	func finish() -> void:
+		log.append("finish")
+
+	func cancel() -> void:
+		log.append("cancel")
+
+	func poll() -> Array[Dictionary]:
+		var out := events
+		events = []
+		return out
+
+
+var _scene: Node3D = null
+var _voice: Node = null
+var _mic: Mic = null
+var _link: Link = null
+
+
+func before_each() -> void:
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(_scene)
+	await get_tree().process_frame
+	_scene.set_physics_process(false)
+	_voice = _scene._voice
+	_voice.set_physics_process(false)
+	_mic = Mic.new()
+	_link = Link.new()
+	_voice.mic = _mic
+	_voice.link = _link
+	_mic.answered.connect(_voice._on_permission)
+	_scene._nostr_secret_present = true
+	# The scene dialled a server that is not there. Its failure, arriving in the middle of a
+	# slow run, would take the connection away under a test that had set it up.
+	var client: Object = _scene._vc_conn.client
+	for c: Dictionary in client.get_signal_connection_list("connection_changed"):
+		client.disconnect("connection_changed", c["callable"])
+	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_scene._vc_conn._connected = true
+	(_scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true  # as in a session
+
+
+func after_each() -> void:
+	for conn: Node in _scene._conns.values():
+		conn.close()
+	_scene._presence_client.close()
+	_scene.queue_free()
+	_scene = null
+	await get_tree().process_frame
+
+
+func _ready_to_hear() -> void:
+	_voice.set_on(true)
+	_voice.step(DT, false)
+	_link.events = [{"kind": "ready", "configured": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.READY)
+
+
+func _hold(steps: int) -> void:
+	for i: int in steps:
+		_voice.step(DT, true)
+
+
+func _hear(text: String) -> void:
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING, "after “%s”" % text)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": text}] as Array[Dictionary]
+	_voice.step(DT, false)
+
+
+func _card() -> String:
+	return _voice.card.text() if _voice.card != null else ""
+
+
+func _load_graph(labels: Array) -> void:
+	var nodes: Array = []
+	var b := PackedByteArray([3])
+	for i: int in labels.size():
+		nodes.append({"id": i + 1, "label": labels[i], "type": "page"})
+		var rec := PackedByteArray()
+		rec.resize(52)
+		rec.encode_u32(0, 0x40000000 | (i + 1))
+		rec.encode_float(4, float(i))
+		b.append_array(rec)
+	_scene._vc_conn.client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": nodes, "edges": []}))
+	_scene._vc_conn.client.ingest(b)
+
+
+func _label(id: int) -> String:
+	return str(_scene._vc_conn.client.label_of(id))
+
+
+# --- turning it on ---------------------------------------------------------------------
+
+func test_it_is_off_at_the_start_and_the_control_then_does_nothing() -> void:
+	assert_false(_voice.is_on())
+	_hold(20)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, 0)
+	assert_eq(_link.opened, 0, "no connection is made for it either")
+	assert_eq(_card(), "")
+
+
+func test_the_hud_switch_turns_it_on_over_the_graphs_own_connection() -> void:
+	_scene.hud._voice_toggle.pressed.emit()
+	_voice.step(DT, false)
+	assert_eq(_link.url, "wss://server.local:3001/ws/speech")
+	assert_eq(_mic.starts, 0, "being on is not listening")
+	assert_true(_scene.hud._voice_hold.disabled, "nothing to hold until the server is ready")
+	_link.events = [{"kind": "ready", "configured": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_scene.hud._voice_hold.disabled)
+	_scene.hud._voice_toggle.pressed.emit()
+	assert_false(_voice.is_on())
+
+
+func test_a_server_without_a_recogniser_is_said_plainly() -> void:
+	_voice.set_on(true)
+	_voice.step(DT, false)
+	_link.events = [{"kind": "ready", "configured": false}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "no speech recogniser")
+
+
+func test_no_audio_goes_over_a_connection_others_can_read() -> void:
+	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_voice.set_on(true)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+	# Nor after a move to such a server.
+	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_ready_to_hear()
+	_hold(5)
+	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_voice.server_changed()
+	assert_false(_voice.is_on())
+	assert_false(_mic.running)
+
+
+func test_without_a_key_there_is_no_voice() -> void:
+	_scene._nostr_secret_present = false
+	_voice.set_on(true)
+	assert_false(_voice.is_on())
+
+
+# --- the permission prompt -----------------------------------------------------------------
+
+func test_a_press_let_go_or_held_through_the_permission_prompt_records_nothing() -> void:
+	_mic.allowed = false
+	_voice.set_on(true)
+	assert_eq(_mic.asked, 1)
+	_hold(3)
+	_scene._set_hands_focus(false)  # the prompt takes the focus
+	_voice.step(DT, false)          # let go under it
+	_mic.answered.emit(true)
+	_scene._set_hands_focus(true)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, 0)
+	# Held through it: still nothing, until it is let go and pressed anew.
+	_voice.turn_off("")
+	_voice.set_on(true)
+	_hold(3)
+	_mic.answered.emit(true)
+	_voice.step(DT, true)
+	_link.events = [{"kind": "ready", "configured": true}] as Array[Dictionary]
+	_hold(10)
+	assert_eq(_voice.state, State.READY)
+	assert_eq(_mic.starts, 0)
+	_voice.step(DT, false)
+	_hold(1)
+	assert_eq(_mic.starts, 1)
+
+
+func test_a_refusal_or_a_change_of_mind_leaves_it_off() -> void:
+	_mic.allowed = false
+	_voice.set_on(true)
+	_mic.answered.emit(false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not allowed")
+	_voice.set_on(true)
+	_voice.set_on(false)
+	_mic.answered.emit(true)
+	assert_false(_voice.is_on())
+	_voice.step(DT, false)
+	assert_eq(_link.opened, 0)
+
+
+# --- every way it stops ------------------------------------------------------------------
+
+func test_it_records_while_held_and_stops_at_release() -> void:
+	_ready_to_hear()
+	_hold(5)
+	assert_true(_mic.running)
+	assert_true(_scene.hud._mic_badge.visible, "seen on every page")
+	assert_string_contains(_card(), "Listening")
+	_voice.step(DT, false)
+	assert_false(_mic.running)
+	assert_false(_scene.hud._mic_badge.visible)
+	assert_eq(_link.log.slice(-2), ["start", "finish"])
+	assert_gt(_link.frames, 20000)
+
+
+func test_focus_headset_connection_and_switch_each_stop_it_and_use_nothing() -> void:
+	var ways: Dictionary = {
+		"the headset's menu": func() -> void: _scene._set_hands_focus(false); _scene._set_hands_focus(true),
+		"the app paused": func() -> void: _scene.propagate_notification(NOTIFICATION_APPLICATION_PAUSED); _scene.propagate_notification(NOTIFICATION_APPLICATION_RESUMED),
+		"the window losing focus": func() -> void: _scene.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT),
+		"the headset taken off": func() -> void: _voice._on_presence(false),
+		"the graph's connection lost": func() -> void: _scene._on_conn_connected_changed(&"visionclaw", false),
+		"voice's own connection lost": func() -> void: _link.events = [{"kind": "closed"}] as Array[Dictionary]; _voice.step(DT, true),
+		"voice turned off": func() -> void: _voice.set_on(false),
+		"a refusal by the server": func() -> void: _link.events = [{"kind": "utterance", "id": _link.id, "state": "failed", "text": "Busy."}] as Array[Dictionary]; _voice.step(DT, true),
+		"a role taken away": func() -> void: _link.events = [{"kind": "refused", "text": "Not permitted."}] as Array[Dictionary]; _voice.step(DT, true),
+	}
+	for way: String in ways:
+		_voice.turn_off("")
+		_voice.step(DT, false)
+		_ready_to_hear()
+		_hold(5)
+		assert_true(_mic.running, way)
+		_link.log.clear()
+		(ways[way] as Callable).call()
+		assert_false(_mic.running, way)
+		assert_has(_link.log, "cancel", way)
+		var starts: int = _mic.starts
+		# Still held, and then let go: nothing more comes of it.
+		_hold(3)
+		_voice.step(DT, false)
+		assert_eq(_mic.starts, starts, way)
+		assert_does_not_have(_link.log, "finish", way)
+		assert_false(_scene.hud._mic_badge.visible, way)
+
+
+func test_it_stops_by_itself_after_ten_seconds() -> void:
+	_ready_to_hear()
+	_hold(98)
+	assert_true(_mic.running)
+	_hold(6)
+	assert_false(_mic.running)
+	assert_string_contains(_card(), "Too long")
+	_voice.step(DT, false)
+	assert_does_not_have(_link.log, "finish")
+
+
+func test_freeing_the_scene_stops_it() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_scene.remove_child(_voice)
+	assert_false(_mic.running)
+	_voice.free()
+	_scene._voice = null
+
+
+func test_a_touch_and_a_dead_microphone_send_nothing() -> void:
+	_ready_to_hear()
+	_hold(1)
+	_voice.step(DT, false)
+	assert_string_contains(_card(), "Hold while you speak")
+	_mic.gives = false
+	_hold(25)
+	assert_false(_mic.running)
+	assert_string_contains(_card(), "gives no sound")
+	_voice.step(DT, false)
+	_mic.works = false
+	_hold(1)
+	assert_string_contains(_card(), "did not start")
+	assert_does_not_have(_link.log, "finish")
+
+
+func test_an_answer_that_never_comes_or_comes_late_moves_nobody() -> void:
+	_load_graph(["Violet Gate"])
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	for i: int in 145:
+		_voice.step(DT, false)
+	assert_eq(_voice.state, State.READY)
+	assert_string_contains(_card(), "did not answer")
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "go to violet gate"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+	# The headset came off while the words were being worked out.
+	_hold(5)
+	_voice.step(DT, false)
+	_voice._on_presence(false)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "go to violet gate"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+
+
+func test_the_beat_gives_up_the_microphone_and_gets_it_back() -> void:
+	_scene._beat._mic_on = true
+	_ready_to_hear()
+	_hold(3)
+	assert_false(_scene._beat._mic_player != null and _scene._beat._mic_player.playing)
+	_voice.step(DT, false)
+	assert_true(_scene._beat._mic_player.playing)
+
+
+func test_the_panel_button_counts_as_held_only_while_it_can_be_seen() -> void:
+	_ready_to_hear()
+	var hud: Node3D = _scene.hud
+	hud._show_tab("headset")
+	await get_tree().process_frame
+	assert_false(hud.voice_button_held())
+	var at: Vector2 = hud._voice_hold.get_global_rect().get_center()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = at
+	press.global_position = at
+	press.pressed = true
+	hud._voice_hold.get_viewport().push_input(press)
+	assert_true(hud.voice_button_held())
+	hud._show_tab("session")
+	assert_false(hud.voice_button_held())
+
+
+func test_a_server_that_refuses_or_cannot_be_reached() -> void:
+	_voice.set_on(true)
+	_voice.step(DT, false)
+	_link.events = [{"kind": "failed", "problem": '{"kind":"unreachable"}'}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_voice.is_on(), "it tries again")
+	for i: int in 25:
+		_voice.step(DT, false)
+	assert_eq(_link.opened, 2)
+	_link.events = [{"kind": "failed", "problem": '{"kind":"http","status":403}'}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "may not use voice")
+
+
+# --- what was said ------------------------------------------------------------------------
+
+func test_a_name_is_gone_to_and_shown_as_heard() -> void:
+	_load_graph(["Harbour", "Violet Gate"])
+	_ready_to_hear()
+	_hear("Go to Violet Gate.")
+	assert_eq(_label(_scene._sel_node), "Violet Gate")
+	assert_true(_scene._teleport_active or _scene._reduced_motion)
+	assert_string_contains(_card(), "Go to Violet Gate.")
+	assert_string_contains(_card(), "Going to Violet Gate")
+	_hear("Clear selection")
+	assert_eq(_scene._sel_node, -1)
+
+
+func test_several_matches_are_chosen_by_number_or_by_pointing() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry", "Harbour"])
+	_ready_to_hear()
+	_hear("find agent")
+	assert_eq(_scene._sel_node, -1, "nobody is moved on a guess")
+	assert_true(_scene._radial.visible)
+	assert_string_contains(_card(), "2 nodes match")
+	var second: String = _voice._choices[1]["label"]
+	_hear("Number two.")
+	assert_eq(_label(_scene._sel_node), second)
+	assert_false(_scene._radial.visible)
+	_hear("find agent")
+	var first: String = _voice._choices[0]["label"]
+	_scene._radial.close()  # as it does before it says what was chosen
+	_scene._on_radial_item_selected("voice_choice:0")
+	assert_eq(_label(_scene._sel_node), first)
+	# The menu put away takes its numbers with it.
+	_hear("find agent")
+	_scene._radial.close()
+	_voice.step(DT, false)
+	_hear("one")
+	assert_string_contains(_card(), "Nothing done")
+
+
+func test_a_node_the_user_may_not_see_is_answered_like_one_that_does_not_exist() -> void:
+	# The server sends the owner both nodes, and anybody else only the first (ADR-060). A node
+	# that has a place but was sent without a name is not given away either.
+	_load_graph(["Harbour", ""])
+	_ready_to_hear()
+	_hear("go to secret plan")
+	var hidden: String = _card().get_slice("\n", 1)
+	_hear("go to no such thing")
+	assert_eq(_card().get_slice("\n", 1), hidden)
+	assert_string_contains(hidden, "No node of that name")
+	assert_eq(_scene._sel_node, -1)
+	_load_graph(["Harbour", "Secret Plan"])
+	_hear("go to secret plan")
+	assert_eq(_label(_scene._sel_node), "Secret Plan", "its owner finds it")
+
+
+func test_a_hidden_volume_is_not_searched() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	_scene._volumes[&"knowledge"].request_visible(false)
+	_hear("go to harbour")
+	assert_eq(_scene._sel_node, -1)
+
+
+func test_labels_volumes_view_document_and_help() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	var budget: int = _scene._label_budget
+	_hear("hide labels")
+	assert_eq(_scene._label_budget, 0)
+	_hear("show the labels")
+	assert_eq(_scene._label_budget, budget)
+	_hear("open document")
+	assert_string_contains(_card(), "Select a node first")
+	_hear("go to harbour")
+	_hear("open document")
+	assert_string_contains(_card(), "Opening the page of Harbour")
+	_hear("switch to ontology")
+	assert_eq(_scene._focused_volume, &"ontology")
+	_hear("next volume")
+	assert_ne(_scene._focused_volume, &"ontology")
+	_scene._manual_transform = true
+	_hear("reset view")
+	assert_false(_scene._manual_transform)
+	_hear("help")
+	assert_string_contains(_card(), "Clear selection")
+
+
+func test_other_speech_does_nothing_but_say_so() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	watch_signals(_scene.hud)
+	for text: String in ["approve it", "spawn a researcher agent", "delete harbour", "mm the the", "don't go to harbour"]:
+		_hear(text)
+		assert_string_contains(_card(), text)
+		assert_string_contains(_card(), "Nothing done")
+	assert_eq(_scene._sel_node, -1)
+	assert_signal_not_emitted(_scene.hud, "control_pressed")
+	assert_signal_not_emitted(_scene.hud, "decision_submitted")
+
+
+func test_the_real_microphone_and_link_are_quiet_until_asked() -> void:
+	var mic: RefCounted = preload("res://scripts/voice_mic.gd").new()
+	assert_true(mic.granted(), "only Android asks")
+	assert_eq(mic.read().size(), 0)
+	var link: RefCounted = VoiceLink.create()
+	assert_false(link.open("ws://127.0.0.1:1/ws/speech", ""), "nobody speaks unsigned")
+	assert_eq(link.start(48000.0), 0)
+	assert_eq(link.poll().size(), 0)
+
+
+func test_the_card_lies_behind_all_of_its_text() -> void:
+	# A name with nowhere to break, as an address or an identifier has.
+	_load_graph(["Harbour", "Agent_" + "x".repeat(70), "Agent_" + "y".repeat(70)])
+	_ready_to_hear()
+	for text: String in ["help", "find harbour", "find agent", "z".repeat(90), "a long sentence that is no command at all and has to be broken over several lines to be read"]:
+		_hear(text)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var card: Node3D = _voice.card
+		var back: AABB = card._back.transform * card._back.get_aabb()
+		for l: Label3D in [card._title, card._body]:
+			var on: AABB = l.transform * l.get_aabb()
+			assert_gt(on.size.y, 0.0)
+			assert_true(back.position.x <= on.position.x and back.end.x >= on.end.x, "wide enough: %s" % text)
+			assert_true(back.position.y <= on.position.y and back.end.y >= on.end.y, "high enough: %s" % text)
+
+
+# --- attacks on where the audio goes --------------------------------------------------------
+
+func test_a_permission_answered_after_a_move_to_an_open_server_dials_nothing() -> void:
+	_mic.allowed = false
+	_voice.set_on(true)
+	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_voice.server_changed()
+	_mic.answered.emit(true)
+	_voice.step(DT, false)
+	assert_eq(_link.opened, 0, "nothing is dialled in the clear")
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+
+
+func test_an_address_that_cannot_be_judged_is_not_trusted() -> void:
+	for base: String in ["ws://someone@192.0.2.7:3001", "ws://192.0.2.7:3001/a%20b", "192.0.2.7:3001x"]:
+		_voice.turn_off("")
+		_scene._vc_conn.ws_base = base
+		_voice.set_on(true)
+		_voice.step(DT, false)
+		assert_false(_voice.is_on(), base)
+		assert_eq(_link.opened, 0, base)
+
+
+# --- the one microphone, and two users of it ------------------------------------------------
+
+# Godot says OK to switching off an input that is already off, and nothing else here does: the
+# headless driver can neither start nor stop one. So this also leaves the input switched off.
+func _input_was_on() -> bool:
+	return AudioServer.set_input_device_active(false) != OK
+
+
+func test_the_input_stays_on_for_the_whole_press_whoever_else_lets_go_of_it() -> void:
+	# The beat's player lets go of the device a moment after it is stopped, not at once.
+	var mic: RefCounted = preload("res://scripts/voice_mic.gd").new()
+	var _started: bool = mic.start()
+	assert_true(_input_was_on())
+	mic.read()
+	assert_true(_input_was_on(), "taken back while held")
+	mic.stop()
+	mic.read()
+	assert_false(_input_was_on(), "and never after")
+
+
+func test_the_beat_cannot_take_the_microphone_during_a_press_and_keeps_it_after() -> void:
+	_ready_to_hear()
+	_hold(3)
+	_scene._beat.set_mic_enabled(true)
+	var player: AudioStreamPlayer = _scene._beat._mic_player
+	assert_true(player == null or not player.playing, "not both at once")
+	_voice.step(DT, false)
+	assert_true(_scene._beat._mic_player.playing)
+	# The press's own release of the device must not leave the beat deaf.
+	var _off: bool = _input_was_on()
+	_scene._beat._process(DT)
+	assert_true(_input_was_on())
+	_scene._beat.set_mic_enabled(false)
+	_scene._beat._process(DT)
+	assert_false(_input_was_on())
+
+
+# --- a press that the wearer did not end ----------------------------------------------------
+
+func _stick() -> XRControllerTracker:
+	var t := XRControllerTracker.new()
+	t.name = _scene.right_controller.tracker
+	t.set_pose(_scene.right_controller.pose, Transform3D(), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	XRServer.add_tracker(t)
+	return t
+
+
+func test_a_controller_lost_in_mid_press_is_not_a_release() -> void:
+	_ready_to_hear()
+	var t := _stick()
+	t.set_input(&"primary_click", true)
+	assert_true(_voice._control_held(), "the stick is the control")
+	for i: int in 5:
+		_voice.step(DT, _voice._control_held())
+	assert_true(_mic.running)
+	XRServer.remove_tracker(t)
+	_link.log.clear()
+	_voice.step(DT, _voice._control_held())
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	assert_does_not_have(_link.log, "finish")
+
+
+func test_hands_and_controllers_changing_over_drops_a_press() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.log.clear()
+	_scene._on_input_source_changed(true)
+	assert_false(_mic.running)
+	_voice.step(DT, false)
+	assert_does_not_have(_link.log, "finish")
+	assert_has(_link.log, "cancel")
+
+
+func test_leaving_the_whole_scene_while_listening_stops_the_microphone() -> void:
+	_scene._beat._mic_on = true
+	_ready_to_hear()
+	_hold(5)
+	remove_child(_scene)
+	assert_false(_mic.running)
+	assert_has(_link.log, "close")
+	add_child(_scene)
+
+
+# --- a list that is no longer the list -------------------------------------------------------
+
+func test_the_names_on_offer_do_not_outlive_their_server_or_their_menu() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_hear("find agent")
+	_voice.server_changed()
+	assert_eq(_voice._choices.size(), 0)
+	assert_false(_scene._radial.visible)
+	_ready_to_hear()
+	_hear("find agent")
+	# Another menu takes the ring over, as the one of top labels does.
+	_scene._radial_node_id = -1
+	_scene._radial.open([{"label": "Harbour", "action": "teleport:1"}], Vector3.ZERO)
+	_hear("one")
+	assert_eq(_scene._sel_node, -1)
+	assert_string_contains(_card(), "Nothing done")
+	assert_true(_scene._radial.visible, "the other menu is left alone")
+
+
+func test_a_name_on_offer_that_has_since_been_hidden_is_not_gone_to() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_hear("find agent")
+	_scene._volumes[&"knowledge"].request_visible(false)
+	_hear("one")
+	assert_eq(_scene._sel_node, -1)
+	assert_string_contains(_card(), "no longer there")
+
+
+# --- faults that had passed -------------------------------------------------------------------
+
+func test_the_late_answer_to_one_press_is_not_taken_for_the_next() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	var first: int = _link.id
+	_hold(5)
+	_voice.step(DT, false)
+	_link.events = [{"kind": "utterance", "id": first, "state": "heard", "text": "go to harbour"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+	assert_eq(_voice.state, State.RECOGNISING)
+
+
+func test_giving_up_and_switching_off_tell_the_server() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_link.log.clear()
+	for i: int in 145:
+		_voice.step(DT, false)
+	assert_has(_link.log, "cancel", "the server need not go on working it out")
+	_link.log.clear()
+	_voice.set_on(false)
+	assert_has(_link.log, "close")
+
+
+func test_leaving_for_another_server_stops_a_press() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.log.clear()
+	_scene.use_server()
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	assert_has(_link.log, "close")
+
+
+func test_a_move_to_an_open_server_turns_voice_off_even_while_offline() -> void:
+	_ready_to_hear()
+	var before: String = OS.get_environment("XR_BACKEND_WS")
+	OS.set_environment("XR_BACKEND_WS", "ws://192.0.2.7:3001")
+	_scene._vc_conn._connected = false  # so nothing but the move itself can say so
+	_scene.use_server()
+	OS.set_environment("XR_BACKEND_WS", before)
+	assert_false(_voice.is_on())
+	assert_string_contains(_scene.hud._voice_line.text, "not encrypted")
+
+
+func test_an_approval_case_puts_the_card_away_and_drops_the_press() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	assert_false(_voice.card_visible(), "nothing has been said yet")
+	_hold(5)
+	assert_true(_voice.card_visible())
+	_scene.hud.show_case("case-1", "An agent asks")
+	_voice.step(DT, true)
+	assert_false(_voice.card_visible())
+	assert_false(_mic.running)
+	assert_has(_link.log, "cancel")
+	_voice.step(DT, false)
+	assert_does_not_have(_link.log, "finish", "letting go afterwards sends nothing")
+	# While it is open a press records nothing and draws nothing; the panel says why.
+	var starts: int = _mic.starts
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_mic.starts, starts)
+	assert_false(_voice.card_visible())
+	assert_string_contains(_scene.hud._voice_line.text, "approval")
+	_scene.hud.clear_case()
+	_voice.step(DT, false)
+	assert_string_contains(_scene.hud._voice_line.text, "Ready")
+	_hear("go to harbour")
+	assert_true(_voice.card_visible())
+
+
+func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry", "Harbour"])
+	_ready_to_hear()
+	_hear("find agent")
+	assert_true(_scene._radial.visible)
+	_scene.hud.show_case("case-1", "An agent asks")
+	_voice.step(DT, false)
+	assert_false(_voice.card_visible())
+	assert_false(_scene._radial.visible, "the names go with their card")
+	_scene.hud.clear_case()
+	_voice.step(DT, false)
+	_hold(5)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	_scene.hud.show_case("case-2", "Another")
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "go to harbour"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_scene._sel_node, -1)
+	assert_false(_voice.card_visible())
+	# Nor does a server's refusal draw a card over it.
+	_link.events = [{"kind": "refused", "text": "No."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.card_visible())
+
+
+# The card is put away on the next step; a press in between must not count either.
+func test_no_decision_counts_while_the_voice_card_shows() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_scene.hud.show_case("case-1", "An agent asks")
+	assert_true(_voice.card_visible(), "not put away yet")
+	assert_string_contains(_scene._decision_blocked(), "voice card")
+	_scene.hud._card_shown_ms = -100000  # long settled
+	_scene.hud._on_approve_pressed()
+	assert_eq(_scene.hud._confirm_outcome, "", "the press armed nothing")
+	_voice.step(DT, true)
+	assert_false(_voice.card_visible())
+	assert_false(_scene._decision_blocked().contains("voice card"))
+
+
+func test_a_wearer_holding_a_node_is_told_they_were_not_moved() -> void:
+	_load_graph(["Harbour", "Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_scene._grab_id[0] = 2
+	_scene._grab_vol[0] = &"knowledge"
+	var front: StringName = _scene._focused_volume
+	_hear("go to harbour")
+	assert_false(_scene._portals.is_transitioning(), "no move was begun")
+	assert_false(_scene._teleport_active)
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "Let go of the node")
+	_hear("find agent")
+	_voice.choose(0)
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "Let go of the node")
+	_hear("switch to ontology")
+	assert_eq(_scene._focused_volume, front)
+	assert_does_not_have_text("is in front")
+	assert_string_contains(_card(), "Let go of the node")
+	_scene._grab_id[0] = -1
+
+
+func assert_does_not_have_text(unwanted: String) -> void:
+	assert_false(_card().contains(unwanted), "%s in: %s" % [unwanted, _card()])
+
+
+func test_a_move_refused_while_the_view_changes_is_not_announced() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	assert_true(_scene._portals.change_in_dark(func() -> void: pass))
+	_hear("go to harbour")
+	assert_does_not_have_text("Going to")
+	assert_string_contains(_card(), "not moved")
+
+
+func test_a_page_or_view_that_cannot_be_had_is_not_announced() -> void:
+	_load_graph(["港口"])
+	_ready_to_hear()
+	_scene.select_volume_node(&"knowledge", &"visionclaw", 1)
+	_hear("open document")
+	assert_does_not_have_text("Opening")
+	assert_string_contains(_card(), "no page")
+	for vid: StringName in _scene._volumes:
+		_scene._volumes[vid].request_visible(false)
+	_hear("reset view")
+	assert_does_not_have_text("View reset")

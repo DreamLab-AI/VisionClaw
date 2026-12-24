@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.10
+version: 0.1.11
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.11 (2026-12-24): the presence handshake is a NIP-98 event naming server, room and challenge (ADR-2264, proposed)."
   - "0.1.10 (2026-12-24): a desk enters a presence room with the key its graph socket proved, through the same admission (ADR-2260, proposed)."
   - "0.1.9 (2026-12-23): a presence room that is not private admits only keys with a role in the role store (ADR-2236); it admitted any key."
   - "0.1.8 (2026-12-23): line citations refreshed on the merged tree; no rule changed."

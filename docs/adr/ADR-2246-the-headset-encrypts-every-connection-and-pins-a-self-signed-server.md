@@ -61,6 +61,12 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+The review trigger applies: hold to talk is a new kind of connection. It opens `/ws/speech` through `secure.rs` and the same `connect_ws` as the graph socket, so a server is judged and pinned alike, and it signs its upgrade with the same key and no prompt. It is stricter in one way: voice is refused on an unencrypted connection to another machine. In `transport.rs` one function is renamed and three are opened to the crate.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `connection_panel.gd`: the second of two presses counts from 0.6 s, not 0.4 s, and an early one starts the wait again. Trust, pins and the addresses accepted are untouched.
@@ -72,3 +78,9 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 The weakness recorded above is closed: the room sign-in names the address dialled. `transport.rs` builds that address, for the graph socket as well, from the host and port it connects to. `secure.rs` gains two kinds of problem, a server that is too old and a refused sign-in; `connection_guide.gd` has words for them and `net_trust.gd` retries them once a minute. How a server's certificate is judged is untouched.
 
 **The decision holds.** Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass. No headset was used.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

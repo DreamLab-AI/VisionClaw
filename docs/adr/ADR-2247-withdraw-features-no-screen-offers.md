@@ -63,3 +63,15 @@ commands over a real socket and that a command to a named agent still goes throu
 `tests/speech_socket_auth.rs` loses the test of the time in the old room sign-in, which is gone. `tests/presence_sign_in.rs` tests the time in the new one. Nothing this record withdraws returns.
 
 **The decision holds.** Checked by reading the diff; the file's 58 tests pass.
+
+## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
+
+`speech_socket_handler.rs` gains held speech for the headset (ADR-2262), and the tests of it. Nothing this record withdraws returns: the browser has no voice control.
+
+**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`speech_socket_handler.rs`: a socket that has sent any utterance frame is a held-speech socket, so its audio is never taken for a recording; with tests. Nothing this record withdraws returns.
+
+**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,740 passed, 0 failed, 90 ignored.

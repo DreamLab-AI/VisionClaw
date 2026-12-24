@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
-verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
 repo: visionclaw
@@ -53,10 +53,9 @@ node count.
    does not. An empty graph before the first real one is a server still loading, and removes nothing.
 7. **The file is a cache.** One that is missing, damaged, from another version or out of range is
    ignored, and the graph is laid out as before. It is not backed up.
-8. **The graph store is not flushed after a sync** (withdrawn 2026-12-24). It was, to shorten the next
-   start. Oxigraph lets RocksDB reuse log files, and after a flush and a restart RocksDB can take what is
-   left in a reused log for damage and refuse to open the store: "SST file is ahead of WALs". So the
-   first start after a large sync replays its log again.
+8. **The graph store is flushed after each sync**, a failed one included, so that the next start does not
+   replay the sync from the log. On 2026-12-24 this was withdrawn for some hours, because the store could
+   then refuse to open; it came back with the patched Oxigraph of ADR-2253, on which it depends.
 9. **Start-up does not read the whole graph** to count it or to see whether it is empty.
 10. **An ordinary sync adds the corpus classes the store was never given** and clears nothing. Only a
     forced sync wrote them before, so a new install had no ontology. Each class given is recorded, not
@@ -64,6 +63,9 @@ node count.
     class deleted at run time stays deleted until a forced sync, which rebuilds the graph and the record.
 11. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
     position stream stop asking once it does (ADR-2251).
+12. **A reload from the store keeps every node where it is served.** The store has the positions of the
+    last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
+    would correct them. Only new nodes take the stored ones.
 
 ## Consequences
 
@@ -95,8 +97,8 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
 - Physics stored off with no saved file: one initial layout of 2,400 steps, then frozen.
 - First answer after a restart: 1 to 2 s, where the same build answered in 18 to 23 s before. This was
   with the flush of point 8.
-- The flush: of 60 random runs of up to 12 short sessions (write, flush, exit or close) on throwaway
-  stores, 6 ended in a store that did not open. Without flushes, none of 60 did.
+- `a_sync_leaves_nothing_that_only_the_log_holds` copies the store without its log and compares: all
+  there with the flush, 0 of 804 quads without it. That the store opens again is ADR-2253's to show.
 - `a_restart_in_pieces_keeps_the_layout`: a partial first graph, and a stored "physics off" that comes
   after the graph, both keep a finished layout.
 - `the_servers_engine_keeps_its_layout_until_a_reset` runs the engine the supervisor starts.
@@ -108,8 +110,48 @@ Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
+
+## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
+
+A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
+
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
+
+## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
+
+The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
+## Re-verified 2026-12-24 (`140610a7f`, with main)
+
+Main's removal of the flush and this branch's reload touch different code; both notes above stand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
+
+Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
+
+The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
 **The decision holds.**

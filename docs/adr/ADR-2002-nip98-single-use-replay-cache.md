@@ -402,3 +402,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `docs/SECURITY-profiles.md` says that presence rooms are held to the server's own addresses, and that other routes take a loopback address from anybody. Replay is unchanged: a room sign-in now goes through this record's validator and its single-use cache as well.
 
 **The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` sends one sign-in twice and the second is refused.
+
+## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
+
+`docs/SECURITY-profiles.md` gains a line on finding a node by voice. What it says of replay and signed requests is unchanged. The voice socket signs its upgrade as the graph socket does, with a new event each time.
+
+**The decision holds.** Checked by reading the diff.

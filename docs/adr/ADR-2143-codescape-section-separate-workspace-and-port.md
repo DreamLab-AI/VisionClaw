@@ -522,4 +522,14 @@ The merge joins two sides that were each verified above. The only file outside t
 
 `docs/PROTOCOL-registry.md`: the text frames `challenge` and `auth` of `/ws/presence` change. The position wire, and everything Codescape reads or sends, do not.
 
+## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
+
+`docs/PROTOCOL-registry.md` gains the held-speech frames of `/ws/speech`, on VisionClaw's side only. Codescape's section, its voice and its submodule are untouched. An operator may point both servers at one recogniser; it serves one stream at a time, so they may have to wait for each other.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
+
+`docs/PROTOCOL-registry.md` says more about the held-speech socket on VisionClaw's side: the frame allowance, and what a malformed utterance frame does. Codescape is untouched.
+
 **The decision holds.** Checked by reading the diff.

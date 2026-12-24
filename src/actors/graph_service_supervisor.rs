@@ -494,7 +494,11 @@ impl GraphServiceSupervisor {
             None => error!("Cannot start GraphStateActor without kg_repo"),
         }
         let params = crate::models::simulation_params::SimulationParams::default();
-        self.physics = Some(PhysicsOrchestratorActor::new(params, None, None).start());
+        self.physics = Some(
+            PhysicsOrchestratorActor::new(params, None, None)
+                .with_graph_service(ctx.address())
+                .start(),
+        );
 
         // The coordinator needs the graph's node classification for the class-flag bits and the
         // visibility policy that gates every position chunk.

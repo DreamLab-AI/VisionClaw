@@ -23,7 +23,7 @@ members = [
 # PRD-008: the Godot gdext client (xr-client/rust) is its own workspace context
 # (cdylib for the Quest APK, separate target). Exclude it from the server
 # workspace so a server `cargo build` does not try to compile the gdext bindings.
-exclude = ["xr-client/rust", "agentbox/crates/headroom-napi"]
+exclude = ["xr-client/rust", "agentbox/crates/headroom-napi", "crates/oxigraph"]
 # Note: visionclaw-contracts is independently buildable, e.g.:
 #   cargo build --manifest-path crates/visionclaw-contracts/Cargo.toml
 # The former `solid-pod-rs { rev = "main" }` git-rev resolution error no longer
@@ -114,6 +114,8 @@ tracing-subscriber = { version = "0.3", features = ["json", "chrono", "env-filte
 
 # Error handling
 thiserror = "2.0.16"
+# The streaming recogniser's wire (services/speech_recogniser.rs).
+rmp-serde = "1"
 anyhow = "1.0.99"
 
 # Graph serialization
@@ -340,4 +342,7 @@ path = "src/bin/sync_corpus.rs"
 name = "validate-md"
 path = "src/bin/validate_md.rs"
 
-
+# The graph store with one RocksDB setting changed (ADR-2253, crates/oxigraph/PATCH.md). Cargo ignores
+# this when the version differs, so raise both together.
+[patch.crates-io]
+oxigraph = { path = "crates/oxigraph" }

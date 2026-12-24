@@ -11,6 +11,7 @@
 //! * a spoken action needs the role its HTTP route needs, read when it is
 //!   spoken;
 //! * every socket route (`ROUTES`) refuses an upgrade by the same rules;
+//! * held speech is answered to the socket that sent it and acts on nothing;
 //! * a signature counts only for this server's own address, and a login only
 //!   for a fresh event made for it.
 
@@ -146,12 +147,19 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
             .and_then(|t| t.split(":YAS").next())
             .unwrap_or("")
             .to_string();
+        if words.contains("refuse") {
+            // As a provider does that repeats its input in the error.
+            return HttpResponse::BadRequest().body(format!("cannot read {words}"));
+        }
         let mut all = seen.spoken.lock().unwrap();
         all.push(words);
         return HttpResponse::Ok().json(json!({"identifier": format!("{}", all.len() - 1)}));
     }
     if let Some(id) = path.split("/task/").nth(1) {
         let words = seen.spoken.lock().unwrap()[id.parse::<usize>().unwrap()].clone();
+        if words.contains("slow") {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        }
         return HttpResponse::Ok()
             .json(json!({"status": "completed", "result": [{"text": words}]}));
     }
@@ -166,6 +174,9 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
     let v: Value = serde_json::from_slice(&body).unwrap_or_default();
     let input = v["input"].as_str().unwrap_or("").to_string();
     seen.tts_inputs.lock().unwrap().push(input.clone());
+    if input.contains("refuse") {
+        return HttpResponse::BadRequest().body(format!("cannot say {input}"));
+    }
     if input.contains("in two parts") {
         let parts = futures_util::stream::unfold(0u8, |n| async move {
             match n {
@@ -2909,4 +2920,426 @@ async fn an_oversized_frame_closes_the_socket() {
     let _ = ws.send(M::Binary(vec![0; 2 * 1024 * 1024])).await;
     let frame = closed_with(&mut ws, PATIENT).await.expect("a close frame");
     assert_eq!(u16::from(frame.code), 1009);
+}
+
+// ---- 8. Held speech (ADR-2262) ----------------------------------------------
+
+/// What the stand-in recogniser hears, by the loudness of the samples.
+const PHRASES: [&str; 4] = [
+    "",
+    "go to violet gate",
+    "spawn a researcher agent",
+    "dim the hologram",
+];
+
+#[derive(Default)]
+struct Ear {
+    streams: AtomicUsize,
+    /// Answers only once this is set, if it is.
+    held: std::sync::atomic::AtomicBool,
+}
+
+/// A recogniser on loopback that takes one stream at a time, as the real one does.
+async fn recogniser() -> (String, Arc<Ear>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/api/asr-streaming", listener.local_addr().unwrap());
+    let ear = Arc::new(Ear::default());
+    let heard = ear.clone();
+    let one = Arc::new(tokio::sync::Mutex::new(()));
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            let (ear, one) = (heard.clone(), one.clone());
+            tokio::spawn(async move {
+                ear.streams.fetch_add(1, Ordering::SeqCst);
+                let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+                let pack = |v: Value| M::Binary(rmp_serde::to_vec_named(&v).unwrap());
+                let _ = ws.send(pack(json!({"type": "Ready"}))).await;
+                let Ok(_mine) = one.try_lock() else {
+                    let no = json!({"type": "Error", "message": "ASR is serving another stream"});
+                    let _ = ws.send(pack(no)).await;
+                    while let Some(Ok(_)) = ws.next().await {}
+                    return;
+                };
+                let mut phrase = 0;
+                while let Some(Ok(M::Binary(b))) = ws.next().await {
+                    let v: Value = rmp_serde::from_slice(&b).unwrap();
+                    if v["type"] == "Marker" {
+                        while ear.held.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                        for w in PHRASES[phrase].split_whitespace() {
+                            let _ = ws.send(pack(json!({"type": "Word", "text": w}))).await;
+                        }
+                        let _ = ws
+                            .send(pack(json!({"type": "Marker", "id": v["id"]})))
+                            .await;
+                        while let Some(Ok(_)) = ws.next().await {}
+                        return;
+                    }
+                    phrase = (v["pcm"][0].as_f64().unwrap() * 32768.0 / 4000.0).round() as usize;
+                }
+            });
+        }
+    });
+    (url, ear)
+}
+
+/// A world whose operator configured `url` as the recogniser. Take `SERIAL` first.
+async fn hearing(url: Option<&str>) -> World {
+    match url {
+        Some(url) => std::env::set_var("VISIONCLAW_ASR_URL", url),
+        None => std::env::remove_var("VISIONCLAW_ASR_URL"),
+    }
+    let w = World::start().await;
+    std::env::remove_var("VISIONCLAW_ASR_URL");
+    w
+}
+
+fn utterance(kind: &str, id: u64) -> M {
+    M::Text(
+        json!({"type": format!("utterance_{kind}"), "id": id,
+               "format": "pcm_s16le", "sampleRate": 24000})
+        .to_string(),
+    )
+}
+
+/// A tenth of a second in which `PHRASES[phrase]` is being said.
+fn tenth(phrase: usize) -> M {
+    M::Binary((phrase as i16 * 4000).to_le_bytes().repeat(2400))
+}
+
+async fn hold(ws: &mut Ws, id: u64, phrase: usize, tenths: usize) {
+    ws.send(utterance("start", id)).await.unwrap();
+    for _ in 0..tenths {
+        ws.send(tenth(phrase)).await.unwrap();
+    }
+}
+
+/// The next answer about utterance `id` that settles it.
+async fn settled(ws: &mut Ws, id: u64) -> Value {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(ws, end).await {
+        let M::Text(t) = m else { continue };
+        let v: Value = serde_json::from_str(&t).unwrap_or_default();
+        if v["type"] == "utterance"
+            && v["id"] == id
+            && !matches!(v["state"].as_str(), Some("listening" | "recognising"))
+        {
+            return v;
+        }
+    }
+    panic!("utterance {id} was never settled");
+}
+
+#[actix_web::test]
+async fn held_speech_is_answered_to_the_socket_that_sent_it_and_does_nothing_else() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    // An administrator, whose spoken words could do the most by the older ways.
+    let mut ws = w.speech_as(&w.admin).await;
+    let mut same_user = w.speech_as(&w.admin).await;
+    ws.send(M::Text(r#"{"type":"utterance_status"}"#.into()))
+        .await
+        .unwrap();
+    let status = wait_text(&mut ws, "utterance_status").await;
+    assert!(status.contains("\"configured\":true"), "{status}");
+    for (id, phrase) in [(1, 1), (2, 2), (3, 3)] {
+        hold(&mut ws, id, phrase, 5).await;
+        let before = ear.streams.load(Ordering::SeqCst);
+        assert_eq!(before, id as usize - 1, "sent on before its end");
+        ws.send(utterance("end", id)).await.unwrap();
+        let v = settled(&mut ws, id).await;
+        assert_eq!(v["state"], "heard");
+        assert_eq!(v["text"], PHRASES[phrase]);
+    }
+    assert_eq!(overheard(&mut same_user, QUIET).await, Vec::<String>::new());
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    let logged = LOGGED.lock().unwrap().join("\n").to_lowercase();
+    for said in ["violet", "researcher", "hologram"] {
+        assert!(!logged.contains(said), "logged: {said}");
+    }
+}
+
+#[actix_web::test]
+async fn a_cancelled_utterance_and_late_audio_reach_nobody() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    hold(&mut ws, 1, 2, 5).await;
+    ws.send(utterance("cancel", 1)).await.unwrap();
+    assert_eq!(settled(&mut ws, 1).await["state"], "cancelled");
+    // Late audio, an end that comes too late, and audio in the older form.
+    ws.send(tenth(2)).await.unwrap();
+    ws.send(utterance("end", 1)).await.unwrap();
+    ws.send(audio("spawn a researcher agent")).await.unwrap();
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    // A closed socket takes its utterance with it, and its user may begin again.
+    hold(&mut ws, 2, 1, 5).await;
+    drop(ws);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    hold(&mut ws, 3, 1, 5).await;
+    ws.send(utterance("end", 3)).await.unwrap();
+    assert_eq!(settled(&mut ws, 3).await["text"], PHRASES[1]);
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 1);
+}
+
+#[actix_web::test]
+async fn two_users_at_once_each_hear_their_own_words() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut a = w.speech_as(&w.editor).await;
+    let mut b = w.speech_as(&w.other_editor).await;
+    hold(&mut a, 7, 1, 5).await;
+    hold(&mut b, 7, 3, 5).await;
+    ear.held.store(true, Ordering::SeqCst);
+    a.send(utterance("end", 7)).await.unwrap();
+    eventually("the first is with the recogniser", || {
+        ear.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    b.send(utterance("end", 7)).await.unwrap();
+    eventually("the second was turned away", || {
+        ear.streams.load(Ordering::SeqCst) >= 2
+    })
+    .await;
+    // The first user, from another window, may not begin a second one meanwhile.
+    let mut a2 = w.speech_as(&w.editor).await;
+    a2.send(utterance("start", 8)).await.unwrap();
+    assert_eq!(settled(&mut a2, 8).await["code"], "still_working");
+    ear.held.store(false, Ordering::SeqCst);
+    assert_eq!(settled(&mut a, 7).await["text"], PHRASES[1]);
+    assert_eq!(settled(&mut b, 7).await["text"], PHRASES[3]);
+}
+
+#[actix_web::test]
+async fn held_speech_that_cannot_be_used_says_why() {
+    let _one = SERIAL.lock().await;
+    // Nothing configured, and nothing there.
+    let w = hearing(None).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(M::Text(r#"{"type":"utterance_status"}"#.into()))
+        .await
+        .unwrap();
+    let status = wait_text(&mut ws, "utterance_status").await;
+    assert!(status.contains("\"configured\":false"), "{status}");
+    hold(&mut ws, 1, 1, 5).await;
+    assert_eq!(settled(&mut ws, 1).await["code"], "not_configured");
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    let w = hearing(Some("ws://127.0.0.1:1/api/asr-streaming")).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    hold(&mut ws, 1, 1, 5).await;
+    ws.send(utterance("end", 1)).await.unwrap();
+    assert_eq!(settled(&mut ws, 1).await["code"], "unreachable");
+
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    // Too long: over at once, whether or not the end comes.
+    let begun = std::time::Instant::now();
+    hold(&mut ws, 1, 1, 121).await;
+    assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
+    // Refused for its size, not when the time for its end ran out.
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
+    // Another kind of audio, and a number in place of nothing.
+    let other = json!({"type": "utterance_start", "id": 2, "format": "opus", "sampleRate": 48000});
+    ws.send(M::Text(other.to_string())).await.unwrap();
+    assert_eq!(settled(&mut ws, 2).await["code"], "bad_format");
+    ws.send(M::Text(r#"{"type":"utterance_start"}"#.into()))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "Invalid utterance format").await;
+    // A role that is taken away while the control is held.
+    hold(&mut ws, 3, 1, 5).await;
+    w.roles
+        .set(&w.editor.public_key().to_hex(), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    ws.send(utterance("end", 3)).await.unwrap();
+    wait_text(&mut ws, "not permitted").await;
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 0);
+}
+
+#[actix_web::test]
+async fn a_user_who_never_stops_asking_is_told_to_wait_on_any_socket() {
+    let _one = SERIAL.lock().await;
+    let (url, _) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for id in 0..20 {
+        ws.send(utterance("start", id)).await.unwrap();
+        ws.send(utterance("cancel", id)).await.unwrap();
+        assert_eq!(settled(&mut ws, id).await["state"], "cancelled");
+    }
+    let mut again = w.speech_as(&w.editor).await;
+    again.send(utterance("start", 50)).await.unwrap();
+    assert_eq!(settled(&mut again, 50).await["code"], "too_many");
+    let mut other = w.speech_as(&w.other_editor).await;
+    hold(&mut other, 1, 1, 5).await;
+    other.send(utterance("end", 1)).await.unwrap();
+    assert_eq!(settled(&mut other, 1).await["state"], "heard");
+}
+
+/// Audio meant for held speech never becomes a recording, which may command an agent:
+/// not even when the frame that should have opened it could not be read.
+#[actix_web::test]
+async fn audio_after_a_malformed_start_is_not_taken_for_a_recording() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    for start in [
+        r#"{"type":"utterance_start"}"#,
+        r#"{"type":"utterance_start","id":-1,"format":"pcm_s16le","sampleRate":24000}"#,
+        r#"{"type":"utterance_start","id":"1","format":"pcm_s16le","sampleRate":24000}"#,
+        r#"{"type":"utterance_start","id":1,"sampleRate":"24000"}"#,
+    ] {
+        let mut ws = w.speech_as(&w.editor).await;
+        ws.send(M::Text(start.into())).await.unwrap();
+        wait_text(&mut ws, "Invalid utterance format").await;
+        ws.send(audio("spawn a researcher agent")).await.unwrap();
+        assert_eq!(
+            overheard(&mut ws, QUIET).await,
+            Vec::<String>::new(),
+            "{start}"
+        );
+    }
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 0);
+}
+
+/// Giving an utterance up, or going away, while it is being recognised frees its user.
+#[actix_web::test]
+async fn a_recognition_that_is_given_up_frees_its_user_at_once() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ear.held.store(true, Ordering::SeqCst);
+    hold(&mut ws, 1, 1, 5).await;
+    ws.send(utterance("end", 1)).await.unwrap();
+    eventually("it is with the recogniser", || {
+        ear.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // As the headset does when the control is pressed again.
+    ws.send(utterance("cancel", 1)).await.unwrap();
+    ws.send(utterance("start", 2)).await.unwrap();
+    wait_text(&mut ws, r#""state":"cancelled""#).await;
+    let next = wait_text(&mut ws, r#""id":2"#).await;
+    assert!(next.contains("listening"), "{next}");
+    ws.send(utterance("cancel", 2)).await.unwrap();
+    // And a socket that drops in mid-recognition.
+    hold(&mut ws, 3, 1, 5).await;
+    ws.send(utterance("end", 3)).await.unwrap();
+    wait_text(&mut ws, "recognising").await;
+    drop(ws);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(utterance("start", 4)).await.unwrap();
+    let next = wait_text(&mut ws, r#""id":4"#).await;
+    assert!(next.contains("listening"), "{next}");
+    ear.held.store(false, Ordering::SeqCst);
+}
+
+/// A control that is never let go is given up, and frees its user.
+#[actix_web::test]
+async fn held_speech_that_never_ends_is_given_up() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    hold(&mut ws, 1, 1, 5).await;
+    let begun = std::time::Instant::now();
+    assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
+    assert!(
+        begun.elapsed() >= Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
+    hold(&mut ws, 2, 1, 5).await;
+    ws.send(utterance("end", 2)).await.unwrap();
+    assert_eq!(settled(&mut ws, 2).await["text"], PHRASES[1]);
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 1);
+}
+
+// ---- 9. The speech loop -----------------------------------------------------
+
+/// A slow transcription is its speaker's wait, and nobody else's.
+#[actix_web::test]
+async fn a_slow_transcription_holds_nobody_else_up() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut a = w.speech_as(&w.editor).await;
+    let mut b = w.speech_as(&w.other_editor).await;
+    a.send(audio("this one is slow")).await.unwrap();
+    eventually("the slow one is under way", || {
+        w.seen.stt_posts.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    a.send(audio("and then this")).await.unwrap();
+    b.send(audio("quick")).await.unwrap();
+    b.send(M::Text(json!({"type": "tts", "text": "aloud"}).to_string()))
+        .await
+        .unwrap();
+    let begun = std::time::Instant::now();
+    wait_text(&mut b, "quick").await;
+    assert!(begun.elapsed() < Duration::from_secs(4));
+    assert!(!w.seen.tts_inputs.lock().unwrap().is_empty());
+    // Their own come in the order they were said.
+    let first = wait_text(&mut a, "\"transcription\"").await;
+    assert!(first.contains("this one is slow"), "{first}");
+    wait_text(&mut a, "and then this").await;
+}
+
+/// One user's recordings may not pile up without end.
+#[actix_web::test]
+async fn a_user_may_have_only_so_many_recordings_waiting() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(audio("this one is slow")).await.unwrap();
+    for n in 0..4 {
+        ws.send(audio(&format!("waiting {n}"))).await.unwrap();
+    }
+    let notice = wait_text(&mut ws, "Too many recordings").await;
+    assert!(notice.contains("speech_notice"), "{notice}");
+}
+
+/// What the service says is not sent as the user's words, and a failure is said.
+#[actix_web::test]
+async fn failures_are_told_to_the_speaker_as_notices_and_quote_nothing() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(audio("refuse this secret")).await.unwrap();
+    let notice = wait_text(&mut ws, "could not be transcribed").await;
+    let notice: Value = serde_json::from_str(&notice).unwrap();
+    assert_eq!(notice["type"], "speech_notice");
+    ws.send(M::Text(
+        json!({"type": "tts", "text": "refuse this secret"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    wait_text(&mut ws, "could not be spoken").await;
+    ws.send(M::Text(
+        json!({"type": "stt", "action": "start"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    let ready = wait_text(&mut ws, "Whisper STT ready").await;
+    assert!(ready.contains("speech_notice"), "{ready}");
+    let logged = LOGGED.lock().unwrap().join("\n");
+    assert!(!logged.contains("secret"), "{logged}");
 }
