@@ -193,7 +193,6 @@ impl UnifiedGPUCompute {
     /// - `max_iterations`: Maximum number of iterations
     /// - `epsilon`: Convergence threshold
     /// - `normalize`: Whether to normalize the results
-    /// - `use_optimized`: Use optimized kernel variant with shared memory
     /// # Returns
     /// Tuple of (PageRank scores, iterations performed, converged, convergence value)
     pub fn run_pagerank_centrality(
@@ -202,7 +201,6 @@ impl UnifiedGPUCompute {
         max_iterations: usize,
         epsilon: f32,
         normalize: bool,
-        use_optimized: bool,
     ) -> Result<(Vec<f32>, usize, bool, f32)> {
         let num_nodes = self.get_num_nodes();
         if num_nodes == 0 {
@@ -301,29 +299,16 @@ impl UnifiedGPUCompute {
             // DeviceBuffers with sufficient capacity. num_nodes matches the
             // allocation sizes. stream_ptr is a valid CUDA stream.
             unsafe {
-                if use_optimized {
-                    super::types::pagerank_iterate_optimized(
-                        d_pagerank_old.as_device_ptr().as_raw() as *const f32,
-                        d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
-                        d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
-                        d_csc_row_indices.as_device_ptr().as_raw() as *const _,
-                        d_out_degree.as_device_ptr().as_raw() as *const _,
-                        num_nodes as ::std::os::raw::c_int,
-                        damping,
-                        stream_ptr,
-                    );
-                } else {
-                    super::types::pagerank_iterate(
-                        d_pagerank_old.as_device_ptr().as_raw() as *const f32,
-                        d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
-                        d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
-                        d_csc_row_indices.as_device_ptr().as_raw() as *const _,
-                        d_out_degree.as_device_ptr().as_raw() as *const _,
-                        num_nodes as ::std::os::raw::c_int,
-                        damping,
-                        stream_ptr,
-                    );
-                }
+                super::types::pagerank_iterate(
+                    d_pagerank_old.as_device_ptr().as_raw() as *const f32,
+                    d_pagerank_new.as_device_ptr().as_raw() as *mut f32,
+                    d_csc_col_offsets.as_device_ptr().as_raw() as *const _,
+                    d_csc_row_indices.as_device_ptr().as_raw() as *const _,
+                    d_out_degree.as_device_ptr().as_raw() as *const _,
+                    num_nodes as ::std::os::raw::c_int,
+                    damping,
+                    stream_ptr,
+                );
 
                 // Handle dangling nodes
                 super::types::pagerank_handle_dangling_global(

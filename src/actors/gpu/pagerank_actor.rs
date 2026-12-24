@@ -57,7 +57,7 @@ pub struct PageRankParams {
     /// Whether to normalize results (ensure sum = 1.0)
     pub normalize: Option<bool>,
 
-    /// Use optimized kernel with shared memory
+    /// Accepted for API compatibility and ignored: there is one iteration kernel.
     pub use_optimized: Option<bool>,
 }
 
@@ -412,11 +412,10 @@ impl Handler<ComputePageRank> for PageRankActor {
                 let max_iter = params.max_iterations.unwrap_or(100) as usize;
                 let epsilon = params.epsilon.unwrap_or(1e-6);
                 let normalize = params.normalize.unwrap_or(true);
-                let use_optimized = params.use_optimized.unwrap_or(true);
 
                 // Call GPU PageRank computation
                 let gpu_result = unified_compute
-                    .run_pagerank_centrality(damping, max_iter, epsilon, normalize, use_optimized)
+                    .run_pagerank_centrality(damping, max_iter, epsilon, normalize)
                     .map_err(|e| {
                         error!("GPU PageRank computation failed: {}", e);
                         format!("PageRank computation failed: {}", e)

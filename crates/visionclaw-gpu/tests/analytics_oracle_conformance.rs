@@ -129,8 +129,7 @@ impl Gpu {
     /// names would bind this suite to one nvcc release, so instead the PTX text
     /// is scanned for the entry whose symbol contains the source name. The
     /// containment test is unambiguous for every name used here: no kernel in
-    /// these modules is a strict substring of another (`pagerank_iteration_kernel`
-    /// is not a substring of `pagerank_iteration_optimized_kernel`).
+    /// these modules is a strict substring of another.
     fn kernel(&self, source_name: &str) -> Option<cust::function::Function<'_>> {
         let entry = self.ptx.lines().find_map(|line| {
             let rest = line.trim().strip_prefix(".visible .entry ")?;

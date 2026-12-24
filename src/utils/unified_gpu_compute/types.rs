@@ -157,17 +157,6 @@ unsafe extern "C" {
         stream: *mut ::std::os::raw::c_void,
     );
 
-    pub(crate) fn pagerank_iterate_optimized(
-        pagerank_old: *const f32,
-        pagerank_new: *mut f32,
-        row_offsets: *const ::std::os::raw::c_int,
-        col_indices: *const ::std::os::raw::c_int,
-        out_degree: *const ::std::os::raw::c_int,
-        num_nodes: ::std::os::raw::c_int,
-        damping: f32,
-        stream: *mut ::std::os::raw::c_void,
-    );
-
     pub(crate) fn pagerank_check_convergence(
         pagerank_old: *const f32,
         pagerank_new: *const f32,
