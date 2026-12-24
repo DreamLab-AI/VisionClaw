@@ -171,4 +171,12 @@ describe('StatusFlyout with demo agents and an empty roster (agents-4)', () => {
     expect(screen.getByTestId('status-agents-initialize')).toBeInTheDocument();
     useAgentTargetStore.getState().clear();
   });
+
+  it('names what is connected in words, for the eye and for a screen reader', () => {
+    render(<StatusFlyout websocketStatus="disconnected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-ws')).toHaveTextContent('Live updates' + 'disconnected');
+    expect(screen.getByTestId('status-meta')).toHaveTextContent('Graph data' + 'loading');
+    expect(screen.getByTestId('status-mcp')).toHaveTextContent('Agent server' + 'connected');
+    expect(screen.queryByText(/^(WS|Meta|MCP|Know|Onto)$/)).toBeNull();
+  });
 });
