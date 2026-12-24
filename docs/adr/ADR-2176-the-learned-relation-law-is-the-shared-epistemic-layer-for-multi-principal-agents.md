@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: 092c19fed5459cd84a682f5d856a9b2dae8d75cc
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -253,7 +253,7 @@ The merge joins two sides that were each verified above. In the files this recor
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+## Re-verified 2026-12-24 (`092c19fed`, links to hidden pages, shares judged by identity)
 
 `crates/visionclaw-domain/src/utils/visibility_filter.rs` recognises a hidden page in every form of link and name; who sees which node is as before. `docs/DATA-authority-erasure.md` mentions the record beside a share.
 
