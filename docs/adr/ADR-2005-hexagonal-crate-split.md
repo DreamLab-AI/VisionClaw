@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 81bb5b6fa04ba251eb7955bd668130fbb7971fc1
+verified_commit: 49df7500625b89274a21c956b9c1173eff0e737f
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -830,5 +830,11 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 ## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
 **The decision holds.**
