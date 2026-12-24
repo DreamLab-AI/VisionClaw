@@ -54,6 +54,12 @@ describe('ConnectionWarning', () => {
     expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
   });
 
+  // `#root > div { height: 100% }` (styles/base.css) stretched the banner over the whole graph.
+  it('stays a strip at the top, whatever the root rule says of its height', () => {
+    const { container } = render(<ConnectionWarning />);
+    expect((container.firstElementChild as HTMLElement).classList.contains('h-auto')).toBe(true);
+  });
+
   it('renders again only for the one setting it reads', () => {
     const debug = (enabled: boolean, other = 0) =>
       act(() => useSettingsStore.setState({ settings: { system: { debug: { enabled } }, other } as never }));
