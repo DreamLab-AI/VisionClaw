@@ -153,7 +153,7 @@ graph_sized_buffers! {
     degree_weight: f32, Nodes, fill(1.0);
     // ADR-2204 D4: the FA2 repulsion factor minus one, per node. Its ONE producer is
     // `upload_repulsion` (zeros for `uniform`, node strength minus one for `strength`); no
-    // analytics pass writes it. Community detection owns `community_degrees` instead.
+    // analytics pass writes it.
     repulsion_strength: f32, Nodes, zero;
     node_constraint_force: f32, Nodes, zero;
     // Each node's repulsion, from `repulsion_all_pairs_kernel` (the grid path does not use them).
@@ -187,7 +187,6 @@ graph_sized_buffers! {
     community_centroids_z: f32, Nodes, zero;
     community_sizes: i32, Nodes, zero;
     min_distances: f32, Nodes, zero;
-    community_degrees: f32, Nodes, zero;
 
     // Label propagation (missed by resize before S1a).
     labels_current: i32, Nodes, zero;

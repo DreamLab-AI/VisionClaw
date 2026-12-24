@@ -331,7 +331,7 @@ impl UnifiedGPUCompute {
     }
 
     /// Fill the FA2 repulsion buffer for `mode` (ADR-2204 D4). This is the buffer's only
-    /// producer; analytics passes write `community_degrees`, never this.
+    /// producer; no analytics pass writes it.
     ///
     /// The kernel multiplies each pair's repulsion by `(b_i + 1)(b_j + 1)`. `Uniform` writes
     /// zeros, so every factor is 1. `Strength` writes `s_i - 1` with `s_i = 1 + Σ_j w_ij^δ`

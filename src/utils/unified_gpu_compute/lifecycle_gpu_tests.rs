@@ -971,8 +971,8 @@ fn community_runs_leave_physics_running_as_the_graph_changes_size() {
         load(&mut engine, &graph);
         for method in ["leiden", "louvain"] {
             let (labels, count, modularity, _, sizes, _) = match method {
-                "leiden" => engine.run_leiden_community_detection(100, 1.0, 0),
-                _ => engine.run_louvain_community_detection(100, 1.0, 0),
+                "leiden" => engine.run_leiden_community_detection(100, 1.0),
+                _ => engine.run_louvain_community_detection(100, 1.0),
             }
             .unwrap_or_else(|e| panic!("{method} on {n} nodes: {e}"));
             println!(

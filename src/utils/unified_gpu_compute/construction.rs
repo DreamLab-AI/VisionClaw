@@ -227,7 +227,6 @@ pub struct UnifiedGPUCompute {
     pub labels_next: DeviceBuffer<i32>,
     pub label_counts: DeviceBuffer<i32>,
     pub convergence_flag: DeviceBuffer<i32>,
-    pub community_degrees: DeviceBuffer<f32>,
     pub community_sizes: DeviceBuffer<i32>,
     pub label_mapping: DeviceBuffer<i32>,
     pub rand_states: DeviceBuffer<curandState>,
@@ -249,7 +248,7 @@ pub struct UnifiedGPUCompute {
 
     /// FA2 repulsion factor minus one, per node (ADR-2204 D4). Written only by
     /// [`UnifiedGPUCompute::upload_repulsion`] and the CSR upload that keeps it matched to the
-    /// weights; community detection writes `community_degrees`.
+    /// weights.
     pub repulsion_strength: DeviceBuffer<f32>,
     /// The stored `repulsionMode` the buffer was last filled for.
     pub(crate) repulsion_mode: RepulsionMode,
@@ -418,7 +417,6 @@ impl UnifiedGPUCompute {
             community_centroids_z,
             community_sizes,
             min_distances,
-            community_degrees,
             labels_current,
             labels_next,
             label_counts,
@@ -573,7 +571,6 @@ impl UnifiedGPUCompute {
             labels_next,
             label_counts,
             convergence_flag,
-            community_degrees,
             community_sizes,
             label_mapping,
             rand_states,

@@ -50,7 +50,7 @@ ontology-aware semantic forces, and the GPU-resident analytics suite.
 | File | Kernels | LOC | Role | Owning actor(s) |
 |------|--------:|----:|------|-----------------|
 | `visionclaw_unified.cu` | 22 | 2,008 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, label propagation and shortest paths | `ForceComputeActor` |
-| `gpu_clustering_kernels.cu` | 16 | 737 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly | `ClusteringActor`, `AnomalyDetectionActor` |
+| `gpu_clustering_kernels.cu` | 16 | 737 | K-Means, DBSCAN, LOF / z-score anomaly | `ClusteringActor`, `AnomalyDetectionActor` |
 | `semantic_forces.cu` | 15 | 763 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
 | `pagerank.cu` | 5 | 341 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
 | `gpu_connected_components.cu` | 3 | 184 | Label-propagation connected components | `ConnectedComponentsActor` |
@@ -305,7 +305,7 @@ binary protocol then ships to clients alongside positions:
 | Algorithm | Actor | Wire field | Kernels |
 |-----------|-------|------------|---------|
 | K-Means clustering | `ClusteringActor` | `cluster_id` | `gpu_clustering_kernels.cu` |
-| Louvain community detection | `ClusteringActor` | `community_id` | `gpu_clustering_kernels.cu` |
+| Louvain and Leiden community detection | `ClusteringActor` | `community_id` | on the host: `src/utils/communities.rs` |
 | PageRank centrality | `PageRankActor` | `centrality` | `pagerank.cu` |
 | LOF / z-score anomaly | `AnomalyDetectionActor` | `anomaly_score` | `gpu_clustering_kernels.cu` |
 | SSSP shortest paths | `ShortestPathActor` | `sssp_distance`, `sssp_parent` | `visionclaw_unified.cu` |
