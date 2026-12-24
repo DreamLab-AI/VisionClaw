@@ -386,3 +386,14 @@ The markdown mirror was filled once and did not follow the corpus afterwards. Th
 A page edited after it was mirrored is therefore not served until the mirror is filled again. The gate itself is unchanged.
 
 **The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. No server was run against a real or faked GitHub for this note.
+
+## Amended 2026-12-24 (a page that is not listed is not always gone)
+
+A sync took every recorded page that the listing lacked as deleted. GitHub cuts a long listing short, and the fallback listing skips a folder it cannot read, so pages that still existed left the graph. The rule now:
+
+- **An incomplete listing removes nothing.** A page it leaves out keeps its node, its links, its ontology class and its sync record. Links to it and a page that shares its node are judged as if it had been listed. A full sync then reads every listed page but clears neither the graph nor the ontology. If the corpus source itself has changed, the store is still replaced: it holds another corpus.
+- **A listed page is judged as always.** If it is no longer public, it is withdrawn. If it shared its node with a page that is not listed, that page is read by its path and takes the node over if it is public. If it cannot be read, the node goes, because it may show the refused page; the other page returns when it is listed again.
+- **A changed publication rule** also reaches the pages that are not listed: they are read by their path. One that cannot be read stays as it was until it is listed.
+- **The answer and the log say so**, with the number of known pages that were not listed.
+
+Tests: `tests/an_incomplete_listing_removes_nothing.rs`.

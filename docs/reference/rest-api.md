@@ -1172,6 +1172,8 @@ Three older routes run the same sync and reload for a power user and keep their 
 
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.
 
+When GitHub cuts its listing short, or the fallback listing is used, a page that is not listed is not known to be gone. No page is then removed for not being listed, and a full sync reads every listed page again without clearing the graph; only a changed corpus source still clears it. A listed page that is no longer public is withdrawn as always. `errors` then has an entry that begins with `incomplete listing:` and gives the number of known pages that were not listed, so the older routes count it as an error, and answer 500 when such a run stored no page.
+
 Set `FORCE_FULL_SYNC=1` environment variable to bypass SHA1 incremental filtering for a single run, then reset to 0.
 
 **Sync flow**: `GitHubSyncService::sync_graphs()` → `EnhancedContentAPI::list_markdown_files("")` → `KnowledgeGraphParser::parse()` → embedded Oxigraph store.

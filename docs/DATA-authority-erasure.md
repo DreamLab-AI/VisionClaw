@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.9
+version: 0.2.10
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.10 (2026-12-24): a page that an incomplete GitHub listing leaves out stays (ADR-2040). No invariant changed."
   - "0.2.9 (2026-12-24): what becomes of a withdrawn page in the markdown mirror, and where else text of a page may remain (ADR-2040). No invariant changed."
   - "0.2.8 (2026-12-24): held speech from a headset (ADR-2262, proposed) added to what becomes of audio and transcripts. No invariant changed."
   - "0.2.7 (2026-12-24): the saved layout added to the store table (ADR-2252, proposed)."
@@ -110,8 +111,10 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 
 ### Pages that are withdrawn or deleted
 
-A page leaves the graph at the next sync after it is withdrawn or deleted. The
-markdown mirror (`/workspace/ext/data/markdown`, GitHub corpus only) follows it
+A page leaves the graph at the next sync after it is withdrawn or deleted. A page
+counts as deleted only if a complete listing lacks it: when GitHub cuts its listing
+short, or the fallback listing is used, the pages it leaves out stay until a complete
+one (ADR-2040). The markdown mirror (`/workspace/ext/data/markdown`, GitHub corpus only) follows it
 (ADR-2040):
 
 - `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph
