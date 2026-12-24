@@ -493,11 +493,12 @@ async fn of_two_files_with_one_identity_only_the_one_that_has_the_node_is_read()
     assert_eq!(h.read("Ns___Page.md").await, (200, public("One.")));
     assert_eq!(h.read("Page.md").await.0, 404);
 
-    h.source = Arc::new(FakeGitHub {
+    let source = Arc::new(FakeGitHub {
         bases: vec!["working".into()],
         pages: Mutex::new(h.source.pages.lock().unwrap().clone()),
         ..Default::default()
     });
+    h.source = source;
     h.service = service_over(&h.source, &h.graph, &h.onto, &h.settings);
     h.sync().await;
     assert_eq!(h.read("Page.md").await, (200, public("The other.")));
