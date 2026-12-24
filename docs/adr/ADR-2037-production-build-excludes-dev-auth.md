@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -358,5 +358,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 `src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. The hygiene checks are untouched.
 
 **The decision holds.** Checked by reading the diff.

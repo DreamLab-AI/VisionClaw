@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
+verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -573,5 +573,11 @@ The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 
 `docs/PROTOCOL-registry.md`: the entry on temporal columns drops a removed writer, and an entry on the optional `approval_state` key is added. The frozen position wire that this record governs is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+`docs/PROTOCOL-registry.md` gains the node key `approval_state` (ADR-2267). Codescape's tags and wire are untouched.
 
 **The decision holds.** Checked by reading the diff.

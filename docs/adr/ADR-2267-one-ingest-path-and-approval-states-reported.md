@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
+verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -443,5 +443,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 `src/app_state.rs` drops three graph query handlers that nothing called (constraints, equilibrium, shortest paths). No store is opened, flushed or closed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/app_state.rs` they touch different places, and no store is opened or closed differently.
 
 **The decision holds.** Checked by reading the diff.

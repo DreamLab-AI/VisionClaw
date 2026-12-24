@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a51536c70a21936da86db9441c896a158b8dd8c
+verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -269,5 +269,11 @@ The merge joins two sides that were each verified above. In `github_sync_service
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 The mint site this record names in `ontology_mutation_service.rs` is removed with the file (ADR-2267). `src/adapters/oxigraph_graph_repository.rs` loses unused port methods; `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. No identifier is minted or parsed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. No identifier is minted or parsed differently.
 
 **The decision holds.** Checked by reading the diff.

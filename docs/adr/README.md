@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_183 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_184 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -232,3 +232,4 @@ _183 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2263](ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md) | A headset gesture changes the shared graph only when the wearer meant it | XR-client | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2264](ADR-2264-a-room-sign-in-names-its-server-and-room.md) | A sign-in to a presence room names its server and its room | PROTOCOL-registry | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2266](ADR-2266-an-agent-nothing-names-leaves-the-headset.md) | An agent nothing names for a minute leaves the headset | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2267](ADR-2267-one-ingest-path-and-approval-states-reported.md) | Keep one ingest path and report approval states | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
