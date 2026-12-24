@@ -39,6 +39,7 @@ vi.mock('../../graph/managers/graphDataManager', () => ({
 import { RoomStrip } from '../RoomStrip';
 import { ROOM_FOCUS_EVENT } from '../roomFocus';
 import { DEFAULT_ROOM, useRoomStore } from '../roomStore';
+import { useControlCenterUI } from '../../control-center/state/useControlCenterUI';
 
 const ADA = `did:nostr:${'a'.repeat(64)}`;
 const BOB = `did:nostr:${'c'.repeat(64)}`;
@@ -56,6 +57,7 @@ beforeEach(() => {
   h.authListeners = []; h.messages = []; h.status = []; h.sent = [];
   localStorage.clear();
   useRoomStore.setState({ status: 'out', notice: null, participants: [], heads: new Map(), offView: new Set() });
+  useControlCenterUI.setState({ roomPanelOpen: false });
 });
 
 describe('RoomStrip', () => {
@@ -204,5 +206,36 @@ describe('RoomStrip', () => {
     fireEvent.click(ada);
     expect(went).toEqual([]);
     window.removeEventListener(ROOM_FOCUS_EVENT, onFocus);
+  });
+
+  it('tells people apart on the chip by more than colour', () => {
+    render(<RoomStrip />);
+    joinRoom();
+    hear('roomParticipants', { participants: [
+      { did: ADA, name: 'Chidi Okafor', surface: 'desk' },
+      { did: BOB, name: 'Dora', surface: 'desk' },
+      { did: `did:nostr:${'d'.repeat(62)}42`, name: '', surface: 'headset' },
+    ] });
+    const chip = screen.getByTestId('room-chip');
+    expect([...chip.querySelectorAll('[data-initials]')].map((el) => el.textContent)).toEqual(['CO', 'D', '42']);
+    expect(chip.textContent).toContain('3');
+    expect(chip.getAttribute('aria-label')).toBe('Shared room, 3 others here');
+  });
+
+  it('closes on Escape, says it is open, and keeps the legend out from under it', () => {
+    render(<RoomStrip />);
+    const chip = screen.getByTestId('room-chip');
+    fireEvent.click(chip);
+    const panel = screen.getByRole('region', { name: 'Shared room' });
+    expect(chip.getAttribute('aria-controls')).toBe(panel.id);
+    // Tab from the chip goes into the panel it opened.
+    expect(chip.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(useControlCenterUI.getState().roomPanelOpen).toBe(true);
+    const name = screen.getByLabelText(/Your name/);
+    name.focus();
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Shared room' })).toBeNull();
+    expect(document.activeElement).toBe(chip);
+    expect(useControlCenterUI.getState().roomPanelOpen).toBe(false);
   });
 });

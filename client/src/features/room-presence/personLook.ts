@@ -48,3 +48,13 @@ export function inkOn(background: string): string {
   const dark = (l + 0.05) / (luminance(DARK) + 0.05);
   return pale >= dark ? PALE : DARK;
 }
+
+/**
+ * A few letters for the chip, so that two people are not told apart by colour alone: the initials
+ * of a chosen name, else the end of the key.
+ */
+export function initials(name: string, did: string): string {
+  const chosen = name.trim();
+  if (chosen === '' || chosen === HEADSET_DEFAULT_NAME) return shortKey(did).slice(-2);
+  return chosen.split(/\s+/).slice(0, 2).map((word) => String.fromCodePoint(word.codePointAt(0) as number).toUpperCase()).join('');
+}

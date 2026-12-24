@@ -3,12 +3,13 @@
  *
  * The chip is there only for somebody who is signed in. Nothing is sent until they press Join.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Monitor, RectangleGoggles, Users } from 'lucide-react';
 import { GlassPanel } from '../control-center/primitives/GlassPanel';
+import { useControlCenterUI } from '../control-center/state/useControlCenterUI';
 import { graphDataManager } from '../graph/managers/graphDataManager';
 import { nostrAuth } from '../../services/nostrAuthService';
-import { personColour, personName, shortKey, PALE } from './personLook';
+import { initials, inkOn, personColour, personName, shortKey, PALE } from './personLook';
 import { focusInRoom, type RoomFocus } from './roomFocus';
 import { DEFAULT_ROOM, isRoomId, useRoomStore, type Participant } from './roomStore';
 import { useRoomLink } from './useRoomLink';
@@ -16,7 +17,7 @@ import { useRoomLink } from './useRoomLink';
 const NAME_KEY = 'visionclaw.room.name';
 const ROOM_KEY = 'visionclaw.room.id';
 const MAX_NAME = 24;
-const DOTS = 5;
+const DISCS = 4;
 
 const remembered = (key: string): string => {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
@@ -24,6 +25,25 @@ const remembered = (key: string): string => {
 const remember = (key: string, value: string): void => {
   try { localStorage.setItem(key, value); } catch { /* it is only a convenience */ }
 };
+
+/** A person on the chip: their colour with their initials on it. */
+const Disc: React.FC<{ did: string; text: string }> = ({ did, text }) => (
+  <span
+    aria-hidden="true"
+    data-initials
+    className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-0.5 text-[9px] font-semibold leading-none"
+    style={{ background: personColour(did), color: inkOn(personColour(did)), boxShadow: `0 0 0 1px ${PALE}` }}
+  >
+    {text}
+  </span>
+);
+
+/** Each person's initials, with the end of the key added where two people would read the same. */
+function chipInitials(people: readonly Participant[]): string[] {
+  const plain = people.map((p) => initials(p.name, p.did));
+  return people.map((p, i) =>
+    people.some((other, j) => other.did !== p.did && plain[j] === plain[i]) ? `${plain[i]}·${shortKey(p.did).slice(-2)}` : plain[i]);
+}
 
 /** Labels of the nodes people point at, from this browser's own copy of the graph. */
 function useNodeLabels(nodes: ReadonlySet<number>): ReadonlyMap<number, string> {
@@ -164,6 +184,15 @@ export const RoomStrip: React.FC = () => {
   const participants = useRoomStore((s) => s.participants);
   const leave = useRoomStore((s) => s.leave);
   const [open, setOpen] = useState(false);
+  const chip = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  // The legend shares this corner and steps aside while the panel is up.
+  const shown = open && key !== null;
+  const drawerOpen = useControlCenterUI((s) => s.drawerTab !== null);
+  useEffect(() => {
+    useControlCenterUI.getState().setRoomPanelOpen(shown);
+    return () => useControlCenterUI.getState().setRoomPanelOpen(false);
+  }, [shown]);
   const nodes = useMemo(
     () => new Set(participants.flatMap((p) => (p.selected === null ? p.held : [...p.held, p.selected]))),
     [participants],
@@ -173,16 +202,53 @@ export const RoomStrip: React.FC = () => {
   if (!key) return null;
   const joined = status === 'in';
   const count = participants.length;
+  const letters = chipInitials(participants);
   const people = count === 1 ? '1 other person here' : `${count} others here`;
   return (
-    <div className="cc-corner-raised relative flex flex-col items-end gap-2" data-corner-item="room">
+    <div
+      className="cc-corner-raised relative flex flex-col-reverse items-end gap-2"
+      data-corner-item="room"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        e.stopPropagation();
+        setOpen(false);
+        chip.current?.focus();
+      }}
+    >
+      <button
+        ref={chip}
+        type="button"
+        data-testid="room-chip"
+        aria-controls={open ? panelId : undefined}
+        aria-expanded={open}
+        aria-label={joined ? `Shared room, ${people}` : 'Shared room, not joined'}
+        onClick={() => setOpen((v) => !v)}
+        className="cc-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Users size={13} aria-hidden="true" />
+        Room
+        {joined && (
+          <span className="flex items-center gap-1">
+            {participants.slice(0, DISCS).map((p, i) => <Disc key={`${p.surface}:${p.did}`} did={p.did} text={letters[i]} />)}
+            <span className="cc-value-readout">{count === 0 ? 'only you' : count}</span>
+          </span>
+        )}
+      </button>
       {open && (
         <GlassPanel
+          id={panelId}
           elevation="overlay"
           role="region"
           aria-label="Shared room"
           data-testid="room-panel"
+          // Pinned to the screen's edge, or beside the drawer, so the legend knows where it ends.
           className="cc-corner-raised__panel w-64 overflow-y-auto p-3 text-foreground"
+          style={{
+            position: 'fixed',
+            right: drawerOpen ? 'calc(var(--cc-edge) + var(--cc-drawer-width) + 0.5rem)' : 'var(--cc-edge)',
+            bottom: 'var(--cc-dock-clearance)',
+            margin: 0,
+          }}
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="cc-title">Shared room</span>
@@ -208,23 +274,6 @@ export const RoomStrip: React.FC = () => {
           )}
         </GlassPanel>
       )}
-      <button
-        type="button"
-        data-testid="room-chip"
-        aria-expanded={open}
-        aria-label={joined ? `Shared room, ${people}` : 'Shared room, not joined'}
-        onClick={() => setOpen((v) => !v)}
-        className="cc-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Users size={13} aria-hidden="true" />
-        Room
-        {joined && (
-          <span className="flex items-center gap-1">
-            {participants.slice(0, DOTS).map((p) => <Dot key={`${p.surface}:${p.did}`} did={p.did} size={7} />)}
-            <span className="cc-value-readout">{count > DOTS ? `+${count - DOTS}` : count === 0 ? 'only you' : ''}</span>
-          </span>
-        )}
-      </button>
     </div>
   );
 };

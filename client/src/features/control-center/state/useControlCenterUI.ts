@@ -110,6 +110,8 @@ export interface ControlCenterUIState {
   previousDrawerTab: DrawerTab | null;
   /** Generated keyboard-shortcut sheet open ('?'). */
   shortcutSheetOpen: boolean;
+  /** The shared-room panel is up at the right-hand edge (ADR-2260). */
+  roomPanelOpen: boolean;
 
   /** Open the panel to a group/panel id (used by hotkeys, rail, reveal). */
   openGroup: (id: string) => void;
@@ -135,6 +137,7 @@ export interface ControlCenterUIState {
   /** Close one tab if it is showing (e.g. memory when the cloud is switched off). */
   dismissDrawerTab: (tab: DrawerTab) => void;
   setShortcutSheetOpen: (open: boolean) => void;
+  setRoomPanelOpen: (open: boolean) => void;
 }
 
 export const useControlCenterUI = create<ControlCenterUIState>((set, get) => ({
@@ -147,6 +150,7 @@ export const useControlCenterUI = create<ControlCenterUIState>((set, get) => ({
   drawerTab: null,
   previousDrawerTab: null,
   shortcutSheetOpen: false,
+  roomPanelOpen: false,
 
   openGroup: (id) => set({ openPanel: true, activeGroup: id }),
   closePanel: () => set({ openPanel: false }),
@@ -184,6 +188,7 @@ export const useControlCenterUI = create<ControlCenterUIState>((set, get) => ({
       return s.previousDrawerTab === tab ? { previousDrawerTab: null } : {};
     }),
   setShortcutSheetOpen: (open) => set({ shortcutSheetOpen: open }),
+  setRoomPanelOpen: (open) => set({ roomPanelOpen: open }),
   setSubsectionUnfolded: (key, unfolded) => {
     const rest = get().unfoldedSubsections.filter((k) => k !== key);
     const next = unfolded ? [...rest, key] : rest;
