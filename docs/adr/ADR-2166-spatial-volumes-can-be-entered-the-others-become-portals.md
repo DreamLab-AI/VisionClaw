@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
-verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
 repo: visionclaw
@@ -322,3 +322,33 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 `graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". Entering, leaving and the portals are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). `hud.gd`: one more row in the Key. Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. `xr_prefs.gd`: every write names the mute state and replaces the file whole; no other key changes. Rooms and portals are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd`). `space_portals.gd`: `leave` takes something to do in the same dark moment, which Back uses (`back_history.gd`), so nothing moves in the light. `xr_prefs.gd` changes how Mute is read at the start: a sound file that never mentions it is not muted, and a write no longer adds it; the file is still replaced whole.
+
+**The decision holds.** Checked by reading the diff; `test_back.gd` holds the darkness.

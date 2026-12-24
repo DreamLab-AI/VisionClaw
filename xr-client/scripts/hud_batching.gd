@@ -9,8 +9,8 @@ extends Node
 ## the text batch on either side of it. With the boxes stripped the Graph page
 ## fell to 14 calls / 510 primitives.
 ##
-## So each boxed control (buttons, panels, line edits, separators) keeps its
-## layout but draws nothing itself: its flat/line styleboxes are replaced by
+## So each boxed control (buttons, panels) keeps its
+## layout but draws nothing itself: its flat styleboxes are replaced by
 ## StyleBoxEmpty with the same content margins. A child `HudBg` (z_index -1,
 ## mouse-transparent) draws the control's current-state box as nine-patches cut
 ## from ONE shared atlas texture (a fill region and a border-ring region per
@@ -21,65 +21,32 @@ extends Node
 ##
 ## Laid-out ColorRect swatches move to the same background layer (z -1).
 ##
+## Each size of the font has a glyph texture of its own, so a name at 28 px beside a state at 24 px
+## would split the text at every button. Each size therefore has its own z too (`_layer`).
+##
 ## Controls added later, and styleboxes overridden later (xr_theme.apply_tab on
 ## a tab switch), are converted when they appear. `enabled = false` turns the
 ## pass off (A/B tests of layout).
 
 static var enabled: bool = true
 
-const XRTheme := preload("res://scripts/xr_theme.gd")
-
 const BG_NAME := "HudBg"
-const STATES := ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus", "panel", "read_only", "separator"]
+const STATES := ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus", "panel"]
 ## Radius / border-width pairs always in the atlas (xr_theme.gd boxes).
 const BASE_COMBOS := [[10, 1], [10, 2], [10, 3], [14, 1], [14, 2]]
 
 var _vp: SubViewport = null
 var _atlas: ImageTexture = null
-var _regions: Dictionary = {}     # "fill:r" | "ring:r:w" | "solid" -> Rect2
-var _converted: Dictionary = {}   # StyleBox (flat/line) -> Array[StyleBoxTexture]
+var _regions: Dictionary = {}     # "fill:r" | "ring:r:w" -> Rect2
+var _converted: Dictionary = {}   # StyleBoxFlat -> Array[StyleBoxTexture]
 var _unmapped: Array = []
 var _count: int = 0
-
-
-## A sized texture that draws nothing: CheckButton keeps its layout, but emits
-## no canvas command (PlaceholderTexture2D still draws, with its own texture).
-class EmptyIcon extends Texture2D:
-	var _size := Vector2i(1, 1)
-
-	func _init(sz: Vector2 = Vector2.ONE) -> void:
-		_size = Vector2i(maxi(int(sz.x), 1), maxi(int(sz.y), 1))
-
-	func _get_width() -> int:
-		return _size.x
-
-	func _get_height() -> int:
-		return _size.y
-
-	func _has_alpha() -> bool:
-		return true
-
-	func _draw(_to_canvas_item: RID, _pos: Vector2, _modulate: Color, _transpose: bool) -> void:
-		pass
-
-	func _draw_rect(_to_canvas_item: RID, _rect: Rect2, _tile: bool, _modulate: Color, _transpose: bool) -> void:
-		pass
-
-	func _draw_rect_region(_to_canvas_item: RID, _rect: Rect2, _src_rect: Rect2, _modulate: Color, _transpose: bool, _clip_uv: bool) -> void:
-		pass
 
 
 ## Background drawer for one boxed control.
 class HudBg extends Control:
 	var target: Control = null
 	var styles: Dictionary = {}   # state -> Array[StyleBox] drawn in order
-	var line_rects: Dictionary = {}  # state -> true when the box is a StyleBoxLine (separator)
-	var switch_size: Vector2 = Vector2.ZERO  # CheckButton icon size, drawn here from the atlas
-	var track: StyleBoxTexture = null
-	var knob: StyleBoxTexture = null
-	var on_colour: Color = Color.WHITE
-	var off_colour: Color = Color.WHITE
-	var knob_colour: Color = Color.WHITE
 
 	func _init() -> void:
 		name = "HudBg"
@@ -104,46 +71,25 @@ class HudBg extends Control:
 						return "hover_pressed"
 					return "pressed" if styles.has("pressed") else "normal"
 			return "normal"
-		if target is LineEdit and not (target as LineEdit).editable and styles.has("read_only"):
-			return "read_only"
-		for st in ["panel", "separator", "normal"]:
+		for st in ["panel", "normal"]:
 			if styles.has(st):
 				return st
 		return ""
-
-	func has_switch() -> bool:
-		return switch_size != Vector2.ZERO
-
-	## Where CheckButton draws its icon: right-aligned inside the right content
-	## margin, vertically centred (scene/gui/check_button.cpp).
-	func switch_rect() -> Rect2:
-		var right: float = target.get_theme_stylebox("normal").get_margin(SIDE_RIGHT)
-		var y: float = (size.y - switch_size.y) * 0.5 + float(target.get_theme_constant("check_v_offset"))
-		return Rect2(Vector2(size.x - right - switch_size.x, y), switch_size)
 
 	func _draw() -> void:
 		var st := state_name()
 		_draw_state(st)
 		if styles.has("focus") and target != null and target.has_focus():
 			_draw_state("focus")
-		if has_switch():
-			var r := switch_rect()
-			var on: bool = (target as BaseButton).button_pressed
-			var dim: float = 0.45 if (target as BaseButton).disabled else 1.0
-			track.modulate_color = (on_colour if on else off_colour) * Color(1, 1, 1, dim)
-			draw_style_box(track, r)
-			var d: float = r.size.y - 6.0
-			var kx: float = r.end.x - d - 3.0 if on else r.position.x + 3.0
-			knob.modulate_color = knob_colour * Color(1, 1, 1, dim)
-			draw_style_box(knob, Rect2(kx, r.position.y + 3.0, d, d))
+
+	## A PanelContainer lays this child out inside its margins; the box goes round them.
+	func box_rect() -> Rect2:
+		return Rect2(-position, target.size)
 
 	func _draw_state(st: String) -> void:
 		if not styles.has(st):
 			return
-		var r := Rect2(Vector2.ZERO, size)
-		if line_rects.has(st):
-			var t: float = float(line_rects[st])
-			r = Rect2(-1.0, (size.y - t) * 0.5, size.x + 2.0, t)
+		var r := box_rect()
 		for sb: StyleBox in styles[st]:
 			draw_style_box(sb, r)
 
@@ -179,15 +125,37 @@ func unmapped() -> Array:
 func _walk(n: Node) -> void:
 	if n is Control and not (n is HudBg):
 		_convert(n as Control)
-	# Laid-out colour swatches (Key page) join the background layer: a ColorRect
+	# Laid-out colour swatches (the legend) join the background layer: a ColorRect
 	# draws with the default white texture, so between two labels it split the
 	# text batch twice per row.
 	if n is ColorRect and n.get_parent() is Container and (n as ColorRect).z_index == 0:
 		(n as ColorRect).z_index = -1
+	if n is Label or n is Button:
+		(n as Control).z_index = _layer(n) - _layer_of_parent(n)
 	if not n.child_entered_tree.is_connected(_on_node_added):
 		n.child_entered_tree.connect(_on_node_added)
 	for c in n.get_children():
 		_walk(c)
+
+
+# Which text is drawn together: the main size first, then the size of states, then the small ones.
+static func _layer(text: Node) -> int:
+	match (text as Control).get_theme_font_size("font_size"):
+		28:
+			return 0
+		24:
+			return 1
+	return 2
+
+
+# z adds up from parent to child: the layer that `n` inherits from the button it is in.
+static func _layer_of_parent(n: Node) -> int:
+	var up: Node = n.get_parent()
+	while up is Control:
+		if up is Label or up is Button:
+			return _layer(up)
+		up = up.get_parent()
+	return 0
 
 
 func _on_node_added(n: Node) -> void:
@@ -209,34 +177,22 @@ func _convert(c: Control) -> void:
 	if not is_instance_valid(c):
 		return
 	var styles: Dictionary = {}
-	var lines: Dictionary = {}
 	for st in STATES:
 		if not c.has_theme_stylebox(st):
 			continue
 		var sb := c.get_theme_stylebox(st)
-		if not (sb is StyleBoxFlat or sb is StyleBoxLine):
+		if not sb is StyleBoxFlat:
 			continue
 		var parts: Array = _parts(sb)
-		if parts.is_empty() and sb is StyleBoxFlat and not _drawable(sb as StyleBoxFlat):
+		if parts.is_empty() and not _drawable(sb as StyleBoxFlat):
 			# nothing visible to draw; still strip it so the control emits no polygon
 			pass
 		elif parts.is_empty():
 			continue  # unmapped: leave the control drawing its own box
 		styles[st] = parts
-		if sb is StyleBoxLine:
-			lines[st] = maxf(1.0, float((sb as StyleBoxLine).thickness))
 		c.add_theme_stylebox_override(st, _empty_like(sb))
 		_count += 1
-	var switch_size := Vector2.ZERO
-	if c is CheckButton:
-		var tex := c.get_theme_icon("unchecked")
-		if tex != null and not (tex is EmptyIcon):
-			switch_size = tex.get_size()
-			# same size, draws nothing: layout unchanged, switch drawn by HudBg
-			for icon in ["checked", "unchecked", "checked_disabled", "unchecked_disabled", "checked_mirrored", "unchecked_mirrored", "checked_disabled_mirrored", "unchecked_disabled_mirrored"]:
-				var sz: Vector2 = c.get_theme_icon(icon).get_size() if c.has_theme_icon(icon) else switch_size
-				c.add_theme_icon_override(icon, EmptyIcon.new(sz))
-	if styles.is_empty() and switch_size == Vector2.ZERO:
+	if styles.is_empty():
 		return
 	var bg: HudBg = c.get_node_or_null(BG_NAME) as HudBg
 	if bg == null:
@@ -248,18 +204,9 @@ func _convert(c: Control) -> void:
 		c.focus_exited.connect(bg.queue_redraw)
 		# a later override (tab switch restyle) brings a flat box back: convert again
 		c.theme_changed.connect(_convert.bind(c), CONNECT_DEFERRED)
+	bg.z_index = -1 - (_layer(c) if c is Label or c is Button else _layer_of_parent(c))
 	for st in styles:
 		bg.styles[st] = styles[st]
-		if lines.has(st):
-			bg.line_rects[st] = lines[st]
-	if switch_size != Vector2.ZERO:
-		bg.switch_size = switch_size
-		bg.track = _patch("fill:10", 10, Color.WHITE)
-		bg.knob = _patch("fill:10", 10, Color.WHITE)
-		bg.on_colour = XRTheme.CYAN
-		bg.off_colour = XRTheme.LINE
-		bg.knob_colour = XRTheme.TEXT
-		_count += 1
 	bg.queue_redraw()
 
 
@@ -275,28 +222,24 @@ func _radius(f: StyleBoxFlat) -> int:
 	return maxi(maxi(f.corner_radius_top_left, f.corner_radius_top_right), maxi(f.corner_radius_bottom_left, f.corner_radius_bottom_right))
 
 
-## Atlas nine-patches drawing `sb`: [fill?, ring?] for a flat box, [solid] for
-## a line. Empty when no region fits (recorded in _unmapped).
+## Atlas nine-patches drawing `sb`: [fill?, ring?]. Empty when no region fits (recorded in _unmapped).
 func _parts(sb: StyleBox) -> Array:
 	if _converted.has(sb):
 		return _converted[sb]
 	var out: Array = []
-	if sb is StyleBoxLine:
-		out.append(_patch("solid", 1, (sb as StyleBoxLine).color))
-	else:
-		var f := sb as StyleBoxFlat
-		var r := _radius(f)
-		var w := _width(f)
-		if f.draw_center and f.bg_color.a > 0.0:
-			if not _regions.has("fill:%d" % r):
-				_unmapped.append("fill r=%d" % r)
-				return []
-			out.append(_patch("fill:%d" % r, r, f.bg_color))
-		if w > 0 and f.border_color.a > 0.0:
-			if not _regions.has("ring:%d:%d" % [r, w]):
-				_unmapped.append("ring r=%d w=%d" % [r, w])
-				return []
-			out.append(_patch("ring:%d:%d" % [r, w], r, f.border_color))
+	var f := sb as StyleBoxFlat
+	var r := _radius(f)
+	var w := _width(f)
+	if f.draw_center and f.bg_color.a > 0.0:
+		if not _regions.has("fill:%d" % r):
+			_unmapped.append("fill r=%d" % r)
+			return []
+		out.append(_patch("fill:%d" % r, r, f.bg_color))
+	if w > 0 and f.border_color.a > 0.0:
+		if not _regions.has("ring:%d:%d" % [r, w]):
+			_unmapped.append("ring r=%d w=%d" % [r, w])
+			return []
+		out.append(_patch("ring:%d:%d" % [r, w], r, f.border_color))
 	_converted[sb] = out
 	return out
 
@@ -342,13 +285,13 @@ func _collect_combos(n: Node, out: Dictionary = {}) -> Dictionary:
 
 
 ## One RGBA atlas: white with anti-aliased alpha coverage. A fill region per
-## radius (rounded square, 2r+2 px: corners r, a 2 px stretch centre), a ring
-## region per (radius, width), and a solid 4 px square for lines.
+## radius (rounded square, 2r+2 px: corners r, a 2 px stretch centre) and a ring
+## region per (radius, width).
 func _build_atlas(combos: Dictionary) -> void:
 	var radii := {}
 	for k in combos:
 		radii[int(combos[k][0])] = true
-	var cells: Array = [["solid", 4, 0, 0]]
+	var cells: Array = []
 	for r in radii:
 		cells.append(["fill:%d" % r, 2 * r + 2, r, 0])
 	for k in combos:
@@ -372,9 +315,7 @@ func _build_atlas(combos: Dictionary) -> void:
 		for py in sz:
 			for px in sz:
 				var a: float
-				if cell[0] == "solid":
-					a = 1.0
-				elif w <= 0.0:
+				if w <= 0.0:
 					a = _coverage(px, py, sz, r, 0.0)
 				else:
 					a = clampf(_coverage(px, py, sz, r, 0.0) - _coverage(px, py, sz, maxf(r - w, 0.0), w), 0.0, 1.0)

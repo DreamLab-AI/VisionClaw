@@ -393,4 +393,8 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 The first start-up check refuses the same variables as the profile check.
 
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
 **The decision holds.**

@@ -35,8 +35,9 @@ class FakeClient:
 	func send_drag_end(id: int) -> void:
 		calls.append(["send_drag_end", id])
 
-	func send_node_unpin(id: int) -> void:
-		calls.append(["send_node_unpin", id])
+	func send_node_pin(id: int, pinned: bool) -> bool:
+		calls.append(["send_node_pin", id, pinned])
+		return true
 
 	func node_ids_for_mask(mask: int) -> PackedInt32Array:
 		calls.append(["node_ids_for_mask", mask])
@@ -153,7 +154,7 @@ func test_codescape_close_sends_no_unpin() -> void:
 	cs.open()
 	fake.calls.clear()
 	cs.close()
-	assert_eq(fake.sent("send_node_unpin"), 0)
+	assert_eq(fake.sent("send_node_pin"), 0)
 
 
 func test_generation_counts_connects_and_topologies() -> void:

@@ -1,10 +1,14 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.52
+version: 0.1.56
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.56 (2026-12-24): the menus anew (ADR-2270, proposed): six places in plain words, Back, Fit view, Mute and Legend on every page, one look for a state, a node menu with fixed places, pins, the voice card clear of the panel, sizes in degrees. A bare hand gets the panel at 0.46 m. A settings file that does not mention Mute no longer starts the headset muted; only a damaged one does. When the connection is lost the agents go at once, like the people. Invariants 5 and 10 are reworded, not changed. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.55 (2026-12-24): ADR-2266 and ADR-2268 are accepted; the 12 degrees of an agent's body are open until somebody has worn them. The scripts tell the engine only of the bodies and texts that changed. Hulls that the frame budget cut come back when there has been room for a while, and the panel says once that some or all are left out. Room marks have their person's own colour. Invariants untouched. Headless GUT and software-GL evidence only, no headset."
+  - "0.1.54 (2026-12-24): an agent that says it is blocked stays so until its next action, and its badge and row come first (ADR-2266, decision 8). A settings file that does not say whether the headset is muted starts it muted, and is written so that it cannot be cut short. Hands and rays have their old colour back. A text keeps its old letters until its new ones are ready; accents, Greek and Cyrillic are prepared. Hulls turned on after the first second show: the frame budget used to grant as many as were on show, so none. A far node is one triangle, and the shipping check judges the allocator's own verdict and keeps four calls free (ADR-2268). Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.53 (2026-12-24): people and agents are drawn a part at a time, so a crowd costs no more calls than a few; an agent near the wearer gets smaller, and agents' badges make room for one another (ADR-2268, proposed). Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.52 (2026-12-24): an agent known only by its actions and silent for a minute is shown as silent, with the time, and no longer as at work (ADR-2266). Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.51 (2026-12-24): review of 0.1.49 and 0.1.50: a letter the batch lacks no longer goes missing, texts keep their order as the wearer walks, hands and rays are one draw call, and the shipping check holds a scene in use to the budget. Links lose at most a quarter of their strength as they breathe, and nothing under Reduced motion. An agent known only by its actions stays while it waits (ADR-2266). A damaged settings file starts muted. Community 0 means none and nothing else. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.50 (2026-12-24): Mute works: while it is on nothing in the headset opens the microphone, and it is kept between sessions (ADR-2262). A badge, name or node label stops growing near the wearer. Invariant 10 gains Mute. Headless GUT and software-GL evidence only, no headset."
@@ -61,6 +65,12 @@ sources:
   - xr-client/project.godot
   - xr-client/scripts/xr_boot.gd
   - xr-client/scripts/hud.gd
+  - xr-client/scripts/hud_ia.gd
+  - xr-client/scripts/hud_widgets.gd
+  - xr-client/scripts/hud_state_button.gd
+  - xr-client/scripts/node_menu.gd
+  - xr-client/scripts/radial_menu.gd
+  - xr-client/scripts/back_history.gd
   - xr-client/scripts/onscreen_keyboard.gd
   - xr-client/scripts/memory_search.gd
   - xr-client/rust/src/memory_query.rs
@@ -209,7 +219,7 @@ head is on its way) → re-task; a lapsed work record relaxes onto
 the rest slot instead). An agent no frame has named for a minute, at work or done, leaves the
 registry and despawns; the server names every agent every 5 s, one it knows only by its actions
 for half an hour after the last of them (ADR-2266). After a minute without one it shows as silent, not as
-at work: it stays at its node and holds still, and its badge says "no word for 12 min". The done run is the desktop's rule, one definition in ADR-2135:
+at work: it stays at its node and holds still, and its badge says "no word for 12 min", after an hour "no word for over an hour". One that said it is blocked stays amber until its next action, however long that takes; its badge is given room before the others and its row in the Agents list stands first. The done run is the desktop's rule, one definition in ADR-2135:
 radius r0 + (edge − r0)·easeOutCubic(elapsed / 30 s) from the volume origin, with
 `SpatialVolume.edge_radius` (half the knowledge volume's smallest `bounds` extent, world
 metres) as the edge; `tests/unit/test_agent_edge_run.gd` pins its 30 s to the desktop's. The body is a faceted 0.14 m core inside a
@@ -217,7 +227,10 @@ procedural role frame (`scripts/agent_role.gd`: Architect cage, Analyst ring,
 Coder chevrons, Reviewer diamond, Tester fins, Optimizer hoops, generic hoop;
 role inferred from name then task) with a 0.09 m pointer cone aimed at the
 target and a world-size badge "AR  Name" whose task caption shows only while
-announcing or selected. Work cues — the beam (`AgentMulti`, origin synchronised
+announcing or selected. The body fills at most 12 degrees of the view, so nearer than 2 m it is drawn smaller,
+and no badge lies on another: the one pointed at, looked at or selected comes first, then the nearest,
+and the rest move up, are cut to the name or are left out and counted ("+2") (`scripts/badge_room.gd`,
+ADR-2268). Work cues — the beam (`AgentMulti`, origin synchronised
 to the body via `set_agent_anchors`), a pulsing node ring, hand-off packet beads
 along the real edge, an arrival flash and a completion burst
 (`scripts/agent_effects.gd` under `AgentEffectsRoot`) — follow the registry. The **conversation layer** (`spawn_agent`, did:nostr keyed) is the
@@ -226,7 +239,7 @@ only thing the proxemics arc places. **The agents demo** is produced once, on th
 treats as any agent action. The scene has no demo branch, and the synthetic agents play as real
 ones: nothing in the frames says demo. The HUD's Start/Stop Agent Demo button only asks
 `POST /api/agents/demo` for the opposite of the server's state, and the button follows the
-server's state (polled every 4 s), so a demo started from the desktop shows as running here and
+server's state (polled every 4 s while the graph is connected, as physics and settlement are), so a demo started from the desktop shows as running here and
 either client can stop it. When the demo stops, `retire_agents` removes exactly the six reserved
 ids at once. Reduced motion (comfort default) turns travel into fade/relocate/fade.
 
@@ -266,51 +279,37 @@ also parse the TS source tables and the beam shader uniforms.
     readout shows the tempo (ADR-2107).
   - Tap tempo uses **B/Y**, or a click of the **left trackpad/stick centre** (inside the
     locomotion dead zone). Neither is bound elsewhere; Vive wands have no B/Y.
-- **Microphone** (WP8, off by default): the Session-tab Mic toggle starts an
+- **Microphone** (WP8, off by default): **Settings › Voice & beat › Hear the beat** starts an
   `AudioStreamMicrophone` on a muted `BeatMic` capture bus. On Android it asks for
-  `RECORD_AUDIO` on that press, never at start-up. A red `● MIC` header badge shows while it is
+  `RECORD_AUDIO` on that press, never at start-up. A red `● Mic on: beat` shows in the header while it is
   listening. Audio is analysed in memory over an 8 s window (port of `beat.ts`
   `onsetEnvelope`/`estimateTempo`) and discarded. The mic may drive the pulse only after two
   consecutive estimates agree at confidence ≥ 0.6; noise scores ≈ 0.23.
-- **HUD**: the Session page has one Beat row (status · Tap · Mic · Bursts) inside the 532 px
-  host. The Key tab lists beam actions and burst verbs.
+- **HUD**: Settings › Voice & beat has Hear the beat, Tap the beat, the status line and the memory
+  flashes. The Legend lists beam actions and burst verbs.
 
-### HUD structure (hud.gd)
-The HUD is a tabbed panel built **programmatically** under `HudControl` into a
-SubViewport shown on a world-space, wand-grabbable quad — one source of truth so
-every control fits its page (`hud.gd:1-32`). Since ADR-2189 (2026-11-06) the tab
-bar is the seven shared sections, read from `data/ia.json`, then Fit, Legend and
-Explore (`hud.gd:506`); each section's pages are picked on a rail at the left of
-the page host (`hud.gd:1956`). See *Menu information architecture (ADR-2189)*. Page
-build order: `layers, query, pins, encode, key, layout, shapes, forces, look, swarm,
-session, headset, help` (`hud.gd:272` `TAB_ORDER`; `key` is the colour swatch legend,
-2026-09-08). Stable node paths are documented in-file (`hud.gd:20-32`) for rebases.
+### The panel (hud.gd)
+A panel of 1.40 × 0.875 m, drawn by a SubViewport of 1280 × 800 on a quad that a hand can carry. All of it
+is built in code under `HudControl`; *Menus of the headset* says what is where. `hud.gd` is the
+frame: connection and room, the six tabs, the rail, the four actions, the help line, and the
+public methods the scene calls. The pages of a place are in `hud_<place>_pages.gd`, the legend in
+`hud_legend.gd`, the approval card in `hud_decisions.gd`, a node's page in `hud_document.gd`, the
+keyboard in `hud_keyboard.gd`. `hud_widgets.gd` makes the controls and knows which a server lacks;
+`hud_state_button.gd` is the one look of a control with a state.
 
-Two overflow lessons are baked in as INVARIANTS:
-- **532px page host.** The constrained-layout controls were split out of the
-  Graph tab onto a dedicated Layout tab (commit 2358cda4a) because the combined
-  page needed ~1050px in a 532px host. The Layout page then carried four groups
-  at tightened separation `3` (564px with the default `8`, 32px past the host);
-  ADR-2138 moved Planes and Radial Shells to a ninth **Shapes** tab, together
-  with the new Cycles group, so Layout is back to two groups at the default
-  separation and Shapes holds three. A dev-only overflow guard warns once per tab if a page's min-height
-  exceeds the host (`hud.gd:756-766`).
-- **No separation control (ADR-2135 amendment, 2026-10-08).** The knowledge
-  graph, ontology and memory cloud are always apart, so the Layout page's Layout
-  Mode row holds only the layout-mode button; the 2026-10-07 slider row and
-  `separation_control.gd` are gone. (Page height is no longer a constraint there: ADR-2138 moved the radial and plane groups to the Shapes tab.)
-- **Query page: Graph Query / Memory Search (2026-10-07).** A mode row (press
-  fire, styled like the tab bar) replaces the 39 px header: graph mode is the
-  desktop query builder (522 px); memory mode is a one-line caption, a "Type a
-  query…" button, a preset list (120 px) and the top hits, each list in a
-  fixed-height scroll region (≤ 532 px with both full). The keyboard (ADR-2136,
-  2026-10-08) opens in place of the lists: an entry line, four rows of ten
-  press-fire keys (digits, QWERTY, `' - . ?`) and Cancel · Space · Delete ·
-  Search →, about 430 px (only glyphs in the HUD font, `test_hud_batching`); `onscreen_keyboard.gd` holds the buffer (120 characters)
-  and Search emits `memory_typed:<scope>|<text>`. A Scope key picks where it searches: all of memory or one of the snapshot's eight most-sampled namespaces, `project-state` first when present, because a global top-50 lands in the thinly sampled reference corpus (live 2026-10-08: 0 of 50 in the sample). See *Memory search from the headset*
-  below.
+- **532 px for a page.** 24 + 48 + 12 + 64 + 12 + 532 + 12 + 72 + 24 = 800. Nothing clips a page, because
+  a clip region splits every canvas batch, so what does not fit would lie over the actions. A
+  test fills every page to the brim and measures it (`test_hud_ia.gd`); a debug build warns.
+- **The keyboard** has four rows of ten keys and Cancel · Space · Delete · and what it is for.
+  `onscreen_keyboard.gd` holds the text (120 characters). It serves the names, memory, rooms and
+  the reasoning of a decision. For memory a Scope key picks where to search: all of it or one of the
+  snapshot's eight most-sampled namespaces, `project-state` first when present, because a global top 50 lands in the
+  thinly sampled reference corpus (live 2026-10-08: 0 of 50 in the sample). See *Memory search from the headset* below.
+- **Its cost.** Seven to fifteen draw calls when it is drawn (`perf/hud_draw_calls.gd`): boxes in one batch, then text in one batch for
+  each size, which `hud_batching.gd` puts on a layer of its own, since each size has its own glyph texture. It is drawn again only when a control redraws. While it is out of view nothing in it
+  changes by itself: the running figures are read only while Settings › About shows them, every two seconds.
 - **ACTION_MODE_BUTTON_PRESS everywhere.** Every action button, tab button,
-  type-toggle and radial-menu item fires on *press*, not release. Buttons built in
+  switch and radial-menu item fires on *press*, not release. Buttons built in
   a script go through `XRTheme.press_fire`; a button declared in a scene carries
   `action_mode = 0` (`xr-client/rust/tests/ray_button_press_mode.rs` checks both):
   pulling the Vive trigger jolts the ray 20–30px, so a release-mode button often
@@ -334,14 +333,14 @@ Two overflow lessons are baked in as INVARIANTS:
   - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. It ends, and the room is told, when the headset is taken off or the app pauses; and when tracking is lost for more than 0.15 s. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
   - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). From behind, where it is not drawn, a panel or menu takes no ray. The node menu closes on a new topology.
   - *Nothing covers a panel.* The panel, the node menu and the hand hint skip the depth test and draw at render priority 20 or above, so a nearer node does not cover them and a node halo behind them does not show through. They stamp their own depth (`XRTheme.lay_over`), and the wearer's hands and aim rays (`HAND_PRIORITY` 25) draw after them with the depth test on, so a hand in front of a panel is seen there and one behind it is not. The node menu draws over the panel. Another person's avatar is painted over. Anything added for the wearer to read at arm's length needs the same. The Compatibility renderer is the only one the project uses; checked in software GL, not in stereo.
-  - *Shared and irreversible buttons.* Reset Layout and Unpin All arm on the first press and act on a second, 0.6 s to 6 s later. An early press starts the 0.6 s again. Leaving the page, or a card or page opening over it, forgets the first press.
+  - *Shared and irreversible buttons.* Reset layout arms on the first press and acts on a second, 0.6 s to 6 s later. An early press starts the 0.6 s again. Leaving the page, or a card or page opening over it, forgets the first press.
   - *Decisions.* Approve and Deny take the same two presses, and none counts until 0.8 s after the card opens or is uncovered, nor while the panel is outside 45 degrees of the view or turned away, the node menu is open or a room is changing (`_decision_blocked`). The card says why (`tests/unit/test_decisions.gd`).
   - *One aim.* Hover, select, node menu and drag pick the same node (`reach`, `interaction.rs`; `tests/unit/test_one_aim.gd`).
   - *Reduce motion.* Bring-to-front (link follow, HUD Front) changes the boxes at once.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
-GraphScene owns every effect (`hud.gd:76-88`). Overlay panels (intervention,
+GraphScene owns every effect. Overlay panels (intervention,
 document card) raise an overlay shield that hides the tab root so a stray ray
-can't click a control behind them (`hud.gd:744-749`).
+can't click a control behind them.
 
 ### Transport
 Backend resolution is env-overridable (`graph_scene.gd:65-71`,
@@ -366,7 +365,7 @@ else is refused with its reason, in the
 `connection_failed` signal. `net_trust.gd` keeps the pins in `user://headset.cfg` and
 gives the same certificate to Godot's HTTP requests, which follow no redirect. `ws://` to the same device is as
 before; to another host it works and is marked "not encrypted". There is no way to skip
-the check. `connection_guide.gd` runs the panel (System › Connection › Server…), and
+the check. `connection_guide.gd` runs the panel (Settings › Server › Choose a server…), and
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Hold to talk opens
 `/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
@@ -397,7 +396,7 @@ inherited session. SteamVR must be running with the VIVE Pro tracked and
 Since the 2026-11-10 slice the deployed tree is a versioned export
 (`xr-client/tools/export.sh <ref> <dest-root>` → `vc-<sha9>/` with a
 `build_stamp.json`), the backend URL is pinned in `live.env` beside the exports
-and read by `tools/live.sh`, and the HUD Session header shows the exported
+and read by `tools/live.sh`, and Settings › About shows the exported
 commit, the export and library build times and the backend in use. The steps
 are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.sh`
 is the pre-merge check (GitHub Actions is off for this repository).
@@ -435,8 +434,9 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
   colours and one of eight markings, the same on every headset; two people can share a look. The colours are
   kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
-  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
-  in 4 draws, and up to 4 more draws for the name and badge.
+  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles.
+  Everybody's heads are one draw, and so are the bodies, the left hands and the right hands
+  (`scripts/crowd_view.gd`, ADR-2268); the names and badges are in the text batch.
 - **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
   (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is
   clear of them, and otherwise moves its own `XROrigin3D` to the first clear spot, facing the boxes, in the
@@ -450,7 +450,7 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   put out; every other loss is retried.
 
 ### Hold to talk (ADR-2262, proposed)
-Off at every start; System › Headset › Voice turns it on for the session. The wearer then holds
+Off at every start; Settings › Voice & beat › Voice turns it on for the session. The wearer then holds
 the right stick or trackpad click, or the **Hold to talk** button on that page (a bare hand pinches it), speaks and
 lets go. A card in front of them says that it is listening, then what was heard and what was done, or why nothing was.
 
@@ -459,39 +459,51 @@ lets go. A card in front of them says that it is listening, then what was heard 
 | "go to …", "find …" | Finds a node by name in the VisionClaw volumes on show, selects it and goes to it. Several matches are offered, at most five |
 | "one" to "five" | Takes one of the names on offer |
 | "open document" | Opens the selected node's page |
-| "clear selection", "reset view" | As the HUD's controls |
-| "show labels", "hide labels" | For this session; the stored setting is not changed |
-| "next volume", "switch to …" | Changes the volume in use |
+| "clear selection" | Lets go of the selected node |
+| "fit view", "go back" | As the panel's Fit view and Back |
+| "show …", "hide …" | Knowledge, ontology, agents, memory or labels. Labels for this session; the stored setting is not changed |
+| "agents", "room", "legend" … | Opens that place, and brings the panel if it is out of view |
+| "mute" | As the panel's Mute. Undone only on the panel: muted, the headset does not listen |
+| "next box", "switch to …" | Changes the box in use |
 | "help" | Lists these |
 
 - **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
+- **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
-- **Mute** (System › Connection) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
-  the card says "Microphone muted" and where to turn it off; every page's header says MIC MUTED. Turned on while the wearer speaks, it
+- **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
+- **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
+  the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.
-  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so. The button says "voice and beat" only while hold to talk can be used, else "beat only".
+  It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is damaged, or its `mic_muted` is no yes or no, the headset starts muted and says so; a sound file that does not mention it means that Mute was never chosen, so not muted. Every write makes a new file beside the old one that then takes its place, so it cannot be cut short.
+- **What the panel says about the microphone.** "● Mic on: voice" while the button is held, "▲ Sending" from the release until the server
+  has answered that all has come, which on a slow line can be seconds, "● Mic on: beat" while the beat listens, of which no sound leaves
+  the headset, and otherwise "☐ Mic idle": closed, and nothing is sent. The card says Sending too. A server that has not answered 14 s after the release has the request cancelled, and one that does not answer that within 5 s more has the connection closed and made anew; the card says that the server did not answer. There is no other use: other people
+  are not sent any speech from here, and there is no wake word. Mute while sending drops what has not been written to the socket; what the socket
+  already holds still arrives, and the server throws it away (`Link::sending`, `rust/tests/voice_link.rs`).
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
 - **Files.** `voice_control.gd` (states), `voice_mic.gd` (capture), `voice_card.gd` (the card), `voice_link.rs` (socket and resampling to 24 kHz). Tests: `tests/unit/test_voice_control.gd`, `rust/tests/voice_link.rs`.
 
 ### People at desks (ADR-2260, proposed)
 - **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a shell round each node somebody
   holds or has selected, clear in the middle and edged in their colour and a pale line, with their name over it. It is a little wider than
-  its node and drawn over whatever is in front of it. A node this headset does not draw, or of a type switched off on the HUD, has no mark. The Session page's Room row names the people at desks.
+  its node and drawn over whatever is in front of it. A node this headset does not draw, or of a type switched off on the HUD, has no mark. Room names everybody there, at a desk or in a headset.
 - **Telling.** `_share_state` offers the selection, the held nodes and the head five times a second, and only a change is sent. Only nodes
   of the VisionClaw graph count, since another backend's ids would name other nodes. The head is placed in the nearest graph volume's content space.
+- **The node whose menu is open** has a ring of the same kind in the panel's cyan, seen by the wearer only, and the card with its name
+  points up at it. It is one more instance of the marks' MultiMesh: a draw call only when nobody else has a mark (`tests/unit/test_node_menu.gd`).
 - **Older servers.** Nothing is sent until the server has sent a `participants`, because an older one closes on any text.
 
 ### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)
 - **One path.** `hand_input.gd` feeds the joints of each `XRHandTracker` to `HandGesture` (`rust/src/hand_gesture.rs`) and writes the result to a virtual `XRControllerTracker`, which the controller node listens to while that hand is bare. Presses, claims, picks, grabs, the two-hand gesture, the panel and the radial menu are the controller's code, unchanged.
-- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.55 scale and distance. A pinch held at the floor for 0.25 s teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
-- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and no pinch, fist, Menu or touch begins while the palm faces the wearer (that pinch is Horizon OS's own); only the panel summon does. A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything. A hand more than 55 cm under the eyes does not teleport, turn, press Menu or summon. A pinch near the panel, or while the radial menu is open, moves nobody. Bare hands out of the cameras' sight do not start gaze-dwell selection. A bare fist picks the panel up only within 10 cm of its face (a controller: within 40 cm of its centre, as before). While OpenXR focus is lost or the app is paused, bare hands let go and are hidden.
+- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.46 of its size and distance. A pinch held at the floor for 0.25 s teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
+- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and no pinch, fist, Menu or touch begins while the palm faces the wearer (that pinch is Horizon OS's own); only the panel summon does. A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything. A hand more than 55 cm under the eyes does not teleport, turn, press Menu or summon. A pinch near the panel, or while the radial menu is open, moves nobody. Bare hands out of the cameras' sight do not start gaze-dwell selection. A bare fist picks the panel up only within 8 cm of its face (a controller: within 40 cm of its centre, as before). While OpenXR focus is lost or the app is paused, bare hands let go and are hidden.
 - **What others see.** The same head and hand pose message; a bare hand is sent where the hand is, not where a touching finger aims from.
 - **Change of source.** A tracked controller wins at once; a hand takes over after 0.25 s. The node is untracked for a frame between them, so nothing is carried across. Joints that the runtime infers from a held controller are ignored. Help and cues follow the source.
 - **Android only.** The OpenXR hand extensions are enabled by `.android` project settings; a tethered headset asks for nothing new. On Android the renderer is Compatibility too, the display runs at up to 90 Hz with the physics tick to match, foveation is on, and low-cost visuals are the default.
 - **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
 - **Reaching a server (ADR-2246).** A headset with no address opens the connection panel in front of the wearer. A key without a role is shown to be approved. See Transport.
-- **The room behind the graph (ADR-2246).** System › Headset › See the room; off by default, and grey unless the runtime reports an alpha blend mode. On a Quest that takes the OpenXR Vendors plugin, which is not installed. `passthrough.gd` clears the background, dims the room and strengthens links. Never offered on a Vive.
+- **The room behind the graph (ADR-2246).** Settings › Comfort › See the room; off by default, and grey unless the runtime reports an alpha blend mode. On a Quest that takes the OpenXR Vendors plugin, which is not installed. `passthrough.gd` clears the background, dims the room and strengthens links. Never offered on a Vive.
 - **Thumbsticks (ADR-2246).** On controllers whose main input is a thumbstick, the right one turns by 30° and teleports as hands do, and the left one flies (`stick_travel.gd`). Trackpads fly as before.
 - **Cost.** 1 656 triangles and one draw call a hand.
 
@@ -654,8 +666,8 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   detail: at most 8 000 sprites (8 000 triangles), namespace-stratified, route
   and sidecar rows always kept. The cloud turns slowly only when reduced motion
   is off and no route is shown.
-- **HUD.** Graph tab, Layers grid: `Memory: Off/<count>/Locked/Waiting/Error`
-  and `Cloud: Namespace/Source/Age` (both `_press_fire`). The pointer ray picks
+- **HUD.** Show › In view › Memory (off, how many, locked, waiting or error)
+  and Show › Colours › Colour memory by (namespace, source or age). The pointer ray picks
   a sprite at 15 Hz and a world-size `Label3D` (top-level, not fit-scaled) shows
   its key and namespace / source type.
 - **Flashes.** `resolve_flash(key, ns)` follows `resolveFlashTargets` (exact
@@ -722,7 +734,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   triangles and 48 draw calls: 5 % of each budget is held back for
   frame-to-frame variance. Minimums, in priority order: `other_tris` (HUD,
   controllers, avatars, measured by the scene on the root viewport), the
-  graph's far tiers (an impostor quad per node, a ribbon quad per edge,
+  graph's far tiers (an impostor triangle per node, a ribbon quad per edge,
   labelled nodes on the full mesh), the route at one sample per hop, 2 000
   cloud sprites, 16 gem nodes. Growth to demand in the same order: route curve
   detail (up to 121 centreline samples), cloud (up to 8 000 one-triangle
@@ -785,9 +797,15 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   batch alone was not enough: 52 calls. Hands and rays became one call (`scripts/held_view.gd`)
   and the menu renders on demand. In use it is now **47 calls** with the panel up, 44 in the
   overview, 43 before the knowledge volume, and at most 91 422 triangles.
-  Agents and people are not in the allocator's call count: each agent and each person in view
-  costs four calls. **Known limit:** a crowd of 5 people and 10 agents takes 70 to 72 calls, over the
-  budget. The cure, one MultiMesh for each part of a figure, is not built yet.
+  Then the bodies of people and agents became one call for each part (`scripts/crowd_view.gd`,
+  ADR-2268), which the allocator counts, and the check measures every view a second time with a
+  crowd of 5 people and 10 agents, where it had taken 70 to 72 calls. Now, software GL: **41 calls** and
+  91 582 triangles at most with the few, **39 calls** and **99 152 triangles** with the crowd. **Known
+  limit:** the triangles are 848 under the budget with the crowd, and each person more adds about 1 000,
+  so a fuller room goes over it in the overview, where the graph is already at its least detail.
+  With the menus of ADR-2270 and that crowd, software GL, `ef86c8c31`, in the order overview, panel,
+  knowledge, ontology, Codescape: **43, 44, 40, 31 and 35 calls**, with the crowd 44, 43, 44, 34 and 36,
+  at most 90 200 triangles; the limit of the check is 46.
 
   Before the HUD fixes the same combined row read 103 236 triangles / 80 calls
   (idle-HUD reserve), then 95 004 / 81 with the dirty frame reserved.
@@ -816,7 +834,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   invalidate the pack plans.
 
 ### Constrained layouts
-The Layout tab drives the backend layout engine. Six modes cycle through the
+Layout › Arrange and Shape drive the backend layout engine. Six modes cycle through the
 `LAYOUT_MODES` enum, POSTed to `/api/layout/mode`
 (`graph_scene.gd:213-215`; server enumerates the same list at
 `layout_handler.rs:10`): `forceDirected, hierarchical, radial, spectral,
@@ -852,10 +870,10 @@ halo was a `next_pass` shell — and every drawn edge was a capped 8-sided cylin
   badge and query-pulse modifiers, label-fade alpha. Close-up before/after on HP
   (same three nodes, production materials): 0.59 % of pixels differ by > 8/255,
   at ring edges. Low cost hides the layer and reduced motion stops its query pulse
-  (`spatial_environment.gd`); `crystal_orb.tres` (avatar cores) keeps the old pass.
+  (`spatial_environment.gd`); the glow of the agents' cores (`crowd_view.gd`) keeps the old pass.
 - **Node tiers.** The nearest `NEAR_CAP = 80` drawn nodes within `NEAR_RADIUS_M =
   1.0` m of the eye keep the gem (80 × 290 = 23 200 triangles); every other drawn
-  node is a 2-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
+  node is a one-triangle impostor (`materials/node_impostor.gdshader`: analytic lit
   sphere, main-camera billboard, opaque with discard) in `NodesImpostorMulti`.
   Labelled nodes stay on the full mesh and count against the cap.
 - **Edge tiers.** The `NEAR_EDGE_CAP = 96` edges whose midpoint is nearest the eye
@@ -1006,8 +1024,8 @@ new MultiMesh was added and the draw-call count is unchanged.
   `ConnectionVolumeSource.dropped_edges` (`scripts/connection_volume_source.gd:224`)
   counts both causes, the ceiling and edges whose end is not drawn.
   `GraphScene._update_edge_readout` (`scripts/graph_scene.gd:1918`) shows
-  "Edges N of M drawn" in the HUD header (`EdgeBadge`, `scripts/hud.gd:508`,
-  `set_edge_readout` `:2266`) whenever any are dropped, and touches the HUD only
+  "Edges N of M drawn" in the HUD header (`EdgeBadge`,
+  `set_edge_readout`) whenever any are dropped, and touches the HUD only
   when a count changes. M counts the edges with both ends inside a shown volume's
   class mask (knowledge↔knowledge, ontology↔ontology, codescape); an edge between
   two classes belongs to no volume, so it is neither drawn nor counted here. On a
@@ -1046,13 +1064,13 @@ new MultiMesh was added and the draw-call count is unchanged.
   - **What still removes** (ADR-2183 D4): the fold plan (`fold_hidden`), the server
     visibility filter, the server-side `nodeFilter.enabled` ("Filter on server
     (hides nodes)" in ADR-2189's Explore › Filters), and population scoping: the HUD
-    type show/hide filter (Layers › Populations, `set_type_visible`), which ADR-2189
+    type show/hide filter (Show › In view, `set_type_visible`), which ADR-2189
     §5 keeps as removal.
   - **Cross-volume links** follow the edge drawn test, so a link to a greyed end is
     drawn.
 - **Node size per volume.** The base radius is 13 % of the mean node spacing in the
   box, `0.13 × shortest side × n^(-1/3)`, between 4 mm and the former fixed 3 cm
-  (`ConnectionVolumeSource.radius_for`), times the HUD Node ± factor: 84 nodes in a 1 m
+  (`ConnectionVolumeSource.radius_for`), times the HUD's Node size: 84 nodes in a 1 m
   box keep about 3 cm, 9,604 get 6 mm. It moves only when the target is more than 10 %
   away, so the pack plan holds. The pick (radius + 2 cm, or 1.5 degrees if more), the focus
   ring, the selection marks and the labels read the same value. Links end at node
@@ -1085,9 +1103,12 @@ new MultiMesh was added and the draw-call count is unchanged.
     (Chinese, Devanagari, Thai, Georgian, an emoji) draws itself whole, with the system's fonts,
     at two calls, which the frame budget counts. The far texts come first in the call and the
     near ones over them, sorted again when the wearer has walked round.
-  - **The atlas** holds 256 letters. ASCII and the marks are drawn when the scene loads. Others
-    are drawn on a worker thread, as one takes milliseconds: a text with new letters appears
-    some frames late. When it is full, letters that no text on show uses give up their room.
+  - **The atlas** holds 640 letters (10 MB). ASCII and the marks are drawn when the scene loads. Others
+    are drawn on a worker thread, as one takes milliseconds: first those a text waits for, then
+    Latin with its accents, Greek and Cyrillic, about 400 in the first seconds. A label whose new text has letters
+    still to come shows its old text until then, unless it was hidden or has jumped to another
+    node. When the atlas is full, letters that no text on show uses give up their room. A text
+    that finds none draws itself, and is tried again every 90 frames.
   - **What is lost by one call.** It has one place in the order of see-through things, after
     the spheres' glow, the agents' beams, the memory cloud and the boxes. So a glow or a beam
     that stands in front of a text does not dim it: the text reads as if it were nearer. Solid
@@ -1138,13 +1159,13 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   no authority term — the XR wire has none). The lift runs in three.js's
   *linear* HSL and is returned sRGB-encoded, matching what the desktop displays;
   ground-truth hexes come from the worktree's three.js 0.183.0.
-  `tests/domain_palette_parity.rs` parses the TS file **and** `hud.gd`'s
+  `tests/domain_palette_parity.rs` parses the TS file **and** `hud_legend.gd`'s
   `KEY_DOMAIN_SWATCHES` / `KEY_HULL_SWATCHES`, so the table, its desktop source
-  and the Key tab cannot drift apart. Domain comes from `initialGraphLoad`
+  and the Legend cannot drift apart. Domain comes from `initialGraphLoad`
   `metadata.domain ?? metadata.source_domain`. Precedence is unchanged: query
   mark, then agent status, then the base colour; the anomaly red blend applies
-  in both modes (`render_store::anomaly_blend`). The Graph tab's
-  **Colour: Domain / Community** button switches the base colour.
+  in both modes (`render_store::anomaly_blend`). Show › Colours ›
+  **Colour nodes by** switches the base colour.
 - **Inbound settings and filter sync.** `settings_sync.rs` mirrors
   `textMessageHandler.ts`: `settingsUpdated` (ADR-2047) is dropped when its
   timestamp is ≤ the last applied for that category, or when `updatedBy` is this
@@ -1258,9 +1279,8 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
   default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
   also flashes the rejection and its remedy in the HUD bottom strip
-  (`hud.flash_notice`, `graph_scene._describe_write_failure`) and appends it to
-  the Graph-tab status line, instead of a log-only `push_warning`.
-- **HUD Key tab (2026-09-08).** A colour swatch key (`hud.gd::_build_key_page`)
+  (`hud.flash_notice`, `graph_scene._describe_write_failure`), instead of a log-only `push_warning`.
+- **Legend (2026-09-08).** A colour swatch key (`hud_legend.gd`)
   mirrors the live palette: community hue / anomaly / query marks
   (`render_store.rs`), agent status halo + Swarm dot (`SWARM_STATUS_COLORS`),
   edge tints (`edge_flow.gdshader`), wand ray + panel states, avatar states.
@@ -1278,51 +1298,68 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   validation target), ADR-140 (swarm pillars), ADR-141 (constrained layout) are
   cited as evidence; treat this document as authority where they conflict.
 
-## Menu information architecture (ADR-2189; XR side built 2026-11-06, headless evidence only)
+## Menus of the headset (ADR-2270, proposed; sections shared by ADR-2189)
 
-The desktop and the headset share one menu map: seven sections, each with named
-subsections, at most two levels deep (ADR-2188 §6). The map is `data/ia.json`,
-generated from the desktop settings registry by
-`client/scripts/emit-settings-manifest.ts`; a desktop Vitest test asserts this copy
-equals a fresh build, and it arrives on this branch by merging feat/gv-menus
-(`dadcc5aa2`, sha256 `29053cd1…`), never by hand edit.
+The desktop's settings are divided into seven sections, kept in `data/ia.json`, which
+`client/scripts/emit-settings-manifest.ts` generates from the desktop's registry; never edit it by hand.
+The headset reads it (`hud_ia.gd` `load_doc`, with a built-in copy if the file is damaged) but has six places
+of its own (`PLACES`), each page of which names the sections its controls belong to.
 
-- **What the headset takes from it.** Section ids, labels, order and hotkeys, the
-  subsection names and the scope texts (`scripts/hud_ia.gd:88` `load_doc`). Its
-  fields are desktop registry paths, which the headset does not render one by one.
-  A missing or malformed file, or one without exactly the seven ids, falls back to a
-  built-in copy of the seven, which `tests/unit/test_hud_ia.gd` checks against the file.
-- **Two levels.** The tab bar holds the seven sections (Agents & Governance shows as
-  "Agents") plus Fit, Legend and Explore: ten buttons, as many as the old ten tabs
-  (`hud.gd:506`). A rail of up to three buttons beside the page picks the section's
-  page (`hud.gd:1956`). The rail costs width, not height, so the 532 px rule holds.
-  Headless GUT checks every page's minimum height and width beside the rail
-  (`test_hud_ia.gd`), including Query with the keyboard open. The GL-metrics HUD fit
-  gate in CI is the real check of rendered text and was not run here. `_show_tab(<page id>)` still
-  opens any page by id, together with its section and rail entry (`hud.gd:1918`). A
-  section remembers the page last shown in it (`_show_section`, `hud.gd:2016`).
-- **XR placement** (`hud_ia.gd:44` `XR_PAGES`). Every page sits in exactly one
-  section. Each rail label and group name is either one of that section's
-  `ia.json` subsections or listed as headset-only (`XR_ONLY`). A GUT test pins both.
-  | Section | Pages (rail) | Notes |
+  | Place | Pages | Desktop section |
   |---|---|---|
-  | Layers | Populations | Type toggles (population scoping: they **remove**, ADR-2189 §5), memory cloud and cloud colour, cluster hulls, the splat on/off switch (moved from the Session row) and Enter / Merge (moved from Layout) |
-  | Explore | Query builder · Pins | Query builder and memory search; pins |
-  | Encode | Colour & size · Legend | Colour mode; label budget and label text size; the colour key |
-  | Layout | Mode · Shape · Semantic forces | Mode and Forces (Reset Layout, Spread ±); hierarchy and view, planes, radial shells, cycles and links; the semantic forces |
-  | Look | Nodes | Node ±, Edges ± (the share of each volume's edges asked for, applied to the ADR-2188 edge limit), Reduce motion, the physics status line |
-  | Agents & Governance | Agent operations | The swarm roster |
-  | System | Connection · Headset · Help & keys | Session (Reconnect now sits beside the connection line); dwell, haptics, Low-cost visuals; the cheat sheet |
-- **Scope.** The Layout and Shapes pages show `ia.json`'s `scopes.shared` text
-  ("Changes the layout for everyone"; `hud.gd:562`), because their controls write
-  the one global physics document. Headset-local controls carry no badge: the
-  desktop's "This browser only" is the wrong wording in a headset.
-- **Header buttons (ADR-2189 §3).** Fit undoes the two-hand turn and scale. That
-  gesture moves the whole volume arrangement, and Reset Layout leaves it alone. Fit
-  then refits the focused volume's content to its box, without touching the physics
-  layout (`graph_scene.gd:2033`, `spatial_volume.gd:156` `refit`). ADR-2180's fit
-  scopes are not built in XR. Legend opens Encode › Legend and Explore opens Explore › Query
-  builder.
+  | Show | In view · Boxes · Colours · Labels & size · Legend | Layers, Encode, Look |
+  | Find | By name · Memory · Query | Explore |
+  | Agents | Now · Options | Agents & Governance |
+  | Room | (one page) | System |
+  | Layout | Arrange · Shape · Forces | Layout |
+  | Settings | Comfort · Voice & beat · Server · Help · About | System, Look |
+
+- **On every page.** Connection and room at the top; **Back**, **Fit view**, **Mute** and **Legend** below. The line beside them
+  says what the control pointed at does, or what has just gone wrong and what to do. The Agents tab counts who waits for the wearer.
+- **Back** (`back_history.gd`) undoes the last jump, Enter, Fit view or box brought to the front, made by hand or voice, up to twelve of them, always in
+  the dark. It undoes only what that step changed: boxes moved or sized and a turn or scale made since stay, and a step that has been
+  overtaken by hand is passed over (`tests/unit/test_back.gd`). The button's hint names the step a press undoes; should another way have
+  overtaken it unseen, the press puts the hint right and moves nothing. Fitting a view that is fitted is no step. It is refused while a node is held or the view changes.
+- **Names go with their node** (`same_node`, `tests/unit/test_stale_names.gd`). A node's number belongs to one topology, so whatever keeps a node for later keeps its
+  name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
+  pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
+  memory answers too.
+- **For everyone.** Reset layout always takes two presses. Demonstration and Arrange round it take one only when the
+  room has said that nobody else is in it, else two: while it is not connected or has not answered, others may be there, and the button, the
+  header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
+- **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
+  the physics layout.
+- **A state** always looks the same: name left, sign and word right (☑ On, ☐ Off, a value, or a dash and why not). The chosen place and
+  page have a bar under their word.
+- **Agents › Now** lists cases to decide, then blocked agents, then those with no word for a while ("may be waiting for its user"),
+  then those at work, idle and done.
+- **Room** has who is there and the rooms by name: the main room, the one this headset is set up for, those joined since the start. No
+  server or client keeps names of rooms, so others are called by the end of their id. An id is typed by its last twelve characters.
+- **Scope.** The Layout pages show `ia.json`'s words for what is shared, "Changes the layout for everyone".
+- **At a node** (`node_menu.gd`, `radial_menu.gd`): Open page above, Go there upper right, Relations lower right, Close below, Mark for query
+  lower left, Pin left, Arrange round it upper left. An action that makes no sense leaves its place empty; one that is refused says why. The
+  node stays visible in the middle, its name below it. The menu stands on the way to the node, at most 2 m off, always as large to the eye.
+  Relations and the best-connected nodes are lists of whole names, six at a time.
+- **Pins** are for everyone. The headset asks, shows "asking…" and believes the server's answer; after eight seconds without one it says so. It
+  knows only the pins it set itself since it connected, because the server does not send it any others.
+
+### Sizes
+
+Designed for the panel 1.0 m away: 1 px is 1.09 mm, 0.063 degrees. At 0.46 m for a bare hand it is 0.46 of the size, so the same to the eye.
+
+  | | Here | Guidance |
+  |---|---|---|
+  | Main text | 28 px, 1.75° | Meta: 14 px at least, 18 px and more is comfortable |
+  | Smallest text | 22 px, 1.4°; long hints down to 18 px, 1.1°. A longer notice is shown whole above the actions | the same |
+  | Control | 64 px high, 4.0°, 32 mm at the finger, keys and names in a list too | Meta: 48 dp (22 mm), 2.5 to 3° for a hand's ray |
+  | Distance | 1.0 m for a ray, 0.46 m for a finger | Meta: 1 m and more; 42 to 46 cm; not 0.5 to 0.8 m |
+  | Contrast | 4.5:1 or more for all text, tested | Meta: 4.5:1, large text and signs 3:1 |
+
+Guidance as read on 2026-12-24 at developers.meta.com/horizon/design (typography, hit targets, hands, accessibility). The degrees of text are worked
+out here, not Meta's. No figure of Khronos for text or targets was found. Nobody has judged these sizes in a headset.
+
+### What the controls do
+
 - **New headset controls (audit finding 13).** All are handled in
   `graph_scene.gd:1991` and persisted in `xr_prefs.cfg` (`xr_prefs.gd:156`).
   - Label budget: 0–8 in steps of 2, never past the pool's ranked budget (ADR-2188 D5).
@@ -1337,11 +1374,8 @@ equals a fresh build, and it arrives on this branch by merging feat/gv-menus
   - Under GUT these view preferences are inert unless a test sets
     `XrPrefs.path_override`, so one test's toggle cannot change the next scene's
     defaults.
-- **Capabilities.** On a backend that lacks a page's capability (Codescape: Forces,
-  Swarm, Pins), that page leaves the rail. A section with no page left leaves the
-  tab bar, so Agents & Governance hides on Codescape (`hud.gd:1797`).
 - **Not built, or decided otherwise.**
-  - **Dials.** XR has Spread (±) and Labels (the budget). There is no Motion, Glow or
+  - **Dials.** XR has Spread and Labels at once. There is no Motion, Glow or
     Atmosphere stepper. Glow has no XR target because bloom is off (Invariant 2),
     and the other two were not mapped to an XR effect.
   - **Persistence.** The HUD position does not persist; there is no clean grab-release
@@ -1393,7 +1427,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   |---|---|---|---|
   | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | refused while a node is held; a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
   | Menu or A/X held 0.6 s | anywhere | brings the HUD 1 m in front of the eyes, upright; the panel never moves by itself. An approval or a page that opens while it is out of view ticks both hands and shows a line in the lower view for up to 8 s | `graph_scene.gd` `summon_hud`, `_cue_hud` |
-  | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
+  | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens a list of the best-connected nodes to go to; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
   | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
   | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:530` `apply_trigger` |
@@ -1404,9 +1438,9 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:751` `begin_box_grip` |
   | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:788` `drive_box_grip` |
   | Both grips | anywhere in the ring view; refused inside an entered or changing room | move, turn and scale the whole arrangement; a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
-  | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s (at once with Reduce motion on); the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
-  | HUD Graph **Reset Layout** | all boxes | pressed twice (ADR-2263): any hold ends, ring slots and default bounds are restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
-  | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
+  | Show › Boxes **To front** | focused box | eases to the 0° slot over 0.35 s (at once with Reduce motion on); the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
+  | Layout › Arrange **Reset layout** | all boxes | pressed twice (ADR-2263): any hold ends, ring slots and default bounds are restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
+  | Show › Boxes **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
 
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**
   - **Same nodes.** Knowledge and ontology are two filtered views of one `visionclaw` connection and one render store: a node has one wire id, sits in exactly one volume (class mask `0b0001` or `0b0010`), and is simulated once by the server. A drag therefore maps to the server exactly as before: `nodeDragStart/Update/End` for that id, on the volume's own connection. The server's drag handler takes only the id and a position, with no volume or class parameter.
@@ -1415,7 +1449,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   - **Refusals.** A link or HUD press, Codescape (no `DRAG`, E9) and a portal never grab (`grab_volume_allowed`: the entered volume, or any volume when none is entered). No grab starts during a room transition, and entering, swapping or leaving a space releases every held node (the Content transform snaps).
   - **Unchanged.** Double-click opens the node's document, the HUD and radial pointers do not grab, haptics are as before, and the two-hand graph gesture (both grips) still engages only on its own binding and never while a node is held, so two trigger grabs never start it.
   - **Overlays.** Labels are placed through the Content transform of each node's own volume. The focus and hover marker is placed through `focus_frame_for`: the Content transform of the volume holding the node, or the one the ray last targeted it in.
-  - **Release rejoins the physics.** A drag release is not recorded in `_pinned_ids` any more, and `BackendConnection.send_drag_end` records no pin either (the server releases the node). Nothing in the client writes `_pinned_ids` now and no client-side `nodePin` sender exists, so the HUD **Unpin All** count stays 0, the Pins page stays empty and the fold request's `?pinned=` stays empty until a client-side Pin exists; a node just dragged can fold away. The Pins page is kept for that future Pin.
+  - **Release rejoins the physics.** A drag release is no pin, and `BackendConnection.send_drag_end` records no pin either (the server releases the node). A pin is asked for in the node's menu (`nodePin`, `nodeUnpin`) and counts once the server has acknowledged it; the fold request's `?pinned=` names those, so a pinned node does not fold away.
   - **A held node never refits its volume.** The E7 refit excludes every held node (`render_aabb_ids(ids, exclude)`, `ConnectionVolumeSource.grabbed_ids`, written by `_begin_grab` / `_end_grab`); without that a hand held beyond the box face made the node, the box scale and the server target run away. The gdext must be rebuilt for the array signature.
   - **Locks.** No grab starts during a room transition or while an arrangement ease runs. While a node is held, a link press, the HUD Front action and a box grip on that volume move no volume. The double-click state is per hand. The catch offset from the aim axis is kept for the whole hold (no snap of up to 5 cm).
   - **Cost.** The unclaimed-press candidate merge is one native transform per volume (about 0.17 ms per hand at 13k nodes on the HP; the per-node loop it replaced was 8 ms).
@@ -1459,7 +1493,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 3. Edge and beam MultiMesh stride = 16 floats/instance (matches
    `EDGE_STRIDE_TYPED`); never divide packed buffers by 12.
 4. Every ray-driven button (HUD and radial menu) uses `ACTION_MODE_BUTTON_PRESS`.
-5. Layout-tab page content must fit the 532px host (overflow guard is the tripwire).
+5. Every page of the panel must fit the 532 px host (`test_hud_ia.gd` and the overflow guard are the tripwire).
 6. `XR_NOSTR_SECRET` required for drag/pin/presence, and its key needs a role on the
    server to enter a room (ADR-2236); NIP-98 header URL must be the
    exact request URL incl. query.
@@ -1471,9 +1505,9 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 9. The demo enters only through the real registry door (`ingest`, from the server's `0x23`
    frames) and leaves through `retire_agents`; no scene-side demo rendering branch, no synthetic
    position frames, no client-side producer (ADR-2109, ADR-2142).
-10. Microphone capture is opt-in per session, off by default, shows the `● MIC` header
-    badge while active, and is never stored or logged (`permissions-required.md`). It has
-    two uses. Beat sync (Mic toggle) analyses in memory and transmits nothing (ADR-2134).
+10. Microphone capture is opt-in per session, off by default, shows `● Mic on` in the header
+    while active, and is never stored or logged (`permissions-required.md`). It has
+    two uses. Beat sync (Hear the beat) analyses in memory and transmits nothing (ADR-2134).
     Hold to talk (Voice toggle) captures only while its control is held, at most ten
     seconds, and sends the audio only to the server the graph comes from (ADR-2262).
     The two never capture at once, and while Mute is on neither captures at all.
@@ -1517,22 +1551,21 @@ Still required for the ADR-2032 and ADR-2033 items: actual scene/headset evidenc
 - **ADR-2100** — the browser client's two independent WebSockets to `VITE_JSS_WS_URL` are consolidated onto the single `podNotificationManager` (registry name `solid-pod`); the store's `solid-store` client is now a thin adapter over it, `state.solidSubscriptions` is a bookkeeping mirror rather than a second dispatch path, and one shared constant pair (`SOLID_MAX_RECONNECT_ATTEMPTS = 5`, `SOLID_RECONNECT_DELAY_MS = 1000`) replaces the divergent 10-vs-5 retry ladders.
 
 
-## Forces tab (semantic forces)
+## Semantic forces
 
-The HUD has a tenth tab, **Forces**, for the physics `semantic` group. It lists the eight semantic forces one at a time (`< Prev` / `Next >`), with that force's enable toggle and up to four `−` / `+` stepper rows. Everything shown comes from `data/semantic_fields.json`, the document emitted by the Rust definition (`semantic_config::FIELDS`) and loaded by the web registry too, so the labels, ranges and steps are identical on both clients and defined in one place.
+Layout › Forces is for the physics `semantic` group. It shows the eight semantic forces one at a time (← and →), with that force's enable toggle and up to four `−` / `+` stepper rows. Everything shown comes from `data/semantic_fields.json`, the document emitted by the Rust definition (`semantic_config::FIELDS`) and loaded by the web registry too, so the labels, ranges and steps are identical on both clients and defined in one place.
 
 - A press sends **one** nested field (`{"semantic":{"dag":{"levelAttraction":0.035}}}`); the server deep-merges it.
 - A step snaps to the step grid and is held inside the stored range.
 - Values are only ever ones read from the server (`GET /api/settings/physics`) or just written. Before the first read the rows show `…` and stepping or toggling does nothing; a PUT that cannot start (one is in flight) leaves the page unchanged.
-- Verify by eye on a headset: the tab bar now has ten expand-fill buttons; the GUT fit guard proves the page fits the 532 px host, not the bar's horizontal fit.
 
 
 ## Codescape as a second server (ADR-2143, A6)
 
 Codescape (the `codescape/` submodule, port 4100, or `/codescape/` on the dev nginx port 3001) is a
 separate section of the estate that visualises a code graph rather than the knowledge graph. It emulates
-this client's `/wss` contract, so the wire needs no change: point `XR_BACKEND_WS` at it, or press the
-Session tab's Backend toggle, and the client receives an `initialGraphLoad` text frame (file-tier
+this client's `/wss` contract, so the wire needs no change: point `XR_BACKEND_WS` at it, or choose it
+under Settings › Server, and the client receives an `initialGraphLoad` text frame (file-tier
 projection: directories and files, `node_type` is `file` or `directory`, `metadata.source_file`,
 `metadata.community`, `metadata.tier`), then V5 position frames in the frozen 52-byte record and `0x23`
 agent-action frames for agent activity delivered by the activity-sink hook. Field mapping on the record:
@@ -1552,19 +1585,18 @@ Codescape serves the graph stream, presence, voice, a read-only `GET /api/settin
 of: physics write, layout mode, radial shells, fold, cycles, the agent demo, the memory cloud and memory
 search, pattern queries, the liveness canary, node relations and expansion, intervention decisions, pins.
 An unknown mode is treated as VisionClaw. `GraphScene._gate(cap, label)` sits inside every request helper,
-`graph_parity.gd` checks `backend_supports()` before its forces write and demo poll, and the drag-end pin
-record and `_unpin_all` are gated the same way, so a server is never asked for a route it lacks. A refused
+`graph_parity.gd` checks `backend_supports()` before its forces write and demo poll, and the pin in a node's menu
+is gated the same way, so a server is never asked for a route it lacks. A refused
 press reports "Not on Codescape: ..." in the HUD strip; background probes refuse quietly.
 
-**HUD (`set_backend_capabilities`).** Affected buttons are greyed with the reason as their hint, never
-hidden, so the 532 px layout holds; tabs with nothing left to press (Forces, Swarm, Pins on Codescape)
-leave the tab bar and an active one falls back to Graph. Edge slice, node size, colour mode, hulls, type
+**HUD (`set_backend_capabilities`).** Affected buttons are greyed and say why, on the button or in the help line; nothing is
+hidden, so every control keeps its place. Edge slice, node size, colour mode, hulls, type
 filters, agent offsets, the beat and comfort controls stay live. Switching back restores every control.
 
 **Switch hygiene.** `_switch_backend` cancels every in-flight `HTTPRequest`, clears pending and staged
 physics, fold, cycles, query and demo state, drops the applied fold plan, the cycle overlay and the
-query-result planes (bound to the old epoch's ids), sends an unpin for every pinned node while the old
-socket is still open and then clears the set, has parity drop its polls and re-read physics, and re-points
+query-result planes (bound to the old epoch's ids), forgets which nodes this headset had
+pinned (they stay pinned on their server), has parity drop its polls and re-read physics, and re-points
 the memory cloud and memory search at the live base (they were previously configured once at boot). The
 cloud is folded away where its route is absent; the once-per-session canary latch is kept.
 
@@ -1577,7 +1609,7 @@ numbers communities from 1 (`apply_modularity_gate`). The Key's row says "No com
 mode while every id is 0 says that none was found. Nothing in the headset counts on the numbers being
 without gaps or in order of size: colours are worked out from the number itself, and hulls are ranked by
 how many members they have.
-The Graph tab's Colour button cycles Domain, Community,
+Colour nodes by cycles Domain, Community,
 Codescape; `apply_backend_palette` selects the backend's default (Codescape 2, VisionClaw 0) at boot and
 on every switch.
 
@@ -1729,7 +1761,7 @@ multiview; whether the GPU timer exists on the XR viewport. The numbers above ar
 
 ## Staged (ADR-2170, built 2026-11-04, off by default): Gaussian splat scenes
 
-Built, but off unless `XR_SPLATS=1` or the `xr.splat_scene` pref is set. The HUD's Session volume row carries a **Splat** toggle (`Splat off` / `Splat …` / `Splat` / `Splat ×`) that stores the pref, so the headset can switch it without an environment variable; the Layout page's **Splat Scene** group enters it and says why while it is loading or has failed (ADR-2170 HUD amendment). The code lives in `splat_volume.gd`, `materials/splat.gdshader`, `rust/src/splat_{governor,sort,loader}.rs` and `frame_budget.rs` (`allocate_with_splats`). The evidence is headless and unit tests only; no frame has been rendered on the HP or the headset. The Current State and Invariants above are unchanged.
+Built, but off unless `XR_SPLATS=1` or the `xr.splat_scene` pref is set. Show › Boxes › **Scanned scene** switches it and stores the pref, so the headset can do it without an environment variable; the buttons beside it enter it, merge it with the ontology box and scale it, and the line says why while it is loading or has failed (ADR-2170 HUD amendment). The code lives in `splat_volume.gd`, `materials/splat.gdshader`, `rust/src/splat_{governor,sort,loader}.rs` and `frame_budget.rs` (`allocate_with_splats`). The evidence is headless and unit tests only; no frame has been rendered on the HP or the headset. The Current State and Invariants above are unchanged.
 
 - **Placement.** A splat scene is its own `splat` volume under the ADR-2158 contract and can be entered (ADR-2166), so that it becomes the environment while the graph volumes become portals. A node may link to a splat asset, but it never parents one: splat roots are never under `GraphRoot`. Transparent objects sort per object, not per fragment, so an un-entered splat volume's box never intersects a graph volume's box and shares the graph's transparent `render_priority`. An entered splat volume is a backdrop at a lower priority than every graph layer and portal, fitted to room scale (ADR-2166); splat content between the user and a portal is overdrawn by the portal (a named artefact). A 1:1 metric view needs its own amendment.
 - **Renderer.** The splat layer is built to stay within Invariants 1 and 2:

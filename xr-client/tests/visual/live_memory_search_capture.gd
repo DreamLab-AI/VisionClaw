@@ -92,7 +92,7 @@ func run() -> void:
 	var hits: Array = search._hits
 	var sampled: Array = hits.filter(func(h: Dictionary) -> bool: return int(h["row"]) >= 0)
 	print("XR_MEMORY_SEARCH ", JSON.stringify({"step": "answer", "preset": presets[idx],
-		"caption": scene.hud._memory_search_status.text if scene.hud != null else "",
+		"caption": scene.hud.find_pages.memory_status.text if scene.hud != null else "",
 		"hits_shown": hits.size(), "sampled_shown": sampled.size(),
 		"route_active": mc.route_active(), "route_source": mc.route_source(),
 		"hops": int(mc._route.hop_count()) if mc.route_active() else 0,
@@ -115,27 +115,27 @@ func run() -> void:
 ## query point.
 func _run_typed(text: String, mc, search) -> void:
 	var hud = scene.hud
-	hud._show_tab("query")
-	hud._query_mode_memory_button.pressed.emit()
-	hud._memory_type_button.pressed.emit()
+	hud.show_page("memory")
+	hud.find_pages.memory_type.pressed.emit()
+	var keys: Dictionary = hud.find_pages.memory_keyboard.keys
 	var want_scope := _arg("scope", "")
 	if not want_scope.is_empty():
 		var target: String = "" if want_scope == "all" else want_scope
-		for n in hud._memory_scopes.size():
-			if str(hud._memory_scopes[hud._memory_scope_index]) == target:
+		for n in hud.find_pages.scopes.size():
+			if str(hud.find_pages.scopes[hud.find_pages.scope_index]) == target:
 				break
-			(hud._keyboard_buttons["scope"] as Button).pressed.emit()
+			hud.find_pages.scope_key.pressed.emit()
 	for i in text.length():
 		var c: String = text[i].to_lower()
 		var key: String = "space" if c == " " else c
-		if hud._keyboard_buttons.has(key):
-			(hud._keyboard_buttons[key] as Button).pressed.emit()
-	var entry: String = hud._memory_keyboard_entry.text
+		if keys.has(key):
+			(keys[key] as Button).pressed.emit()
+	var entry: String = hud.find_pages.memory_keyboard.entry.text
 	await create_timer(0.5).timeout
 	await _shot("keyboard")
-	(hud._keyboard_buttons["enter"] as Button).pressed.emit()
+	(keys["enter"] as Button).pressed.emit()
 	print("XR_MEMORY_SEARCH ", JSON.stringify({"step": "typed", "entry": entry, "sent": search.queries_sent,
-		"scope": (hud._keyboard_buttons["scope"] as Button).text}))
+		"scope": hud.find_pages.scope_key.text}))
 	var t0 := Time.get_ticks_msec()
 	while search._pending:
 		if Time.get_ticks_msec() - t0 > WAIT_QUERY_S * 1000.0:
@@ -148,7 +148,7 @@ func _run_typed(text: String, mc, search) -> void:
 	var line: String = mc.agreement_line()
 	var place: Dictionary = mc.placement()
 	print("XR_MEMORY_SEARCH ", JSON.stringify({"step": "answer", "typed": text,
-		"caption": hud._memory_search_status.text,
+		"caption": hud.find_pages.memory_status.text,
 		"hits_shown": hits.size(), "sampled_shown": sampled.size(),
 		"route_active": mc.route_active(), "route_source": mc.route_source(),
 		"hops": int(mc._route.hop_count()) if mc.route_active() else 0,

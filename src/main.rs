@@ -152,6 +152,11 @@ fn enforce_release_env_hygiene() {
 #[inline(always)]
 fn enforce_release_env_hygiene() {}
 
+/// How long a stop waits for open connections. A WebSocket never ends by itself, so with one page
+/// open every stop takes this long. The layout and the last checkpoint are written afterwards, and
+/// must be done before Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
+const OPEN_CONNECTIONS_WAIT_SECS: u64 = 5;
+
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     // Install a global panic hook that logs location + payload to stderr.
@@ -1096,6 +1101,7 @@ async fn main() -> std::io::Result<()> {
         .on_connect(visionclaw_server::handlers::socket_flow_handler::transport::capture_transport)
         .bind(&bind_address)?
         .workers(4)
+        .shutdown_timeout(OPEN_CONNECTIONS_WAIT_SECS)
         .run();
 
     let server_handle = server.handle();

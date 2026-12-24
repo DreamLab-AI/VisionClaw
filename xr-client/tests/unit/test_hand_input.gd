@@ -346,7 +346,7 @@ func test_an_open_palm_brings_the_panel_within_reach() -> void:
 		assert_true(hint.no_depth_test and hint.render_priority > 20, "readable over nodes and the panel")
 		_step(scene, 60)
 		var panel: Node3D = scene.hud.get_node("HudPanel")
-		assert_almost_eq(panel.global_position.distance_to(_head.origin), 0.55, 0.02)
+		assert_almost_eq(panel.global_position.distance_to(_head.origin), 0.46, 0.02)
 		assert_almost_eq(panel.global_basis.get_scale().x, GraphScene.HUD_TOUCH_SCALE, 0.001)
 		_hands[hand].lose()
 		_step(scene, 30)
@@ -431,7 +431,7 @@ func test_others_see_a_bare_hand_where_it_is_while_it_touches_a_panel() -> void:
 	var scene: Node3D = await _make_scene()
 	_point(scene, RIGHT, "open", FAR)
 	scene.summon_hud()
-	scene.hud._show_tab("help")  # text under the finger: a press here changes no setting
+	scene.hud.show_page("help")  # text under the finger: a press here changes no setting
 	await get_tree().process_frame
 	var panel: Node3D = scene.hud.get_node("HudPanel")
 	var normal: Vector3 = panel.global_basis.z.normalized()
@@ -565,13 +565,13 @@ func test_the_headset_menu_takes_the_hands_away_until_focus_returns() -> void:
 
 func test_help_and_cues_name_what_is_in_use() -> void:
 	var scene: Node3D = await _make_scene()
-	assert_string_contains(scene.hud._help_text.text, "Trigger on a node")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Trigger on a node")
 	_point(scene, RIGHT, "open", FAR)
-	assert_string_contains(scene.hud._help_text.text, "Pinch on a node")
-	assert_string_contains(scene.hud._help_text.text, "Pinch and hold at the floor", "a quick pinch goes nowhere")
-	assert_string_contains(scene.hud._help_text.text, "Fist on the panel itself")
-	assert_string_contains(scene.hud._help_text.text, "need your hand raised")
-	assert_false(scene.hud._help_text.text.contains("rigger"), "no buttons a hand does not have")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Pinch on a node")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Pinch and hold at the floor", "a quick pinch goes nowhere")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Fist on the panel itself")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Need your hand raised")
+	assert_false(scene.hud.settings_pages.help_text.text.contains("rigger"), "no buttons a hand does not have")
 	assert_true(scene._hands.hand_shown(RIGHT))
 	scene.summon_hud()
 	_step(scene)
@@ -582,6 +582,22 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	assert_string_contains(scene._hud_cue.text, "open palm")
 	_hold_wand(_wand(RIGHT), Vector3(0.0, 1.4, 0.0), FAR)
 	_step(scene, 3)
-	assert_string_contains(scene.hud._help_text.text, "Trigger on a node")
+	assert_string_contains(scene.hud.settings_pages.help_text.text, "Trigger on a node")
 	assert_false(scene._hands.hand_shown(RIGHT))
 	await _free(scene)
+
+
+func test_a_lost_hand_leaves_the_one_draw() -> void:
+	var view: MultiMeshInstance3D = add_child_autofree(preload("res://scripts/held_view.gd").new())
+	var bones := PackedFloat32Array()
+	bones.resize(23 * 12)
+	view.show_hand(LEFT, bones, Color.WHITE)
+	view.show_hand(RIGHT, bones, Color.WHITE)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 46)
+	view.hide_hand(LEFT)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 23, "the left hand is no longer drawn")
+	view.hide_hand(RIGHT)
+	view.flush()
+	assert_eq(view.multimesh.instance_count, 0)

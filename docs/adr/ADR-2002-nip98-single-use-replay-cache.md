@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 084473eb58973a52c317951f047f75270fdbab14
+verified_commit: 3981e6773457361215eb971584cec37e88798583
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -418,5 +418,21 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`084473eb5`, release build refusals are tested)
 
 A release build is started with each development setting and refuses.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
+
+The cited code holds.
+
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3981e6773`, the candidate)
+
+The cited code holds.
 
 **The decision holds.**

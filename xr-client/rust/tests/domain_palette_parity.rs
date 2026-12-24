@@ -196,7 +196,7 @@ fn hubs_are_lifted_exactly_like_three_js() {
 }
 
 fn hud_source() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/hud.gd");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/hud_legend.gd");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
@@ -205,7 +205,7 @@ fn hud_source() -> String {
 fn hud_const(src: &str, name: &str) -> Vec<(Option<String>, String)> {
     let start = src
         .find(&format!("const {name}"))
-        .unwrap_or_else(|| panic!("hud.gd has no const {name}"));
+        .unwrap_or_else(|| panic!("hud_legend.gd has no const {name}"));
     let body = &src[start..];
     // A one-line constant ends at its own newline; only a multi-line array runs
     // to its closing "\n]" (otherwise a one-line array would swallow the next
@@ -241,7 +241,7 @@ fn hud_key_domain_swatches_match_the_palette() {
         let key = key.expect("row carries its domain key");
         assert!(
             domain_hex(Some(&key)).eq_ignore_ascii_case(&hex),
-            "hud.gd swatch for {key} is {hex}, palette says {}",
+            "hud_legend.gd swatch for {key} is {hex}, palette says {}",
             domain_hex(Some(&key))
         );
     }

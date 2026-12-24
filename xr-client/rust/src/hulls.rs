@@ -150,6 +150,8 @@ pub struct HullMesh {
     pub colors: Vec<[f32; 3]>,
     /// Keys of the hulls actually emitted, largest cluster first.
     pub keys: Vec<HullKey>,
+    /// Clusters large enough for a hull, up to [`MAX_HULLS_CEILING`]: what `max_hulls` was cut from.
+    pub clusters: usize,
 }
 
 impl HullMesh {
@@ -459,8 +461,12 @@ pub fn convex_hull(pts: &[[f64; 3]]) -> Option<Vec<[usize; 3]>> {
 
 /// Group, reduce, hull and pack every cluster into one triangle list.
 pub fn build_hull_mesh(points: &[HullPoint], source: HullSource, params: HullParams) -> HullMesh {
-    let mut mesh = HullMesh::default();
-    for (key, pts) in group_points(points, source, params.max_hulls) {
+    let groups = group_points(points, source, MAX_HULLS_CEILING);
+    let mut mesh = HullMesh {
+        clusters: groups.len(),
+        ..Default::default()
+    };
+    for (key, pts) in groups.into_iter().take(params.max_hulls) {
         let prepared = prepare_points(&pts, params.padding, params.slab);
         let reduced = extreme_points(&prepared);
         let Some(tris) = convex_hull(&reduced) else {
@@ -737,6 +743,26 @@ mod tests {
         );
         let (a, b) = (hull_color(keys[0]), hull_color(keys[1]));
         assert!(a != b && a.iter().chain(&b).all(|c| (0.0..=1.0).contains(c)));
+    }
+
+    #[test]
+    fn a_capped_mesh_says_how_many_clusters_there_are() {
+        let mut pts = Vec::new();
+        for c in 1..=40u32 {
+            pts.extend(blob(c, 0, 8, c as f32 * 50.0));
+        }
+        pts.extend(blob(99, 0, 3, 0.0)); // below MIN_CLUSTER_SIZE
+        for max_hulls in [0, 1, 32] {
+            let params = HullParams {
+                max_hulls,
+                ..Default::default()
+            };
+            let mesh = build_hull_mesh(&pts, HullSource::Clusters, params);
+            assert_eq!(
+                (mesh.hull_count(), mesh.clusters),
+                (max_hulls, MAX_HULLS_CEILING)
+            );
+        }
     }
 
     #[test]

@@ -611,6 +611,18 @@ Main merged; the cited code is unchanged in substance.
 
 ## Re-verified 2026-12-24 (`2ff6a68c4`, main and #132 taken in)
 
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
+
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`297f12a08`, the candidate)
+
 The cited code holds.
 
 **The decision holds.**

@@ -455,6 +455,16 @@ Main merged; the cited code holds.
 
 Main merged; the cited code holds.
 
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0f944ad75`, the candidate)
+
+The cited code holds.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`2ff6a68c4`, main and #132 taken in)

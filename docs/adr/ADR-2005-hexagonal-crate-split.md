@@ -980,3 +980,39 @@ Main merged; the cited code holds.
 Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until its next action (ADR-2266, decision 8), as described above at `b7f975fce`. No crate boundary moves.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+Main is merged in, with the analytics that move with their pages. This branch changes no file of the record beyond what is described above.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
+
+Main merged; the cited code holds.
+
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
+## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
+
+Main merged; the cited code holds.
+
+**The decision holds.**
