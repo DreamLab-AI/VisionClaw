@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: b4b11d80805ed489cfc1771ba9521152649342a2
+verified_commit: 4237fed0b5ba6c0ed79d85c97c8a37aeb2f54361
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -332,5 +332,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
 
 **The decision holds.**

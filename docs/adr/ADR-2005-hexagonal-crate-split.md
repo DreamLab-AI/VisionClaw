@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
+verified_commit: 4237fed0b5ba6c0ed79d85c97c8a37aeb2f54361
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1028,5 +1028,11 @@ The cited code holds with the five parts together.
 ## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
 
 **The decision holds.**
