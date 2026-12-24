@@ -9,6 +9,7 @@ import { createLogger } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteraction';
 import { startDragHeartbeat } from './dragHeartbeat';
+import { webSocketService } from '../../../store/websocketStore';
 import { useRoomStore } from '../../room-presence/roomStore';
 
 const logger = createLogger('useGraphEventHandlers');
@@ -77,6 +78,40 @@ export const useGraphEventHandlers = (
     stopHeartbeatRef.current = null;
   };
   useEffect(() => stopHeartbeat, []);
+
+  /** The hand is empty again. Tells the server nothing. */
+  const letGo = useCallback(() => {
+    stopHeartbeat();
+    useRoomStore.getState().setHeld(null);
+    endInteraction(dragDataRef.current.nodeId);
+
+    // CRITICAL: Re-enable OrbitControls by signaling drag is complete
+    if (onDragStateChange) {
+      onDragStateChange(false);
+    }
+
+    dragDataRef.current.pointerDown = false;
+    dragDataRef.current.isDragging = false;
+    dragDataRef.current.nodeId = null;
+    dragDataRef.current.instanceId = null;
+    dragDataRef.current.pendingUpdate = null;
+    setDragState({ nodeId: null, instanceId: null });
+  }, [dragDataRef, endInteraction, onDragStateChange, setDragState]);
+
+  // The server ends a connection's drags with it, and takes an update on the next one for a new drag.
+  // So no grab outlives the connection it began on, or began without: the person takes the page again.
+  const letGoRef = useRef(letGo);
+  letGoRef.current = letGo;
+  useEffect(() => {
+    let was: boolean | undefined; // told once at registering
+    return webSocketService.onConnectionStatusChange((open) => {
+      const changed = was !== undefined && was !== open;
+      was = open;
+      if (!changed || !dragDataRef.current.pointerDown) return;
+      throttledWebSocketUpdate.cancel();
+      letGoRef.current();
+    });
+  }, [dragDataRef, throttledWebSocketUpdate]);
 
   const handlePointerDown = useCallback((event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
@@ -279,26 +314,12 @@ export const useGraphEventHandlers = (
       }
     }
 
-    stopHeartbeat();
-    useRoomStore.getState().setHeld(null);
-    endInteraction(drag.nodeId);
-
-    // CRITICAL: Re-enable OrbitControls by signaling drag is complete
-    if (onDragStateChange) {
-      onDragStateChange(false);
-    }
-
-    dragDataRef.current.pointerDown = false;
-    dragDataRef.current.isDragging = false;
-    dragDataRef.current.nodeId = null;
-    dragDataRef.current.instanceId = null;
-    dragDataRef.current.pendingUpdate = null;
-    setDragState({ nodeId: null, instanceId: null });
+    letGo();
 
     if (debugState.isEnabled()) {
       logger.debug(`Ended interaction tracking for node ${drag.nodeId}`);
     }
-  }, [displayNodes, dragDataRef, setDragState, endInteraction, onDragStateChange, onNodeSelect]);
+  }, [displayNodes, dragDataRef, letGo, onNodeSelect]);
 
   // Global pointer up listener as safety net
   // Ensures drag ends even if pointer is released outside the canvas

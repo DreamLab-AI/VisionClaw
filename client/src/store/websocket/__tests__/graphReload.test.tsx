@@ -24,6 +24,7 @@ import { GraphStaleNotice } from '../../../components/GraphStaleNotice';
 import { useAgentActivityStore } from '../../../features/bots/agentActivityStore';
 import { useAgentRows } from '../../../features/bots/hooks/useAgentRows';
 import { useForgetPages } from '../../../features/bots/useForgetPages';
+import { unpinAll, usePinStore } from '../../../features/graph/pins/pinStore';
 import { graphDataManager } from '../../../features/graph/managers/graphDataManager';
 import { useAgentTargetStore } from '../../agentTargetStore';
 import { useSettingsStore } from '../../settingsStore';
@@ -210,6 +211,23 @@ describe('graph reload', () => {
       await tick(LONGEST_SPREAD);
       expect(rest.fetch).toHaveBeenLastCalledWith('knowledge', 'knowledge', true, null, false);
       expect(held()).toEqual({ 1: 'a' });
+    });
+
+    it('keeps the pins, by page, also of a page missing from the new graph', async () => {
+      usePinStore.setState({ pinned: new Set(['a', 'c']), pending: new Map() });
+      await drop();
+      await open();
+      rest.fetch.mockImplementation(async () => graphOf(RENUMBERED));
+      await counts('r2');
+      await tick(LONGEST_SPREAD);
+      expect(held()).toEqual(RENUMBERED);
+      expect([...usePinStore.getState().pinned].sort()).toEqual(['a', 'c']);
+      StubSocket.last.send.mockClear();
+      useWebSocketStore.setState({ isServerReady: true });
+      act(() => unpinAll());
+      const sent = StubSocket.last.send.mock.calls.filter(([f]) => f !== 'ping').map(([f]) => JSON.parse(f)).filter((f) => f.type === 'nodeUnpin');
+      // c is number 1 now. Whether a, which is missing, is named too is the pin store's matter.
+      expect(sent.map((f) => f.data.nodeId)).toContain(1);
     });
 
     it('drops the words when the server names another graph than before, as if it had signalled', async () => {
