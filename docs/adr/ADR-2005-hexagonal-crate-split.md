@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b385bc506fd50fdee61673425ca6d7f5594ce439
+verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -786,5 +786,11 @@ Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this bra
 ## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
 
 Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
 **The decision holds.**
