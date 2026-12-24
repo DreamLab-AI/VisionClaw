@@ -11,6 +11,9 @@ const logger = createLogger('GraphDataManager.layoutFollow');
  */
 export const FOLLOW_DELAYS_MS = [5_000, 15_000, 40_000, 100_000];
 
+/** Fired on `window` when nodes have been moved to a later snapshot. */
+export const LAYOUT_PLACED_EVENT = 'visionclaw:layout-placed';
+
 /** Mean movement between two answers, as a share of the mean distance from the centre, that counts as still. */
 const STILL_SHARE = 0.02;
 

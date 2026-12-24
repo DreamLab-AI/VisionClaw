@@ -24,7 +24,7 @@ vi.mock('../../../../services/nostrAuthService', () => ({
 }));
 
 import { graphDataManager } from '../graphDataManager';
-import { FOLLOW_DELAYS_MS } from '../dataManager/layoutFollow';
+import { FOLLOW_DELAYS_MS, LAYOUT_PLACED_EVENT } from '../dataManager/layoutFollow';
 
 const moving = { isSettled: false, stableFrameCount: 0, kineticEnergy: 118 };
 const atRest = { isSettled: true, stableFrameCount: 60, kineticEnergy: 0 };
@@ -200,5 +200,16 @@ describe('the layout is followed over REST while there is no stream', () => {
     await expect(graphDataManager.fetchInitialData()).rejects.toThrow('503');
     await vi.advanceTimersByTimeAsync(all);
     expect(placeNodes).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when it has moved the nodes, so that an untouched camera can follow', async () => {
+    const placed = vi.fn();
+    window.addEventListener(LAYOUT_PLACED_EVENT, placed);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    await graphDataManager.fetchInitialData();
+    expect(placed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(placed).toHaveBeenCalledTimes(1);
+    window.removeEventListener(LAYOUT_PLACED_EVENT, placed);
   });
 });

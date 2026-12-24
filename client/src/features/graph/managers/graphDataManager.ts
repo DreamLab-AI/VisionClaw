@@ -19,7 +19,7 @@ import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
 import { fetchGraphData, scheduleEmptyDataRetry, type FetchedGraph, type GraphTypeFilter } from './dataManager/restClient';
 import { handleBinaryFrame } from './dataManager/wsClient';
-import { LayoutFollow } from './dataManager/layoutFollow';
+import { LayoutFollow, LAYOUT_PLACED_EVENT } from './dataManager/layoutFollow';
 
 // Re-export types for backward compat
 export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
@@ -306,6 +306,7 @@ class GraphDataManager {
     const positions = new Float32Array(known.length * 3);
     known.forEach(({ position: p }, i) => positions.set([p.x, p.y, p.z], i * 3));
     await graphWorkerProxy.placeNodes(known.map(n => n.id), positions);
+    window.dispatchEvent(new Event(LAYOUT_PLACED_EVENT));
   }
 
   private async _fetchInitialDataInner(): Promise<GraphData> {

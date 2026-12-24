@@ -7,6 +7,7 @@ const three = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('@react-three/fiber', () => ({ useThree: () => three.current }));
 
 import { useCameraAutoFit } from '../useCameraAutoFit';
+import { LAYOUT_PLACED_EVENT } from '../../managers/dataManager/layoutFollow';
 
 /** `n` nodes in a cube of half-size `r`, far from the origin so every row counts as placed. */
 const cube = (n: number, r: number) => Float32Array.from({ length: n * 3 }, (_, i) =>
@@ -90,5 +91,35 @@ describe('useCameraAutoFit follow-up', () => {
     mount();
     vi.advanceTimersByTime(21_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+/** ADR-2251: a client without the stream is moved long after the first fit stopped following. */
+describe('useCameraAutoFit after a later layout is placed', () => {
+  const place = (m: ReturnType<typeof mount>) => {
+    m.ref.current = cube(200, 400);
+    window.dispatchEvent(new Event(LAYOUT_PLACED_EVENT));
+    m.hook.result.current.tickFit();
+  };
+
+  it('reframes an untouched camera, although the follow-up of the first fit has ended', () => {
+    const m = mount();
+    vi.advanceTimersByTime(60_000);
+    place(m);
+    expect(moved(m.at)).toBe(true);
+  });
+
+  it.each([
+    ['the user has pressed on the canvas', () => canvas.dispatchEvent(new Event('pointerdown'))],
+    ['the user has used the wheel', () => canvas.dispatchEvent(new Event('wheel'))],
+    ['the camera has been moved', () => { camera.position.x += 5; }],
+  ])('leaves it alone when %s', (_name, touch) => {
+    const m = mount();
+    vi.advanceTimersByTime(60_000);
+    touch();
+    const at = camera.position.clone();
+    place(m);
+    vi.advanceTimersByTime(5000);
+    expect(moved(at)).toBe(false);
   });
 });
