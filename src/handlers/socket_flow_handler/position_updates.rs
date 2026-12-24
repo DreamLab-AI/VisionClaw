@@ -225,8 +225,8 @@ impl LayoutWrite {
 /// The one way in to the drag and pin handlers (VULN-01, VCX-01). The caller's
 /// role is read from the role store for every message, by the function REST
 /// uses, so a changed role holds from the next message on a socket that is
-/// already open, whichever process changed it. A drag needs Editor; a pin also
-/// needs the power-user list, as `/api/physics/nodes/pin` does.
+/// already open, whichever process changed it. A drag and a pin both need Editor
+/// (ADR-2245), and a read-only public demo refuses both to everyone.
 ///
 /// The connection handles nothing else until the role is known, so its messages
 /// keep their order.
@@ -255,8 +255,8 @@ pub(crate) fn handle_layout_write(
             if let Some(refusal) = super::ws_auth::layout_refusal(
                 act.pubkey.as_deref(),
                 &act.access,
-                act.is_power_user,
                 write.is_pin(),
+                crate::middleware::public_demo::public_demo_read_only(),
             ) {
                 refuse_layout_write(act, write, &msg, refusal, ctx);
                 return;

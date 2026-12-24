@@ -20,9 +20,9 @@ How the running system is layered, from the CUDA force engine up to the browser 
 | Page | What it explains |
 |------|------------------|
 | [System Overview](system-overview.md) | End-to-end tour — how a vault page becomes a GPU-laid-out node in the browser and on Quest 3. The 10,000-foot map. |
-| [Backend Architecture](backend-architecture.md) | The hexagonal Rust core — 8 workspace crates, 9 ports / 12 adapters, 44 hexser handlers (19 directive + 25 query), no CQRS bus. |
+| [Backend Architecture](backend-architecture.md) | The hexagonal Rust core — 8 workspace crates, 7 ports / 10 adapters, 44 hexser handlers (19 directive + 25 query), no CQRS bus. |
 | [Backend CQRS Pattern](backend-cqrs-pattern.md) | The directive/query handler split and why the CQRS message bus was removed (ADR-089) in favour of direct dispatch. |
-| [Actor Hierarchy](actor-hierarchy.md) | The 45 Actix actors (19 service + 16 GPU + 10 WebSocket session) and how messages flow between supervisors. |
+| [Actor Hierarchy](actor-hierarchy.md) | The 43 Actix actors (18 service + 15 GPU + 10 WebSocket session) and how messages flow between supervisors. |
 | [Client Architecture](client-architecture.md) | The TypeScript/React client (465 files, 16 feature modules), WebGL/WebGPU rendering, and the binary position pipeline. |
 | [Control Center](control-center.md) | The glass-overlay settings UI — macro dials, semantic groups, the frozen dot-path registry, and the command-palette reveal flow — that replaced the docked `IntegratedControlPanel`. |
 | [Physics GPU Engine](physics-gpu-engine.md) | The 82 CUDA kernels across 9 source files; force-directed layout on the GPU. |
@@ -72,7 +72,7 @@ VisionClaw as a coordination platform, and how it composed with Agentbox, the fo
 |------|------------------|
 | [VisionClaw Coordination Platform](visionflow-coordination-platform.md) | VisionClaw as a multi-agent coordination surface over the graph. |
 | [VisionClaw Wardley Map](visionflow-wardley-map.md) | A strategic Wardley map of the platform's value chain and evolution. |
-| [Subsystems](subsystems.md) | What each subsystem owns and where the seams sit, including the seam to the retired [Agentbox](../../agentbox/docs/README.md). |
+| [Subsystems](subsystems.md) | What each subsystem owns and where the seams sit, including the seam to the retired Agentbox (Agentbox, private: `docs/README.md`). |
 | [Agent Control Surface](agent-control-surface.md) | How agents are observed and steered through the live graph. |
 | [Ecosystem Convergence](ecosystem-convergence.md) | The convergence of the knowledge-graph, agent, and pod ecosystems. |
 | [Solid Sidecar Architecture](solid-sidecar-architecture.md) | The Solid pod sidecar (:8484) and the URN → Solid resource mapping. |
@@ -94,5 +94,5 @@ VisionClaw as a coordination platform, and how it composed with Agentbox, the fo
 
 - [Tutorials](../tutorials/README.md) · [How-To Guides](../how-to/README.md) · [Reference](../reference/README.md)
 - [DDD Documents](../archive/ddd/README.md) · [Product Requirement Documents](../archive/prd/README.md)
-- [Agentbox documentation](../../agentbox/docs/README.md) (retired runtime, kept for history)
+- Agentbox documentation (Agentbox, private: `docs/README.md`) (retired runtime, kept for history)
 - Governing ADRs: [ADR-090 — Hexagonal Crate Modularisation](../archive/adr/ADR-090-hexagonal-crate-modularisation.md) · [ADR-089 — CQRS Bus Removal](../archive/adr/ADR-089-cqrs-bus-removal.md) · [ADR-112 — Ontology Augmentation Retrieval Spine](../archive/adr/ADR-112-ontology-augmentation-retrieval-spine.md) · [ADR-011 — Auth Enforcement](../archive/adr/ADR-011-auth-enforcement.md)

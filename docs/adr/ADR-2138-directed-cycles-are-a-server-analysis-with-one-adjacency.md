@@ -212,11 +212,23 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
+
+`layoutApi.ts` sends its calls through `UnifiedApiClient` instead of `axios`. The endpoints, the request bodies and what the callers receive are the same, and the cycle analysis stays on the server.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
+
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 `render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The one-client change (`9b98f7f38`) and the accessibility work met here. The merged client type-checks, builds and passes its 2,373 tests.
+
+**The decision holds.**
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
@@ -235,3 +247,9 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 `hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. The cycle controls are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+`hud.gd` carries the bare-hand Help wording beside main's changes. The cycles control and its request are untouched.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.

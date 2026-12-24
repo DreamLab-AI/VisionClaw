@@ -259,7 +259,6 @@ data/oxigraph/
 data/sqlite/
 *.sqlite3
 
-agentbox/.env.solid-pods
 # Godot editor cache (xr-client)
 xr-client/.godot/
 # Written by xr-client/tools/export.sh into an exported tree; never tracked.
@@ -288,7 +287,6 @@ scratchpad/
 !docs/screenshots/2026-09-02-obsidian-graph-view.jpg
 !docs/screenshots/2026-09-02-desktop-ontology-panel.jpg
 !docs/assets/media/
-!docs/assets/media/2026-09-02-immersive-agent-actions.mp4
 
 # Untracked tidy-sweep attic (see archive/attic/README.md)
 archive/attic/

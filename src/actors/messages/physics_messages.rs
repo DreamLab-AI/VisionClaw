@@ -1,5 +1,5 @@
 //! Physics-domain messages: simulation lifecycle, GPU initialization, force computation,
-//! position synchronization, stress majorization, semantic forces, broadcast optimization,
+//! position synchronization, semantic forces, broadcast optimization,
 //! backpressure, visual analytics, and constraint GPU upload.
 
 use actix::prelude::*;
@@ -12,7 +12,7 @@ use crate::gpu::visual_analytics::{IsolationLayer, VisualAnalyticsParams};
 use crate::models::simulation_params::SimulationParams;
 use crate::utils::socket_flow_messages::BinaryNodeData;
 use crate::utils::unified_gpu_compute::ComputeMode;
-use visionclaw_domain::models::constraints::{AdvancedParams, ConstraintSet};
+use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::graph::GraphData as ModelsGraphData;
 
 // ---------------------------------------------------------------------------
@@ -328,58 +328,6 @@ pub struct RemoveConstraints {
 pub struct GetActiveConstraints;
 
 // ---------------------------------------------------------------------------
-// Stress majorization
-// ---------------------------------------------------------------------------
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct TriggerStressMajorization;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct ResetStressMajorizationSafety;
-
-#[derive(Message)]
-#[rtype(
-    result = "Result<crate::actors::gpu::stress_majorization_actor::StressMajorizationStats, String>"
-)]
-pub struct GetStressMajorizationStats;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UpdateStressMajorizationParams {
-    pub params: AdvancedParams,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct RegenerateSemanticConstraints;
-
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<(), String>")]
-pub struct ConfigureStressMajorization {
-    pub learning_rate: Option<f32>,
-    pub momentum: Option<f32>,
-    pub max_iterations: Option<usize>,
-    pub auto_run_interval: Option<usize>,
-}
-
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<StressMajorizationConfig, String>")]
-pub struct GetStressMajorizationConfig;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StressMajorizationConfig {
-    pub learning_rate: f32,
-    pub momentum: f32,
-    pub max_iterations: usize,
-    pub auto_run_interval: usize,
-    pub current_stress: f32,
-    pub converged: bool,
-    pub iterations_completed: usize,
-}
-
-// ---------------------------------------------------------------------------
 // Visual analytics
 // ---------------------------------------------------------------------------
 
@@ -599,6 +547,15 @@ pub struct SetPhysicsSettled {
     /// mean KE is retained as the honest measured-final energy. False: the loop
     /// resumed (reheat / param change); a fresh settle cycle begins.
     pub settled: bool,
+}
+
+/// Sent by ForceComputeActor to PhysicsOrchestratorActor: the initial layout that runs while
+/// physics is switched off has begun or ended (ADR-2241). The GPU actor holds the positions, so it
+/// alone knows whether they have been laid out; the orchestrator steps only while told to.
+#[derive(Message, Debug, Clone)]
+#[rtype(result = "()")]
+pub struct InitialLayout {
+    pub running: bool,
 }
 
 /// Pin/unpin nodes directly on the GPU compute buffer so a client-dragged node's

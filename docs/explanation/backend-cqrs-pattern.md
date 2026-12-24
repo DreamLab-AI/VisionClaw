@@ -11,7 +11,7 @@ This page has moved. The backend is documented as **hexagonal ports and adapters
 
 **→ [Backend Architecture](backend-architecture.md)**
 
-That page covers the 9 ports, 12 adapters, the 44 hexser handlers (19 `DirectiveHandler` + 25 `QueryHandler`), the eight-crate workspace dependency DAG, and where the actor system fits.
+That page covers the 7 ports, 10 adapters, the 44 hexser handlers (19 `DirectiveHandler` + 25 `QueryHandler`), the eight-crate workspace dependency DAG, and where the actor system fits.
 
 ## See also
 

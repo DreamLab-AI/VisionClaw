@@ -23,22 +23,20 @@ pub mod decision_handler;
 pub use decision_handler::configure_decision_routes;
 pub mod pages_handler;
 pub mod ragflow_handler;
+pub mod retired_handler;
 pub mod settings_validation_fix;
 pub mod socket_flow_handler;
 pub mod speech_socket_handler;
 pub mod utils;
 pub mod validation_handler;
 pub mod websocket_utils;
-pub mod workspace_handler;
 
 // Phase 5: Hexagonal architecture handlers
-pub mod physics_handler;
 pub mod schema_handler;
 pub mod semantic_handler;
 
 pub use jev_handler::configure_jev_routes;
 pub use natural_language_query_handler::configure_nl_query_routes;
-pub use physics_handler::configure_routes as configure_physics_routes;
 pub use schema_handler::configure_schema_routes;
 pub use semantic_handler::configure_routes as configure_semantic_routes;
 

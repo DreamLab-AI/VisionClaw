@@ -7,7 +7,6 @@
 //!
 //! Still in webxr (actor / utils deps — resolved in Phase A3):
 //! - `actor_graph_repository` (actors::graph_state_actor)
-//! - `actix_physics_adapter` (actors::physics_orchestrator_actor)
 //! - `oxigraph_graph_repository` (actors::graph_actor + utils::socket_flow_messages)
 //! - `sqlite_settings_repository` (config::AppFullSettings)
 
@@ -19,17 +18,9 @@ pub mod whelk_inference_engine {
 }
 
 /// ADR-090 Phase A1+ shim — canonical source is visionclaw-adapters.
-pub mod messages {
-    pub use visionclaw_adapters::messages::*;
-}
-
-/// ADR-090 Phase A1+ shim — canonical source is visionclaw-adapters.
 pub mod oxigraph_ontology_repository {
     pub use visionclaw_adapters::oxigraph_ontology_repository::*;
 }
-
-#[cfg(feature = "gpu")]
-pub mod actix_physics_adapter;
 
 pub use actor_graph_repository::ActorGraphRepository;
 
@@ -64,9 +55,6 @@ pub use sqlite_settings_repository::SqliteSettingsRepository;
 pub use sqlite_share_repository::{AccessClaim, ShareStoreError, SqliteShareRepository};
 
 pub use whelk_inference_engine::WhelkInferenceEngine;
-
-#[cfg(feature = "gpu")]
-pub use actix_physics_adapter::ActixPhysicsAdapter;
 
 #[cfg(test)]
 mod tests;

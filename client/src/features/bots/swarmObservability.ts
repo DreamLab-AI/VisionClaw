@@ -6,6 +6,7 @@
 // unit-testable without React. The panel that renders these is
 // `SwarmObservabilityPanel`.
 
+import { isActiveState } from './agentState';
 import type { BotsAgent } from './types/BotsTypes';
 
 /** The subset of `BotsData` this module needs (kept structural to avoid a
@@ -29,24 +30,36 @@ export interface SwarmObservabilityInput {
 export interface SwarmSummary {
   agentCount: number;
   activeAgents: number;
-  totalTasks: number;
-  completedTasks: number;
+  // Each figure below is undefined when no producer reports it: unknown is not zero.
+  totalTasks?: number;
+  completedTasks?: number;
   /** Task success rate, 0–100. */
-  successRatePct: number;
+  successRatePct?: number;
   /** Total tokens — the cost proxy the dashboard surfaces. */
-  totalTokens: number;
-  /** Mean agent health, 0–100. */
-  avgHealthPct: number;
-  /** Mean agent workload, 0–100. */
-  avgWorkloadPct: number;
+  totalTokens?: number;
+  /** Mean agent health, 0–100, over the agents that report it. */
+  avgHealthPct?: number;
+  /** Mean agent workload, 0–100, over the agents that report it. */
+  avgWorkloadPct?: number;
   /** Agent-type → count (the swarm topology). */
   topology: Record<string, number>;
   /** True once the poll has carried at least one live agent. */
   hasLiveData: boolean;
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
+function round1(n: number | undefined): number | undefined {
+  return n === undefined ? undefined : Math.round(n * 10) / 10;
+}
+
+/** The sum of the values actually reported, or undefined when none is. */
+function sum(values: Array<number | undefined>): number | undefined {
+  const known = values.filter((v): v is number => v !== undefined);
+  return known.length ? known.reduce((a, b) => a + b, 0) : undefined;
+}
+
+function mean(values: Array<number | undefined>): number | undefined {
+  const total = sum(values);
+  return total === undefined ? undefined : total / values.filter((v) => v !== undefined).length;
 }
 
 /** Compute the swarm-level summary from the polled bots data. */
@@ -57,25 +70,21 @@ export function computeSwarmSummary(input: SwarmObservabilityInput | null | unde
   const agentCount = agents.length;
   const activeAgents =
     metrics?.activeAgents ??
-    agents.filter((a) => a.status === 'active' || a.status === 'busy').length;
+    agents.filter((a) => isActiveState(a.status)).length;
 
-  const totalTasks = metrics?.totalTasks ?? agents.reduce((s, a) => s + (a.tasksActive ?? 0) + (a.tasksCompleted ?? 0), 0);
-  const completedTasks = metrics?.completedTasks ?? agents.reduce((s, a) => s + (a.tasksCompleted ?? 0), 0);
+  const completedTasks = metrics?.completedTasks ?? sum(agents.map((a) => a.tasksCompleted));
+  const totalTasks =
+    metrics?.totalTasks ?? sum([...agents.map((a) => a.tasksActive), ...agents.map((a) => a.tasksCompleted)]);
 
   // Prefer the server-supplied success rate; else derive from completed/total.
-  let successRatePct: number;
-  if (typeof metrics?.avgSuccessRate === 'number') {
-    successRatePct = metrics.avgSuccessRate;
-  } else if (totalTasks > 0) {
-    successRatePct = (completedTasks / totalTasks) * 100;
-  } else {
-    successRatePct = 0;
-  }
+  const successRatePct =
+    metrics?.avgSuccessRate ?? (totalTasks && completedTasks !== undefined ? (completedTasks / totalTasks) * 100 : undefined);
 
-  const totalTokens = metrics?.totalTokens ?? input?.tokenCount ?? agents.reduce((s, a) => s + (a.tokens ?? 0), 0);
+  // `tokenCount` is 0 when the poll carried no token figure at all.
+  const totalTokens = metrics?.totalTokens ?? (input?.tokenCount || sum(agents.map((a) => a.tokens)));
 
-  const avgHealthPct = agentCount > 0 ? agents.reduce((s, a) => s + (a.health ?? 0), 0) / agentCount : 0;
-  const avgWorkloadPct = agentCount > 0 ? agents.reduce((s, a) => s + (a.workload ?? 0), 0) / agentCount : 0;
+  const avgHealthPct = mean(agents.map((a) => a.health));
+  const avgWorkloadPct = mean(agents.map((a) => a.workload));
 
   const topology: Record<string, number> = {};
   for (const a of agents) {

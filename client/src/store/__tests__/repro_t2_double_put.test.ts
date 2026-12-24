@@ -23,20 +23,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
-// Mock axios before any module that imports it (settingsApi / autoSaveManager).
+// Mock the API client before any module that imports it (settingsApi / autoSaveManager).
 // Each settingsApi.updatePhysics() does GET (current) + PUT (merged).
 // ---------------------------------------------------------------------------
 const mockGet = vi.fn().mockResolvedValue({ data: { repelK: 100 }, status: 200 });
 const mockPut = vi.fn().mockResolvedValue({ data: {}, status: 200 });
 
-vi.mock('axios', () => ({
-  default: {
+vi.mock('../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: {
     get: (...args: unknown[]) => mockGet(...args),
     put: (...args: unknown[]) => mockPut(...args),
-    interceptors: { request: { use: vi.fn() } },
   },
-  get: (...args: unknown[]) => mockGet(...args),
-  put: (...args: unknown[]) => mockPut(...args),
 }));
 
 import { createPhysicsSlice } from '../settings/physicsSlice';

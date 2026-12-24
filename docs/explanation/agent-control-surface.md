@@ -19,7 +19,7 @@ human-side kind that comes back signed.
 This page explains the model, the kind vocabulary, and the decision loop. The
 exact wire schema (per-kind JSON, the `field_type` catalogue, dos and don'ts) is
 owned by the agentbox subsystem and is **not duplicated here** — see the
-[agentbox producer reference](../../agentbox/docs/developer/agent-control-surface-panels.md).
+agentbox producer reference (Agentbox, private: `docs/developer/agent-control-surface-panels.md`).
 The governing decision is [ADR-110](../archive/adr/ADR-110-agentic-actors-acsp-control-surfaces.md).
 
 ## Why a protocol instead of an endpoint
@@ -235,7 +235,7 @@ key present, with each actor behind its own flag (`ELEVATION_ACTOR_ENABLED=1`).
 
 ## See also
 
-- [agentbox: Agent Control Surface Panels](../../agentbox/docs/developer/agent-control-surface-panels.md) — canonical wire schema (per-kind JSON, `field_type` catalogue, troubleshooting)
+- agentbox: Agent Control Surface Panels (Agentbox, private: `docs/developer/agent-control-surface-panels.md`) — canonical wire schema (per-kind JSON, `field_type` catalogue, troubleshooting)
 - [Actor Hierarchy](actor-hierarchy.md) — where agentic actors sit among the Actix actors
 - [Ontology Pipeline](ontology-pipeline.md) — the elevation loop's corpus and OWL context
 - [Subsystems](subsystems.md) — VisionClaw and agentbox as composed subsystems

@@ -251,7 +251,7 @@ pub async fn get_gpu_status(app_state: web::Data<AppState>) -> Result<HttpRespon
                         "power_draw": 0.0  // not yet measured
                     },
                     "features": {
-                        "stress_majorization": true,
+                        "stress_majorization": false,
                         "semantic_constraints": true,
                         "sssp_integration": true,
                         "spatial_hashing": true,
@@ -322,7 +322,7 @@ pub async fn get_gpu_features(app_state: web::Data<AppState>) -> Result<HttpResp
                 },
                 "graph_algorithms": {
                     "sssp": true,
-                    "stress_majorization": true,
+                    "stress_majorization": false,
                     "spatial_hashing": true,
                     "constraint_solving": true
                 },

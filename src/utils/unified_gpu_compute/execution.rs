@@ -106,13 +106,8 @@ fn safe_copy_from_device<T: cust::memory::DeviceCopy>(
 }
 
 impl UnifiedGPUCompute {
-    /// Default block size for kernel launches.  Ideally this would be queried
-    /// from `dynamic_grid.cu::calculate_optimal_block_size()` at init time, but
-    /// there is no Rust FFI wrapper for that function yet.  This constant can be
-    /// overridden via the `VISIONCLAW_BLOCK_SIZE` environment variable for
-    /// tuning without recompilation.
-    // TODO: Wire to dynamic_grid.cu::calculate_optimal_block_size() via FFI
-    //       and cache the result in UnifiedGPUCompute at construction time.
+    /// Default block size for kernel launches. The `VISIONCLAW_BLOCK_SIZE` environment
+    /// variable overrides it.
     const DEFAULT_BLOCK_SIZE: u32 = 256;
 
     fn kernel_block_size() -> u32 {
@@ -824,6 +819,12 @@ impl UnifiedGPUCompute {
             repulsion_x,
             repulsion_y,
             repulsion_z,
+            hold_mask: if edge_rest_raw != 0 {
+                self.pinned_mask.as_device_ptr().as_raw()
+            } else {
+                0
+            },
+            hold_follow_share: self.hold_follow_share,
         })?;
         let force_pass_kernel = self._module.get_function(force_kernel_name)?;
         let stream = &self.stream;
@@ -943,25 +944,25 @@ impl UnifiedGPUCompute {
                     // (a) per-community centroids from live positions. Reuses the
                     // K-means update_centroids_kernel: one block per community,
                     // shared-mem reduction writes mean position + count.
-                    if let Ok(update_kernel) = self._module.get_function("update_centroids_kernel")
-                    {
-                        let centroid_shared_memory = block_size * (3 * 4 + 4);
-                        let stream = &self.stream;
-                        unsafe {
-                            launch!(
-                                update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
-                                self.pos_in_x.as_device_ptr(),
-                                self.pos_in_y.as_device_ptr(),
-                                self.pos_in_z.as_device_ptr(),
-                                self.cluster_assignments.as_device_ptr(),
-                                self.community_centroids_x.as_device_ptr(),
-                                self.community_centroids_y.as_device_ptr(),
-                                self.community_centroids_z.as_device_ptr(),
-                                self.community_sizes.as_device_ptr(),
-                                self.num_nodes as i32,
-                                ncomm as i32
-                            ))?;
-                        }
+                    let update_kernel = self
+                        .analytics_module()?
+                        .get_function("update_centroids_kernel")?;
+                    let centroid_shared_memory = block_size * (3 * 4 + 4);
+                    let stream = &self.stream;
+                    unsafe {
+                        launch!(
+                            update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
+                            self.pos_in_x.as_device_ptr(),
+                            self.pos_in_y.as_device_ptr(),
+                            self.pos_in_z.as_device_ptr(),
+                            self.cluster_assignments.as_device_ptr(),
+                            self.community_centroids_x.as_device_ptr(),
+                            self.community_centroids_y.as_device_ptr(),
+                            self.community_centroids_z.as_device_ptr(),
+                            self.community_sizes.as_device_ptr(),
+                            self.num_nodes as i32,
+                            ncomm as i32
+                        ))?;
                     }
 
                     // (b) pull each node toward its community centroid. Same kernel
@@ -1200,6 +1201,11 @@ impl UnifiedGPUCompute {
     /// Override the held-only spring gain (calibration and tests).
     pub fn set_hold_spring_gain(&mut self, gain: f32) {
         self.hold_spring_gain = gain;
+    }
+
+    /// Override [`super::HOLD_FOLLOW_SHARE`] (calibration and control runs; 0 = off).
+    pub fn set_hold_follow_share(&mut self, share: f32) {
+        self.hold_follow_share = share;
     }
 
     /// Edge-length snapshots taken so far (diagnostics and tests).
@@ -3907,8 +3913,8 @@ mod hold_spring_overlay_gpu_tests {
 
     fn pin_node(g: &mut UnifiedGPUCompute, n: usize, i: usize) {
         let mut mask = vec![0i32; n];
-        mask[i] = 1;
-        g.upload_pinned_mask(&mask).expect("pin node");
+        mask[i] = crate::utils::unified_gpu_compute::HOLD_MASK_HELD;
+        g.upload_pinned_mask(&mask).expect("hold node");
     }
 
     fn pin_hub(g: &mut UnifiedGPUCompute, n: usize) {
@@ -4320,6 +4326,73 @@ mod hold_spring_overlay_gpu_tests {
         }
     }
 
+    /// Median first-hop follow, as a share of the drag, for a node with eight neighbours that
+    /// each carry `leaves` other links. `mask` is what the dragged node reads in the pinned mask.
+    fn follow_with(leaves: usize, share: f32, mask: i32) -> Option<f32> {
+        let sh = Shape {
+            nb: 8,
+            leaves,
+            weight: 1.1,
+            mass: 2.7,
+            far: 0,
+        };
+        let (_ctx, mut g) = engine(sh)?;
+        let p = stored_params();
+        settle(&mut g, &p);
+        let before = pos(&mut g);
+        let mut flags = vec![0i32; sh.n()];
+        flags[0] = mask;
+        g.upload_pinned_mask(&flags).expect("mask");
+        g.set_hold_follow_share(share);
+        g.set_hold_overlay(true);
+        g.set_hold_springs(true);
+        for k in 1..=DRAG_STEPS {
+            let f = (k as f32 / 90.0).min(1.0);
+            set_hub(
+                &mut g,
+                [before[0][0] + DRAG * f, before[0][1], before[0][2]],
+            );
+            step(&mut g, &p);
+        }
+        let now = pos(&mut g);
+        assert!(now.iter().flatten().all(|c| c.is_finite()));
+        Some(median((1..=sh.nb).map(|i| now[i][0] - before[i][0]).collect()) / DRAG)
+    }
+
+    #[test]
+    fn neighbours_follow_the_hand_as_far_in_a_dense_graph_as_in_a_sparse_one() {
+        use crate::utils::unified_gpu_compute::{HOLD_FOLLOW_SHARE, HOLD_MASK_HELD};
+        let run = |leaves, share| follow_with(leaves, share, HOLD_MASK_HELD);
+        let Some(sparse) = run(6, HOLD_FOLLOW_SHARE) else {
+            return;
+        };
+        let dense = run(40, HOLD_FOLLOW_SHARE).expect("gpu");
+        let (sparse_off, dense_off) = (run(6, 0.0).expect("gpu"), run(40, 0.0).expect("gpu"));
+        eprintln!(
+            "[hold_follow] share on {sparse:.3} / {dense:.3}, off {sparse_off:.3} / {dense_off:.3}"
+        );
+        assert!(
+            dense_off < 0.7 * sparse_off,
+            "control: without the share a dense neighbour lags, {dense_off:.3} vs {sparse_off:.3}"
+        );
+        assert!(
+            sparse - dense < 0.5 * (sparse_off - dense_off),
+            "the share at least halves what density costs: {:.3} vs {:.3}",
+            sparse - dense,
+            sparse_off - dense_off
+        );
+    }
+
+    #[test]
+    fn an_explicit_pin_does_not_lead_its_neighbours() {
+        use crate::utils::unified_gpu_compute::HOLD_FOLLOW_SHARE;
+        let Some(pinned) = follow_with(40, HOLD_FOLLOW_SHARE, 1) else {
+            return;
+        };
+        let off = follow_with(40, 0.0, 1).expect("gpu");
+        assert!((pinned - off).abs() < 1e-3, "{pinned:.4} vs {off:.4}");
+    }
+
     #[test]
     fn the_probe_hub_drag_moves_neighbours_a_lot_and_stays_stable() {
         // The live hub probe's shape, at the live step rate, with the recommended stored
@@ -4418,7 +4491,6 @@ mod hold_spring_overlay_gpu_tests {
 #[cfg(test)]
 mod layout_balance_gpu_tests {
     use super::*;
-    use cust::memory::CopyDestination;
     use visionclaw_domain::types::PhysicsSettings;
 
     const COMMUNITIES: usize = 12;
@@ -4820,7 +4892,7 @@ mod adr_2204_repulsion_gpu_tests {
         )
         .ok()?;
         let mut g =
-            UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering), None).ok()?;
+            UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering)).ok()?;
         // The golden below is the grid path's summation order.
         g.repulsion_path_override = Some(RepulsionPath::Grid);
         g.upload_edges_csr(&ro, &ci, &w).expect("csr");
@@ -4895,6 +4967,42 @@ mod adr_2204_repulsion_gpu_tests {
             };
             (ctx, ptx)
         }};
+    }
+
+    /// Community cohesion pulls towards the mean position of each community, at the positions
+    /// the step started from.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn cohesion_centres_are_the_community_means() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let Some(mut g) = live_engine(&ptx) else {
+            panic!("engine");
+        };
+        let (x, y, z) = g.get_node_positions().expect("positions");
+        let mut p = params();
+        p.cluster_strength = 0.02;
+        g.execute_physics_step_with_bypass(&p, true).expect("step");
+
+        let k = g.community_count_active;
+        assert!(k > 1, "{k} communities");
+        let mut labels = vec![0i32; g.cluster_assignments.len()];
+        g.cluster_assignments.copy_to(&mut labels).expect("labels");
+        for (axis, buffer) in [
+            (&x, &g.community_centroids_x),
+            (&y, &g.community_centroids_y),
+            (&z, &g.community_centroids_z),
+        ] {
+            let mut got = vec![0f32; buffer.len()];
+            buffer.copy_to(&mut got).expect("centres");
+            for c in 0..k {
+                let members: Vec<f32> = (0..N)
+                    .filter(|&i| labels[i] == c as i32)
+                    .map(|i| axis[i])
+                    .collect();
+                let mean = members.iter().sum::<f32>() / members.len() as f32;
+                assert!((got[c] - mean).abs() < 1e-2, "{c}: {} vs {mean}", got[c]);
+            }
+        }
     }
 
     /// Fingerprint of 40 steps on this graph before S4a, with community detection never run

@@ -30,6 +30,7 @@ import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useEnsureMacroPathsLoaded } from '../state/useEnsureGroupLoaded';
 import { requestFit, useActiveFilterCount, type FitTarget } from '../integrationSlots';
 import { toast } from '../../design-system/components/Toast';
+import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const PHYSICS_ENABLED_PATH = 'visualisation.graphs.knowledge.physics.enabled';
 const FIT_TARGET_PATH = 'visualisation.graphView.fitTarget';
@@ -143,12 +144,10 @@ const ResetLayoutButton: React.FC = () => {
   const run = useCallback(async () => {
     setBusy(true);
     try {
-      const { default: axios } = await import('axios');
-      await axios.post('/api/settings/physics/reset-layout');
+      await unifiedApiClient.post('/settings/physics/reset-layout');
       toast({ title: 'Layout reset', description: 'Positions re-randomised with safe physics defaults, for every viewer.' });
     } catch (err) {
-      const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      toast({ title: 'Layout reset failed', description: message || 'The server did not accept the reset.', variant: 'destructive' });
+      toast({ title: 'Layout reset failed', description: serverReason(err) || 'The server did not accept the reset.', variant: 'destructive' });
     } finally {
       setBusy(false);
       setConfirming(false);

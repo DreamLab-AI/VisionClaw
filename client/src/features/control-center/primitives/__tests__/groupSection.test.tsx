@@ -106,24 +106,20 @@ describe('GroupSection localValues / showWhen wiring (defect-1)', () => {
 });
 
 // SettingAction must POST the CURRENT localValues, not hardcoded defaults.
-// The mock must be COMPLETE: settingsApi/endpoints.ts registers axios.interceptors
-// at import time, which this test transitively pulls in via the store.
-vi.mock('axios', () => {
-  const post = vi.fn().mockResolvedValue({ data: {} });
-  const axios = {
-    post,
+vi.mock('../../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: {
+    post: vi.fn().mockResolvedValue({ data: {} }),
     get: vi.fn().mockResolvedValue({ data: {} }),
     put: vi.fn().mockResolvedValue({ data: {} }),
     delete: vi.fn().mockResolvedValue({ data: {} }),
-    interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } },
-  };
-  return { default: axios };
-});
+  },
+}));
 
 describe('SettingAction run_clustering POST body reflects localValues (defect-1)', () => {
   it('sends the selected method + its params (kmeans → numClusters)', async () => {
-    const axios = (await import('axios')).default as unknown as { post: ReturnType<typeof vi.fn> };
-    axios.post.mockClear();
+    const api = (await import('../../../../services/api/UnifiedApiClient')).unifiedApiClient as unknown as { post: ReturnType<typeof vi.fn> };
+    api.post.mockClear();
 
     render(
       <SettingAction
@@ -137,15 +133,15 @@ describe('SettingAction run_clustering POST body reflects localValues (defect-1)
       fireEvent.click(screen.getByTestId('setting-quality.runGrouping'));
     });
 
-    expect(axios.post).toHaveBeenCalledWith('/api/analytics/clustering/run', {
+    expect(api.post).toHaveBeenCalledWith('/analytics/clustering/run', {
       method: 'kmeans',
       params: { numClusters: 12 },
     });
   });
 
   it('sends communities resolution from localValues (not the {resolution:1} hardcoded default)', async () => {
-    const axios = (await import('axios')).default as unknown as { post: ReturnType<typeof vi.fn> };
-    axios.post.mockClear();
+    const api = (await import('../../../../services/api/UnifiedApiClient')).unifiedApiClient as unknown as { post: ReturnType<typeof vi.fn> };
+    api.post.mockClear();
 
     render(
       <SettingAction
@@ -159,16 +155,17 @@ describe('SettingAction run_clustering POST body reflects localValues (defect-1)
       fireEvent.click(screen.getByTestId('setting-quality.runGrouping'));
     });
 
-    expect(axios.post).toHaveBeenCalledWith('/api/analytics/clustering/run', {
+    expect(api.post).toHaveBeenCalledWith('/analytics/clustering/run', {
       method: 'communities',
       params: { resolution: 2.5 },
     });
   });
 
   it('shows how the run ended under the button', async () => {
-    const axios = (await import('axios')).default as unknown as Record<'post' | 'get', ReturnType<typeof vi.fn>>;
-    axios.post.mockResolvedValueOnce({ data: { data: { taskId: 't1' } } });
-    axios.get.mockResolvedValueOnce({ data: { data: { status: 'failed', error: 'GPU out of memory' } } });
+    const api = (await import('../../../../services/api/UnifiedApiClient')).unifiedApiClient as unknown as Record<'post' | 'get', ReturnType<typeof vi.fn>>;
+    api.post.mockResolvedValueOnce({ data: { data: { taskId: 't1' } } });
+    api.get.mockImplementation(async (url: string) =>
+      (url.includes('/clustering/status') ? { data: { data: { status: 'failed', error: 'GPU out of memory' } } } : { data: {} }));
     render(
       <SettingAction
         field={{ key: 'runGrouping', label: 'Run Grouping', type: 'action-button', action: 'run_clustering' }}

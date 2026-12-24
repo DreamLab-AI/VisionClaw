@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -172,3 +172,43 @@ The stored switches and their defaults are unchanged.
 `force_compute_actor.rs` changes in one comment only. No behaviour changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+`force_compute_actor.rs` loses the memory manager and the APSP module load. The constraint policy and its sources are untouched.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`force_compute_actor.rs` changes only how the pinned mask is built. The constraint policy and its two sources are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`force_compute_actor.rs` and `physics_messages.rs`: an initial layout when physics is stored off (ADR-2241), which leaves the stored switch as it is. The switches of this record and the constraint sources are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. No operator switch changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. No operator switch or its default changes.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

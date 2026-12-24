@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 69452896ad4d861d5f44ea283c4241aed7bb9ed5
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -658,3 +658,47 @@ Governed change on branch `revamp/presence`: `src/actors/presence_actor.rs`: a n
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
+
+The supervisor schedules one community run after a graph load, and the clustering actor remembers the last chosen run. No crate boundary or dependency changes.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The GPU actors lose the unused buffer pool, APSP module and async transfer code. No crate boundary or dependency changes.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`force_compute_actor.rs` builds the pinned mask from the hold registry. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) adds messages inside the existing actors and no new layer.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`src/actors` gains one internal message, `InitialLayout`, from the GPU actor to the orchestrator (ADR-2241). No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. `presence_actor.rs` comes from the presence branch (ADR-2236, ADR-2237) and adds no layer.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

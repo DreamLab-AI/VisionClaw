@@ -1,9 +1,9 @@
 //! Physics Supervisor - Manages physics computation actors with fault isolation
 //!
-//! Supervises: ForceComputeActor, StressMajorizationActor, ConstraintActor, OntologyConstraintActor
+//! Supervises: ForceComputeActor, ConstraintActor, OntologyConstraintActor
 //!
 //! ## Error Isolation
-//! If one physics actor fails (e.g., StressMajorization hangs), the supervisor:
+//! If one physics actor fails (e.g., ConstraintActor hangs), the supervisor:
 //! 1. Detects the failure via timeout or explicit error
 //! 2. Attempts restart with backoff
 //! 3. Continues operating with remaining healthy actors
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::shared::SharedGPUContext;
 use super::supervisor_messages::*;
-use super::{ConstraintActor, ForceComputeActor, OntologyConstraintActor, StressMajorizationActor};
+use super::{ConstraintActor, ForceComputeActor, OntologyConstraintActor};
 use crate::actors::messages::*;
 
 /// Tracks state of a supervised actor
@@ -89,13 +89,11 @@ pub struct PhysicsSupervisor {
 
     /// Child actor addresses
     force_compute_actor: Option<Addr<ForceComputeActor>>,
-    stress_majorization_actor: Option<Addr<StressMajorizationActor>>,
     constraint_actor: Option<Addr<ConstraintActor>>,
     ontology_constraint_actor: Option<Addr<OntologyConstraintActor>>,
 
     /// Actor states for supervision
     force_compute_state: SupervisedActorState,
-    stress_majorization_state: SupervisedActorState,
     constraint_state: SupervisedActorState,
     ontology_constraint_state: SupervisedActorState,
 
@@ -133,11 +131,9 @@ impl PhysicsSupervisor {
             shared_context: None,
             graph_service_addr: None,
             force_compute_actor: None,
-            stress_majorization_actor: None,
             constraint_actor: None,
             ontology_constraint_actor: None,
             force_compute_state: SupervisedActorState::new("ForceComputeActor"),
-            stress_majorization_state: SupervisedActorState::new("StressMajorizationActor"),
             constraint_state: SupervisedActorState::new("ConstraintActor"),
             ontology_constraint_state: SupervisedActorState::new("OntologyConstraintActor"),
             policy: SupervisionPolicy::critical(), // Physics is critical
@@ -165,12 +161,6 @@ impl PhysicsSupervisor {
         self.force_compute_actor = Some(force_compute_actor);
         self.force_compute_state.is_running = true;
         debug!("PhysicsSupervisor: ForceComputeActor spawned");
-
-        // Spawn StressMajorizationActor
-        let stress_majorization_actor = StressMajorizationActor::new().start();
-        self.stress_majorization_actor = Some(stress_majorization_actor);
-        self.stress_majorization_state.is_running = true;
-        debug!("PhysicsSupervisor: StressMajorizationActor spawned");
 
         // Spawn ConstraintActor
         let constraint_actor = ConstraintActor::new().start();
@@ -248,23 +238,6 @@ impl PhysicsSupervisor {
             }
         }
 
-        // Send context to StressMajorizationActor
-        if let Some(ref addr) = self.stress_majorization_actor {
-            match addr.try_send(SetSharedGPUContext {
-                context: context.clone(),
-                graph_service_addr: graph_service_addr.clone(),
-                correlation_id: None,
-            }) {
-                Ok(_) => {
-                    self.stress_majorization_state.has_context = true;
-                    info!("PhysicsSupervisor: Context sent to StressMajorizationActor");
-                }
-                Err(e) => {
-                    self.handle_actor_failure("StressMajorizationActor", &e.to_string(), ctx);
-                }
-            }
-        }
-
         // Send context to ConstraintActor
         if let Some(ref addr) = self.constraint_actor {
             match addr.try_send(SetSharedGPUContext {
@@ -309,7 +282,6 @@ impl PhysicsSupervisor {
 
         let state = match actor_name {
             "ForceComputeActor" => &mut self.force_compute_state,
-            "StressMajorizationActor" => &mut self.stress_majorization_state,
             "ConstraintActor" => &mut self.constraint_state,
             "OntologyConstraintActor" => &mut self.ontology_constraint_state,
             _ => {
@@ -390,21 +362,18 @@ impl PhysicsSupervisor {
 
         // Stop all existing actors by dropping their addresses
         self.force_compute_actor = None;
-        self.stress_majorization_actor = None;
         self.constraint_actor = None;
         self.ontology_constraint_actor = None;
 
         // Mark all actors as stopped
         let all_names = [
             "ForceComputeActor",
-            "StressMajorizationActor",
             "ConstraintActor",
             "OntologyConstraintActor",
         ];
         for name in &all_names {
             let state = match *name {
                 "ForceComputeActor" => &mut self.force_compute_state,
-                "StressMajorizationActor" => &mut self.stress_majorization_state,
                 "ConstraintActor" => &mut self.constraint_state,
                 "OntologyConstraintActor" => &mut self.ontology_constraint_state,
                 _ => continue,
@@ -430,11 +399,6 @@ impl PhysicsSupervisor {
         self.force_compute_state.is_running = true;
         self.force_compute_state.last_restart = Some(Instant::now());
 
-        let stress_majorization_actor = StressMajorizationActor::new().start();
-        self.stress_majorization_actor = Some(stress_majorization_actor);
-        self.stress_majorization_state.is_running = true;
-        self.stress_majorization_state.last_restart = Some(Instant::now());
-
         let constraint_actor = ConstraintActor::new().start();
         self.constraint_actor = Some(constraint_actor);
         self.constraint_state.is_running = true;
@@ -455,7 +419,7 @@ impl PhysicsSupervisor {
             info!("PhysicsSupervisor: AllForOne — re-wired OntologyConstraintActor with new ForceComputeActor address");
         }
 
-        info!("PhysicsSupervisor: AllForOne — all 5 physics actors re-spawned successfully");
+        info!("PhysicsSupervisor: AllForOne — all 3 physics actors re-spawned successfully");
 
         // The new ForceComputeActor starts on defaults: give it the saved settings.
         self.restore_saved_physics(ctx);
@@ -483,7 +447,6 @@ impl PhysicsSupervisor {
     fn calculate_status(&self) -> SubsystemStatus {
         let states = [
             &self.force_compute_state,
-            &self.stress_majorization_state,
             &self.constraint_state,
             &self.ontology_constraint_state,
         ];
@@ -531,16 +494,6 @@ impl Actor for PhysicsSupervisor {
                 }
             }
 
-            // Check StressMajorizationActor
-            if let Some(ref addr) = act.stress_majorization_actor {
-                if !addr.connected() && act.stress_majorization_state.is_running {
-                    warn!("PhysicsSupervisor: StressMajorizationActor mailbox disconnected — triggering restart");
-                    act.stress_majorization_state.is_running = false;
-                    act.handle_actor_failure("StressMajorizationActor", "Mailbox disconnected (detected by health check)", ctx);
-                    return;
-                }
-            }
-
             // Check ConstraintActor
             if let Some(ref addr) = act.constraint_actor {
                 if !addr.connected() && act.constraint_state.is_running {
@@ -577,7 +530,6 @@ impl Handler<GetSubsystemHealth> for PhysicsSupervisor {
     fn handle(&mut self, _msg: GetSubsystemHealth, _ctx: &mut Self::Context) -> Self::Result {
         let actor_states = vec![
             self.force_compute_state.to_health_state(),
-            self.stress_majorization_state.to_health_state(),
             self.constraint_state.to_health_state(),
             self.ontology_constraint_state.to_health_state(),
         ];
@@ -667,31 +619,6 @@ impl Handler<ComputeForces> for PhysicsSupervisor {
                 }
                 result
             }),
-        )
-    }
-}
-
-impl Handler<TriggerStressMajorization> for PhysicsSupervisor {
-    type Result = ResponseActFuture<Self, Result<(), String>>;
-
-    fn handle(&mut self, msg: TriggerStressMajorization, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.stress_majorization_actor {
-            Some(a) if self.stress_majorization_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("StressMajorizationActor not available".to_string()) }
-                        .into_actor(self),
-                );
-            }
-        };
-
-        Box::pin(
-            async move {
-                addr.send(msg)
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))?
-            }
-            .into_actor(self),
         )
     }
 }

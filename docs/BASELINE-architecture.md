@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.9
+version: 0.4.10
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.10 (2026-12-23): ADR-2243 (proposed): overview edge alpha follows density and zoom; the focus fit takes the body that holds the graph and frames its outline; a selected node is framed with its neighbours and the rest recedes; long legend lists fold; Explore for visitors who cannot use the memory cloud; a colour per corpus domain. No invariant changed."
   - "0.4.9 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.4.8 (2026-12-21): Workspace count is 19 members (visionclaw-backup added); query-string token note corrected; Agentbox item removed."
   - "0.4.7 (2026-11-23): Jev note corrected: VISIONCLAW_JEV_ALLOW_CLOUD defaults to 0 since the 2026-11-16 owner ruling (local-only items fall back unless the backend is declared local), not 1. Known divergences: Oxigraph backup tool and periodic checkpoint are on main (ADR-2103). No invariant changed. Verified at 4900ec60b."
@@ -178,7 +179,7 @@ its children in `start_children` and owns the position-broadcast path:
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
 `AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
 frames), plus `OntologyActor`, `MetadataActor`,
-`OptimizedSettingsActor`, `WorkspaceActor`,
+`OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).
@@ -209,7 +210,7 @@ Refactored from a "God Actor" into a coordinator that spawns four subsystem
 supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
 
 - `ResourceSupervisor` → `GPUResourceActor` (GPU init, timeouts).
-- `PhysicsSupervisor` → `ForceComputeActor`, `StressMajorizationActor`,
+- `PhysicsSupervisor` → `ForceComputeActor`,
   `ConstraintActor` / `OntologyConstraintActor`. (`SemanticForcesActor` was removed under
   ADR-2140: the semantic forces are the `physics.semantic` settings group, applied by
   `ForceComputeActor`.)
@@ -350,6 +351,13 @@ owning ADR (the Protocol Registry becomes its owner).
   - ADR-2185: linked timeline, histogram, category and search widgets over it;
   - ADR-2186: a priority-ranked label budget on one drawing path (TSL glyph
     quads; no DOM label layer).
+
+  ADR-2243 (proposed) adapts these to the graph given: overview edge alpha
+  falls with the density of the lit edges and rises with zoom
+  (`overview/edgeDensity.ts`); the default fit frames the graph body that holds
+  the nodes (`utils/sceneFitBounds.ts`); and a selected node is framed with its
+  neighbours, clear of the panels, while every other node recedes to the
+  grey-out level (`hooks/useGraphSelection.ts`, `state/highlightMask.ts`).
 
   Remaining gaps (2026-11-06):
   - With overview edges off (`graphView.overviewEdges.enabled`, off in the dev

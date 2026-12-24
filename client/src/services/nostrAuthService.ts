@@ -339,14 +339,17 @@ class NostrAuthService {
 
     // ADR-2205: requests the server refuses a session key stay on the real
     // signer; everything else rides the bound session key.
-    if (!requiresRealSigner(url, method) && !this.isDevMode()) {
+    const realSignerOnly = requiresRealSigner(url, method);
+    if (!realSignerOnly && !this.isDevMode()) {
       if (await this.ensureSessionKey()) {
         return this.signWithSessionKey(url, method, body);
       }
       // Bind refused or unavailable: degrade to a per-request signature.
     }
 
-    return this.signWithNip07(url, method, body);
+    // The extension may since have been switched to another account. Role changes and the like must
+    // not be made, and recorded, as somebody other than the person the page shows.
+    return this.signWithNip07(url, method, body, realSignerOnly ? this.currentUser?.pubkey : undefined);
   }
 
   /**
@@ -538,8 +541,8 @@ class NostrAuthService {
     return btoa(JSON.stringify(signedEvent));
   }
 
-  /** Sign with the user's real NIP-07 signer (one extension round trip). */
-  private async signWithNip07(url: string, method: string, body?: string): Promise<string> {
+  /** Sign with the user's real NIP-07 signer (one extension round trip), as `expected` when given. */
+  private async signWithNip07(url: string, method: string, body?: string, expected?: string): Promise<string> {
     // The sign tally measures signer prompts, so session-key signatures are not counted.
     recordSignature(method, url);
     const tags = await this.nip98Tags(url, method, body);
@@ -551,6 +554,9 @@ class NostrAuthService {
     };
 
     const signedEvent = await window.nostr!.signEvent(unsignedEvent);
+    if (expected && signedEvent.pubkey.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error("The signer's key is not the signed-in user's key.");
+    }
     const eventJson = JSON.stringify(signedEvent);
     return btoa(eventJson);
   }

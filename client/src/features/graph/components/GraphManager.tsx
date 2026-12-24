@@ -13,7 +13,8 @@ import { KnowledgeRings } from './KnowledgeRings'
 import { ClusterHulls } from './ClusterHulls'
 import { useGraphEventHandlers } from '../hooks/useGraphEventHandlers'
 import { EdgeSettings } from '../../settings/config/settings'
-import { useAnalyticsStore, useCurrentSSSPResult } from '../../analytics/store/analyticsStore'
+import { pathNodeIds, usePathStore } from '../paths/pathStore'
+import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
 import { agentMarkers, agentMarkerPosition, liveMarkerDeps } from '../../bots/agentMarkerPass'
@@ -40,6 +41,7 @@ import { OverviewLayer, resolveGraphView } from '../overview/OverviewLayer'
 import { useNodeEncodingSync } from '../overview/useNodeEncodingSync'
 import { useOverviewLive } from '../overview/overviewLive'
 import { resolveTubeLod, type GlassTubeLod } from '../overview/tubeSelect'
+import { selectedTubeSettings } from '../overview/edgeStyle'
 import { spritePopulation, type OverviewPopulationMode } from '../overview/gemLod'
 import { setHoveredNodeEmphasis } from '../explore/filterRegistry'
 import type { GraphViewSettings } from '../../settings/config/settings'
@@ -71,9 +73,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   }, [])
   const settings = settingsRef.current
 
-  const ssspResult = useCurrentSSSPResult()
-  const normalizeDistances = useAnalyticsStore(state => state.normalizeDistances)
-  const [normalizedSSSPResult, setNormalizedSSSPResult] = useState<any>(null)
+  const distances = usePathStore(s => s.distances)
   // One InstancedMesh per population (gem / orb / capsule). Separate refs so the
   // KnowledgeRings overlay can mirror the KNOWLEDGE mesh's colour buffer and the
   // pointer-handler guard can find any live mesh.
@@ -206,7 +206,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const [activeLayoutMode, setActiveLayoutMode] = useState<string>('')
   const [layoutTransitioning, setLayoutTransitioning] = useState(false)
 
-  const { tickFit: tickCameraFit } = useCameraAutoFit(nodePositionsRef, graphData.nodes.length)
+  const { tickFit: tickCameraFit, holdCamera } = useCameraAutoFit(nodePositionsRef, graphData.nodes.length)
 
   // Bulk arrays live behind stable refs (see useEdgePointsHolder): never a prop.
   const { ref: edgePointsRef, version: edgePointsVersion, set: setEdgePoints } = useEdgePointsHolder()
@@ -245,18 +245,9 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     pendingUpdate: null as BinaryNodeData | null,
   })
 
-  const { camera, size } = useThree()
+  const { camera, size, gl } = useThree()
   const controls = useThree(s => s.controls)
   const nodeSettings = knowledgeSettings?.nodes || settings?.visualisation?.nodes
-
-  useEffect(() => {
-    if (ssspResult) {
-      const normalized = normalizeDistances(ssspResult)
-      setNormalizedSSSPResult({ ...ssspResult, normalizedDistances: normalized })
-    } else {
-      setNormalizedSSSPResult(null)
-    }
-  }, [ssspResult, normalizeDistances])
 
   // ===  Layout mode transition helpers ===
   const startLayoutTransition = useCallback((targetPositions: LayoutPosition[], durationMs: number) => {
@@ -336,13 +327,16 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   })
 
   // === Selection state + camera fly-to + search events ===
-  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef } = useGraphSelection({
+  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef, tickFocus, endFocus, path } = useGraphSelection({
     graphData,
     nodeIdToIndexMap,
     nodePositionsRef,
     connectionCountMap,
     camera,
+    canvas: gl.domElement,
   })
+
+  const pathIds = useMemo(() => (path && pathNodeIds(path)), [path])
 
   // ADR-2183 D2: useGraphSelection is the sole writer of the selection and
   // neighbour emphasis sources; GraphManager only owns hover.
@@ -381,18 +375,20 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       addEventListener?: (t: string, f: () => void) => void
       removeEventListener?: (t: string, f: () => void) => void
     } | null
-    const onFit = () => cancelFlyTo()
-    window.addEventListener(CAMERA_FIT_EVENT, onFit)
-    ctl?.addEventListener?.('start', cancelFlyTo)
+    const release = () => { cancelFlyTo(); endFocus() }
+    window.addEventListener(CAMERA_FIT_EVENT, release)
+    ctl?.addEventListener?.('start', release)
     return () => {
-      window.removeEventListener(CAMERA_FIT_EVENT, onFit)
-      ctl?.removeEventListener?.('start', cancelFlyTo)
+      window.removeEventListener(CAMERA_FIT_EVENT, release)
+      ctl?.removeEventListener?.('start', release)
     }
-  }, [controls, cancelFlyTo])
+  }, [controls, cancelFlyTo, endFocus])
 
   // === Priority -2 useFrame: SAB reads, layout transition LERP, label pos, camera fly-to ===
   useFrame((state, delta) => {
     animationStateRef.current.time = state.clock.elapsedTime
+
+    tickFocus(performance.now())
 
     // Camera fly-to animation (click-to-focus / search). ~600ms envelope. Both
     // the camera position and the OrbitControls pivot are interpolated from a
@@ -406,6 +402,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       // Capture start endpoints once per new fly (destination object identity).
       if (flyCapturedForRef.current !== dest) {
         flyCapturedForRef.current = dest
+        holdCamera()
         flyStartPosRef.current = flyStartPosBuf.current.copy(camera.position)
         flyStartTargetRef.current = ctl?.target
           ? flyStartTargetBuf.current.copy(ctl.target)
@@ -515,7 +512,8 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     visibleNodeIds: renderedNodeIds,
     graphTypeVisuals,
     nodeSize: nodeSettings?.nodeSize ?? 0.5,
-    selectedNodeId,
+    // A path is drawn by PathLine; the end node's other links would only hide it.
+    selectedNodeId: pathIds ? null : selectedNodeId,
     edgeFlowRef,
     highlightEdgeFlowRef,
     highlightEdgePoints,
@@ -691,7 +689,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
             hierarchyMap={hierarchyMap}
             nodeIdToIndexMap={nodeIdToIndexMap}
             settings={settings}
-            ssspResult={normalizedSSSPResult}
+            distances={distances}
             onPointerDown={handlePointerDown}
             onPointerMove={handleNodePointerMove}
             onPointerOut={handleNodePointerOut}
@@ -725,10 +723,15 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         ref={highlightEdgeFlowRef}
         pointsRef={highlightPointsRef}
         pointsVersion={highlightPointsVersion}
-        settings={settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings}
+        settings={selectedTubeSettings(settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings)}
         colorOverride={settings?.visualisation?.interaction?.selectionHighlightColor || '#00FFFF'}
         bloom
       />
+
+      {pathIds && (
+        <PathLine ids={pathIds} nodeIdToIndexMap={nodeIdToIndexMap} nodePositionsRef={nodePositionsRef}
+          color={settings?.visualisation?.interaction?.selectionHighlightColor || '#00FFFF'} />
+      )}
 
       {/* ADR-2181/2182 overview: screen-space edges + node sprites over one GPU
           node source. Inferred-graph edges (urn:ngm:graph:ontology:inferred) ride
@@ -780,7 +783,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         connectionCountMap={connectionCountMap}
         hierarchyMap={hierarchyMap}
         graphTypeVisuals={graphTypeVisuals}
-        ssspResult={normalizedSSSPResult}
+        distances={distances}
       />
     </>
   )

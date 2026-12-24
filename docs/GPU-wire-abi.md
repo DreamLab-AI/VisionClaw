@@ -242,10 +242,9 @@ against that crate's CPU reference at fixed tolerances. Results below were measu
 | **PageRank** | **TRUSTED** | `adr_2061_pagerank_matches_oracle` | max per-node \|Δ\| **3.4e-11** vs `pagerank(g, 0.85, 100)` (bar: 1e-4); top-decile ranking order matches on all five fixtures incl. `canonical_live_scale` (n=10,676) |
 | **DBSCAN** | **TRUSTED** | `adr_2061_dbscan_matches_oracle` | labelling matches `dbscan` **exactly** up to cluster-id permutation, noise set included; the border point joins its core's cluster (the ADR-031 D7 contract) |
 | **Louvain / community detection** | **TRUSTED** | `adr_2061_louvain_matches_oracle` | `two_clique` → 2 communities, exactly `two_clique_optimal_partition` up to permutation, Q **0.4524** = optimal; `triangle`/`star` → 1; `canonical_live_scale` → **16** communities (the planted count), Q **0.8960** vs reference 0.9146, deficit **0.0186** (bar: 0.05) |
-| **LOF / anomaly** | **TRUSTED on the ADR-2061 fixture (2026-09-07)** | `adr_2061_lof_matches_oracle` | A6000, compiled CUDA 12.9 PTX: max per-point \|Δ\| **4.759e-7** vs `lof(points, 3)`, original **1e-3** bar and exact >95th-percentile set pass. Neighbour k-distance and kth-distance ties corrected. This kernel (`compute_lof_kernel`) is kept for this test only; the server runs the staged kernels below. |
-| **LOF, staged** (`lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel`; what the server runs since 2026-12-23) | **oracle test in the ADR-2061 suite (2026-12-23)** | `adr_2061_staged_lof_matches_oracle` | commit `21ee03815` reports agreement with the CPU reference to **4e-7** on 601 points. Neighbours are exact over all pairs; `k` is at most 32, and 64 are stored per point, so more ties than that at the k-th distance are cut. Not re-run for this document. |
+| **LOF / anomaly** (`lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel`; what the server runs since 2026-12-23) | **oracle test in the ADR-2061 suite (2026-12-23)** | `adr_2061_staged_lof_matches_oracle` | commit `21ee03815` reports agreement with the CPU reference to **4e-7** on 601 points. Neighbours are exact over all pairs; `k` is at most 32, and 64 are stored per point, so more ties than that at the k-th distance are cut. Not re-run for this document. |
 | **SSSP** (`relaxation_step_kernel` + the host loop in `sssp.rs`) | **output-checked, not yet in the ADR-2061 suite (2026-11-10)** | `lifecycle_gpu_tests::f1_sssp_matches_dijkstra` (ADR-2191), against a Dijkstra written in that test module, not the `visionclaw-analytics-oracle` crate | RTX 6000 Ada, sm_89: agreement (relative 1e-4) with an f64 Dijkstra on light, heavy (empty buckets) and three/four-component graphs at 64 and 1500 nodes, plain and delta-stepping, three repeats each. Before the fix delta-stepping returned infinity for every node at distance >= delta (974 of 1500 wrong). Negative weights are refused with an error. `delta` must be finite, positive and at least 1/4096 of the largest edge weight (HTTP 400 otherwise); at most 64 buckets, then plain relaxation (`sssp_delta_edge_cases_match_dijkstra`, `sssp_tiny_delta_terminates`) |
-| **Landmark APSP** | not covered — no live output | — | compile-quarantined (`gpu_landmark_apsp.cu:25` `#if 0`, `#endif` at `:65`), refused at `shortest_path_actor.rs:353-360` under NFR-7 |
+| **Landmark APSP** | not covered: no kernel | — | refused by `ShortestPathActor` under NFR-7; the old source is indexed in ADR-2238 |
 | **Node embeddings** (legacy ADR-072) | not applicable | — | no embedding kernels exist in the tree; the "random noise" hash bag-of-characters path is gone as a GPU concern |
 | **Ontology constraints** (legacy ADR-098) | not covered by this suite | — | fixed and live (keystone wiring above); the oracle crate carries no constraint reference to compare against |
 
@@ -254,7 +253,7 @@ the Louvain "D1 fix" (`gpu_clustering_kernels.cu:728`), the PageRank "D8 fix"
 (`pagerank.cu:263`), and DBSCAN's border handling (`gpu_clustering_kernels.cu:1201-1212`)
 each hold up against an independent CPU implementation.
 
-**2026-09-07 LOF correction** (`compute_lof_kernel`)**:** the old kernel used the query's k-distance;
+**2026-09-07 LOF correction** (`compute_lof_kernel`, since deleted for the staged kernels above; ADR-2238)**:** the old kernel used the query's k-distance;
 that failure was reproduced before editing. The kernel now recomputes each
 neighbour's k-distance using the same spatial grid and includes ties at the kth
 distance. All four actual GPU oracle tests pass, with no ignored or skipped
@@ -287,8 +286,7 @@ paragraph are those of the older kernel.
 - **`ENABLE_TEMPORAL_COHERENCE` (bit 3) and `ENABLE_STRESS_MAJORIZATION` (bit 5)** are
   **reserved bits, not a divergence** (ADR-2060). They are declared but are not live GPU
   force channels — `derive_dispatch_feature_flags` never sets either, and stress
-  majorization is CPU-side (`simulation_params.rs:77`, "Stress majorization params live in
-  StressMajorizationActor; not in GPU SimParams"). The bit positions are part of the
+  layout itself was removed (ADR-2247). The bit positions are part of the
   frozen 212-byte ABI and are deliberately not reclaimed: doing so would be a wire-visible
   change for no benefit.
 - **Analytics outputs are code-fixed but not output-validated** — *Partially resolved —
@@ -371,6 +369,8 @@ While a node is held, and through the settle window, the force pass adds `spring
 - `snapshot_edge_rest_kernel(pos_x, pos_y, pos_z, edge_row_offsets, edge_col_indices, edge_rest_snapshot, num_nodes)` writes each edge's current length, one thread per node, once per overlay activation (`hold_overlay.rs`).
 - The integrator switch rides the existing `adaptive_speed` field: `execute_physics_step_with_bypass` sends 0 while the overlay is on, and the Verlet branch of `integrate_pass_kernel` clears `prev_force`.
 - ADR-2169 item 9 changes no kernel signature and no byte of `SimParams`: the held-only gain multiplies `spring_k` and `max_force` on the host before upload, and the spring term (the non-null `g_edge_rest_snapshot`) is bound only while a node is held. The settle window runs the Verlet switch without springs, and every spring off-to-on transition re-takes the snapshot.
+
+**Follow share (ADR-2169 item 11, proposed 2026-12-23).** `ForceExtras` gains two trailing fields, `hold_mask` (device pointer) and `hold_follow_share` (`float`), in the kernel, `types.rs` and the test harness. `hold_mask` is bound only while the hold springs run. In the pinned mask 0 is free, 1 an explicit pin and 2 (`HOLD_MASK_HELD`) a held node; the integrator still tests for non-zero. SimParams and the kernel parameters are unchanged.
 
 ## Layout and force closeout — 2026-09-04
 

@@ -25,7 +25,7 @@ Headset session from 31 October 2026, sped up about 8× (6 minutes 15 seconds sh
 
 https://github.com/user-attachments/assets/ffb75de6-8961-40f7-b73d-847c8ec8bb50
 
-[Local video](docs/assets/media/2026-09-02-immersive-agent-actions.mp4): 109 seconds, no audio. It shows an earlier immersive graph session. It is historical media, not acceptance evidence for today's source, a particular headset model or every agent integration.
+109 seconds, no audio. It shows an earlier immersive graph session. It is historical media, not acceptance evidence for today's source, a particular headset model or every agent integration.
 
 </details>
 
@@ -124,6 +124,14 @@ The Agent Control Surface uses kinds 31400–31405. Response admission depends o
 Provenance records and their query endpoints make attribution inspectable on implemented paths. Fail-open emission, incomplete receipts and external stores have their own limits; do not infer “every write is durably proven” from a successful mutation response. Read [security profiles](docs/SECURITY-profiles.md) and the [authority documents](docs/IDENTITY-authority-chain.md).
 
 </details>
+
+## Stratum is the agent runtime
+
+[Stratum](https://github.com/DreamLab-AI/stratum) runs the agent workspaces this project uses. This repository pins it as the `stratum-node/` submodule, at release `v0.1.0-alpha.30`, for reference and for checks that read its shipped profiles (`STRATUM_SDK=stratum-node`). Nothing in the build reads it, so a plain clone builds without it. It replaced the `agentbox/` submodule on 23 December 2026; Agentbox is now a private repository.
+
+```sh
+git submodule update --init stratum-node
+```
 
 ## Codescape is a separate product
 

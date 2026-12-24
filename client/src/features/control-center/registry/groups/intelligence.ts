@@ -1,5 +1,5 @@
 /**
- * Source group — Intelligence (id `ai`): the voice settings the client reads. registry/placement.ts (ADR-2189) decides which section shows each field.
+ * Source group — Intelligence (id `ai`): the voice settings of the server's speech service. registry/placement.ts (ADR-2189) decides which section shows each field.
  * Perplexity settings were deleted by ADR-2189: the server reads its own Perplexity config.
  */
 import type { GroupData, RegistryField } from '../types';

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/models/simulation_params.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu]
 owner: jjohare
 review_trigger: any new SimParams field, or a driver/toolkit change altering the 212-byte size
@@ -240,3 +240,27 @@ Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/model
 The merged tree of the revamp branches. `visionclaw_unified.cu`: both force kernels now call one body, `write_node_force`; a separate kernel can sum repulsion over every pair; new inputs arrive through module globals. `SimParams` keeps its fields and its 212-byte assertion (`visionclaw_unified.cu:118`), and the force kernels keep 30 and 29 parameters.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+`visionclaw_unified.cu` loses kernels nothing launched. `SimParams`, its field order and both 212-byte assertions are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`visionclaw_unified.cu`: `ForceExtras` grows by two trailing fields. `SimParams` keeps its 212 bytes, its field order and both size assertions.
+
+**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+One comment that named the removed `StressMajorizationActor` is gone. No field, size or conversion changed; the stress bit and settings stay reserved.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
+verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -338,8 +338,40 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+
+
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+ADR-2245 tightens defaults: unsigned ontology writes are refused unless an operator allows them, and `demo-open` must also declare `PUBLIC_DEMO=read-only`. Nothing is widened by a missing flag.
+
+**The decision holds.**
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+
+The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
+
+**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). It fails closed: a room asks for a role the key was given, not the default role, and a role that cannot be read admits nobody.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

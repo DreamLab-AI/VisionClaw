@@ -897,15 +897,10 @@ mod gpu_parity {
         let clustering = load_ptx_module_sync(PTXModule::GpuClusteringKernels)
             .map_err(|e| eprintln!("SKIP: clustering PTX unavailable: {e}"))
             .ok()?;
-        let mut gpu = UnifiedGPUCompute::new_with_modules(
-            n,
-            indices.len(),
-            &unified,
-            Some(&clustering),
-            None,
-        )
-        .map_err(|e| eprintln!("SKIP: no CUDA device: {e}"))
-        .ok()?;
+        let mut gpu =
+            UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
+                .map_err(|e| eprintln!("SKIP: no CUDA device: {e}"))
+                .ok()?;
         gpu.upload_edges_csr(&offsets, &indices, &weights)
             .expect("upload_edges_csr");
         Some(gpu)

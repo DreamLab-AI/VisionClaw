@@ -5,10 +5,9 @@
  * the result. The run is followed by task id through /analytics/clustering/status
  * until the server reports completed or failed. The state is module-wide: closing
  * the settings panel does not lose a run, and the button and the Ask box agree.
- *
- * axios, not unifiedApiClient, because that client repeats a POST that fails.
  */
 import { create } from 'zustand';
+import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 export type GroupingPhase = 'idle' | 'running' | 'completed' | 'failed';
 
@@ -32,14 +31,12 @@ const POLL_MS = 1000;
 const GIVE_UP_MS = 5 * 60_000;
 const MAX_POLL_ERRORS = 3;
 
-interface ErrorLike { response?: { status?: number; data?: { error?: unknown } }; message?: string }
+const statusOf = (err: unknown) => (err as { status?: number } | null | undefined)?.status;
 
 function reasonOf(err: unknown, fallback: string): string {
-  const e = err as ErrorLike;
-  if (e.response?.status === 401) return 'Sign in to run grouping (authentication required)';
-  if (e.response?.status === 403) return 'Your role does not allow grouping runs';
-  const reason = e.response?.data?.error;
-  return typeof reason === 'string' && reason ? reason : fallback;
+  if (statusOf(err) === 401) return 'Sign in to run grouping (authentication required)';
+  if (statusOf(err) === 403) return 'Your role does not allow grouping runs';
+  return serverReason(err) ?? fallback;
 }
 
 /** Replies come as the body or wrapped in the server's `{ success, data }` envelope. */
@@ -61,11 +58,10 @@ export async function runGrouping(method: string, params: Record<string, number>
   };
 
   useGroupingRun.setState({ phase: 'running', method, taskId: null, message: `Starting grouping (${method})…` });
-  const { default: axios } = await import('axios');
 
   let taskId: string | undefined;
   try {
-    const res = await axios.post('/api/analytics/clustering/run', { method, params });
+    const res = await unifiedApiClient.post('/analytics/clustering/run', { method, params });
     const reply = unwrap<{ taskId: string; error: string }>(res.data);
     if (reply.error) return settle(false, `Grouping did not start: ${reply.error}`);
     taskId = reply.taskId;
@@ -79,7 +75,10 @@ export async function runGrouping(method: string, params: Record<string, number>
   for (let waited = 0; waited < GIVE_UP_MS; waited += POLL_MS) {
     await wait(POLL_MS);
     try {
-      const res = await axios.get(`/api/analytics/clustering/status?task_id=${encodeURIComponent(taskId)}`);
+      const res = await unifiedApiClient.get(
+        `/analytics/clustering/status?task_id=${encodeURIComponent(taskId)}`,
+        { retries: 0 }, // lost polls are counted here
+      );
       const status = unwrap<{ status: string; error: string }>(res.data);
       errors = 0;
       if (status.status === 'completed') return settle(true, `Grouping finished (${method})`);
@@ -87,7 +86,7 @@ export async function runGrouping(method: string, params: Record<string, number>
         return settle(false, `Grouping failed: ${status.error || 'the server gave no reason'}`);
       }
     } catch (err) {
-      if ((err as ErrorLike).response?.status === 404) {
+      if (statusOf(err) === 404) {
         return settle(false, 'The server no longer knows this run (it may have restarted). Run it again');
       }
       if (++errors >= MAX_POLL_ERRORS) {

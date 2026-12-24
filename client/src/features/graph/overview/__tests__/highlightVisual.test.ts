@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  highlightVisualFor, createHighlightVisual,
+  highlightVisualFor, createHighlightVisual, glows,
   backgroundFromSetting, EMPHASIS_SCALE, EMPHASIS_BRIGHTEN, type GreyoutStyle,
 } from '../highlightVisual';
 import {
-  HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED, HIGHLIGHT_SEARCH_HIT, HIGHLIGHT_FILTERED_OUT, HIGHLIGHT_FOCUS_NEIGHBOUR,
+  HIGHLIGHT_PATH, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED, HIGHLIGHT_SEARCH_HIT, HIGHLIGHT_FILTERED_OUT, HIGHLIGHT_FOCUS_NEIGHBOUR,
   HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_LEVEL_NORMAL, HIGHLIGHT_LEVEL_EMPHASISED,
 } from '../../state/highlightMask';
 import { DEFAULT_GRAPH_VIEW } from '../../../../api/settings/defaults';
@@ -76,5 +76,18 @@ describe('backgroundFromSetting', () => {
     expect(m.r).toBeCloseTo(0.2158605, 5);
     expect(backgroundFromSetting('nonsense')).toEqual({ r: 0, g: 0, b: 0 });
     expect(backgroundFromSetting(undefined)).toEqual({ r: 0, g: 0, b: 0 });
+  });
+});
+
+describe('glows (ADR-2243)', () => {
+  it('every emphasised node of a small neighbourhood, only the selected node of a hub', () => {
+    expect(glows(HIGHLIGHT_FOCUS_NEIGHBOUR, 4, true)).toBe(true);
+    expect(glows(HIGHLIGHT_FOCUS_NEIGHBOUR, 348, true)).toBe(false);
+    expect(glows(HIGHLIGHT_SELECTED, 348, true)).toBe(true);
+    expect(glows(HIGHLIGHT_PATH, 348, true)).toBe(true);
+  });
+  it('many search hits without a selection still glow; an ordinary node never does', () => {
+    expect(glows(HIGHLIGHT_SEARCH_HIT, 348, false)).toBe(true);
+    expect(glows(0, 1, false)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Shell smoke test (jsdom). Verifies the WP2 composition:
  *  - the dock renders at rest,
- *  - hotkey '4' opens the Layout section (ADR-2189) and its 82 controls appear in the DOM,
+ *  - hotkey '4' opens the Layout section (ADR-2189); its 82 controls are all in the DOM once unfolded,
  *  - opening a group triggers ensureLoaded(group.loadPaths),
  *  - Esc closes the panel,
  *  - a `controlcenter:reveal` event opens the group and focuses the target control.
@@ -18,6 +18,7 @@ import { ControlCenter } from '../ControlCenter';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { REGISTRY } from '../registry/settingsRegistry';
+import { ADVANCED_SUBSECTIONS, isAdvancedSubsection, subsectionKey } from '../registry/advancedSubsections';
 import { exploreStore } from '../../graph/explore/exploreStore';
 import { exploreNodes } from '../../graph/explore/__tests__/fixtures';
 
@@ -32,6 +33,7 @@ vi.mock('../../../api/settingsApi', () => ({
 }));
 
 const LAYOUT = REGISTRY.find((g) => g.id === 'layout')!;
+const LAYOUT_BASIC = LAYOUT.fields.filter((f) => !isAdvancedSubsection('layout', f.subgroup)).length;
 const REPEL_K_TESTID = 'setting-visualisation.graphs.knowledge.physics.repelK';
 
 /**
@@ -50,6 +52,7 @@ let ensureSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   useControlCenterUI.setState({
+    unfoldedSubsections: [],
     drawerTab: null,
     previousDrawerTab: null,
     shortcutSheetOpen: false,
@@ -86,6 +89,14 @@ describe('ControlCenter shell', () => {
       fireEvent.keyDown(window, { key: '4' });
     });
 
+    // Advanced subsections start folded; unfolding them all shows every control.
+    await waitFor(() => expect(countSettings()).toBe(LAYOUT_BASIC));
+    expect(LAYOUT_BASIC).toBe(23);
+    act(() => {
+      for (const name of ADVANCED_SUBSECTIONS.layout ?? []) {
+        useControlCenterUI.getState().setSubsectionUnfolded(subsectionKey('layout', name), true);
+      }
+    });
     await waitFor(() => expect(countSettings()).toBe(LAYOUT.fields.length));
     expect(LAYOUT.fields.length).toBe(82); // + the two ontology-constraint keys (ADR-2192)
     expect(useControlCenterUI.getState().activeGroup).toBe('layout');
@@ -98,7 +109,7 @@ describe('ControlCenter shell', () => {
     act(() => {
       fireEvent.keyDown(window, { key: '4' });
     });
-    await waitFor(() => expect(countSettings()).toBe(82));
+    await waitFor(() => expect(countSettings()).toBe(LAYOUT_BASIC));
 
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });

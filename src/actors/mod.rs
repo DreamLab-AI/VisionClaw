@@ -44,7 +44,6 @@ pub mod messages;
 pub mod messaging;
 pub mod ontology_actor;
 pub mod task_orchestrator_actor;
-pub mod workspace_actor;
 // PRD-008 §5.3 — per-room XR presence broadcast actor
 pub mod presence_actor;
 
@@ -73,7 +72,6 @@ pub use task_orchestrator_actor::{
     ListActiveTasks, StopTask, SystemStatusInfo, TaskOrchestratorActor, TaskState,
 };
 pub use voice_commands::{SwarmIntent, SwarmVoiceResponse, VoiceCommand, VoicePreamble};
-pub use workspace_actor::WorkspaceActor;
 
 // Phase 5: Actor lifecycle management and coordination
 // ADR-2045: `src/actors/lifecycle.rs` (`ActorLifecycleManager`,

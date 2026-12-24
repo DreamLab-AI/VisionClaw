@@ -65,14 +65,14 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     m.setInitialized(true);
     mockReloadFromServer.mockReset().mockResolvedValue(undefined);
     mockUpdateSettingsByPaths.mockRejectedValueOnce(
-      Object.assign(new Error('Request failed with status code 400'), { response: { status: 400 } }),
+      Object.assign(new Error('Request failed with status code 400'), { status: 400 }),
     );
     m.queueChange(STRENGTH, 1.5);
     await m.forceFlush();
     expect(mockReloadFromServer).toHaveBeenCalledWith([STRENGTH]);
     expect(mockAddFailedUpdate).not.toHaveBeenCalled();
     expect(useSettingsSyncStatus.getState().unsaved[STRENGTH]).toBe('rejected');
-    expect(httpStatus({ response: { status: 500 } })).toBe(500);
+    expect(httpStatus({ status: 500 })).toBe(500);
     expect(httpStatus(new Error('x'))).toBeUndefined();
   });
 

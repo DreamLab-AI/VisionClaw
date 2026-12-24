@@ -407,38 +407,6 @@ __global__ void apply_attribute_spring_force(
 // Hierarchy Level Calculation (Utility)
 // =============================================================================
 
-// Calculate hierarchy levels for DAG layout using BFS-style parallel approach
-__global__ void calculate_hierarchy_levels(
-    const int* edge_sources,           // Source node index for each edge
-    const int* edge_targets,           // Target node index for each edge
-    const int* edge_types,             // Edge type (use hierarchy type = 2)
-    int* node_levels,                  // Output: hierarchy level for each node
-    bool* changed,                     // Flag indicating if any level changed
-    const int num_edges,
-    const int num_nodes
-) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_edges) return;
-
-    int edge_type = edge_types[idx];
-
-    // Only process hierarchy edges (type 2 = Hierarchy)
-    if (edge_type != 2) return;
-
-    int parent = edge_sources[idx];
-    int child = edge_targets[idx];
-
-    int parent_level = node_levels[parent];
-    if (parent_level >= 0) {
-        int new_child_level = parent_level + 1;
-        int old_child_level = atomicMax(&node_levels[child], new_child_level);
-
-        if (old_child_level < new_child_level) {
-            *changed = true;
-        }
-    }
-}
-
 // =============================================================================
 // Type Centroid Calculation (Utility)
 // =============================================================================
@@ -741,83 +709,9 @@ __global__ void apply_maturity_layout_force(
 // Calculate Physicality Centroids (Utility)
 // =============================================================================
 
-// Calculate centroid positions for each physicality type
-__global__ void calculate_physicality_centroids(
-    const int* node_physicality,       // Physicality type for each node
-    const float3* positions,           // Current positions
-    float3* physicality_centroids,     // Output: centroid for each physicality type
-    int* physicality_counts,           // Output: count for each physicality type
-    const int num_nodes
-) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-
-    int physicality = node_physicality[idx];
-    if (physicality <= 0 || physicality > 3) return;
-
-    // Atomic add to accumulate positions
-    atomicAdd(&physicality_centroids[physicality].x, positions[idx].x);
-    atomicAdd(&physicality_centroids[physicality].y, positions[idx].y);
-    atomicAdd(&physicality_centroids[physicality].z, positions[idx].z);
-    atomicAdd(&physicality_counts[physicality], 1);
-}
-
-// Finalize physicality centroids by dividing by count
-__global__ void finalize_physicality_centroids(
-    float3* physicality_centroids,     // Centroids to finalize
-    const int* physicality_counts      // Count for each physicality type
-) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx > 3) return; // Only 3 physicality types
-
-    int count = physicality_counts[idx];
-    if (count > 0) {
-        physicality_centroids[idx].x /= count;
-        physicality_centroids[idx].y /= count;
-        physicality_centroids[idx].z /= count;
-    }
-}
-
 // =============================================================================
 // Calculate Role Centroids (Utility)
 // =============================================================================
-
-// Calculate centroid positions for each role type
-__global__ void calculate_role_centroids(
-    const int* node_role,              // Role type for each node
-    const float3* positions,           // Current positions
-    float3* role_centroids,            // Output: centroid for each role type
-    int* role_counts,                  // Output: count for each role type
-    const int num_nodes
-) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-
-    int role = node_role[idx];
-    if (role <= 0 || role > 4) return;
-
-    // Atomic add to accumulate positions
-    atomicAdd(&role_centroids[role].x, positions[idx].x);
-    atomicAdd(&role_centroids[role].y, positions[idx].y);
-    atomicAdd(&role_centroids[role].z, positions[idx].z);
-    atomicAdd(&role_counts[role], 1);
-}
-
-// Finalize role centroids by dividing by count
-__global__ void finalize_role_centroids(
-    float3* role_centroids,            // Centroids to finalize
-    const int* role_counts             // Count for each role type
-) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx > 4) return; // Only 4 role types
-
-    int count = role_counts[idx];
-    if (count > 0) {
-        role_centroids[idx].x /= count;
-        role_centroids[idx].y /= count;
-        role_centroids[idx].z /= count;
-    }
-}
 
 // =============================================================================
 // Configuration Setup

@@ -49,7 +49,7 @@ export interface PhysicsSettings {
   enabled: boolean;
   autoBalance: boolean;
 
-  // --- Server-routed force parameters (PUT /api/physics/parameters) ---
+  // --- Server-routed force parameters (PUT /api/settings/physics) ---
   springK: number;
   springKKnowledge: number;
   springKOntology: number;
@@ -369,7 +369,7 @@ export interface XRSettings {
   controllerRayColor?: string;
 }
 
-// Head-tracked parallax settings
+// Webcam parallax, withdrawn (ADR-2247). The type stays so that a stored document still reads.
 export interface HeadTrackedParallaxSettings {
   enabled: boolean;
   sensitivity: number;

@@ -16,12 +16,9 @@
 //! unsigned change: it stores what the corpus says, which `vault apply` may
 //! have written from a signed decision. The record says who asked and when.
 //!
-//! The first two are off unless the operator enables them
-//! ([`unsigned_write_switch`](super::unsigned_write_switch)).
-//!
-//! Whether they should require a signed decision is the owner's decision, not
-//! made yet. Until it is, this middleware leaves a record of what was written:
-//! after a mutating request returns a success status, it appends one
+//! All but the corpus reload are off unless the operator enables them
+//! ([`unsigned_write_switch`](super::unsigned_write_switch), ADR-2245). When
+//! they are on, this middleware leaves a record of what was written: after a mutating request returns a success status, it appends one
 //! [`UnsignedWrite`] (who, which surface, method and path, the SHA-256 and size
 //! of the body the handler read, and no signed decision) to the role store's
 //! `unsigned_write_audit` table, the same store and scheme as the role-change

@@ -99,7 +99,7 @@ export async function runSparqlSelect(query: string): Promise<SparqlQueryOutcome
     return { vars, rows, rowCount: rows.length };
   } catch (err: any) {
     // Surface a server message when present (non-200 path), else the raw error.
-    const serverMsg = err?.response?.data?.error || err?.data?.error;
+    const serverMsg = err?.data?.error;
     const message = serverMsg || err?.message || 'SPARQL request failed';
     logger.error('SPARQL request failed:', message);
     throw new Error(message);

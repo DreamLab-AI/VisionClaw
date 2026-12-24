@@ -565,5 +565,11 @@ export const isApiError = (error: any): error is ApiError => {
   return error && typeof error === 'object' && error.isApiError === true;
 };
 
+/** The reason the server gave for refusing a request, if it gave one. */
+export const serverReason = (error: unknown): string | undefined => {
+  const reason = (error as { data?: { error?: unknown } } | null | undefined)?.data?.error;
+  return typeof reason === 'string' && reason ? reason : undefined;
+};
+
 // Default export for easy importing
 export default unifiedApiClient;

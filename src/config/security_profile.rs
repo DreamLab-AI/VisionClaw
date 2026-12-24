@@ -63,19 +63,20 @@ pub const FORBIDDEN_DEV_VARS: &[&str] = &[
     "DEV_AUTH_LOOPBACK",
 ];
 
-/// The six composable security flags the profile table names, in table order.
+/// The composable security flags the profile table names, in table order.
 ///
 /// ADR-2027's Decision text originally said "four", omitting `RBAC_OWNER_PUBKEY`
 /// and `RBAC_GATE_MODE`, which the table in `docs/SECURITY-profiles.md` has
 /// always carried as rows. The count was corrected at the root in ADR-2027
-/// (2026-09-05); this array was always six and is the authority.
-pub const PROFILE_FLAGS: [&str; 6] = [
+/// (2026-09-05). `PUBLIC_DEMO` joined on 2026-12-23 (ADR-2245). This array is the authority.
+pub const PROFILE_FLAGS: [&str; 7] = [
     "RBAC_PUBLIC_READS",
     "RBAC_ALLOW_OWNERLESS",
     "RBAC_OWNER_PUBKEY",
     "RBAC_DEFAULT_ROLE",
     "PUBKEY_VISIBILITY_FILTER",
     "RBAC_GATE_MODE",
+    "PUBLIC_DEMO",
 ];
 
 /// A ratified deployment profile (ADR-2027).
@@ -122,20 +123,34 @@ impl DeploymentProfile {
     /// `Some(FlagExpectation::AnyNonEmpty)` covers `RBAC_OWNER_PUBKEY`, whose
     /// value is deployment-specific but whose presence is not.
     pub fn expected_flags(&self) -> BTreeMap<&'static str, FlagExpectation> {
+        // `viewer` narrows access, so it is never drift; `editor` stays allowed
+        // where the profile tolerates it (ADR-2245).
+        let either = FlagExpectation::OneOf(&["viewer", "editor"]);
         let (public_reads, ownerless, owner_key, default_role) = match self {
-            DeploymentProfile::DemoOpen => ("1", "1", FlagExpectation::Unset, "editor"),
-            DeploymentProfile::SingleTenant => ("0", "1", FlagExpectation::AnyNonEmpty, "editor"),
-            DeploymentProfile::MultiUserLocked => {
-                ("0", "0", FlagExpectation::AnyNonEmpty, "viewer")
-            }
+            DeploymentProfile::DemoOpen => ("1", "1", FlagExpectation::Unset, either),
+            DeploymentProfile::SingleTenant => ("0", "1", FlagExpectation::AnyNonEmpty, either),
+            DeploymentProfile::MultiUserLocked => (
+                "0",
+                "0",
+                FlagExpectation::AnyNonEmpty,
+                FlagExpectation::Exactly("viewer"),
+            ),
         };
         let mut m = BTreeMap::new();
         m.insert("RBAC_PUBLIC_READS", FlagExpectation::Exactly(public_reads));
         m.insert("RBAC_ALLOW_OWNERLESS", FlagExpectation::Exactly(ownerless));
         m.insert("RBAC_OWNER_PUBKEY", owner_key);
-        m.insert("RBAC_DEFAULT_ROLE", FlagExpectation::Exactly(default_role));
+        m.insert("RBAC_DEFAULT_ROLE", default_role);
         m.insert("PUBKEY_VISIBILITY_FILTER", FlagExpectation::Exactly("1"));
         m.insert("RBAC_GATE_MODE", FlagExpectation::Exactly("enforce"));
+        // The kiosk is read-only only while this guard is on. The spellings are
+        // the ones the guard itself accepts. No other profile says anything of it.
+        if *self == DeploymentProfile::DemoOpen {
+            m.insert(
+                "PUBLIC_DEMO",
+                FlagExpectation::OneOf(&crate::middleware::public_demo::READ_ONLY_VALUES),
+            );
+        }
         m
     }
 }
@@ -158,6 +173,9 @@ pub enum FlagExpectation {
     /// after trimming. `RBAC_GATE_MODE` unset also satisfies `enforce`, since
     /// enforce is the code default.
     Exactly(&'static str),
+    /// The variable must hold one of these values, compared the same way. The
+    /// first is the recommended one.
+    OneOf(&'static [&'static str]),
 }
 
 /// A read-only snapshot of the process environment plus argv, taken once at
@@ -491,6 +509,9 @@ fn flag_satisfied(flag: &str, expectation: FlagExpectation, observed: Option<&st
             // `RBAC_GATE_MODE` unset means enforce, the code default.
             None => flag == "RBAC_GATE_MODE" && want.eq_ignore_ascii_case("enforce"),
         },
+        FlagExpectation::OneOf(allowed) => {
+            observed.is_some_and(|got| allowed.iter().any(|want| got.eq_ignore_ascii_case(want)))
+        }
     }
 }
 
@@ -499,6 +520,7 @@ fn describe(expectation: FlagExpectation) -> String {
         FlagExpectation::Unset => "<unset>".to_string(),
         FlagExpectation::AnyNonEmpty => "<any non-empty value>".to_string(),
         FlagExpectation::Exactly(v) => v.to_string(),
+        FlagExpectation::OneOf(vs) => vs.join(" or "),
     }
 }
 
@@ -828,7 +850,10 @@ mod tests {
                     FlagExpectation::AnyNonEmpty => {
                         pairs.push((flag.to_string(), OWNER.to_string()))
                     }
-                    FlagExpectation::Exactly(v) => pairs.push((flag.to_string(), v.to_string())),
+                    FlagExpectation::Exactly(v) | FlagExpectation::OneOf(&[v, ..]) => {
+                        pairs.push((flag.to_string(), v.to_string()))
+                    }
+                    FlagExpectation::OneOf(&[]) => unreachable!("{flag} allows nothing"),
                 }
             }
             let env = EnvSnapshot::from_pairs(pairs);
@@ -839,6 +864,47 @@ mod tests {
                 evaluated.findings
             );
             assert_eq!(evaluated.classified, Some(profile));
+        }
+    }
+
+    /// A stricter default role is never drift, and a wider one always is.
+    #[test]
+    fn a_profile_accepts_viewer_as_the_default_role() {
+        for role in ["viewer", "editor"] {
+            let env = with(&clean_env(), "RBAC_DEFAULT_ROLE", role);
+            assert!(findings(&env, PRODUCTION).is_empty(), "{role}");
+        }
+        for role in ["admin", "owner", ""] {
+            let env = with(&clean_env(), "RBAC_DEFAULT_ROLE", role);
+            assert!(!findings(&env, PRODUCTION).is_empty(), "{role:?}");
+        }
+    }
+
+    /// `demo-open` is called read-only, so it must be: without the guard any
+    /// self-made key could write as an Editor.
+    #[test]
+    fn demo_open_needs_the_read_only_guard() {
+        let kiosk = |guard: Option<&str>| {
+            let mut pairs = vec![
+                (SECURITY_PROFILE_ENV, "demo-open"),
+                ("RBAC_PUBLIC_READS", "1"),
+                ("RBAC_ALLOW_OWNERLESS", "1"),
+                ("RBAC_DEFAULT_ROLE", "viewer"),
+                ("PUBKEY_VISIBILITY_FILTER", "1"),
+            ];
+            pairs.extend(guard.map(|g| ("PUBLIC_DEMO", g)));
+            findings(&EnvSnapshot::from_pairs(pairs), PRODUCTION)
+        };
+        assert!(kiosk(Some("read-only")).is_empty());
+        assert!(kiosk(Some("1")).is_empty());
+        for off in [None, Some("0"), Some("off")] {
+            assert!(
+                kiosk(off).iter().any(|f| matches!(
+                    f,
+                    ProfileFinding::ProfileDrift { flag, .. } if flag == "PUBLIC_DEMO"
+                )),
+                "{off:?}"
+            );
         }
     }
 
@@ -1322,7 +1388,10 @@ mod tests {
                 .filter_map(|(k, v)| match v {
                     FlagExpectation::Unset => None,
                     FlagExpectation::AnyNonEmpty => Some((k.to_string(), OWNER.to_string())),
-                    FlagExpectation::Exactly(val) => Some((k.to_string(), val.to_string())),
+                    FlagExpectation::Exactly(val) | FlagExpectation::OneOf(&[val, ..]) => {
+                        Some((k.to_string(), val.to_string()))
+                    }
+                    FlagExpectation::OneOf(&[]) => unreachable!("{k} allows nothing"),
                 })
                 .collect();
             pairs.push((

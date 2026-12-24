@@ -4,6 +4,8 @@
  * At overview zoom every knowledge node is a sprite; a gem is drawn only for
  * a node within `gemLodDistance` of the camera, nearest first, up to a fixed
  * budget, plus every forced node (selected, hovered) regardless of distance.
+ * A greyed-out node stays a sprite: only sprites can fade, and an opaque grey
+ * gem next to the camera would hide what is not greyed.
  * The result is a per-instance flag array GemNodes reads in its transform
  * write. Run on camera or position change at a bounded cadence, not per frame.
  */
@@ -71,6 +73,8 @@ export interface GemLodInput {
   budget: number;
   /** Optional per-local-instance flag: non-zero = always a gem (selected, hovered). */
   forced?: ArrayLike<number> | null;
+  /** Optional per-local-instance flag: non-zero = never a gem (greyed out); `forced` wins. */
+  skip?: ArrayLike<number> | null;
 }
 
 /**
@@ -78,7 +82,7 @@ export interface GemLodInput {
  * Returns the number of gems. Allocates only when the scratch must grow.
  */
 export function selectGemLod(input: GemLodInput, out: Uint8Array, scratch: GemLodScratch): number {
-  const { positions, renderIndex, lodDistance, forced } = input;
+  const { positions, renderIndex, lodDistance, forced, skip } = input;
   const n = Math.max(0, Math.min(input.count, out.length, renderIndex.length));
   const budget = Math.max(0, Math.floor(input.budget));
   const lim2 = lodDistance > 0 ? lodDistance * lodDistance : 0;
@@ -94,7 +98,7 @@ export function selectGemLod(input: GemLodInput, out: Uint8Array, scratch: GemLo
   for (let i = 0; i < n; i++) {
     out[i] = 0;
     if (forced && forced[i]) { out[i] = 1; forcedCount++; continue; }
-    if (lim2 === 0) continue;
+    if (lim2 === 0 || (skip && skip[i])) continue;
     const r3 = renderIndex[i] * 3;
     if (r3 + 2 >= positions.length) continue;
     const dx = positions[r3] - input.camX;

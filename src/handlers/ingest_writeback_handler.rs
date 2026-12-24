@@ -226,8 +226,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .wrap(actix_web::middleware::from_fn(
                 crate::middleware::unsigned_write_switch::refuse_unless_allowed,
             ))
-            // Records every successful write-back: it cites no signed decision
-            // (the owner's decision is pending; see `unsigned_write_audit`).
+            // Records every successful write-back: it cites no signed decision.
             .wrap(
                 crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
                     crate::middleware::unsigned_write_audit::Surface::IngestWriteback,

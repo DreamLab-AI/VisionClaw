@@ -175,8 +175,16 @@ struct ForceExtras {
     const float* repulsion_x;
     const float* repulsion_y;
     const float* repulsion_z;
+    // While the hold overlay's springs run: the pinned mask, in which HOLD_MASK_HELD marks a node
+    // somebody is holding, and the share of a neighbour's spring stiffness that follows the hand.
+    const int* hold_mask;
+    float hold_follow_share;
 };
-__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr};
+#define HOLD_MASK_HELD 2
+// Above this many links a neighbour's follow share fades as 1/links: one small node in the hand
+// must not tow a hub, and with it the whole graph.
+#define HOLD_FOLLOW_FULL_LINKS 64.0f
+__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.0f};
 
 // The iteration at which the current anneal began. Read only by the temperature decay in
 // integrate_pass_kernel: c_params.iteration counts every step since the engine started, so a
@@ -689,6 +697,17 @@ __device__ __forceinline__ void write_node_force(
         
         const float* __restrict__ rest_snapshot = g_edge_rest_snapshot;
 
+        // The hand leads (ADR-2169 item 11). With every spring equal, a held node's neighbour is
+        // pulled by one spring and held back by all its others, so it follows by about one over
+        // its link count. Here that neighbour gives a fixed share of its total stiffness to the
+        // held link and scales the rest down to match: the follow no longer depends on how many
+        // links there are, and the stiffness the integrator sees is unchanged.
+        const int* __restrict__ hold_mask = (rest_snapshot != nullptr) ? repulsion.hold_mask : nullptr;
+        float3 overlay_sum = make_vec3(0.0f, 0.0f, 0.0f);   // sum of w * s * stretch * direction
+        float3 held_stretch = make_vec3(0.0f, 0.0f, 0.0f);  // the same without w * s, held links only
+        float stiffness = 0.0f;
+        int held_links = 0;
+
         // Unroll edge iteration for better instruction-level parallelism
         #pragma unroll 4
         for (int i = start_edge; i < end_edge; ++i) {
@@ -708,7 +727,26 @@ __device__ __forceinline__ void write_node_force(
                 total_force.x = fmaf(diff.x, force_scale, total_force.x);
                 total_force.y = fmaf(diff.y, force_scale, total_force.y);
                 total_force.z = fmaf(diff.z, force_scale, total_force.z);
+
+                if (hold_mask != nullptr) {
+                    const float ws = edge_weights[i] * s;
+                    const float3 stretch = vec3_scale(diff, (dist - rest_snapshot[i]) / dist);
+                    overlay_sum = vec3_add(overlay_sum, vec3_scale(stretch, ws));
+                    stiffness += ws;
+                    if (hold_mask[neighbor_idx] == HOLD_MASK_HELD) {
+                        held_stretch = vec3_add(held_stretch, stretch);
+                        ++held_links;
+                    }
+                }
             }
+        }
+
+        if (held_links > 0) {
+            const float3 lead = vec3_scale(held_stretch, stiffness / (float)held_links);
+            const float share = repulsion.hold_follow_share *
+                fminf(1.0f, HOLD_FOLLOW_FULL_LINKS / (float)(end_edge - start_edge));
+            total_force = vec3_add(total_force,
+                vec3_scale(vec3_sub(lead, overlay_sum), c_params.spring_k * share));
         }
     }
     
@@ -1426,500 +1464,9 @@ void thrust_exclusive_scan(
 // K-means Clustering Kernels
 // =============================================================================
 
-/**
- * Initialize K-means centroids using K-means++ algorithm
- * Grid: (k, 1, 1), Block: (256, 1, 1) where k = num_clusters
- * Each block initializes one centroid
- */
-__global__ void init_centroids_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    float* __restrict__ centroids_x,
-    float* __restrict__ centroids_y,
-    float* __restrict__ centroids_z,
-    float* __restrict__ min_distances,
-    int* __restrict__ selected_nodes,
-    const int num_nodes,
-    const int num_clusters,
-    const int current_centroid,
-    const unsigned int seed)
-{
-    const int k = blockIdx.x; // Current centroid index
-    const int tid = threadIdx.x;
-    const int block_size = blockDim.x;
-    
-    // Shared memory for reduction operations
-    extern __shared__ float shared_data[];
-    float* shared_distances = shared_data;
-    
-    if (current_centroid == 0 && k == 0) {
-        // First centroid: select random node
-        if (tid == 0) {
-            curandState state;
-            curand_init(seed, 0, 0, &state);
-            int selected = curand(&state) % num_nodes;
-            selected_nodes[0] = selected;
-            centroids_x[0] = pos_x[selected];
-            centroids_y[0] = pos_y[selected];
-            centroids_z[0] = pos_z[selected];
-        }
-        return;
-    }
-    
-    if (k != current_centroid) return; // Only one block processes current centroid
-    
-    // Calculate distances to nearest existing centroid for all nodes
-    for (int node = tid; node < num_nodes; node += block_size) {
-        float min_dist = FLT_MAX;
-        
-        // Find distance to nearest existing centroid
-        for (int c = 0; c < current_centroid; c++) {
-            float dx = pos_x[node] - centroids_x[c];
-            float dy = pos_y[node] - centroids_y[c];
-            float dz = pos_z[node] - centroids_z[c];
-            float dist = dx * dx + dy * dy + dz * dz;
-            min_dist = fminf(min_dist, dist);
-        }
-        
-        min_distances[node] = min_dist;
-    }
-    
-    __syncthreads();
-    
-    // Sum all squared distances for probability normalization
-    float total_dist = 0.0f;
-    for (int node = tid; node < num_nodes; node += block_size) {
-        total_dist += min_distances[node];
-    }
-    
-    // Block-level reduction to sum distances
-    shared_distances[tid] = total_dist;
-    __syncthreads();
-    
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_distances[tid] += shared_distances[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    if (tid == 0) {
-        float total_sum = shared_distances[0];
-        
-        // Generate random threshold for selection
-        curandState state;
-        curand_init(seed + current_centroid, 0, 0, &state);
-        float threshold = curand_uniform(&state) * total_sum;
-        
-        // Select node based on probability proportional to squared distance
-        float cumulative = 0.0f;
-        int selected = 0;
-        for (int node = 0; node < num_nodes; node++) {
-            cumulative += min_distances[node];
-            if (cumulative >= threshold) {
-                selected = node;
-                break;
-            }
-        }
-        
-        selected_nodes[current_centroid] = selected;
-        centroids_x[current_centroid] = pos_x[selected];
-        centroids_y[current_centroid] = pos_y[selected];
-        centroids_z[current_centroid] = pos_z[selected];
-    }
-}
-
-/**
- * Assign nodes to nearest centroid cluster
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each thread processes one node
- */
-__global__ void assign_clusters_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const float* __restrict__ centroids_x,
-    const float* __restrict__ centroids_y,
-    const float* __restrict__ centroids_z,
-    int* __restrict__ cluster_assignments,
-    float* __restrict__ distances_to_centroid,
-    const int num_nodes,
-    const int num_clusters)
-{
-    const int node_idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node_idx >= num_nodes) return;
-    
-    float node_x = pos_x[node_idx];
-    float node_y = pos_y[node_idx];
-    float node_z = pos_z[node_idx];
-    
-    float min_dist = FLT_MAX;
-    int best_cluster = 0;
-    
-    // Find nearest centroid
-    for (int k = 0; k < num_clusters; k++) {
-        float dx = node_x - centroids_x[k];
-        float dy = node_y - centroids_y[k];
-        float dz = node_z - centroids_z[k];
-        float dist = dx * dx + dy * dy + dz * dz;
-        
-        if (dist < min_dist) {
-            min_dist = dist;
-            best_cluster = k;
-        }
-    }
-    
-    cluster_assignments[node_idx] = best_cluster;
-    distances_to_centroid[node_idx] = sqrtf(min_dist);
-}
-
-/**
- * Update centroids based on cluster assignments
- * Grid: (num_clusters, 1, 1), Block: (256, 1, 1)
- * Each block processes one cluster centroid
- */
-__global__ void update_centroids_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const int* __restrict__ cluster_assignments,
-    float* __restrict__ centroids_x,
-    float* __restrict__ centroids_y,
-    float* __restrict__ centroids_z,
-    int* __restrict__ cluster_sizes,
-    const int num_nodes,
-    const int num_clusters)
-{
-    const int cluster_id = blockIdx.x;
-    const int tid = threadIdx.x;
-    const int block_size = blockDim.x;
-    
-    if (cluster_id >= num_clusters) return;
-    
-    // Shared memory for reduction
-    extern __shared__ float shared_mem[];
-    float* shared_x = shared_mem;
-    float* shared_y = shared_mem + block_size;
-    float* shared_z = shared_mem + 2 * block_size;
-    int* shared_count = (int*)(shared_mem + 3 * block_size);
-    
-    // Initialize shared memory
-    shared_x[tid] = 0.0f;
-    shared_y[tid] = 0.0f;
-    shared_z[tid] = 0.0f;
-    shared_count[tid] = 0;
-    
-    // Accumulate positions for nodes assigned to this cluster
-    for (int node = tid; node < num_nodes; node += block_size) {
-        if (cluster_assignments[node] == cluster_id) {
-            shared_x[tid] += pos_x[node];
-            shared_y[tid] += pos_y[node];
-            shared_z[tid] += pos_z[node];
-            shared_count[tid]++;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_x[tid] += shared_x[tid + s];
-            shared_y[tid] += shared_y[tid + s];
-            shared_z[tid] += shared_z[tid + s];
-            shared_count[tid] += shared_count[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Update centroid
-    if (tid == 0) {
-        int count = shared_count[0];
-        if (count > 0) {
-            centroids_x[cluster_id] = shared_x[0] / count;
-            centroids_y[cluster_id] = shared_y[0] / count;
-            centroids_z[cluster_id] = shared_z[0] / count;
-            cluster_sizes[cluster_id] = count;
-        } else {
-            // Keep previous centroid if no nodes assigned
-            cluster_sizes[cluster_id] = 0;
-        }
-    }
-}
-
-/**
- * Compute inertia (sum of squared distances to centroids)
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each block computes partial inertia, needs reduction afterward
- */
-__global__ void compute_inertia_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const float* __restrict__ centroids_x,
-    const float* __restrict__ centroids_y,
-    const float* __restrict__ centroids_z,
-    const int* __restrict__ cluster_assignments,
-    float* __restrict__ partial_inertia,
-    const int num_nodes)
-{
-    const int tid = threadIdx.x;
-    const int block_id = blockIdx.x;
-    const int block_size = blockDim.x;
-    const int start = block_id * block_size;
-    const int end = min(start + block_size, num_nodes);
-    
-    extern __shared__ float shared_inertia[];
-    shared_inertia[tid] = 0.0f;
-    
-    // Compute squared distances for nodes in this block
-    for (int node = start + tid; node < end; node += block_size) {
-        if (node < num_nodes) {
-            int cluster = cluster_assignments[node];
-            float dx = pos_x[node] - centroids_x[cluster];
-            float dy = pos_y[node] - centroids_y[cluster];
-            float dz = pos_z[node] - centroids_z[cluster];
-            shared_inertia[tid] += dx * dx + dy * dy + dz * dz;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s && tid + s < block_size) {
-            shared_inertia[tid] += shared_inertia[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Store partial result
-    if (tid == 0) {
-        partial_inertia[block_id] = shared_inertia[0];
-    }
-}
-
 // =============================================================================
 // Anomaly Detection Kernels
 // =============================================================================
-
-/**
- * Compute Local Outlier Factor (LOF) for anomaly detection
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each thread processes one node
- */
-__global__ void compute_lof_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const int* __restrict__ sorted_node_indices,
-    const int* __restrict__ cell_start,
-    const int* __restrict__ cell_end,
-    const int* __restrict__ cell_keys,
-    const int3 grid_dims,
-    float* __restrict__ lof_scores,
-    float* __restrict__ local_densities,
-    const int num_nodes,
-    const int k_neighbors,
-    const float radius)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-    
-    float3 my_pos = make_vec3(pos_x[idx], pos_y[idx], pos_z[idx]);
-    
-    // Arrays for k-nearest neighbors (using fixed-size for GPU efficiency)
-    const int MAX_K = 32; // Compile-time constant
-    float neighbor_dists[MAX_K];
-    int neighbor_indices[MAX_K];
-    int actual_k = min(k_neighbors, MAX_K);
-    
-    // Initialize neighbor arrays
-    for (int i = 0; i < actual_k; i++) {
-        neighbor_dists[i] = FLT_MAX;
-        neighbor_indices[i] = -1;
-    }
-    
-    // Get my grid cell
-    int my_cell_key = cell_keys[idx];
-    int grid_x = my_cell_key % grid_dims.x;
-    int grid_y = (my_cell_key / grid_dims.x) % grid_dims.y;
-    int grid_z = my_cell_key / (grid_dims.x * grid_dims.y);
-    
-    // Search neighboring cells for k-nearest neighbors
-    for (int z = -1; z <= 1; ++z) {
-        for (int y = -1; y <= 1; ++y) {
-            for (int x = -1; x <= 1; ++x) {
-                int neighbor_grid_x = grid_x + x;
-                int neighbor_grid_y = grid_y + y;
-                int neighbor_grid_z = grid_z + z;
-                
-                if (neighbor_grid_x >= 0 && neighbor_grid_x < grid_dims.x &&
-                    neighbor_grid_y >= 0 && neighbor_grid_y < grid_dims.y &&
-                    neighbor_grid_z >= 0 && neighbor_grid_z < grid_dims.z) {
-                    
-                    int neighbor_cell_key = neighbor_grid_z * grid_dims.y * grid_dims.x + 
-                                          neighbor_grid_y * grid_dims.x + neighbor_grid_x;
-                    int start = cell_start[neighbor_cell_key];
-                    int end = cell_end[neighbor_cell_key];
-                    
-                    for (int j = start; j < end; ++j) {
-                        int neighbor_idx = sorted_node_indices[j];
-                        if (idx == neighbor_idx) continue;
-                        
-                        float3 neighbor_pos = make_vec3(pos_x[neighbor_idx], pos_y[neighbor_idx], pos_z[neighbor_idx]);
-                        float3 diff = vec3_sub(my_pos, neighbor_pos);
-                        float dist = vec3_length(diff);
-                        
-                        if (dist <= radius) {
-                            // Insert into k-nearest neighbors if closer than furthest current neighbor
-                            if (dist < neighbor_dists[actual_k - 1]) {
-                                neighbor_dists[actual_k - 1] = dist;
-                                neighbor_indices[actual_k - 1] = neighbor_idx;
-                                
-                                // Bubble sort to maintain order (small k makes this efficient)
-                                for (int i = actual_k - 1; i > 0 && neighbor_dists[i] < neighbor_dists[i-1]; i--) {
-                                    float temp_dist = neighbor_dists[i];
-                                    int temp_idx = neighbor_indices[i];
-                                    neighbor_dists[i] = neighbor_dists[i-1];
-                                    neighbor_indices[i] = neighbor_indices[i-1];
-                                    neighbor_dists[i-1] = temp_dist;
-                                    neighbor_indices[i-1] = temp_idx;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    // Compute k-distance (distance to k-th nearest neighbor)
-    float k_dist = 0.0f;
-    int valid_neighbors = 0;
-    for (int i = 0; i < actual_k && neighbor_indices[i] != -1; i++) {
-        k_dist = neighbor_dists[i]; // Last valid distance is k-distance
-        valid_neighbors++;
-    }
-    
-    if (valid_neighbors == 0) {
-        lof_scores[idx] = 1.0f; // Normal score for isolated nodes
-        local_densities[idx] = 0.0f;
-        return;
-    }
-    
-    // Compute local reachability density (LRD)
-    float sum_reach_dist = 0.0f;
-    for (int i = 0; i < valid_neighbors; i++) {
-        // Reachability distance = max(k-distance(neighbor), actual_distance)
-        // For simplicity, we approximate neighbor k-distances with current k_dist
-        float reach_dist = fmaxf(k_dist, neighbor_dists[i]);
-        sum_reach_dist += reach_dist;
-    }
-    
-    float lrd = valid_neighbors / (sum_reach_dist + 1e-6f); // Add epsilon for stability
-    local_densities[idx] = lrd;
-    
-    // Compute LOF by comparing with neighbors' LRDs
-    // For GPU efficiency, we approximate neighbors' LRDs
-    float lof = 1.0f; // Default normal score
-    if (lrd > 1e-6f) {
-        float neighbor_lrd_sum = 0.0f;
-        
-        // Estimate neighbors' LRDs (simplified for GPU performance)
-        for (int i = 0; i < valid_neighbors; i++) {
-            // Approximate neighbor LRD based on local density estimation
-            float approx_neighbor_lrd = valid_neighbors / (neighbor_dists[i] * actual_k + 1e-6f);
-            neighbor_lrd_sum += approx_neighbor_lrd;
-        }
-        
-        float avg_neighbor_lrd = neighbor_lrd_sum / valid_neighbors;
-        lof = avg_neighbor_lrd / lrd;
-    }
-    
-    // Clamp LOF score for numerical stability
-    lof_scores[idx] = fminf(fmaxf(lof, c_params.lof_score_min), c_params.lof_score_max);
-}
-
-/**
- * Compute Z-score based anomaly detection
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Requires pre-computed mean and standard deviation
- */
-__global__ void compute_zscore_kernel(
-    const float* __restrict__ feature_values,
-    float* __restrict__ zscore_values,
-    const float mean_value,
-    const float std_value,
-    const int num_nodes)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-    
-    float feature = feature_values[idx];
-    
-    // Compute Z-score with numerical stability
-    if (std_value > 1e-6f) {
-        float zscore = (feature - mean_value) / std_value;
-        // Clamp extreme values for stability
-        zscore_values[idx] = fminf(fmaxf(zscore, -10.0f), 10.0f);
-    } else {
-        // If no variance, all values are normal
-        zscore_values[idx] = 0.0f;
-    }
-}
-
-/**
- * Compute feature statistics (mean, variance) for Z-score calculation
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each block computes partial sums, needs reduction afterward
- */
-__global__ void compute_feature_stats_kernel(
-    const float* __restrict__ feature_values,
-    float* __restrict__ partial_sums,
-    float* __restrict__ partial_sq_sums,
-    const int num_nodes)
-{
-    const int tid = threadIdx.x;
-    const int block_id = blockIdx.x;
-    const int block_size = blockDim.x;
-    const int start = block_id * block_size;
-    
-    extern __shared__ float shared_stats[];
-    float* shared_sum = shared_stats;
-    float* shared_sq_sum = shared_stats + block_size;
-    
-    // Initialize shared memory
-    shared_sum[tid] = 0.0f;
-    shared_sq_sum[tid] = 0.0f;
-    
-    // Accumulate values for this block
-    for (int i = start + tid; i < num_nodes; i += blockDim.x * gridDim.x) {
-        if (i < num_nodes) {
-            float val = feature_values[i];
-            shared_sum[tid] += val;
-            shared_sq_sum[tid] += val * val;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_sum[tid] += shared_sum[tid + s];
-            shared_sq_sum[tid] += shared_sq_sum[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Store partial results
-    if (tid == 0) {
-        partial_sums[block_id] = shared_sum[0];
-        partial_sq_sums[block_id] = shared_sq_sum[0];
-    }
-}
 
 // =============================================================================
 // Community Detection Kernels (Label Propagation Algorithm)

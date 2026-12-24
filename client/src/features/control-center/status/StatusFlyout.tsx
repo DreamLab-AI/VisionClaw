@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
+import { useAgentRows } from '../../bots/hooks/useAgentRows';
+import { isActiveState, type AgentRow } from '../../bots/agentRows';
 import { MultiAgentInitializationPrompt } from '../../bots/components';
 import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
@@ -40,7 +42,6 @@ import { OPEN_AGENT_OPS_EVENT } from '../agents/AgentOpsSurface';
 import { useLayoutMotion, type WebSocketStatus } from './useConnectionTelemetry';
 import { usePhysicsState } from './usePhysicsState';
 import { describePhysicsState, type PhysicsTone } from './physicsState';
-import { voiceSupportIssues } from './voiceSupport';
 import type { SpacePilotState } from './useSpacePilot';
 
 type BotsSummary = {
@@ -129,6 +130,10 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
 
   const botsData = useBotsDataOptional()?.botsData ?? null;
 
+  const agentRows = useAgentRows();
+  // Roster records plus agents heard from on the stream (the demo never enters the roster).
+  const agentTotal = Math.max(agentRows.length, botsData?.nodeCount ?? 0);
+
   const { stats: constraintStats } = useConstraintStats(8000);
   const inferredCount = useInferredEdgesStore((s) => s.report.count);
   const refreshInferred = useInferredEdgesStore((s) => s.refresh);
@@ -142,8 +147,8 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
 
   const typeCounts = useMemo<GraphTypeCounts>(() => {
     const bucketed = bucketNodeTypes(graphData?.nodes);
-    return { ...bucketed, agent: botsData?.nodeCount ?? bucketed.agent };
-  }, [graphData, botsData?.nodeCount]);
+    return { ...bucketed, agent: botsData ? agentTotal : agentTotal || bucketed.agent };
+  }, [graphData, botsData, agentTotal]);
 
   const totalNodes = typeCounts.knowledge + typeCounts.ontology + typeCounts.agent;
   const showOntology = typeCounts.ontology > 0 || constraintStats.axiomsProcessed > 0 || inferredCount > 0;
@@ -268,29 +273,17 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
         <span className="ml-auto font-semibold" style={{ color: motionColor }}>{motionLabel}</span>
       </div>
 
-      {/* Voice availability (ADR-2189 §4: was a fixed warning over the dock dials). */}
-      <VoiceRow />
 
       {/* Settings-sync telltale (ported from the legacy indicator) */}
       <SettingsSyncToggle />
 
       {/* (b) Agents summary */}
-      <AgentsSection botsData={botsData} />
+      <AgentsSection botsData={botsData} rows={agentRows} total={agentTotal} />
 
       {/* (c) SpacePilot — connection, device name, connect button, and the
           support/secure-context guidance folded in from SpaceMouseStatus. */}
       <SpacePilotSection spacePilot={spacePilot} />
     </GlassPanel>
-  );
-};
-
-const VoiceRow: React.FC = () => {
-  const [issues] = useState(voiceSupportIssues);
-  if (issues.length === 0) return null;
-  return (
-    <div data-testid="status-voice" role="note" className="mb-2 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-200">
-      <span className="font-semibold">Voice unavailable.</span> {issues.join(' · ')}
-    </div>
   );
 };
 
@@ -316,9 +309,12 @@ export function layoutModeLabel(mode: string | undefined): string {
  * MultiAgentInitializationPrompt). Per-agent steering / New Task live in the Agent
  * Ops surface, reachable via the Manage link.
  */
-const AgentsSection: React.FC<{ botsData: BotsSummary | null }> = ({ botsData }) => {
+const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number }> = ({ botsData, rows, total }) => {
   const [showInitPrompt, setShowInitPrompt] = useState(false);
   const nodeCount = botsData?.nodeCount ?? 0;
+  const activeCount = botsData?.multiAgentMetrics?.activeAgents
+    ?? (rows.length > 0 ? rows.filter(r => isActiveState(r.state)).length : undefined);
+  const demoCount = rows.filter(r => r.demo).length;
 
   return (
     <section data-testid="status-agents" className="mt-2 border-t border-border/40 pt-2">
@@ -338,25 +334,14 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null }> = ({ botsData })
         </button>
       </div>
 
-      {nodeCount === 0 ? (
-        <div className="py-1 text-center">
-          <div className="cc-helper-text mb-1.5">No active multi-agent</div>
-          <button
-            type="button"
-            data-testid="status-agents-initialize"
-            onClick={() => setShowInitPrompt(true)}
-            className="rounded px-2.5 py-1 text-[10px] font-semibold text-white"
-            style={{ background: 'linear-gradient(to right, #3b82f6, #2563eb)' }}
-          >
-            Initialize multi-agent
-          </button>
-        </div>
-      ) : (
+      {total > 0 && (
         <>
           <div className="grid grid-cols-3 gap-1">
-            <MetricTile icon={<Bot size={10} />} label="Agents" value={nodeCount} color="#fbbf24" />
+            <MetricTile icon={<Bot size={10} />} label="Agents" value={total} color="#fbbf24" />
             <MetricTile icon={<Network size={10} />} label="Links" value={botsData?.edgeCount ?? 0} color="#fbbf24" />
-            <MetricTile icon={<Activity size={10} />} label="Active" value={botsData?.multiAgentMetrics?.activeAgents ?? 0} color="#22c55e" />
+            {activeCount !== undefined && (
+              <MetricTile icon={<Activity size={10} />} label="Active" value={activeCount} color="#22c55e" />
+            )}
           </div>
           {(botsData?.tokenCount ?? 0) > 0 && (
             <div className="mt-1 flex items-center gap-1.5 rounded bg-foreground/5 px-2 py-1">
@@ -367,7 +352,23 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null }> = ({ botsData })
               </span>
             </div>
           )}
+          {demoCount > 0 && <div className="cc-helper-text mt-1">{`${demoCount} of these are demo agents`}</div>}
         </>
+      )}
+
+      {nodeCount === 0 && (
+        <div className="py-1 text-center">
+          {total === 0 && <div className="cc-helper-text mb-1.5">No agents reporting</div>}
+          <button
+            type="button"
+            data-testid="status-agents-initialize"
+            onClick={() => setShowInitPrompt(true)}
+            className="rounded px-2.5 py-1 text-[10px] font-semibold text-white"
+            style={{ background: 'linear-gradient(to right, #3b82f6, #2563eb)' }}
+          >
+            Initialize multi-agent
+          </button>
+        </div>
       )}
 
       {showInitPrompt && (

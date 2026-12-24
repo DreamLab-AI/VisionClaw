@@ -9,7 +9,8 @@
  * Unlit, alpha-blended, depth-tested.
  *
  * The highlight level arrives in the texture's w: greyed nodes are
- * desaturated and mixed `uGreyMix` toward the background at `uGreyOpacity`;
+ * desaturated and mixed `uGreyMix` toward the background at `uGreyOpacity`,
+ * and sit at the back of the depth range so they never hide what is not greyed;
  * emphasised nodes are drawn `uEmphScale` larger and brighter. In halo mode
  * (the emphasis overlay that feeds selective bloom; max-blended) only emphasised nodes
  * draw, as a larger soft glow.
@@ -60,8 +61,19 @@ export function createOverviewNodeGeometry(capacity: number): THREE.InstancedBuf
   return geo;
 }
 
+/** Sprite sizes (CSS px) between which the dark rim fades in. */
+export const SPRITE_RIM_FROM_PX = 5;
+export const SPRITE_RIM_FULL_PX = 10;
+
 /** Halo size multiple (the bloom source is wider than the sprite). */
 export const HALO_SCALE = 2.5;
+
+/**
+ * Least diameter (CSS px) of the ring round the selected or hovered node. In the
+ * halo pass that node is drawn in front of everything, so it can be found under
+ * its neighbours and at any distance.
+ */
+export const FOCAL_RING_PX = 40;
 
 /** The sprite material (TSL; WebGPURenderer compiles it for either backend). */
 export async function createTslOverviewNodeMaterial(
@@ -73,7 +85,7 @@ export async function createTslOverviewNodeMaterial(
   const T = (await import('three/tsl')) as any;
   const {
     Fn, float, int, vec3, vec4, ivec2, uniform, instancedBufferAttribute, positionGeometry,
-    cameraViewMatrix, cameraProjectionMatrix, varyingProperty, select, clamp, mix, dot, length, smoothstep,
+    cameraViewMatrix, cameraProjectionMatrix, varyingProperty, select, clamp, max, mix, dot, length, smoothstep,
     Discard, If,
   } = T;
   const halo = uniforms.uHalo.value > 0.5;
@@ -93,6 +105,8 @@ export async function createTslOverviewNodeMaterial(
   const vColor = varyingProperty('vec3', 'vOnColor');
   const vAlpha = varyingProperty('float', 'vOnAlpha');
   const vCorner = varyingProperty('vec2', 'vOnCorner');
+  const vSize = varyingProperty('float', 'vOnSize');
+  const vFocal = varyingProperty('float', 'vOnFocal');
 
   const vertex = Fn(() => {
     const i = int(aIndex.add(0.5));
@@ -108,17 +122,28 @@ export async function createTslOverviewNodeMaterial(
       const l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col.assign(mix(vec3(l), vec3(u.bg), clamp(u.greyMix, 0, 1)));
       alpha.assign(u.greyOpacity);
+      // Sprites write depth, so a near greyed one would punch a hole in the lit
+      // nodes and links behind it. Squeezed into the last slice of the depth range
+      // greyed sprites still sort among themselves but only ever lie behind.
+      clip.z.assign(clip.w.mul(0.999).add(clip.z.mul(0.0009)));
     }).ElseIf(emph, () => {
       col.mulAssign(u.emphBrighten);
     });
     if (halo) {
       size.mulAssign(HALO_SCALE);
       alpha.assign(select(emph, float(0.6), float(0)));
+      const focal = p.w.greaterThan(2.5); // LEVEL_FOCAL
+      vFocal.assign(select(focal, float(1), float(0)));
+      If(focal, () => {
+        size.assign(max(size, float(FOCAL_RING_PX)));
+        clip.z.assign(clip.w.mul(0.0005));
+      });
     }
     clip.xy.addAssign(positionGeometry.xy.mul(size.mul(0.5)).div(u.res.mul(0.5)).mul(clip.w));
     vColor.assign(col);
     vAlpha.assign(alpha);
     vCorner.assign(positionGeometry.xy);
+    vSize.assign(size);
     return select(alpha.greaterThan(0), clip, vec4(2, 2, 2, 1));
   })();
 
@@ -130,10 +155,15 @@ export async function createTslOverviewNodeMaterial(
       // Premultiplied: the halo blends with `max` (below), which applies no alpha
       // weighting of its own, so the falloff has to be in the colour.
       const ha = vAlpha.mul(float(1).sub(smoothstep(0, 1, r)));
-      return vec4(vColor.mul(ha), ha);
+      const px = float(2).div(max(vSize, 1)); // one pixel, in units of r
+      const ring = vFocal.mul(float(1).sub(smoothstep(px.mul(2.5), px.mul(3.5), float(1).sub(r)))).mul(smoothstep(0, px, float(1).sub(r)));
+      return vec4(max(vColor.mul(ha), vec3(ring)), max(ha, ring));
     }
     const a = vAlpha.mul(float(1).sub(smoothstep(0.85, 1, r)));
-    const col = mix(vColor, vColor.mul(0.45), smoothstep(0.62, 0.78, r));
+    // A sprite of a few pixels is mostly rim, so the dark rim would hide its
+    // colour: it fades in only once the disc is big enough to keep a centre.
+    const rim = smoothstep(0.62, 0.78, r).mul(smoothstep(SPRITE_RIM_FROM_PX, SPRITE_RIM_FULL_PX, vSize));
+    const col = mix(vColor, vColor.mul(0.45), rim);
     return vec4(col, a);
   })();
 

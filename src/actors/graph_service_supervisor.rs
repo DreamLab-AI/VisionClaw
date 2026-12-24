@@ -27,17 +27,16 @@ use crate::errors::{ActorError, VisionClawError};
 use visionclaw_domain::models::graph::GraphData;
 
 // ---------------------------------------------------------------------------
-// Auto-clustering cadence + Louvain params
+// Auto-clustering cadence and parameters
 //
 // The graph layout is force-directed, so the manual "run clustering" button was
 // the only thing populating node_analytics (cluster_id / community_id). Without
 // it the V3 wire ships cluster_id == 0 for every node and the client falls back
-// to spatial-grid hulls. These constants drive a self-firing Louvain pass so
+// to spatial-grid hulls. These constants drive a self-firing community pass so
 // real community structure flows automatically. Louvain runs on graph topology
 // (edges), not positions, so it only needs the graph uploaded to the GPU — the
-// initial delay just covers GPU init, not layout convergence. The detector
-// algorithm (leiden/louvain) follows the live physics clusteringAlgorithm
-// setting; these constants only set the auto-pass cadence and detector params.
+// initial delay just covers GPU init, not layout convergence. A pass runs
+// Leiden with these parameters, or repeats the last community run somebody chose.
 // ---------------------------------------------------------------------------
 const AUTO_CLUSTER_INITIAL_DELAY: Duration = Duration::from_secs(8);
 const AUTO_CLUSTER_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
@@ -46,6 +45,35 @@ const AUTO_CLUSTER_MAX_ITERATIONS: u32 = 100;
 const AUTO_CLUSTER_CONVERGENCE: f32 = 0.001;
 const AUTO_CLUSTER_RESOLUTION: f32 = 1.0;
 const AUTO_CLUSTER_MIN_SIZE: u32 = 3;
+
+/// Tries at grouping a freshly loaded graph, and the wait between them. The GPU may still be
+/// starting, or its card busy, when the first one runs.
+const GROUP_ON_LOAD_ATTEMPTS: u32 = 5;
+const GROUP_ON_LOAD_RETRY: Duration = Duration::from_secs(15);
+
+/// Whether a loaded graph is grouped once without anyone asking (ADR-2244). On unless
+/// `VISIONCLAW_AUTO_COMMUNITY_ENABLED` says no. The repeating pass is a separate opt-in.
+fn groups_on_load(enabled_raw: Option<&str>) -> bool {
+    AutoTriggerCadence::resolve(
+        enabled_raw,
+        None,
+        None,
+        AUTO_CLUSTER_INITIAL_DELAY,
+        AUTO_CLUSTER_REFRESH_INTERVAL,
+    )
+    .enabled
+}
+
+/// Whether a failed grouping of a loaded graph is worth another try after `attempt` of them.
+fn retry_group_on_load(attempt: u32, error: &str) -> bool {
+    attempt < GROUP_ON_LOAD_ATTEMPTS
+        && !error.starts_with(crate::actors::gpu::clustering_actor::NO_CLEAR_COMMUNITIES)
+}
+
+/// A graph has been loaded and handed to the GPU: group it once.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct GroupLoadedGraph;
 
 // ADR-031 D5 — full topology auto-trigger.
 //
@@ -159,16 +187,16 @@ struct AutoAnalyticsConfig {
 
 impl AutoAnalyticsConfig {
     fn from_env() -> Self {
-        // The GPU analytics kernels (Louvain, PageRank, connected-components,
-        // anomaly) currently raise CUDA illegal-memory-access faults that poison
-        // the *shared* physics primary context. A poisoned primary context is
-        // process-global and sticky, so the first auto-pass at boot+initial_delay
-        // kills every subsequent force step and freezes node-settling. Until the
-        // kernels are corrected (the analytics UnifiedGPUCompute num_nodes/CSR
-        // mismatch — 16014 vs 10676 — and the Louvain local-pass OOB), the
-        // auto-trigger is OPT-IN: a channel runs only when its
-        // VISIONCLAW_AUTO_<ALGO>_ENABLED env var is explicitly set. Absent env
-        // means disabled so analytics can never crash physics by default.
+        // The repeating passes are OPT-IN: a channel runs only when its
+        // VISIONCLAW_AUTO_<ALGO>_ENABLED env var is set. They were switched off because the
+        // GPU analytics kernels read out of bounds (a node count that disagreed with the
+        // CSR, 16014 against 10676) and poisoned the CUDA context physics shares, which
+        // stops every later force step.
+        //
+        // Community detection no longer does: `lifecycle_gpu_tests::
+        // community_runs_leave_physics_running_as_the_graph_changes_size` runs clean under
+        // memcheck, so a loaded graph is grouped once by default (ADR-2244). PageRank,
+        // anomaly and connected components have had no such check at these sizes.
         fn channel(
             algo: &str,
             default_initial: Duration,
@@ -231,6 +259,27 @@ mod cadence_tests {
             let c = AutoTriggerCadence::resolve(Some(tok), None, None, DI, DR);
             assert!(c.enabled, "{tok:?} must enable");
         }
+    }
+
+    #[test]
+    fn a_loaded_graph_is_grouped_unless_switched_off() {
+        assert!(super::groups_on_load(None));
+        assert!(super::groups_on_load(Some("1")));
+        assert!(!super::groups_on_load(Some("false")));
+    }
+
+    #[test]
+    fn grouping_a_loaded_graph_is_retried_a_few_times_but_not_when_it_found_no_groups() {
+        let not_ready = "GPU context not initialized";
+        assert!(super::retry_group_on_load(1, not_ready));
+        assert!(!super::retry_group_on_load(
+            super::GROUP_ON_LOAD_ATTEMPTS,
+            not_ready
+        ));
+        assert!(!super::retry_group_on_load(
+            1,
+            "No clear communities: modularity 0.1"
+        ));
     }
 
     #[test]
@@ -298,6 +347,8 @@ pub struct GraphServiceSupervisor {
     // dispatched via `.send()` and the flag is cleared in the response handler,
     // so a slow GPU pass cannot stack overlapping requests (skip-if-running).
     auto_community_in_flight: bool,
+    /// The pending grouping of the last loaded graph; a newer load replaces it.
+    group_on_load: Option<SpawnHandle>,
     auto_pagerank_in_flight: bool,
     auto_anomaly_in_flight: bool,
     auto_components_in_flight: bool,
@@ -328,6 +379,7 @@ impl GraphServiceSupervisor {
             lost: Vec::new(),
             degraded: DegradedReason::default(),
             auto_community_in_flight: false,
+            group_on_load: None,
             auto_pagerank_in_flight: false,
             auto_anomaly_in_flight: false,
             auto_components_in_flight: false,
@@ -481,7 +533,7 @@ impl GraphServiceSupervisor {
 }
 
 impl GraphServiceSupervisor {
-    /// Fire a Louvain community-detection pass on the GPU-resident graph.
+    /// Fire a community-detection pass on the GPU-resident graph.
     ///
     /// The side effect we want is the ClusteringActor writing community labels
     /// into the shared node_analytics map (community_id slot @44), which the V3
@@ -489,18 +541,43 @@ impl GraphServiceSupervisor {
     /// exactly like the manual /api/analytics/clustering/run path. Skip-if-running:
     /// a pass already in flight is not re-dispatched, so a slow GPU does not stack
     /// overlapping work. No-op (debug log) until the GPU manager is available.
-    fn trigger_louvain_clustering(&mut self, ctx: &mut Context<Self>) {
+    fn trigger_community_pass(&mut self, ctx: &mut Context<Self>) {
+        self.community_pass(ctx, None);
+    }
+
+    /// Group a freshly loaded graph after `delay`, replacing any grouping still waiting.
+    fn schedule_group_on_load(&mut self, ctx: &mut Context<Self>, delay: Duration, attempt: u32) {
+        if let Some(waiting) = self.group_on_load.take() {
+            ctx.cancel_future(waiting);
+        }
+        self.group_on_load = Some(ctx.run_later(delay, move |act, ctx| {
+            act.group_on_load = None;
+            act.community_pass(ctx, Some(attempt));
+        }));
+    }
+
+    /// One pass. `on_load` is the attempt number when it groups a freshly loaded graph, which
+    /// is tried again if the GPU was not ready; the repeating pass has its own next turn.
+    fn community_pass(&mut self, ctx: &mut Context<Self>, on_load: Option<u32>) {
         if self.auto_community_in_flight {
             debug!("Auto-community: previous pass still running, skipping");
+            if let Some(attempt) = on_load {
+                // The running pass may have started on the previous graph.
+                self.schedule_group_on_load(ctx, GROUP_ON_LOAD_RETRY, attempt);
+            }
             return;
         }
         let Some(gpu_manager) = self.gpu_manager.clone() else {
             debug!("Auto-community: GPU manager not ready, skipping this pass");
+            if let Some(attempt) = on_load.filter(|&a| retry_group_on_load(a, "")) {
+                self.schedule_group_on_load(ctx, GROUP_ON_LOAD_RETRY, attempt + 1);
+            }
             return;
         };
         self.auto_community_in_flight = true;
         let fut = gpu_manager.send(msgs::PerformGPUClustering {
-            method: "louvain".to_string(),
+            // The panel's default method; the clustering actor repeats the last chosen one.
+            method: "leiden".to_string(),
             params: crate::handlers::api_handler::analytics::ClusteringParams {
                 num_clusters: Some(AUTO_CLUSTER_COUNT),
                 max_iterations: Some(AUTO_CLUSTER_MAX_ITERATIONS),
@@ -520,23 +597,28 @@ impl GraphServiceSupervisor {
                 preference: None,
                 seed: None,
             },
-            task_id: format!("auto-louvain_{}", chrono::Utc::now().timestamp_millis()),
+            task_id: format!("auto-community_{}", chrono::Utc::now().timestamp_millis()),
             automatic: true,
         });
-        ctx.spawn(fut.into_actor(self).map(|res, act, _ctx| {
+        ctx.spawn(fut.into_actor(self).map(move |res, act, ctx| {
             act.auto_community_in_flight = false;
-            match res {
+            let error = match res {
                 Ok(Ok(clusters)) => {
-                    debug!(
-                        "Auto-community: Louvain pass produced {} clusters",
-                        clusters.len()
-                    )
+                    info!("Auto-community: {} groups", clusters.len());
+                    return;
                 }
-                Ok(Err(e)) => warn!("Auto-community: Louvain pass failed: {}", e),
-                Err(e) => warn!("Auto-community: GPU manager mailbox error: {}", e),
+                Ok(Err(e)) => e,
+                Err(e) => format!("GPU manager mailbox error: {e}"),
+            };
+            warn!("Auto-community: {error}");
+            // A newer load that is already waiting covers this one.
+            if let (Some(attempt), None) = (on_load, act.group_on_load) {
+                if retry_group_on_load(attempt, &error) {
+                    act.schedule_group_on_load(ctx, GROUP_ON_LOAD_RETRY, attempt + 1);
+                }
             }
         }));
-        debug!("Auto-community: dispatched Louvain pass to GPU manager");
+        debug!("Auto-community: dispatched a community pass to the GPU manager");
     }
 
     /// Fire a PageRank pass; PageRankActor writes centrality@48 into the shared
@@ -669,7 +751,7 @@ impl Actor for GraphServiceSupervisor {
             ctx,
             "community",
             auto_cfg.community,
-            Self::trigger_louvain_clustering,
+            Self::trigger_community_pass,
         );
         Self::schedule_auto_trigger(ctx, "pagerank", auto_cfg.pagerank, Self::trigger_pagerank);
         Self::schedule_auto_trigger(
@@ -874,6 +956,7 @@ impl Handler<msgs::ReloadGraphFromDatabase> for GraphServiceSupervisor {
                         self_addr.do_send(NotifyGraphUpdated {
                             reason: "database_reload",
                         });
+                        self_addr.do_send(GroupLoadedGraph);
 
                         Ok(())
                     }
@@ -896,6 +979,17 @@ impl Handler<msgs::ReloadGraphFromDatabase> for GraphServiceSupervisor {
                 Err("GraphStateActor not initialized".to_string())
             }
         })
+    }
+}
+
+impl Handler<GroupLoadedGraph> for GraphServiceSupervisor {
+    type Result = ();
+
+    fn handle(&mut self, _: GroupLoadedGraph, ctx: &mut Self::Context) {
+        let enabled = std::env::var("VISIONCLAW_AUTO_COMMUNITY_ENABLED").ok();
+        if groups_on_load(enabled.as_deref()) {
+            self.schedule_group_on_load(ctx, AUTO_CLUSTER_INITIAL_DELAY, 1);
+        }
     }
 }
 

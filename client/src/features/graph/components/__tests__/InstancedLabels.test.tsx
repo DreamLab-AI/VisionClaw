@@ -10,7 +10,7 @@ import * as THREE from 'three';
 const subs = new Set<React.MutableRefObject<() => void>>();
 const camera = new THREE.PerspectiveCamera(50, 1600 / 900, 0.1, 1e5);
 vi.mock('@react-three/fiber', () => ({
-  useThree: () => ({ camera, size: { width: 1600, height: 900 } }),
+  useThree: () => ({ camera, size: { width: 1600, height: 900 }, gl: { domElement: document.createElement('canvas') } }),
   useFrame: (cb: () => void) => {
     const ref = useRef(cb);
     ref.current = cb;
@@ -64,7 +64,7 @@ async function mount(enableLabels = true): Promise<void> {
         nodes={NODES} nodeIdToIndexMap={indexMap} nodePositionsRef={positions} labelPositionsRef={{ current: [] }}
         settings={{ visualisation: { graphs: { knowledge: { labels: { enableLabels, showMetadata: true } } } } }}
         graphMode="knowledge_graph" perNodeVisualModeMap={new Map()} connectionCountMap={new Map()} hierarchyMap={new Map()}
-        graphTypeVisuals={undefined} ssspResult={null}
+        graphTypeVisuals={undefined} distances={null}
       />,
     );
   });
@@ -94,6 +94,17 @@ describe('InstancedLabels', () => {
     tick();
     expect(drawn().match(/link/g)).toHaveLength(1);
     expect(drawn().startsWith('Title1')).toBe(true);
+  });
+
+  it('keeps the lowest detail line of a selected node above the node', async () => {
+    await mount();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const g = live.geometry as THREE.InstancedBufferGeometry;
+    const nodeY = positions.current[1];
+    const n = drawn().indexOf('Title', 1) > 0 ? drawn().indexOf('Title', 1) : g.instanceCount;
+    const bottoms = Array.from({ length: n }, (_, i) => g.getAttribute('aLabelPos').getY(i) + g.getAttribute('aLocalOffset').getY(i));
+    expect(Math.min(...bottoms)).toBeGreaterThan(nodeY);
   });
 
   it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {

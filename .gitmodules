@@ -1,6 +1,6 @@
-[submodule "agentbox"]
-	path = agentbox
-	url = https://github.com/DreamLab-AI/agentbox.git
+[submodule "stratum-node"]
+	path = stratum-node
+	url = https://github.com/DreamLab-AI/stratum.git
 [submodule "codescape"]
 	path = codescape
 	url = https://github.com/DreamLab-AI/codescape

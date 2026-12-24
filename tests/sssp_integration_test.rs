@@ -1,10 +1,7 @@
 //! ADR-031 D7 — SSSP integration tests, extended with VALUE assertions.
 //!
-//! Previously CPU-only and entirely commented out. Rewritten to:
-//!   - Keep the CPU-reference known-answer assertions (Dijkstra oracle).
-//!   - Add GPU value assertions that bind to the intended SSSP GPU path and
-//!     assert the returned distances equal the CPU oracle (D7 obligation:
-//!     "tests/sssp_integration_test.rs (CPU-only) -> add GPU value assertions").
+//! Known answers from a CPU Dijkstra. The GPU path is checked against its own reference in
+//! `lifecycle_gpu_tests::f1_sssp_matches_dijkstra`.
 //!
 //! Per ADR-031 D2/D-SSSP: SSSP needs NO wire-layout change — the slots
 //! sssp_distance@28 / sssp_parent@32 already exist; the fix is wiring the
@@ -108,31 +105,6 @@ fn sssp_unreachable_encodes_as_infinity_minus_one() {
         "unreachable distance -> +inf on wire"
     );
     assert_eq!(parent[4], -1, "unreachable parent -> -1 on wire");
-}
-
-// ---------------------------------------------------------------------------
-// GPU value assertions — bind to the intended GPU SSSP path; the returned
-// distances/parents must equal the CPU oracle. GATED on a CUDA device.
-// ---------------------------------------------------------------------------
-
-#[test]
-#[ignore = "needs GPU: unified_gpu_compute SSSP kernel value round-trip"]
-fn gpu_sssp_matches_cpu_oracle() {
-    let g = SsspGraph::simple();
-    let (cpu_dist, cpu_parent) = dijkstra(&g, 0);
-    // Intended binding once a synchronous GPU SSSP entry point exists:
-    //   let (gpu_dist, gpu_parent) = run_sssp_blocking(&graph, source=0);
-    //   for i in 0..g.n {
-    //       match cpu_dist[i] {
-    //           Some(d) => assert!((gpu_dist[i] - d).abs() < 1e-4),
-    //           None    => assert!(gpu_dist[i].is_infinite()),
-    //       }
-    //       assert_eq!(gpu_parent[i], cpu_parent[i]);
-    //   }
-    let _ = (cpu_dist, cpu_parent);
-    // GAP (see report): no host-callable synchronous SSSP entry point that
-    // returns (distances, parents) for a given source is exposed for tests.
-    panic!("bind to GPU SSSP test hook once exposed");
 }
 
 /// ADR-031 D2b: the broadcast encoder must feed `sssp_data` into wire slot 28

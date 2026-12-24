@@ -4,6 +4,7 @@ import { produce } from 'immer';
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { webSocketService } from '../../../store/websocketStore';
+import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('OntologyContributionStore');
 
@@ -282,19 +283,12 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
           // combined `/public` route. Fetch both in parallel and map the
           // snake_case OwlClass/OwlProperty domain shapes onto the client model.
           const [classesRes, propertiesRes] = await Promise.all([
-            fetch('/api/ontology/classes'),
-            fetch('/api/ontology/properties'),
+            unifiedApiClient.get('/ontology/classes'),
+            unifiedApiClient.get('/ontology/properties'),
           ]);
 
-          if (!classesRes.ok) {
-            throw new Error(`Failed to fetch ontology classes: ${classesRes.statusText}`);
-          }
-          if (!propertiesRes.ok) {
-            throw new Error(`Failed to fetch ontology properties: ${propertiesRes.statusText}`);
-          }
-
-          const classes = mapOwlClasses(unwrapData(await classesRes.json()));
-          const properties = mapOwlProperties(unwrapData(await propertiesRes.json()));
+          const classes = mapOwlClasses(unwrapData(classesRes.data));
+          const properties = mapOwlProperties(unwrapData(propertiesRes.data));
 
           set({
             classes,
@@ -333,17 +327,9 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
           };
 
           // Save to user's pod
-          const response = await fetch('/api/ontology/proposals', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(proposal)
-          });
+          const response = await unifiedApiClient.post('/ontology/proposals', proposal);
 
-          if (!response.ok) {
-            throw new Error(`Failed to create proposal: ${response.statusText}`);
-          }
-
-          const savedProposal = await response.json();
+          const savedProposal = response.data;
 
           set(state => produce(state, draft => {
             draft.proposals.push(savedProposal);
@@ -378,15 +364,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
             updatedAt: Date.now()
           };
 
-          const response = await fetch(`/api/ontology/proposals/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updatedProposal)
-          });
-
-          if (!response.ok) {
-            throw new Error(`Failed to update proposal: ${response.statusText}`);
-          }
+          await unifiedApiClient.put(`/ontology/proposals/${id}`, updatedProposal);
 
           set(state => produce(state, draft => {
             const index = draft.proposals.findIndex(p => p.id === id);
@@ -411,15 +389,9 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
         set({ loading: true, error: null });
 
         try {
-          const response = await fetch(`/api/ontology/proposals/${id}/submit`, {
-            method: 'POST'
-          });
+          const response = await unifiedApiClient.post(`/ontology/proposals/${id}/submit`);
 
-          if (!response.ok) {
-            throw new Error(`Failed to submit proposal: ${response.statusText}`);
-          }
-
-          const result = await response.json();
+          const result = response.data;
 
           set(state => produce(state, draft => {
             const index = draft.proposals.findIndex(p => p.id === id);
@@ -449,13 +421,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
         set({ loading: true, error: null });
 
         try {
-          const response = await fetch(`/api/ontology/proposals/${id}/withdraw`, {
-            method: 'POST'
-          });
-
-          if (!response.ok) {
-            throw new Error(`Failed to withdraw proposal: ${response.statusText}`);
-          }
+          await unifiedApiClient.post(`/ontology/proposals/${id}/withdraw`);
 
           set(state => produce(state, draft => {
             const index = draft.proposals.findIndex(p => p.id === id);
@@ -481,13 +447,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
         set({ loading: true, error: null });
 
         try {
-          const response = await fetch(`/api/ontology/proposals/${id}`, {
-            method: 'DELETE'
-          });
-
-          if (!response.ok) {
-            throw new Error(`Failed to delete proposal: ${response.statusText}`);
-          }
+          await unifiedApiClient.delete(`/ontology/proposals/${id}`);
 
           set(state => produce(state, draft => {
             draft.proposals = draft.proposals.filter(p => p.id !== id);

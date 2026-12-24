@@ -49,7 +49,7 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 
 | Feature | Path at the commit | Last live | Also mine | Now |
 |---|---|---|---|---|
-| Saved workspaces: create, archive, favourite, live sync | `api/workspaceApi.ts`, `hooks/useWorkspaces.ts` at BASE | never | `src/handlers/workspace_handler.rs`, still on main | nothing in the client; the server's `/api/workspace` routes remain |
+| Saved workspaces: create, archive, favourite, live sync | `api/workspaceApi.ts`, `hooks/useWorkspaces.ts` at BASE | never | `64dee47ed` for the server side, below | nothing (ADR-2247) |
 | Constraint definitions API | `api/constraintsApi.ts` at BASE | never | | the settings and physics routes |
 | LiveKit spatial voice rooms | `services/LiveKitVoiceService.ts` at BASE | never | `dac27e30b:client/src/services/VoiceOrchestrator.ts` | ADR-2160 (proposed) |
 | SpaceMouse navigation, first version | `features/visualisation/controls/SpacePilotController.ts`, `features/visualisation/hooks/useSpacePilot.ts` | `7a558f810` | `dac27e30b` for its connect button | `features/control-center/status/useSpacePilot.ts` |
@@ -93,6 +93,57 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 | Settings wire protocol, stale copy | `src/protocols/binary_settings_protocol.rs` | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` |
 | MCP socket probes | `src/bin/test_mcp_connection.rs`, `src/bin/test_tcp_connection_fixed.rs` | nothing; the port 9500 producer is gone |
 
+### GPU kernels and helpers (all at BASE)
+
+`cuda/` is `crates/visionclaw-gpu/src/cuda_sources/`.
+
+| Feature | Where | Now |
+|---|---|---|
+| Landmark choice, Barnes-Hut stress layout, approximate all-pairs paths | `cuda/gpu_landmark_apsp.cu` | stress layout is withdrawn too (below); all-pairs paths are refused (ADR-2054) |
+| Shortest-path frontier compaction, atomic and scan | `cuda/sssp_compact.cu` | `compact_frontier_kernel` in `cuda/visionclaw_unified.cu` |
+| Shortest paths by edge relaxation, with a negative-cycle check | `sssp_*_kernel` in `cuda/gpu_clustering_kernels.cu` | `relaxation_step_kernel` and `sssp.rs`; negative weights are refused |
+| Bounding box in one kernel | `cuda/gpu_aabb_reduction.cu` | the two bounding-box kernels in `cuda/visionclaw_unified.cu` |
+| Grid helpers and automatic block size | `cuda/dynamic_grid.cu` | `build_grid_kernel`; `VISIONCLAW_BLOCK_SIZE` |
+| Second copies of K-means, LOF and z-score, and feature statistics | `cuda/visionclaw_unified.cu` | `cuda/gpu_clustering_kernels.cu` |
+| LOF through a spatial grid | `compute_lof_kernel` in `cuda/gpu_clustering_kernels.cu` | `lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel` |
+| Tiled DBSCAN neighbours, label compaction, weighted K-means seeding | `dbscan_find_neighbors_tiled_kernel`, `dbscan_compact_labels_kernel`, `compute_total_weight_kernel`, `select_weighted_centroid_kernel` in the same file | the untiled DBSCAN kernels and `init_centroids_kernel` |
+| Physicality and role centroids, hierarchy levels | `cuda/semantic_forces.cu` | `calculate_type_centroids` in the same file serves all three groupings; levels are worked out in `src/gpu/semantic_forces.rs` |
+| PageRank normalisation | `pagerank_normalize_kernel` in `cuda/pagerank.cu` | none needed: dangling mass is redistributed at each step |
+| Double-buffered position downloads | `src/utils/unified_gpu_compute/async_transfer.rs` | the blocking downloads in `execution.rs` |
+| Pooled GPU buffers with leak detection | `src/gpu/memory_manager.rs`, `tests/gpu_memory_manager_test.rs` | `cust` buffers owned by `UnifiedGPUCompute` |
+| Render-data conversions | `src/gpu/conversion_utils.rs` | the length check in `RenderData::validate` |
+
+`crates/visionclaw-gpu/tests/kernel_inventory.rs` fails when a kernel has two definitions or no
+caller.
+
+### Withdrawn by the owner on 2026-12-23 (ADR-2247), at `64dee47ed` unless a row says otherwise
+
+These worked, or partly worked, and were withdrawn by choice. Paths are from the repository root. Three files
+changed slightly afterwards (role checks and log privacy), so take the newer text from `3ffdfe35c`:
+`physics_handler.rs`, `speech_voice_integration.rs` and `PushToTalkService.ts`. The tests for these features,
+and the older voice guide `docs/how-to/features/voice-integration.md`, are at the same commit.
+
+| Feature | Path | What stopped it being used | Now |
+|---|---|---|---|
+| Browser voice: talk button, transcript overlay, push-to-talk bound to the selected agent, microphone capture, spoken replies | `client/src/components/VoiceButton.tsx`, `VoiceIndicator.tsx` (same folder), `client/src/features/voice/`, `client/src/hooks/useVoiceInteraction.ts`, `client/src/services/VoiceWebSocketService.ts`, `PushToTalkService.ts`, `AudioInputService.ts`, `AudioOutputService.ts`, `AudioContextManager.ts` (same folder), `client/public/audio-processor.js` | no page mounted the button; its speech recogniser is one nothing here starts | the server's `/ws/speech`, and voice in Codescape |
+| Voice availability notice | `client/src/features/control-center/status/voiceSupport.ts` | it reported on the row above | nothing |
+| Tagged voice commands | `src/services/voice_tag_manager.rs`, `src/services/speech_voice_integration.rs`, `src/tests/voice_tag_integration_test.rs` | the supervisor that acted on them had gone, so each reply was a notice | a typed command that names no agent is refused |
+| Saved workspaces, server side | `src/handlers/workspace_handler.rs`, `src/actors/workspace_actor.rs`, `crates/visionclaw-domain/src/models/workspace.rs`, `src/models/workspace.rs`, the messages in `crates/visionclaw-actors/src/messages/graph_messages.rs` | no screen; any Editor could change anyone's | `/api/workspace` answers 410; `data/workspaces.json` is left alone |
+| Physics control addresses and their stand-in engine | `src/handlers/physics_handler.rs`, `src/application/physics_service.rs`, `src/adapters/actix_physics_adapter.rs`, `crates/visionclaw-adapters/src/messages.rs`, `crates/visionclaw-domain/src/ports/gpu_physics_adapter.rs`, `gpu_semantic_analyzer.rs` (same folder) | they ran a private engine with no GPU and reported success | `/api/physics` answers 410; `/api/settings/physics` and `/wss` do the work |
+| Stress layout, solver and GPU steps | `src/actors/gpu/stress_majorization_actor.rs`, `src/physics/stress_majorization.rs`, `src/handlers/api_handler/analytics/stress_handlers.rs`, `run_stress_majorization` in `src/utils/unified_gpu_compute/metrics.rs`, two kernels in `gpu_clustering_kernels.cu`, `docs/how-to/features/stress-majorization-guide.md`, `scripts/tests/test-p1-1.sh` (at `e0eaf0e35`) | the request went to the wrong actor, which always refused it | `/api/analytics/stress-majorization` answers 410; the layout modes under `/api/layout` |
+| Constraints guessed from topics and similarity | `src/physics/semantic_constraints.rs`, `lsh.rs`, `simd_forces.rs`, `integration_tests.rs` (same folder, at `e0eaf0e35`) | only its own tests called it | the `physics.semantic` settings and the ontology's constraints |
+| Head-tracked parallax (webcam) | `client/src/hooks/useHeadTracking.ts`, `client/src/features/visualisation/components/HeadTrackedParallaxController.tsx`, `client/public/models/face_landmarker.task`, package `@mediapipe/tasks-vision` 0.10.21 | the page's own security policy blocked its runtime; no switch | the headset |
+
+### Large files taken out of the tree, all at `64dee47ed`
+
+Deleting them makes a checkout and an image build smaller. It does not shrink the history.
+
+| Files | Path | Size | Now |
+|---|---|---|---|
+| Raw per-claim outputs of the Hooke memory experiments | `crates/hooke-memory/results/**/*.jsonl` | 61 MB | the score files stay beside them |
+| September 2026 walkthrough video | `docs/assets/media/2026-09-02-immersive-agent-actions.mp4` | 65 MB | the copy GitHub hosts, linked from `README.md` |
+| Ontology evaluation slides | `archive/visionclaw-docs/eval/linkedin-slides/`, `ontology-augment-linkedin-deck.pdf` (same folder) | 19 MB | `deck.tex` and `deck.pdf` in that folder |
+
 ### Tests
 
 At BASE the 42 root test files were commented out. The commit given is the last with running code.
@@ -113,6 +164,7 @@ At BASE the 42 root test files were commented out. The commit given is the last 
 | Agents, voice, identifiers, suites | `mcp-integration-tests.rs`, `voice_agent_integration_test.rs`, `uuid_mapping_integration_test.rs`, `test_node_id_truncation_fix.rs`, `production_validation_suite.rs`, `run_validation_suite.rs`, `test_utils.rs` | `3eaf3ffc7` |
 | Uncompiled ports, adapters, inference, pipeline, benchmark and demo code | `ports/`, `adapters/`, `inference/`, `integration/`, `benchmarks/`, `performance/`, `examples/` | BASE |
 | Oxigraph fixture loader, ontology fixtures | `fixtures/data-model/seed/seed-oxigraph.rs`, `fixtures/ontology/test_ontologies.rs` | BASE |
+| GPU placeholders that only panicked or asserted nothing | `gpu_stability_test.rs`; the tests of that kind in `analytics_correctness_test.rs`, `sssp_integration_test.rs` and `analytics_endpoints_test.rs` | BASE; the oracle suite in `crates/visionclaw-gpu/tests/` and `lifecycle_gpu_tests` check PageRank, DBSCAN and shortest paths |
 | Checks of no product code | `test_wire_format.rs`, `constraints_validation.rs`, `qe_t5_shadow_modularity.rs`, `test_validation_fixes.rs`, `validation_fixes_test.rs`, `basic_ontology_test.rs`, `test_hostname_resolution.rs`, `ontology_api_test.rs` | BASE |
 
 Worth writing afresh first: sync regression, ontology actor and physics parameter flow.
@@ -153,8 +205,7 @@ history and must not be reused.
 ## Consequences
 
 - The tree is smaller and a test file or feature folder means what its name says.
-- Kept although nothing loads them: push-to-talk and browser voice (unfinished), and
-  `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
+- Kept although nothing loads it: `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
 - Some server and client rows are deleted by the revamp branches that replaced them, not by
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.

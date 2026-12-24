@@ -75,17 +75,6 @@ nvidia-smi --id="$CUDA_VISIBLE_DEVICES" --query-gpu=name,pci.bus_id,memory.used,
 [[ -f src/uri/federation-kinds.json ]] \
   || die "the embedded federation contract is missing from src/uri"
 
-step "PTX for the gitignored include_str! paths (finding L4), from this tree's own build"
-out_dir=$(cargo build -p visionclaw-gpu --message-format=json 2>/dev/null \
-  | sed -n 's/.*"reason":"build-script-executed".*"package_id":"[^"]*visionclaw-gpu[^"]*".*"out_dir":"\([^"]*\)".*/\1/p' \
-  | tail -1)
-[[ -n "$out_dir" && -f "$out_dir/visionclaw_unified.ptx" ]] || die "could not locate visionclaw-gpu OUT_DIR"
-mkdir -p src/utils/ptx
-for m in sssp_compact gpu_landmark_apsp gpu_clustering_kernels; do
-  cp "$out_dir/$m.ptx" "src/utils/ptx/$m.ptx"
-done
-echo "copied from $out_dir"
-
 step "cargo fmt --all --check"
 cargo fmt --all --check
 

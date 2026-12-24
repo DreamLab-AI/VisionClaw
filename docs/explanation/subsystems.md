@@ -45,17 +45,17 @@ Every arrow carries the same `did:nostr` identity primitive. No arrow carries a 
 
 ## agentbox — the agent container
 
-**Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
+**Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** no longer in the tree. The `agentbox/` submodule was removed on 23 December 2026; the public Stratum node is pinned at `stratum-node/`
 
 > **Agentbox was retired on 19 December 2026. Stratum is the current agent runtime.** The rest of this section describes the seam as it was. VisionClaw still accepts these contracts, and still parses `urn:agentbox:*` as a historical wire grammar.
 
 Agentbox was the Nix-built container that ran `did:nostr`-keyed AI agents. Its repository carries its own documentation pack — **do not duplicate its internals here.** Read it at source:
 
-- [agentbox docs README](../../agentbox/docs/README.md) — the subsystem index
-- [Developer · Architecture](../../agentbox/docs/developer/architecture.md) — 5 adapter slots (beads, pods, memory, events, orchestrator), 18 `urn:agentbox:<kind>` URN kinds, 113 skills
-- [Developer · Identity Mesh](../../agentbox/docs/developer/identity-mesh.md) — per-agent `did:nostr` custody and NIP-26 delegation
-- [Developer · Sovereign Mesh](../../agentbox/docs/developer/sovereign-mesh.md) — the cross-substrate agent loop
-- [User · Nostr Relay](../../agentbox/docs/user/nostr-relay.md) — the embedded relay (loopback `:7777`)
+- agentbox docs README (Agentbox, private: `docs/README.md`) — the subsystem index
+- Developer · Architecture (Agentbox, private: `docs/developer/architecture.md`) — 5 adapter slots (beads, pods, memory, events, orchestrator), 18 `urn:agentbox:<kind>` URN kinds, 113 skills
+- Developer · Identity Mesh (Agentbox, private: `docs/developer/identity-mesh.md`) — per-agent `did:nostr` custody and NIP-26 delegation
+- Developer · Sovereign Mesh (Agentbox, private: `docs/developer/sovereign-mesh.md`) — the cross-substrate agent loop
+- User · Nostr Relay (Agentbox, private: `docs/user/nostr-relay.md`) — the embedded relay (loopback `:7777`)
 
 ### The VisionClaw-facing seam
 
@@ -69,7 +69,7 @@ Three contracts bridge agentbox to VisionClaw. Everything else stays inside agen
 
 The **BC20 anti-corruption layer** is the bounded-context boundary that translates between the two URN namespaces — `urn:visionclaw:<kind>:<hex>:<local>` and `urn:agentbox:<kind>:[<scope>:]<local>` — at the federation edge. Neither side leaks its internal aggregates into the other. See [Bounded Contexts](./bounded-contexts.md) for the full context map.
 
-A fourth, read-only seam runs the other way: agentbox's **ontology bridge** ([agentbox ADR-023](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md)) proxies agents into VisionClaw's 7 [MCP ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`) against the embedded Oxigraph SPARQL store. Agents ground their reasoning in the formal ontology without holding a database handle.
+A fourth, read-only seam runs the other way: agentbox's **ontology bridge** (agentbox ADR-023 (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)) proxies agents into VisionClaw's 7 [MCP ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`) against the embedded Oxigraph SPARQL store. Agents ground their reasoning in the formal ontology without holding a database handle.
 
 Integration scope and acceptance criteria live in [PRD-004: Agentbox–VisionClaw Integration](../archive/prd/PRD-004-agentbox-visionclaw-integration.md).
 
@@ -136,4 +136,4 @@ Because the boundaries are clean, each repository releases independently. A Visi
 - [Agent Control Surface](./agent-control-surface.md) — ACSP kinds 31400–31405 in detail
 - [Solid Sidecar Architecture](./solid-sidecar-architecture.md) — the embedded pod
 - **Governing decisions:** [ADR-059: Bi-directional Agent Channel](../archive/adr/ADR-059-bidirectional-agent-channel-server.md) · [PRD-004: Agentbox–VisionClaw Integration](../archive/prd/PRD-004-agentbox-visionclaw-integration.md)
-- **Cross-pack (agentbox subsystem):** [ADR-004: Upstream Sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md) · [ADR-023: Ontology Bridge](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md)
+- **Cross-pack (agentbox subsystem):** ADR-004: Upstream Sync (Agentbox, private: `docs/archive/adr/ADR-004-upstream-sync.md`) · ADR-023: Ontology Bridge (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)

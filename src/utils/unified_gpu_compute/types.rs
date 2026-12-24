@@ -226,7 +226,7 @@ pub type GpuCommunityOutput = (Vec<i32>, usize, f32, u32, Vec<i32>, bool);
 /// Device addresses of the optional force inputs the frozen kernel signatures have no parameter
 /// for: the kernels' `ForceExtras`, bound as one object through `g_force_extras`. 0 = absent.
 #[repr(C)]
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct ForceExtras {
     /// Per-node class ids and charges, read by `force_pass_with_stability_kernel`.
     pub class_id: u64,
@@ -235,8 +235,12 @@ pub(crate) struct ForceExtras {
     pub repulsion_x: u64,
     pub repulsion_y: u64,
     pub repulsion_z: u64,
+    /// The pinned mask while the hold springs run, else 0. See [`super::HOLD_MASK_HELD`].
+    pub hold_mask: u64,
+    /// Share of a neighbour's spring stiffness given to its link with a held node.
+    pub hold_follow_share: f32,
 }
-// SAFETY: `repr(C)`, only `u64` device addresses; the device struct is as many 8-byte pointers.
+// SAFETY: `repr(C)`, `u64` device addresses then one `f32`; the device struct has the same layout.
 unsafe impl cust::memory::DeviceCopy for ForceExtras {}
 
 /// The uniform grid of one step: the padded box, cells per axis, cell edge and cell count.

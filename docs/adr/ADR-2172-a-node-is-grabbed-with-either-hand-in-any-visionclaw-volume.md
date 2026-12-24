@@ -243,3 +243,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 `graph_scene.gd`: the right stick no longer acts while pointing at the panel or menu, Reconnect puts a dismissed certificate question again, and a refused room is retried once a minute. `backend_connection.gd`: its HTTP requests follow no redirect.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Hands grab through the same per-hand state as controllers, and the room does not take part in a grab.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.

@@ -16,7 +16,7 @@ surfaces, and they must not be confused:
    (`:4000`) and invoked by agents through MCP tool routing. These are the tools
    documented in full below.
 2. **agentbox ontology-bridge tools (10)** — a separate Node.js MCP server that
-   lives in the [agentbox](../../agentbox/docs/developer/ecosystem.md) subsystem
+   lives in the agentbox (Agentbox, private: `docs/developer/ecosystem.md`) subsystem
    and *proxies* to VisionClaw's REST API. They are cross-referenced here, not
    redocumented. **Agentbox was retired on 19 December 2026**; the section is
    kept as history.
@@ -24,7 +24,7 @@ surfaces, and they must not be confused:
    MCP TCP server for agent-state snapshots (ADR-2088). See the final section.
 
 The native tools are governed by
-[ADR-023 — VisionClaw Ontology Bridge via MCP](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md).
+ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`).
 
 ---
 
@@ -299,9 +299,9 @@ fails open — if VisionClaw is unreachable it returns
 rather than blocking agentbox startup.
 
 Full documentation:
-[agentbox · Ecosystem integration](../../agentbox/docs/developer/ecosystem.md)
+agentbox · Ecosystem integration (Agentbox, private: `docs/developer/ecosystem.md`)
 and its governing
-[ADR-023 — VisionClaw Ontology Bridge via MCP](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md).
+ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`).
 
 ---
 
@@ -326,5 +326,5 @@ REST/WebSocket surfaces — not the TCP transport.
 - [REST API reference](rest-api.md) — the underlying `/ontology-agent/*` endpoints
 - [Ontology pipeline](../explanation/ontology-pipeline.md) — Whelk, SHACL, and PROV-O concepts
 - [Agent control surface](../explanation/agent-control-surface.md) — how agents drive these tools
-- [agentbox · Ecosystem integration](../../agentbox/docs/developer/ecosystem.md) — the 10 bridge tools
-- Governing ADR: [ADR-023 — VisionClaw Ontology Bridge via MCP](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md)
+- agentbox · Ecosystem integration (Agentbox, private: `docs/developer/ecosystem.md`) — the 10 bridge tools
+- Governing ADR: ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)

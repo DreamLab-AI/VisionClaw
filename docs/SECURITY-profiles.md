@@ -73,7 +73,7 @@ optionality are governed structurally, not by these named vars (see divergences)
   (2026-12-20; it was `Editor` for pre-RBAC compatibility until then). Under
   `viewer`, an *unassigned but authenticated* pubkey reads only until an Admin
   grants a role; `editor` is an explicit opt-in that the demo-open and
-  single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
+  single-tenant profiles allow. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
   (`src/services/role_store.rs:523-526`).
@@ -114,9 +114,11 @@ optionality are governed structurally, not by these named vars (see divergences)
   unattributed and writes nothing back; a body `broker_pubkey` and the HTTP
   caller's identity are never attribution. A replay of the same signed event
   is a no-op.
-- `POST /api/ingest/writeback` and `POST /api/decisions/record` write without a
-  human-signed decision and have no known caller, so both answer 403
-  `unsigned_write_disabled` unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`.
+- `POST /api/ingest/writeback`, `POST /api/decisions/record` and the
+  `/api/ontology` writes to stored facts (`/derived` included) carry no
+  human-signed decision and have no known caller, so each answers 403
+  `unsigned_write_disabled` unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
+  (ADR-2245).
   The rules below and in ADR-2006 apply once they are enabled.
 - `POST /api/ingest/writeback` requires an authenticated caller with Admin or
   Owner and attributes to that caller; a disagreeing `approvedBy` is refused.
@@ -188,16 +190,18 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 | `RBAC_PUBLIC_READS` | `1` | `0` | `0` |
 | `RBAC_ALLOW_OWNERLESS` | `1` | `1` | `0` |
 | `RBAC_OWNER_PUBKEY` | unset | set (64-hex) | set (64-hex) |
-| `RBAC_DEFAULT_ROLE` | `editor` | `editor` | `viewer` |
+| `RBAC_DEFAULT_ROLE` | `viewer` (or `editor`) | `viewer` (or `editor`) | `viewer` |
+| `PUBLIC_DEMO` | `read-only` | any | any |
 | `PUBKEY_VISIBILITY_FILTER` | `1` | `1` | `1` |
 | `RBAC_GATE_MODE` | enforce | enforce | enforce |
 | `APP_ENV` | `production` | `production` | `production` |
 | `SETTINGS_AUTH_BYPASS` etc. | unset | unset | unset |
 | `MEMORY_CLOUD_EXCLUDE_NAMESPACES` | ⊇ `personal-context` | ⊇ `personal-context` | ⊇ `personal-context` |
 
-- **`demo-open`** — public read-only kiosk. Anonymous reads on, no owner required,
-  visibility filter still on so only `public::true` nodes reach the wire. Writes
-  still require an Editor+ session. This is the closest profile to today's shipped
+- **`demo-open`** — public read-only kiosk, held read-only by `PUBLIC_DEMO=read-only` (ADR-2245). Anonymous reads on, no owner required,
+  visibility filter still on so only `public::true` nodes reach the wire. Every
+  role is refused writes: under `/api`, moving and pinning over `/wss`, and the
+  sockets that write (`/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages`). This is the closest profile to today's shipped
   compose posture.
 - **`single-tenant`** — one operator, private graph. Reads require auth; an Owner
   is bootstrapped; ownerless boot tolerated for the legacy `POWER_USER_PUBKEYS`
@@ -249,8 +253,8 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   (`tests/governance_reads_auth.rs`).
 - **Unassigned authenticated pubkey is a Viewer by code default**
   (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
-  compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
-  value fails closed to `viewer`.
+  compose service has the same default (ADR-2245); `RBAC_DEFAULT_ROLE=editor`
+  opts out, and an unrecognised value fails closed to `viewer`.
 - **`?token=` on WebSocket upgrades: closed (2026-12-22).** No socket reads it, in
   any build (ADR-2058). `/wss/agent-events`, the last that did in a release build,
   takes a signed event only, as do `/ws/mcp-relay`, the multi-MCP socket and
@@ -365,10 +369,10 @@ ADR-2012 is partial: report mode is reachable with acknowledgement in a non-debu
   `src/config/security_profile.rs` resolves the profile from
   `VISIONCLAW_SECURITY_PROFILE` (`:55`) or classifies the observed flags when it
   is unset, and `assert_effective_profile_or_exit` (`:528`) exits 2 on any
-  finding in a production artefact. Note the implementation tracks **six**
-  flags (`PROFILE_FLAGS`, `:68`), not the four ADR-2027 originally named — it
+  finding in a production artefact. Note the implementation tracks **seven**
+  flags (`PROFILE_FLAGS`), not the four ADR-2027 originally named — it
   adds `RBAC_OWNER_PUBKEY` and `RBAC_GATE_MODE`, both of which the table above
-  has always carried. ADR-2027 is corrected. The 2026-09-07 closeout now
+  has always carried, and `PUBLIC_DEMO` (ADR-2245). ADR-2027 is corrected. The 2026-09-07 closeout now
   rejects both a missing declaration and an unsupported combination in every
   non-debug build, including a release build carrying `dev-auth`.
 
@@ -380,9 +384,9 @@ ADR-2012 is partial: report mode is reachable with acknowledgement in a non-debu
 
 Before starting an updated release binary, explicitly set
 `VISIONCLAW_SECURITY_PROFILE` to one of the three names in the table above and
-set all six matching flags. Compose forwards this variable without choosing a
-profile. The existing Compose defaults match `demo-open` only when no Owner key
-is configured; selecting that public-read posture must be intentional. For a
+set all seven matching flags. Compose forwards this variable without choosing a
+profile. The Compose defaults match no profile by themselves: `demo-open` also
+needs `PUBLIC_DEMO=read-only`; selecting that public-read posture must be intentional. For a
 private deployment, use the complete `single-tenant` or `multi-user-locked`
 column, including an operator-controlled Owner key. Missing/blank intent and
 unnamed combinations now fail before listener binding; they are not silently

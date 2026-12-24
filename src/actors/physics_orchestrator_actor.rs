@@ -136,6 +136,10 @@ pub struct PhysicsOrchestratorActor {
     /// no longer loops forever broadcasting `f64::MAX`.  Cleared when physics
     /// is resumed/re-triggered.
     gpu_degraded: bool,
+
+    /// The GPU actor is laying out a graph whose physics is switched off (ADR-2241). Written only
+    /// by its `InitialLayout` message.
+    initial_layout_running: bool,
 }
 
 /// Consecutive GPU-failure threshold after which the physics pipeline stops
@@ -238,6 +242,7 @@ impl PhysicsOrchestratorActor {
             gpu_init_started_at: None,
             consecutive_gpu_failures: 0,
             gpu_degraded: false,
+            initial_layout_running: false,
         }
     }
 
@@ -317,10 +322,11 @@ impl PhysicsOrchestratorActor {
         }
     }
 
-    /// The user's freeze switch (`physics.enabled`) is off. Nothing but the switch itself ends
-    /// this: not a settings change, a drag, a force-resume or a settle cycle.
+    /// The user's freeze switch (`physics.enabled`) is off. Not a settings change, a drag, a
+    /// force-resume or a settle cycle ends this, only the switch itself. The one exception is the
+    /// GPU actor's: a graph that was never laid out gets one initial layout (ADR-2241).
     fn is_frozen(&self) -> bool {
-        !self.simulation_params.enabled
+        !self.simulation_params.enabled && !self.initial_layout_running
     }
 
     /// No step may be scheduled: the layout is frozen by the user, or paused by the engine.
@@ -404,8 +410,11 @@ impl PhysicsOrchestratorActor {
 
         // Convergence for FastSettle is now checked in PhysicsStepCompleted handler
         // (after GPU returns fresh KE), eliminating the one-step overshoot.
-        // Continuous mode still checks equilibrium here.
-        if matches!(self.simulation_params.settle_mode, SettleMode::Continuous) {
+        // Continuous mode still checks equilibrium here. An initial layout is ended by the GPU
+        // actor; an auto-pause would leave it to be continued by the next settings write.
+        if matches!(self.simulation_params.settle_mode, SettleMode::Continuous)
+            && self.simulation_params.enabled
+        {
             self.check_equilibrium_and_auto_pause();
         }
 
@@ -1104,7 +1113,9 @@ impl Actor for PhysicsOrchestratorActor {
             // GPU recovery: if we have graph data but no working GPU, retry initialization.
             // This handles the race condition where GPU actor's mailbox closes before
             // graph data arrives, leaving physics permanently dead.
-            if !act.gpu_initialized && !act.gpu_init_in_progress && act.graph_data_ref.is_some() {
+            // An attempt in progress is included: `initialize_gpu_if_needed` retries one that has
+            // timed out, and while the layout is frozen no step calls it.
+            if !act.gpu_initialized && act.graph_data_ref.is_some() {
                 if let Some(ref addr) = act.gpu_compute_addr {
                     if !addr.connected() {
                         warn!("[Physics] GPU compute actor disconnected with graph data available — clearing for re-acquisition");
@@ -1301,6 +1312,8 @@ impl Handler<crate::actors::messages::ForceComputeActorReplaced> for PhysicsOrch
         self.gpu_initialized = false;
         self.gpu_init_in_progress = false;
         self.gpu_init_started_at = None;
+        // Said by the old actor; the new one says so itself when it has the graph.
+        self.initial_layout_running = false;
         self.gpu_compute_addr = Some(msg.addr);
         self.initialize_gpu_if_needed(ctx);
     }
@@ -1324,6 +1337,7 @@ impl Handler<StoreGPUComputeAddress> for PhysicsOrchestratorActor {
                 info!("PhysicsOrchestratorActor: ForceComputeActor address replaced (old disconnected) — resetting gpu_initialized for re-init");
                 self.gpu_initialized = false;
                 self.gpu_init_in_progress = false;
+                self.initial_layout_running = false;
             }
         }
 
@@ -1417,7 +1431,7 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
         if was_enabled && self.is_frozen() {
             info!("PhysicsOrchestratorActor: physics switched off; layout frozen");
             self.pause_physics();
-        } else if !was_enabled && !self.is_frozen() {
+        } else if !was_enabled && self.simulation_params.enabled {
             info!("PhysicsOrchestratorActor: physics switched on");
             self.resume_physics(ctx);
         }
@@ -1678,6 +1692,37 @@ impl Handler<crate::actors::messages::GPUInitialized> for PhysicsOrchestratorAct
     }
 }
 
+/// The GPU actor begins or ends the initial layout of a graph whose physics is switched off
+/// (ADR-2241). Its end stops the pipeline exactly as the switch does.
+impl Handler<crate::actors::messages::InitialLayout> for PhysicsOrchestratorActor {
+    type Result = ();
+
+    fn handle(
+        &mut self,
+        msg: crate::actors::messages::InitialLayout,
+        ctx: &mut Self::Context,
+    ) -> Self::Result {
+        // The start is announced again when the back-channel is wired; that changes nothing.
+        let started = msg.running && !self.initial_layout_running;
+        self.initial_layout_running = msg.running;
+        if self.simulation_params.enabled {
+            return; // running normally: the switch says so
+        }
+        if msg.running {
+            if started {
+                info!("PhysicsOrchestratorActor: physics is off; running one initial layout");
+            }
+            self.resume_physics(ctx);
+            if self.simulation_running.load(Ordering::SeqCst) {
+                self.schedule_next_pipeline_step(ctx, Duration::ZERO);
+            }
+        } else {
+            info!("PhysicsOrchestratorActor: initial layout ended; layout frozen");
+            self.pause_physics();
+        }
+    }
+}
+
 /// Handler for GPUInitFailed — unblocks gpu_init_in_progress when ForceComputeActor
 /// exhausts its retry budget. Without this, the orchestrator would wait until the
 /// 30-second timeout fires (which is the last-resort safety net).
@@ -1758,6 +1803,14 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                      resume until the GPU recovers and physics is re-triggered.",
                     self.consecutive_gpu_failures
                 );
+                // With the switch off this was an initial layout (ADR-2241), and clients
+                // must now read off, not settling. A resume carries it on.
+                if !self.simulation_params.enabled {
+                    if let Some(ref gpu_addr) = self.gpu_compute_addr {
+                        gpu_addr
+                            .do_send(crate::actors::messages::SetPhysicsSettled { settled: true });
+                    }
+                }
                 self.broadcast_physics_paused();
                 return;
             }
@@ -2636,15 +2689,225 @@ mod freeze_switch_tests {
     }
 
     #[actix::test]
-    async fn a_layout_stored_frozen_boots_frozen() {
+    async fn a_layout_stored_frozen_boots_into_one_initial_layout_and_freezes() {
+        use crate::actors::messages::InitialLayout;
         let addr = start(params(false, 100.0)).await;
-        assert_eq!(steps_over_a_while(&addr).await, 0);
+        assert_eq!(steps_over_a_while(&addr).await, 0, "no graph yet");
         addr.send(crate::actors::messages::GPUInitialized)
             .await
             .unwrap();
         assert_eq!(steps_over_a_while(&addr).await, 0, "GPU ready");
+
+        // The GPU actor has a graph that nothing has laid out.
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 0, "arranging");
+        assert!(!addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+
+        // A settings write, which carries the stored "off" again, does not stop it.
+        set(&addr, params(false, 200.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0, "still arranging");
+
+        addr.send(InitialLayout { running: false }).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "laid out, so frozen");
+        assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+        addr.send(ForceResumePhysics {
+            reason: "test".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "and stays so");
+
         set(&addr, params(true, 100.0)).await;
         assert!(steps_over_a_while(&addr).await > 0);
+    }
+
+    /// Switched on during an initial layout, the GPU actor ends it. That must not pause the
+    /// running simulation, whichever of the two hears of the switch first.
+    #[actix::test]
+    async fn switching_on_during_an_initial_layout_carries_on() {
+        use crate::actors::messages::InitialLayout;
+        for switch_first in [true, false] {
+            let addr = start(params(false, 100.0)).await;
+            addr.send(InitialLayout { running: true }).await.unwrap();
+            if switch_first {
+                set(&addr, params(true, 100.0)).await;
+                addr.send(InitialLayout { running: false }).await.unwrap();
+            } else {
+                addr.send(InitialLayout { running: false }).await.unwrap();
+                set(&addr, params(true, 100.0)).await;
+            }
+            assert!(steps_over_a_while(&addr).await > 0, "{switch_first}");
+            set(&addr, params(false, 100.0)).await;
+            assert_eq!(steps_over_a_while(&addr).await, 0, "off wins at once");
+        }
+    }
+
+    /// Steps that keep failing stop an initial layout as they stop a run. The switch shows off,
+    /// so the clients must then be told it is off, not that it is still settling; a later resume
+    /// carries the layout on.
+    #[actix::test]
+    async fn an_initial_layout_whose_steps_keep_failing_reports_off() {
+        use crate::actors::messages::{GetSettlementState, InitialLayout, PhysicsStepCompleted};
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor =
+            PhysicsOrchestratorActor::new(params(false, 100.0), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        let settled = || async {
+            gpu.send(GetSettlementState)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_settled
+        };
+        assert!(!settled().await, "arranging");
+
+        for _ in 0..MAX_CONSECUTIVE_GPU_FAILURES {
+            addr.send(PhysicsStepCompleted {
+                step_duration_ms: 0.0,
+                nodes_broadcast: 0,
+                iteration: 0,
+                kinetic_energy: f64::MAX,
+                skipped: false,
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(steps_over_a_while(&addr).await, 0, "stopped");
+        assert!(settled().await, "and says so");
+
+        addr.send(ForceResumePhysics {
+            reason: "test".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(steps_over_a_while(&addr).await > 0, "carried on");
+        assert!(!settled().await);
+    }
+
+    /// A settle mode only paces the steps of an initial layout: its damping override keeps the
+    /// switch off, and its end, here the iteration cap, neither ends nor pauses the layout.
+    #[actix::test]
+    async fn a_fast_settle_cycle_does_not_end_an_initial_layout() {
+        use crate::actors::gpu::force_compute_actor::ProbeSimulationParams;
+        use crate::actors::messages::InitialLayout;
+        let mut initial = params(false, 100.0);
+        initial.settle_mode = SettleMode::FastSettle {
+            damping_override: 0.95,
+            max_settle_iterations: 5,
+            energy_threshold: 1e-9,
+        };
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(initial.clone(), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "no layout yet");
+
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 5, "past the cap");
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert!(!status.is_paused);
+        assert_eq!(status.current_params.settle_mode, SettleMode::Continuous);
+        let held = gpu.send(ProbeSimulationParams).await.unwrap().unwrap();
+        assert!(!held.enabled, "the override does not switch physics on");
+
+        addr.send(InitialLayout { running: false }).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "frozen");
+        set(&addr, params(true, 100.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0);
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        let damping = status.current_params.damping;
+        assert!((damping - initial.damping).abs() < 1e-5, "{damping}");
+    }
+
+    /// The GPU actor alone ends an initial layout. An equilibrium pause would leave it to be
+    /// continued by the next settings write.
+    #[actix::test]
+    async fn an_initial_layout_is_not_auto_paused() {
+        use crate::actors::messages::InitialLayout;
+        use visionclaw_domain::models::node::Node;
+        let mut initial = params(false, 100.0);
+        initial.auto_pause_config.enabled = true;
+        initial.auto_pause_config.pause_on_equilibrium = true;
+        initial.auto_pause_config.equilibrium_check_frames = 1;
+        initial.auto_pause_config.equilibrium_energy_threshold = 1.0;
+        let gpu = ForceComputeActor::headless().start();
+        let mut graph = GraphData::new();
+        graph.nodes.push(Node::new_with_id("page".into(), Some(0)));
+        // An edgeless graph must be still for fifty checks, well within the first wait.
+        let mut actor =
+            PhysicsOrchestratorActor::new(initial, Some(gpu.clone()), Some(Arc::new(graph)));
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 0);
+        assert!(steps_over_a_while(&addr).await > 0, "still arranging");
+        assert!(!addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+    }
+
+    /// What the replaced GPU actor said about its layout does not hold for the new one.
+    #[actix::test]
+    async fn a_replaced_gpu_actor_takes_its_initial_layout_with_it() {
+        use crate::actors::messages::{ForceComputeActorReplaced, GPUInitialized, InitialLayout};
+        let addr = start(params(false, 100.0)).await;
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 0, "control");
+        addr.send(ForceComputeActorReplaced {
+            addr: ForceComputeActor::headless().start(),
+        })
+        .await
+        .unwrap();
+        addr.send(GPUInitialized).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0);
+    }
+
+    /// GPU initialisation can fail once without a word. While the layout is frozen no step runs,
+    /// so the heartbeat has to notice that the attempt has timed out and start another.
+    #[actix::test]
+    async fn a_lost_gpu_initialisation_is_retried_while_frozen() {
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(
+            params(false, 100.0),
+            Some(gpu.clone()),
+            Some(Arc::new(GraphData::new())),
+        );
+        actor.gpu_init_in_progress = true;
+        actor.gpu_init_started_at = Some(Instant::now() - Duration::from_secs(31));
+        // The attempt that was lost went to an actor that did not answer.
+        actor.gpu_compute_addr = None;
+        let addr = actor.start();
+        addr.do_send(ProbeSetGpuAddr(gpu.clone()));
+        actix::clock::sleep(Duration::from_millis(600)).await;
+        let given = gpu
+            .send(crate::actors::gpu::force_compute_actor::ProbeReceived)
+            .await
+            .unwrap();
+        assert_eq!(given.graph_nodes, Some(0), "the graph was sent again");
+    }
+
+    /// Test probe: put a GPU address in place without `StoreGPUComputeAddress`, which resets the
+    /// attempt in progress.
+    #[derive(Message)]
+    #[rtype(result = "()")]
+    struct ProbeSetGpuAddr(Addr<ForceComputeActor>);
+
+    impl Handler<ProbeSetGpuAddr> for PhysicsOrchestratorActor {
+        type Result = ();
+        fn handle(&mut self, msg: ProbeSetGpuAddr, _: &mut Self::Context) {
+            self.gpu_compute_addr = Some(msg.0);
+        }
     }
 
     /// A quality-gate write sets the compute mode from `gpu_acceleration` and leaves the switch at

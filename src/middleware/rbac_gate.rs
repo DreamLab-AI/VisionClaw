@@ -18,6 +18,8 @@
 //!   `/api/client-logs` and the liveness/health probes.
 //! - **Socket upgrades** (`ws_upgrade::SOCKET_ROUTES`): left to the check every
 //!   socket makes before it opens.
+//! - **`POST /api/graph-export`** → any signed-in user: it writes a file of what
+//!   that caller may already read. Sharing and publishing stay Editor writes.
 //! - **`/api/admin/*`** → `Admin` for *every* method.
 //! - **Safe methods** (GET/HEAD/OPTIONS) elsewhere → gated at `ReadOnly`
 //!   (any authenticated user) by default. Because the current single-operator
@@ -176,6 +178,11 @@ pub(crate) fn required_level(
     }
     // The browser's own log lines, whatever the user's role.
     if segs == ["api", "client-logs"] {
+        return Some(AccessLevel::Authenticated);
+    }
+    // An export is a file of what the caller may already read (`caller_view`),
+    // so any signed-in user may make one. Sharing and publishing stay writes.
+    if *method == actix_web::http::Method::POST && segs == ["api", "graph-export"] {
         return Some(AccessLevel::Authenticated);
     }
     // The admin surface is sensitive for reads and writes alike.
@@ -513,6 +520,16 @@ mod tests {
         // The lattice check that makes this bite: a Viewer cannot satisfy it.
         assert!(!AccessLevel::ReadOnly.has_permission(&AccessLevel::WriteGraph));
         assert!(AccessLevel::Authenticated.has_permission(&AccessLevel::WriteGraph));
+    }
+
+    #[test]
+    fn a_viewer_may_export_but_not_share_or_publish() {
+        let need = |p: &str| lvl(Method::POST, p).expect("never public");
+        let viewer = AccessLevel::ReadOnly;
+        assert!(viewer.has_permission(&need("/api/graph-export")));
+        for write in ["share", "publish", "shared/x"] {
+            assert!(!viewer.has_permission(&need(&format!("/api/graph-export/{write}"))));
+        }
     }
 
     #[test]

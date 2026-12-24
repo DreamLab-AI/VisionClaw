@@ -89,3 +89,13 @@ and must be re-run at the landing commit.
   current user is ignored; a stale-timestamp message after a fresher one is ignored.
 - Dead-contract check: `grep -rn "settings_update\b" src/` → Rust identifiers only, no wire sender.
   `grep -rn '"settingsUpdated"' src/` → `src/settings/api/settings_routes.rs:445,982`.
+
+## Amendment (owner-accepted 2026-12-23) — a colleague's filter is offered, not applied
+
+`nodeFilter` no longer replaces the filter in use on the desktop when somebody else saves one. One person moving a threshold made nodes vanish from another person's view with no explanation. The other person now sees "A colleague changed the shared filter", with **Apply**; closing the notice or letting it go (30 seconds) keeps their view.
+
+- Only the newest change is offered. A change that matches the filter in use says nothing and withdraws an older offer. A session with no filter loaded yet takes it at once, as before.
+- Physics, rendering and every other category still apply by themselves: there is one shared layout.
+- The endpoint, the stored document and the `settingsUpdated` frame are unchanged. The headset still follows the shared filter as it is saved.
+- **Limits.** The saved filter is still one shared document, so reloading the page loads whatever was saved last, by anyone. The notice does not name the person.
+- Code: `client/src/store/websocket/sharedFilterOffer.tsx`. Tests: `sharedFilterOffer.test.tsx`, `textMessageHandler.test.ts`. Not tried in a running browser with two people.
