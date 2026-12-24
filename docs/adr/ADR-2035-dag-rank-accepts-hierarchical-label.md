@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 59841d38de772f1ea6b12b959d409e674be1e8a5
+verified_commit: 1f53ebeae2534787d6e19ff41377ec73aa67dbb7
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -587,5 +587,11 @@ A pin that ends frees its index on the device, a hold ends with physics off too,
 ## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
 
 Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
 **The decision holds.**

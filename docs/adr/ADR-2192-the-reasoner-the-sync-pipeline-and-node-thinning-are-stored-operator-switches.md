@@ -349,4 +349,8 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
 **The decision holds.**
