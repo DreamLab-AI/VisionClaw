@@ -311,11 +311,12 @@ the exceptions for speech and presence, are in the
 ### BIP-340 presence auth
 
 The XR presence channel (`/ws/presence`) does not trust a claimed DID. Before
-the upgrade succeeds the server issues a 32-byte random nonce; the client signs
-`(nonce || ts)` with its Nostr key; the server verifies the **BIP-340 Schnorr**
-signature against the claimed pubkey. The nonce is single-use within a
-60-second window (mirroring the NIP-98 replay rule), so a captured handshake
-cannot be replayed. This closes DID forgery (T-WS-1, §7) and fails closed per
+anybody enters a room the server issues a 32-byte random nonce; the client signs a
+NIP-98 event that names the address it dialled, the room and that nonce; the server
+verifies the **BIP-340 Schnorr** signature and compares all three with its own
+(ADR-2264). The event is good once, for 60 seconds, so a captured handshake cannot be
+replayed, and a dishonest server cannot pass on another server's nonce and enter
+there as its visitor. This closes DID forgery (T-WS-1, §7) and fails closed per
 ADR-011.
 
 A proved key says who somebody is, not that they may come in. A room admits only keys with a role on
@@ -439,14 +440,14 @@ flowchart TB
         XTLS["wss and DTLS-SRTP"]
     end
     subgraph srv["VisionClaw Server"]
-        Pres["/ws/presence (BIP-340 challenge)"]
+        Pres["/ws/presence (NIP-98 event)"]
         PAct["presence actor (pose broadcast)"]
         Aud["Audit ledger (room join / leave)"]
     end
     subgraph lk["LiveKit"]
         SFU["SFU (opaque encrypted RTP)"]
     end
-    XKey -->|"sign challenge nonce"| APK
+    XKey -->|"sign address, room and nonce"| APK
     APK -->|"pose 90Hz, gestures"| XTLS
     XTLS --> Pres
     Pres -->|"validated DID"| PAct
@@ -458,7 +459,7 @@ flowchart TB
 ### STRIDE summary and top threats
 
 - **Spoofing** — the highest threat is a forged DID at the presence handshake,
-  closed by the BIP-340 challenge (§5). Avatar impersonation is blocked by
+  closed by the signed event (§5). Avatar impersonation is blocked by
   minting avatar IDs server-side at join; voice spoofing by deriving the LiveKit
   `participant_identity` from a server-issued, DID-gated token.
 - **Tampering / DoS** — malformed frames are bounded (per-frame node cap, exact

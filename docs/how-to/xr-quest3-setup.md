@@ -173,6 +173,9 @@ operator console and room wiring.
 | `adb install` → `INSTALL_FAILED_VERIFICATION_FAILURE` | Verify-apps-over-USB blocking a dev-signed APK | `adb shell settings put global verifier_verify_adb_installs 0`, retry |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Existing install signed with a different key | `adb uninstall uk.xrsystems.visionclaw.xr`, reinstall |
 | No graph appears | `/wss` unreachable or auth failing | Re-run Step 1; check the backend base URL |
+| "Sign-in to the room refused", for another address | The server does not list the address the headset dials | Add it, with scheme and port, to `VISIONCLAW_PUBLIC_ORIGINS` and restart the server |
+| "Sign-in to the room refused", about clocks | The clocks of headset and server are over a minute apart | Set both by the network |
+| "Server too old", or a server log that says a headset is too old | Only one of the two has the room sign-in of ADR-2264 | Update both |
 | Red presence indicator | `/ws/presence` returning 401/404 | Verify `presence_handler.rs` is mounted (Step 1) |
 | Nothing happens on trigger/grip | Controllers not bound to the OpenXR profile | Restart the runtime; confirm the headset is tracking controllers |
 | Desktop-VR: black view | OpenXR runtime not running before launch | Start SteamVR/Monado, then Play in Godot |

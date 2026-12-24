@@ -420,7 +420,10 @@ declined browser signers abort connection. The browser signs the public HTTP(S)
 URL corresponding to its WS(S) URL, including its query. The server compares it,
 exactly, with its configured addresses (`VISIONCLAW_PUBLIC_ORIGINS`,
 `CORS_ALLOWED_ORIGINS`, `VISIONCLAW_INTERNAL_URL`, loopback); a forwarded host only
-chooses among them, for sockets and REST alike. Do not log the authentication subprotocol header.
+chooses among them, for sockets and REST alike. Presence rooms are held to the same
+addresses (ADR-2264, proposed), and take a loopback one only from the machine itself.
+Elsewhere any loopback address is taken from anybody, so what somebody signs for a
+`localhost` address could be used at another server within its minute. Do not log the authentication subprotocol header.
 
 Synthetic signing/replay tests do not prove a deployed proxy's forwarding policy
 or reconnect flow. Remaining session-based MCP clients require migration or the

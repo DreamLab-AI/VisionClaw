@@ -37,7 +37,7 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 - An older headset works as before, but its user is not told about people at desks, and desks see that person without a selection or a head.
 - A selection arrives within about a quarter of a second. A desk's state is passed to the room at most ten times a second, the newest winning. A node made private stays named for up to about three seconds.
 - A name is the person's own choice, so the end of the key is always shown with it at the desk.
-- The sign-in of `/ws/presence` can still be relayed (ADR-2246). A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
+- The sign-in of `/ws/presence` can still be relayed (ADR-2246). *Closed by ADR-2264 (proposed), 2026-12-24.* A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
 
 ## Verification
 Run on 2026-12-24 at the `verified_commit`, after a review of the branch.

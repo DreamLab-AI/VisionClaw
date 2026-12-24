@@ -39,7 +39,7 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 - The right stick no longer flies on Index, Touch and similar controllers: with that controller alone one can turn and teleport but not fly or go back.
 - A home server with a self-signed certificate under a public-looking name is refused; reach it by its number or a local name.
 - With no pin, Godot's requests trust the system's store (on Android, including authorities the user or a device manager installed), while the sockets trust Mozilla's set. With a pin, mbedTLS would also accept a certificate signed by the pinned one's key.
-- **Presence sign-in can be relayed** (older than this record): the room signs only the server's nonce and time, so a server the headset is pointed at can pass on another server's challenge and join that room as the wearer. Graph and HTTP signatures name their server and are not affected. Closing it changes the wire protocol.
+- **Presence sign-in can be relayed** (older than this record): the room signs only the server's nonce and time, so a server the headset is pointed at can pass on another server's challenge and join that room as the wearer. Graph and HTTP signatures name their server and are not affected. Closing it changes the wire protocol. *Closed by ADR-2264 (proposed), 2026-12-24.*
 - The confirmation is worth what the comparison is worth: the wearer needs the fingerprint from somewhere else.
 - The settings file holds certificates, fingerprints and addresses, no secret. Whoever can write it can change whom the headset trusts, as with its address before.
 - `ring` has no post-quantum key exchange, for which rustls marks it deprecated. The alternative needs its own C build for Android.
