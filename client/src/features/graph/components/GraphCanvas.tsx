@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Stats } from '@react-three/drei';
 import { StudioEnvironment } from '../../../rendering/StudioEnvironment';
@@ -44,6 +44,7 @@ import { OverviewEdgeNotice } from '../../control-center/integrationSlots';
 import { SplatScene, SplatInfoPanel } from '../../splats';
 
 // Store and utils
+import { reducedEffects, useEffectsReduction } from '../state/effectsReduction';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { graphDataManager, type GraphData } from '../managers/graphDataManager';
 
@@ -195,7 +196,9 @@ const GraphCanvas: React.FC = () => {
     const enableGlow = useSettingsStore(s => s.settings?.visualisation?.glow?.enabled !== false);
     const ambientLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.ambientLightIntensity ?? 0.25);
     const directionalLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.directionalLightIntensity ?? 0.3);
-    const sceneEffects = useSettingsStore(s => s.settings?.visualisation?.sceneEffects);
+    const storedEffects = useSettingsStore(s => s.settings?.visualisation?.sceneEffects);
+    const effectsReduction = useEffectsReduction();
+    const sceneEffects = useMemo(() => reducedEffects(storedEffects, effectsReduction), [storedEffects, effectsReduction]);
     const embeddingCloudEnabled = useSettingsStore(s => s.settings?.visualisation?.embeddingCloud?.enabled ?? false);
     const enableTimeline = useSettingsStore(s => s.settings?.provenance?.enableTimeline ?? false);
     

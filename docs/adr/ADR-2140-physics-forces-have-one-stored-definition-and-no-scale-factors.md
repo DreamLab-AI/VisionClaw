@@ -349,4 +349,8 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 Node positions are saved and restored by page identity (ADR-2252). No force, stored key or default changed; `physics-parameters.md` describes the saved layout.
 
+## Re-verified 2026-12-24 (`5f09541aa`, a comment)
+
+Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
 **The decision holds.**

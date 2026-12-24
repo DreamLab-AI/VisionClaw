@@ -96,7 +96,8 @@ export interface SettingsState {
 
   getByPath: <T>(path: SettingsPath) => Promise<T>;
   setByPath: <T>(path: SettingsPath, value: T) => void;
-  batchUpdate: (updates: Array<{path: SettingsPath, value: unknown}>) => void;
+  /** Resolves to whether the server saved them. */
+  batchUpdate: (updates: Array<{path: SettingsPath, value: unknown}>) => Promise<boolean>;
   flushPendingUpdates: () => Promise<void>;
 
   resetSettings: () => Promise<void>;

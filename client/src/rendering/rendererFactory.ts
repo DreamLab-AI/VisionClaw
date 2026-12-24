@@ -79,6 +79,18 @@ export function setForceWebGLOverride(force: boolean) {
 }
 
 /**
+ * WebGPU started and then failed: draw on WebGL2 until the page is loaded again. The stored
+ * choice is untouched, so a passing fault does not cost the user WebGPU for good. False when the
+ * renderer is on WebGL2 already and there is nothing left to fall back to.
+ */
+export function fallBackToWebGL(): boolean {
+  if (forceWebGLOverride || !activeBackendIsWebGPU()) return false;
+  logger.warn('[GemRenderer] WebGPU failed while running; using the WebGL2 backend for this visit');
+  forceWebGLOverride = true;
+  return true;
+}
+
+/**
  * True only for three's real WebGPU backend. Reads the backend's own
  * `isWebGPUBackend` / `isWebGLBackend` flags, never `constructor.name`:
  * production minification renames the class (ML review, 2026-11-01).
@@ -124,7 +136,7 @@ async function buildGemRenderer(defaultProps: Record<string, unknown>) {
     forceWebGL,
   });
 
-  if (forceWebGLOverride) logger.info('[GemRenderer] WebGL2 backend forced by user preference');
+  if (forceWebGLOverride) logger.info('[GemRenderer] WebGL2 backend asked for (stored choice, or WebGPU failed on this page)');
   let renderer = make(forceWebGLOverride);
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;

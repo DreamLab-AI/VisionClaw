@@ -8,7 +8,7 @@ vi.mock('../../api/settingsApi', () => ({
 }));
 const mockAddFailedUpdate = vi.fn();
 vi.mock('../settingsRetryManager', () => ({
-  settingsRetryManager: { addFailedUpdate: (...a: unknown[]) => mockAddFailedUpdate(...a) },
+  settingsRetryManager: { addFailedUpdate: (...a: unknown[]) => mockAddFailedUpdate(...a), forget: vi.fn(), clear: vi.fn() },
 }));
 
 const mockReloadFromServer = vi.fn();
@@ -76,6 +76,15 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     expect(httpStatus(new Error('x'))).toBeUndefined();
   });
 
+  it('a write the role does not allow (403) stays in this browser and is not retried', async () => {
+    m.setInitialized(true);
+    mockUpdateSettingsByPaths.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    m.queueChange(OPACITY, 0.1);
+    await m.forceFlush();
+    expect(mockAddFailedUpdate).not.toHaveBeenCalled();
+    expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBe('failed');
+  });
+
   it('a failed write is flagged until a later write of that path succeeds', async () => {
     m.setInitialized(true);
     mockUpdateSettingsByPaths.mockRejectedValueOnce(new Error('HTTP 500'));
@@ -86,6 +95,68 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     m.queueChange(OPACITY, 0.12);
     await vi.runAllTimersAsync();
     expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBeUndefined();
+  });
+
+  it('a write that fails after the setting was changed again leaves the newer change alone', async () => {
+    m.setInitialized(true);
+    let fail: (e: Error) => void = () => undefined;
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    m.queueChange(OPACITY, 0.1);
+    await vi.advanceTimersByTimeAsync(600);
+    m.queueChange(OPACITY, 0.2);
+    await vi.advanceTimersByTimeAsync(600);
+    fail(new Error('HTTP 503'));
+    await vi.runAllTimersAsync();
+    expect(mockAddFailedUpdate).not.toHaveBeenCalled();
+    expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBeUndefined();
+  });
+
+  it('writes go out one after the other, and a slow one does not speak for a newer value', async () => {
+    m.setInitialized(true);
+    let done: () => void = () => undefined;
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise<void>((resolve) => { done = resolve; }));
+    m.queueChange(OPACITY, 0.1);
+    await vi.advanceTimersByTimeAsync(600);
+    m.queueChange(OPACITY, 0.2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mockUpdateSettingsByPaths).toHaveBeenCalledTimes(1);
+    mockUpdateSettingsByPaths.mockRejectedValueOnce(new Error('HTTP 503'));
+    done();
+    await vi.runAllTimersAsync();
+    expect(mockUpdateSettingsByPaths).toHaveBeenLastCalledWith([{ path: OPACITY, value: 0.2 }]);
+    expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBe('failed');
+  });
+
+  it('a save that ends after sync was switched off leaves the local change flagged', async () => {
+    m.setInitialized(true);
+    let done: () => void = () => undefined;
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise<void>((resolve) => { done = resolve; }));
+    m.queueChange(GLOW, 0.5);
+    await vi.advanceTimersByTimeAsync(600);
+    m.setSyncEnabled(false);
+    m.queueChange(GLOW, 0.7);
+    done();
+    await vi.runAllTimersAsync();
+    expect(useSettingsSyncStatus.getState().unsaved[GLOW]).toBe('sync-off');
+  });
+
+  it('a save that never ends is handed to the retries and lets the next one go', async () => {
+    m.setInitialized(true);
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise(() => undefined));
+    m.queueChange(GLOW, 0.5);
+    await vi.advanceTimersByTimeAsync(600);
+    m.queueChange(OPACITY, 0.2);
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(mockAddFailedUpdate).toHaveBeenCalledWith(GLOW, 0.5, expect.any(String));
+    expect(mockUpdateSettingsByPaths).toHaveBeenLastCalledWith([{ path: OPACITY, value: 0.2 }]);
+  });
+
+  it('after a reset nothing chosen before is sent', async () => {
+    m.setInitialized(true);
+    m.queueChange(GLOW, 0.5);
+    m.discardAll();
+    await vi.runAllTimersAsync();
+    expect(mockUpdateSettingsByPaths).not.toHaveBeenCalled();
   });
 
   it('browser-only paths (no server bucket) are not reported: they are saved where they belong', async () => {

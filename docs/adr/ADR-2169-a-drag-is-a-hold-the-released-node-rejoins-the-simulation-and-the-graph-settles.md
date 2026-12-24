@@ -253,4 +253,8 @@ On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who 
 
 Node positions are saved and restored by page identity (ADR-2252). Holds, release and settling are unchanged. A frozen layout now reports rest whatever the pause latch says.
 
+## Re-verified 2026-12-24 (`5f09541aa`, a comment)
+
+Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
 **The decision holds.**
