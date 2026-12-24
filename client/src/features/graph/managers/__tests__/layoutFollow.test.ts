@@ -99,6 +99,7 @@ describe('the layout is followed over REST while there is no stream', () => {
     live = false;
     let reply!: (v: unknown) => void;
     await graphDataManager.fetchInitialData();
+    placeNodes.mockClear(); // the load itself placed the held nodes
     rest.mockReturnValue(new Promise((r) => { reply = r; }));
     await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS[0]);
     live = true;
@@ -112,5 +113,14 @@ describe('the layout is followed over REST while there is no stream', () => {
     await graphDataManager.fetchInitialData();
     await vi.advanceTimersByTimeAsync(all);
     expect(placeNodes).not.toHaveBeenCalled();
+  });
+
+  it('a later load moves the nodes already held, and needs no look when it is at rest', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    // a population change, a retry: the worker keeps the positions of the nodes it holds
+    await graphDataManager.fetchInitialData();
+    expect(placeNodes).toHaveBeenCalledTimes(1);
+    expect(Array.from(placeNodes.mock.calls[0][1] as Float32Array)).toEqual([90, 0, 0, 180, 0, 0, 270, 0, 0]);
   });
 });

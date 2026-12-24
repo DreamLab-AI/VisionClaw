@@ -302,7 +302,11 @@ class GraphDataManager {
   private async _fetchInitialDataInner(): Promise<GraphData> {
     const { settlement, ...validatedData } = await this.requestGraph();
 
+    const heldBefore = (this.lastGraphData?.nodes.length ?? 0) > 0;
     await this.setGraphData(validatedData);
+    // The worker keeps the positions of nodes it already holds; without the stream only this
+    // answer can move them (a retry or a population change).
+    if (heldBefore && !(this.webSocketService?.isReady() ?? true)) await this.placeKnownNodes(validatedData.nodes);
     this.layoutFollow.start({ ...validatedData, settlement });
 
     const currentData = this.lastGraphData ?? validatedData;
