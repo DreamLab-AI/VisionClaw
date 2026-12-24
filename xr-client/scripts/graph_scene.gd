@@ -707,6 +707,7 @@ func _ensure_highlight_nodes() -> void:
 	_selection_label.modulate = HIGHLIGHT_COLOUR
 	_selection_label.no_depth_test = true
 	_selection_label.visible = false
+	_selection_label.add_to_group(TextBatch.GROUP)     # for its limit; being over everything, it draws itself
 	add_child(_selection_label)
 
 

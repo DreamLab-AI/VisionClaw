@@ -34,6 +34,10 @@ const VIEW_HALF_ANGLE_DEG: float = 55.0
 ## Average advance of one title character at text scale 1, metres (32 px font at
 ## 0.6 mm per px), for the collision rectangles.
 const TITLE_CHAR_M: float = 0.0105
+## Height of its letters (32 px at 0.6 mm per px).
+const TITLE_EM_M: float = 0.0192
+
+const TextBatch := preload("res://scripts/text_batch.gd")
 
 
 ## Choose the labelled ids: `pinned` first (always shown, deduplicated, at most
@@ -114,6 +118,8 @@ static func rect_of(cam: Transform3D, world_pos: Vector3, chars: int, text_scale
 		return null
 	if local.length() > 0.0 and acos(clampf(forward / local.length(), -1.0, 1.0)) > deg_to_rad(VIEW_HALF_ANGLE_DEG):
 		return null
+	# As drawn: a title stops growing when the wearer comes near.
+	text_scale *= TextBatch.near_scale(TITLE_EM_M * text_scale, TITLE_CHAR_M * chars * text_scale, local.length())
 	var size := Vector2(atan2(TITLE_CHAR_M * chars * text_scale, forward), atan2(TITLE_HALF_M * 2.0 * text_scale, forward))
 	return Rect2(Vector2(atan2(local.x, forward), atan2(local.y, forward)) - size * 0.5, size)
 

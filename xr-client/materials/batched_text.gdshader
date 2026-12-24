@@ -13,6 +13,7 @@ uniform sampler2D atlas : filter_linear, repeat_disable;
 uniform vec4 places[LABELS];
 uniform vec4 tints[LABELS] : source_color;
 uniform vec4 edges[LABELS] : source_color;
+uniform vec2 sizes[LABELS];        // share of the label's size, and of its later lines' ink
 
 varying flat vec4 v_tint;
 varying flat float v_grow;
@@ -21,7 +22,7 @@ void vertex() {
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	int label = clamp(int(at.z + 0.5), 0, LABELS - 1);
 	vec4 v = VIEW_MATRIX * vec4(places[label].xyz, 1.0);
-	v.xy += at.xy;
+	v.xy += at.xy * sizes[label].x;
 	VERTEX = v.xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 	// Letter rectangles are whole atlas pixels, which half floats keep exactly.
@@ -32,6 +33,8 @@ void vertex() {
 		// The outline fades with its letters; alone it is a black smudge.
 		v_tint = vec4(edges[label].rgb, edges[label].a * tints[label].a);
 	}
+	// COLOR.g is 0 for a letter of the first line.
+	v_tint.a *= mix(1.0, sizes[label].y, COLOR.g);
 }
 
 void fragment() {

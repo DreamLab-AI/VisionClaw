@@ -49,6 +49,7 @@ const CONE_LENGTH: float = 0.6
 @onready var badge: Label3D = $Badge
 
 const AgentRole := preload("res://scripts/agent_role.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const CORE_RADIUS: float = 0.14
 const POINTER_LENGTH: float = 0.09
 const POINTER_GAP: float = 0.004
@@ -404,6 +405,7 @@ func _refresh_badge() -> void:
 	if badge == null:
 		return
 	if _work_layer:
+		badge.set_meta(TextBatch.SECOND_FADES, true)     # the task; who somebody is never fades
 		var keep_a: float = badge.modulate.a
 		var head: String = "%s  %s" % [AgentRole.badge_of(_role), _display_name]
 		var show_caption: bool = _caption_visible and not _caption.is_empty()

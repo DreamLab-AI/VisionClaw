@@ -126,6 +126,17 @@ func test_labels_badges_and_names_are_batched() -> void:
 		var node: Node = add_child_autofree((load(path) as PackedScene).instantiate())
 		for l: Node in node.find_children("*", "Label3D"):
 			assert_true(l.is_in_group(TextBatch.GROUP), "%s %s" % [path, l.name])
+	var marks: Node3D = add_child_autofree((load("res://scripts/room_marks.gd") as GDScript).new())
+	assert_true(marks._name_label().is_in_group(TextBatch.GROUP), "the name over a node somebody holds")
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await wait_process_frames(1)
+	assert_true(scene._selection_label.is_in_group(TextBatch.GROUP), "the name of the selected node")
+	for conn: Node in scene._conns.values():
+		conn.close()
+	scene._presence_client.close()
+	scene.queue_free()
+	await wait_process_frames(1)
 
 
 func _view(calls: int, tris: int, complete := true) -> Dictionary:
@@ -138,3 +149,90 @@ func test_the_shipping_gate_judges_the_worst_view() -> void:
 	assert_false(Shipping.verdict({"a": _view(10, 100_001)})["pass"], "a triangle too many")
 	assert_false(Shipping.verdict({"a": _view(10, 10, false)})["pass"], "a scene that did not fill proves nothing")
 	assert_false(Shipping.verdict({})["pass"])
+
+
+# --- the angle a text may fill ----------------------------------------------------------------
+
+func _size(i: int) -> Vector2:
+	return (batch._mat.get_shader_parameter("sizes") as PackedVector2Array)[i]
+
+
+# The angle of one line's letters as drawn, in degrees.
+func _angle(l: Label3D, i: int) -> float:
+	var em: float = l.font_size * l.pixel_size * _size(i).x
+	return rad_to_deg(em / eye.global_position.distance_to(l.global_position))
+
+
+func test_a_text_stops_growing_when_the_wearer_comes_near() -> void:
+	var l := _label("CO  coder 1", Vector3(0, 0, -3))
+	l.pixel_size = 0.0011
+	batch._process(0.0)
+	assert_eq(_size(0).x, 1.0, "from afar it has its own size")
+	for d: float in [0.5, 0.17, 0.02]:
+		l.global_position = Vector3(0, 0, -d)
+		batch._process(0.0)
+		assert_almost_eq(_angle(l, 0), rad_to_deg(TextBatch.TALL_RAD), 0.05, "at %.2f m" % d)
+
+
+func test_a_long_text_gives_way_in_width_but_stays_readable() -> void:
+	var short := _label("Gate", Vector3(0, 0, -0.3))
+	var long := _label("A gate in the harbour wall", Vector3(0, 0, -0.3))
+	var endless := _label("gate ".repeat(60), Vector3(0, 0, -0.3))
+	for l: Label3D in [short, long, endless]:
+		l.pixel_size = 0.0011
+	batch._process(0.0)
+	assert_lt(_size(1).x, _size(0).x)
+	assert_almost_eq(batch._laid[long][2] * _size(1).x / 0.3, TextBatch.WIDE_RAD, 0.001)
+	assert_almost_eq(deg_to_rad(_angle(endless, 2)), TextBatch.READABLE_RAD, 0.001, "never too small to read")
+
+
+func test_everything_is_readable_at_arms_length() -> void:
+	for path: String in ["res://scenes/Avatar.tscn", "res://scenes/AgentAvatar.tscn"]:
+		var node: Node = (load(path) as PackedScene).instantiate()
+		for l: Label3D in node.find_children("*", "Label3D"):
+			var em: float = l.font_size * l.pixel_size
+			var size: float = TextBatch.near_scale(em, em * 12.0, 0.65)
+			assert_gte(em * size / 0.65, TextBatch.READABLE_RAD, "%s %s" % [path, l.name])
+		node.free()
+
+
+func test_an_agents_second_line_fades_first_and_a_persons_never() -> void:
+	var l := _label("CO  coder 1\nReading the graph", Vector3(0, 0, -TextBatch.SECOND_FULL_M))
+	batch._process(0.0)
+	var lines := {}
+	var buf: PackedFloat32Array = batch.multimesh.buffer
+	for i: int in batch.multimesh.instance_count:
+		lines[buf[i * TextBatch.STRIDE + 13]] = true
+	assert_eq(lines.keys().size(), 2, "each letter knows its line")
+	l.set_meta(TextBatch.SECOND_FADES, true)
+	batch._process(0.0)
+	assert_eq(_size(0).y, 1.0, "still there at arm's length")
+	l.global_position.z = -(TextBatch.SECOND_FULL_M + TextBatch.SECOND_GONE_M) / 2.0
+	batch._process(0.0)
+	assert_almost_eq(_size(0).y, 0.5, 0.01)
+	l.global_position.z = -TextBatch.SECOND_GONE_M
+	batch._process(0.0)
+	assert_eq(_size(0).y, 0.0)
+	l.set_meta(TextBatch.SECOND_FADES, false)
+	batch._process(0.0)
+	assert_eq(_size(0).y, 1.0, "a line that says who somebody is stays")
+
+
+func test_only_an_agents_task_line_fades() -> void:
+	var agent: Node3D = add_child_autofree((load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate())
+	agent.set_avatar_identity("Coder", "", false)
+	assert_false(agent.badge.get_meta(TextBatch.SECOND_FADES, false), "whether the key was checked")
+	agent.set_work_identity("coder 1")
+	agent.set_task_caption("Reading the graph")
+	assert_true(agent.badge.get_meta(TextBatch.SECOND_FADES, false))
+
+
+func test_a_text_that_draws_itself_is_limited_too() -> void:
+	var l := _label("港の門", Vector3(0, 0, -0.2))
+	l.pixel_size = 0.0011
+	batch._process(0.0)
+	assert_eq(l.layers, TextBatch.LAYERS_OWN)
+	assert_almost_eq(l.scale.x * 32 * 0.0011 / 0.2, TextBatch.TALL_RAD, 0.001)
+	l.global_position.z = -3.0
+	batch._process(0.0)
+	assert_almost_eq(l.scale.x, 1.0, 0.0001)
