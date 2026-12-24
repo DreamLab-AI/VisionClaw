@@ -23,6 +23,7 @@ struct Got {
     /// `start 1`, `audio`, `end 1`, `cancel 1`, … with runs of audio as one.
     said: Vec<String>,
     audio_bytes: usize,
+    audio_frames: usize,
 }
 
 /// Answers as the server does. `closes_on` ends the connection at that message.
@@ -55,7 +56,9 @@ fn server(closes_on: &'static str) -> (String, Arc<Mutex<Got>>) {
         while let Some(Ok(message)) = ws.next().await {
             let (note, answer) = match message {
                 Message::Binary(b) => {
-                    seen.lock().unwrap().audio_bytes += b.len();
+                    let mut got = seen.lock().unwrap();
+                    got.audio_bytes += b.len();
+                    got.audio_frames += 1;
                     ("audio".to_string(), None)
                 }
                 Message::Text(t) => {
@@ -153,6 +156,29 @@ fn an_utterance_goes_out_signed_whole_and_in_order() {
         "{}",
         got.audio_bytes
     );
+}
+
+/// The server closes a socket that sends it more than 200 frames in ten seconds. The
+/// scene hands over what the microphone gave at every physics tick, up to 90 times a second.
+#[test]
+fn the_longest_hold_stays_well_inside_the_servers_frame_allowance() {
+    let (url, got) = server("");
+    let mut link = dial(&url);
+    link.start(48_000);
+    for _ in 0..900 {
+        link.push(&[0.1; 533]);
+    }
+    link.finish();
+    until(&link, is("heard"));
+    let got = got.lock().unwrap();
+    assert!(got.audio_frames <= 100, "{} frames", got.audio_frames);
+    // None of it is left behind: 479,700 samples at 48 kHz, but for the filter's length.
+    assert!(
+        got.audio_bytes.abs_diff(479_700) < 200,
+        "{}",
+        got.audio_bytes
+    );
+    assert_eq!(got.said, ["status null", "start 1", "audio", "end 1"]);
 }
 
 #[test]

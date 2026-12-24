@@ -29,6 +29,9 @@ use crate::transport::{connect_ws, signed_upgrade_request};
 
 /// Samples a second on the wire.
 pub const WIRE_RATE: u32 = 24_000;
+/// Audio goes out in pieces of 200 ms. The server closes a socket that sends more than
+/// 200 frames in ten seconds, and the microphone is read up to 90 times a second.
+const CHUNK_BYTES: usize = WIRE_RATE as usize / 5 * 2;
 /// The server pings every 5 s; a socket silent this long is gone.
 const SILENT_FOR: Duration = Duration::from_secs(20);
 /// Longer than the server ever answers with.
@@ -75,6 +78,8 @@ pub struct Link {
     live: Arc<AtomicU64>,
     next: u64,
     resampler: Option<Resampler>,
+    /// Audio of the open utterance that does not yet make a whole chunk.
+    pending: Vec<u8>,
 }
 
 impl Drop for Link {
@@ -104,6 +109,7 @@ impl Link {
             live,
             next: NONE,
             resampler: None,
+            pending: Vec::new(),
         }
     }
 
@@ -127,9 +133,11 @@ impl Link {
     pub fn push(&mut self, samples: &[f32]) {
         let id = self.live.load(Ordering::SeqCst);
         if let (true, Some(r)) = (id != NONE, self.resampler.as_mut()) {
-            let pcm = r.push(samples);
-            if !pcm.is_empty() {
-                let _ = self.say.send(Say::Audio(id, pcm));
+            self.pending.extend(r.push(samples));
+            while self.pending.len() >= CHUNK_BYTES {
+                let rest = self.pending.split_off(CHUNK_BYTES);
+                let chunk = std::mem::replace(&mut self.pending, rest);
+                let _ = self.say.send(Say::Audio(id, chunk));
             }
         }
     }
@@ -138,13 +146,19 @@ impl Link {
     pub fn finish(&mut self) {
         if self.resampler.take().is_some() {
             // Still live: what is queued is part of it.
-            let _ = self.say.send(Say::End(self.live.load(Ordering::SeqCst)));
+            let id = self.live.load(Ordering::SeqCst);
+            if !self.pending.is_empty() {
+                let rest = std::mem::take(&mut self.pending);
+                let _ = self.say.send(Say::Audio(id, rest));
+            }
+            let _ = self.say.send(Say::End(id));
         }
     }
 
     /// Drop the utterance, whether being said or being recognised.
     pub fn cancel(&mut self) {
         self.resampler = None;
+        self.pending = Vec::new();
         let id = self.live.swap(NONE, Ordering::SeqCst);
         if id != NONE {
             let _ = self.say.send(Say::Cancel(id));
