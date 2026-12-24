@@ -532,3 +532,21 @@ The cited code holds.
 The cited code holds.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/adapters/sqlite_settings_repository.rs` gains a query for the sync records of one file name and a lock that lets one corpus sync run at a time. No settings row, default, bound or migration changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
+
+**The decision holds.** Checked by reading the diff.

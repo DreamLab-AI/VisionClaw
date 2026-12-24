@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 2ab13a5158746308ac6f18ed45ad93abf7ed21f2
+verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -383,12 +383,10 @@ The markdown mirror was filled once and did not follow the corpus afterwards. Th
 - **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not.
 - **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone.
 
-A page edited after it was mirrored is therefore not served until the mirror is emptied and filled again; a restart alone does not refill it. The gate itself is unchanged.
+A page edited after it was mirrored was therefore not served until the mirror was emptied and filled again. The amendment below changes that: the sync that reads it writes its new text. The gate itself is unchanged.
 
-Known limits, found by the independent review:
+The independent review found three limits. The amendment "the mirror follows each sync" below lifts the first two: a copy listed for the other page of its name was not deleted, and one page that could not be read stopped all deletion silently. The third remains:
 
-- When two pages share one flat name, the mirror's list can name one page while the file holds the other's text. Such a copy is not served, but it is not deleted either.
-- One page that cannot be read on every sync stops all deletion, and nothing in the log says so.
 - Until a sync has seen a change at the source, the server serves what it last knew.
 
 **The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. The independent review ran real servers against a faked GitHub: pages made private, deleted, edited and renamed answered as unknown ones after the sync, after a restart and after a full sync, for every role and signed out.
@@ -416,3 +414,59 @@ The merge joins two sides that were each verified above. In `github_sync_service
 Analytics are kept with the numbering they belong to and move with their pages.
 
 **The decision holds.**
+
+## Amended 2026-12-24 (a page that is not listed is not always gone)
+
+A sync took every recorded page that the listing lacked as deleted. GitHub cuts a long listing short, and the fallback listing skips a folder it cannot read, so pages that still existed left the graph. The rule now:
+
+- **An incomplete listing removes nothing.** A page it leaves out keeps its node, its links, its ontology class and its sync record. Links to it and a page that shares its node are judged as if it had been listed. A full sync then reads every listed page but clears neither the graph nor the ontology. If the corpus source itself has changed, the store is still replaced: it holds another corpus.
+- **A listed page is judged as always.** If it is no longer public, it is withdrawn. If it shared its node with a page that is not listed, that page is read by its path and takes the node over if it is public. If it cannot be read, the node goes, because it may show the refused page; the other page returns when it is listed again.
+- **A changed publication rule** also reaches the pages that are not listed: they are read by their path. One that cannot be read stays as it was until it is listed.
+- **The answer and the log say so**, with the number of known pages that were not listed.
+
+Tests: `tests/an_incomplete_listing_removes_nothing.rs`.
+
+## Amended 2026-12-24 (one sync at a time)
+
+Two syncs over one database take turns; the second waits for the first. At once, the older could store a page again after the newer had withdrawn it, and the sync record would then call that page settled.
+
+A changed corpus source, or a changed set of base paths, counts as taken over only when a sync of it has been recorded. Before, it was noted at the start: if that first sync failed, the next one was an ordinary one and left the pages of the old source in the graph. The old sync records are now also cleared if the store has no ontology graph yet.
+
+Tests: `an_older_sync_does_not_bring_a_withdrawn_page_back` and `a_changed_base_path_takes_its_pages_out_of_the_mirror` in `tests/mirror_follows_the_corpus.rs`.
+
+## Amended 2026-12-24 (the mirror follows each sync)
+
+This replaces the rule "The mirror" in the note on `21c4d32b0`. Which copies are served is unchanged.
+
+- **A copy is judged by its own text**, not by what the list says of it. Two pages with one flat name can leave the text of one and the list entry of the other; the entry is then put right, and the copy goes when neither page has that text any more.
+- **A sync writes what it read.** A published page that a sync reads goes into the mirror with its present text, so an edited page is served again after that sync, and so is one that was withdrawn and returns. If two pages have one flat name, the text is that of the page that holds the node. A sync puts nothing into an empty mirror: the next start fills that, and would not if one page were in it.
+- **One page that cannot be read holds up no other.** After every recorded sync, copies of pages known to be gone, withdrawn or changed go. A copy stays, and is not served, if its page could not be read, if its page was never recorded and the listing was incomplete, or if its text is not one the mirror is known to have written. The log then gives the number; names and reasons are at level DEBUG.
+
+A page that failed when the mirror was first filled is not tried again by a start. It comes with the next sync that reads it: after an edit, or a full sync.
+
+Copies whose page was withdrawn before this change, and whose text is not that of their list entry, stay. They are not served, and the log counts them.
+
+Tests: `tests/mirror_follows_the_corpus.rs`, `src/services/markdown_mirror.rs`.
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+This commit holds the four amendments of 2026-12-24 above and main as it is after #128.
+
+**The gate holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The gate holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/services/github_sync_service.rs` and `src/services/parsers/knowledge_graph_parser.rs` put the aliases of a page on its node, from the frontmatter. The recorded rule has a new name, so the next sync reads every page once; the gate itself is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Limits noted 2026-12-24 (independent review)
+
+- A page that was made private stays public for as long as each listing is incomplete and leaves it out: the sync cannot tell it from a page that it failed to list. The next complete listing, or an incomplete one that names the page, withdraws it.
+- Syncs run one after another, and nothing limits how many wait. Several requests from an operator are all worked off, although one waiting sync would do.

@@ -22,6 +22,8 @@ serde_yaml = "0.9"
 vault-core = { path = "../vault-core" }
 
 # Pure-Rust helpers
+urlencoding = "2.1"
+unicode-normalization = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
 log = "0.4"
 async-trait = "0.1"

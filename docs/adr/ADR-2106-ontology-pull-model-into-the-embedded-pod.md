@@ -410,3 +410,15 @@ The cited code holds.
 The cited code holds.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/main.rs` builds the sync service through `GitHubSyncService::for_server`. The boot pull is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
+
+**The decision holds.** Checked by reading the diff.
