@@ -79,8 +79,8 @@ pub struct SocketFlowServer {
     pub(crate) relay_unauth_reported: bool,
 
     // Server-side drag handling state
-    /// The client has been told that its present drag is refused.
-    pub(crate) layout_refusal_told: bool,
+    /// Grabs that ended while the client was still dragging.
+    pub(crate) ended_grabs: super::ended_grabs::EndedGrabs,
     /// Nodes being dragged by this client: the number and page each drag began with.
     /// Nodes are pinned on the server when added and unpinned when removed.
     pub(crate) dragged_nodes: HashMap<u32, super::position_updates::Dragged>,
@@ -152,7 +152,7 @@ impl SocketFlowServer {
             relay_throttles: HashMap::new(),
             desk: Default::default(),
             relay_unauth_reported: false,
-            layout_refusal_told: false,
+            ended_grabs: Default::default(),
             dragged_nodes: HashMap::new(),
             drag_last_update: HashMap::new(),
             drag_pending: HashMap::new(),

@@ -85,6 +85,14 @@ function settle(page: string, change: (s: PinState) => Partial<PinState>): void 
   usePinStore.setState((s) => ({ pending: without(s.pending, page), problems: without(s.problems, page), ...change(s) }));
 }
 
+const unpinned = (page: string) => (s: PinState): Partial<PinState> => {
+  const pinned = new Set(s.pinned);
+  pinned.delete(page);
+  const unconfirmed = new Set(s.unconfirmed);
+  unconfirmed.delete(page);
+  return { pinned, unconfirmed };
+};
+
 const forget = (page: string) => { for (const [id, about] of asked) if (about.page === page) asked.delete(id); };
 
 const fail = (page: string, why: string) => settle(page, (s) => ({ problems: new Map(s.problems).set(page, why) }));
@@ -106,20 +114,21 @@ function onMessage(message: { type: string; data?: unknown }): void {
       return { pinned, unconfirmed };
     });
   } else if (message.type === 'layoutWriteRefused') {
-    const { action, nodeId, message: why } = message.data as LayoutWriteRefusedMessage['data'];
+    const { action, nodeId, message: why, requires } = message.data as LayoutWriteRefusedMessage['data'];
     if (action !== 'nodePin' && action !== 'nodeUnpin') return;
     // A refusal is about the caller's role; without an id it answers everything waiting.
     const pages = nodeId === null ? [...usePinStore.getState().pending.keys()] : [asked.get(nodeId)].map((about) => (about?.action === action ? about.page : undefined));
     for (const page of pages) {
       if (page === undefined) continue;
       forget(page);
-      fail(page, why);
+      // Of a page that is not shown here, the server knows no pin of ours: nothing is left to release.
+      if (action === 'nodeUnpin' && requires === 'page_in_graph' && !idOfPage.has(page)) settle(page, unpinned(page));
+      else fail(page, why);
     }
   }
 }
 
-function request(action: PinAction, id: number, position?: Vec3): void {
-  const page = pageWith(id);
+function request(action: PinAction, id: number, position?: Vec3, page = pageWith(id)): void {
   if (!webSocketService.isReady()) {
     // Never queued: a pin sent on reconnect would hold the node at an old position.
     fail(page, 'Not connected to the server. Try again once it is back.');
@@ -138,7 +147,7 @@ function request(action: PinAction, id: number, position?: Vec3): void {
   forget(page);
   asked.set(id, { page, action });
   timers.set(page, setTimeout(() => fail(page, 'The server did not answer. The node may not have changed.'), ACK_TIMEOUT_MS));
-  webSocketService.sendMessage(action, { nodeId: id, ...(named.has(page) && { metadataId: page }), ...(position && { position }) });
+  webSocketService.sendMessage(action, { nodeId: id, ...((named.has(page) || !idOfPage.has(page)) && { metadataId: page }), ...(position && { position }) });
 }
 
 /** The id the server knows a node by, or null when the graph does not hold it. */
@@ -168,13 +177,18 @@ export function unpinNode(nodeId: string): void {
   if (id !== null) request('nodeUnpin', id);
 }
 
-/** Release every pin made from this browser, on the pages that are in the graph. */
+/** A number for the answer to name a page by that has none here. No node gets as high. */
+const absentId = (index: number): number => 0xffff_ffff - index;
+
+/**
+ * Release every pin made from this browser. A page that is not shown here is asked for by its name:
+ * it may be hidden from us now, and the server lets everybody take off their own pin.
+ */
 export function unpinAll(): void {
   const { pinned, pending } = usePinStore.getState();
-  for (const page of pinned) {
-    const id = idOfPage.get(page);
-    if (id !== undefined && !pending.has(page)) request('nodeUnpin', id);
-  }
+  [...pinned].forEach((page, index) => {
+    if (!pending.has(page)) request('nodeUnpin', idOfPage.get(page) ?? absentId(index), undefined, page);
+  });
 }
 
 export interface NodePin { known: boolean; status: string; pending: PinAction | null; problem: string | null; pinnedCount: number }
@@ -194,6 +208,6 @@ export function useNodePin(nodeId: string | null): NodePin {
     status,
     pending: waiting,
     problem: (page !== null && problems.get(page)) || null,
-    pinnedCount: [...pinned].filter((p) => idOfPage.has(p)).length,
+    pinnedCount: pinned.size,
   };
 }

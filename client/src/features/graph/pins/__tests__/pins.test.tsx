@@ -152,12 +152,34 @@ describe('pin controls', () => {
     click('Pin');
     answer('nodePinAck', { nodeId: 7 });
     graphIs('model');
-    expect(screen.queryByRole('button', { name: /Unpin all/ })).toBeNull();
     graphIs('loom', 'model');
     expect(screen.getByRole('status')).toHaveTextContent('it may no longer be held');
     ws.sent = [];
     click('Unpin all (1)');
     expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7, metadataId: 'loom' }]]);
+  });
+
+  it('releases its pin on a page that is not shown any more, by name and apart from every number in use', () => {
+    render(<PinControls nodeId="7" />);
+    act(() => { pinNode('7'); pinNode('8'); });
+    answer('nodePinAck', { nodeId: 7 });
+    answer('nodePinAck', { nodeId: 8 });
+    graphIs('model');
+    ws.sent = [];
+    click('Unpin all (2)');
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 0xffffffff, metadataId: 'loom' }], ['nodeUnpin', { nodeId: 7, metadataId: 'model' }]]);
+    answer('nodeUnpinAck', { nodeId: 0xffffffff });
+    expect(usePinStore.getState().pinned).toEqual(new Set(['model']));
+  });
+
+  it('forgets a pin on a page that is not shown when the server knows of none', () => {
+    render(<PinControls nodeId="7" />);
+    click('Pin');
+    answer('nodePinAck', { nodeId: 7 });
+    graphIs('model');
+    click('Unpin all (1)');
+    answer('layoutWriteRefused', { action: 'nodeUnpin', nodeId: 0xffffffff, message: 'not in the graph', role: 'editor', requires: 'page_in_graph' });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(), pending: new Map(), problems: new Map() });
   });
 
   it('takes only an answer to the request that is waiting', () => {
