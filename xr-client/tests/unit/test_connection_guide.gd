@@ -387,7 +387,7 @@ func test_a_headset_with_no_server_is_asked_for_one() -> void:
 
 func test_every_failure_has_words_and_none_offers_to_skip_the_check() -> void:
 	for kind: String in ["unreachable", "refused", "not_tls", "needs_tls", "self_signed", "expired", "not_yet_valid",
-			"wrong_host", "unknown_issuer", "bad_certificate", "tls_failed", "protocol"]:
+			"wrong_host", "unknown_issuer", "bad_certificate", "tls_failed", "protocol", "old_server", "sign_in_refused"]:
 		var w: PackedStringArray = Guide.words({"kind": kind, "authority": "h:1", "detail": "x"})
 		assert_eq(w.size(), 2)
 		assert_string_contains(w[1], "h:1")
@@ -590,6 +590,24 @@ func test_a_room_refused_at_the_door_is_asked_again_slowly() -> void:
 	_scene._on_presence_failed(JSON.stringify({"kind": "http", "status": 403, "authority": "h:1", "detail": ""}))
 	_scene._on_presence_connection_changed(false)
 	assert_eq(_scene._presence_reconnect_timer, 60.0)
+
+
+func test_a_room_that_cannot_be_signed_in_to_is_told_once_and_asked_again_slowly() -> void:
+	await _start("ws://127.0.0.1:9")
+	for problem: Dictionary in [{"kind": "old_server", "authority": "h:1", "detail": ""},
+			{"kind": "sign_in_refused", "authority": "h:1", "detail": "signed for another room"}]:
+		_scene.hud._notice_text = ""
+		_scene._on_presence_failed(JSON.stringify(problem))
+		_scene._on_presence_connection_changed(false)
+		assert_string_contains(_scene.hud._notice_text, "h:1")
+		assert_string_contains(_scene.hud._notice_text, "updated" if problem["kind"] == "old_server" else "another room")
+		assert_eq(_scene._presence_reconnect_timer, 60.0)
+		_scene.hud._notice_text = ""
+		_scene._on_presence_failed(JSON.stringify(problem))
+		assert_eq(_scene.hud._notice_text, "", "each retry does not repeat it")
+	_scene._on_presence_connection_changed(true)
+	_scene._on_presence_failed(JSON.stringify({"kind": "old_server", "authority": "h:1", "detail": ""}))
+	assert_string_contains(_scene.hud._notice_text, "updated", "said again after a good session")
 
 
 func test_a_headset_with_no_server_is_not_sent_to_itself_by_reconnect() -> void:

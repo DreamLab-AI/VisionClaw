@@ -24,6 +24,8 @@ var _awaiting_approval: bool = false
 var standalone: bool = OS.has_feature("android")
 # The question last put, so that a repeat of it does not open the panel again.
 var _asked: String = ""
+# Why the room last could not be signed in to, so that each retry does not repeat it.
+var _room_told: String = ""
 var _warned: bool = false
 # Bring the panel in front once the head is tracked: a new headset has nothing else to show.
 var _place_panel: bool = false
@@ -115,6 +117,7 @@ func not_admitted(pubkey_hex: String) -> void:
 
 ## The room let this headset in.
 func admitted() -> void:
+	_room_told = ""
 	if _awaiting_approval:
 		_awaiting_approval = false
 		_asked = ""
@@ -130,6 +133,9 @@ func room_failed(problem: Dictionary) -> void:
 		_waiting = false
 		var says: PackedStringArray = words(problem)
 		panel.show_problem(says[0], says[1])
+	elif NetTrust.refuses_sign_in(problem) and _room_told != str(problem):
+		_hud.flash_notice("You cannot see others here. " + words(problem)[1], 12.0)
+	_room_told = str(problem)
 
 
 ## Gives every HTTP request of the scene the certificate its server must show.
@@ -246,6 +252,10 @@ static func words(problem: Dictionary) -> PackedStringArray:
 				429:
 					return ["Too many tries", "%s asks to wait. The headset will try again by itself." % at]
 			return ["Refused", "%s answered with HTTP %d." % [at, int(problem.get("status", 0))]]
+		"old_server":
+			return ["Server too old", "The server at %s must be updated: it asks for a signature that would also open rooms on other servers." % at]
+		"sign_in_refused":
+			return ["Sign-in to the room refused", "%s did not take this headset's signature: %s." % [at, problem.get("detail", "")]]
 	return ["Not connected", "%s does not answer as VisionClaw does: %s" % [at, problem.get("detail", "")]]
 
 
@@ -266,6 +276,7 @@ func _on_address_chosen(base: String) -> void:
 	}
 	_waiting = true
 	_asked = ""
+	_room_told = ""
 	_awaiting_approval = false
 	_warned = false
 	_line("")
