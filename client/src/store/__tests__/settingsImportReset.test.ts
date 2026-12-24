@@ -1,10 +1,12 @@
 // Import and reset with the real save managers: neither may leave an older value to be sent later.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+const one = vi.hoisted(() => vi.fn(async () => undefined));
 const many = vi.hoisted(() => vi.fn());
 const reset = vi.hoisted(() => vi.fn());
 vi.mock('../../api/settingsApi', () => ({
   settingsApi: {
+    updateSettingByPath: one,
     updateSettingsByPaths: many,
     resetSettings: reset,
     importSettings: (json: string) => JSON.parse(json),
@@ -30,6 +32,7 @@ beforeEach(async () => {
   await vi.advanceTimersByTimeAsync(600);
   expect(settingsRetryManager.getRetryStatus().queueSize).toBe(1);
   many.mockClear();
+  one.mockClear();
 });
 afterEach(() => {
   autoSaveManager.discardAll();
@@ -41,6 +44,7 @@ it('an import ends when it is saved, and the older value is not sent after it', 
   await useSettingsStore.getState().importSettings(file);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(many.mock.calls).toEqual([[[{ path: GLOW, value: 9 }]]]);
+  expect(one).not.toHaveBeenCalled();
   expect(useSettingsSyncStatus.getState().unsaved[GLOW]).toBeUndefined();
 });
 
@@ -54,6 +58,7 @@ it('a reset drops what was waiting and its unsaved marks', async () => {
   await useSettingsStore.getState().resetSettings().catch(() => undefined);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(many).not.toHaveBeenCalled();
+  expect(one).not.toHaveBeenCalled();
   expect(useSettingsSyncStatus.getState().unsaved).toEqual({});
 });
 

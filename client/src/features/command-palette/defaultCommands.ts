@@ -106,8 +106,12 @@ export function registerDefaultCommands() {
       handler: async () => {
         const confirmed = window.confirm('Are you sure you want to reset all settings to default?');
         if (confirmed) {
-          await useSettingsStore.getState().resetSettings();
-          window.location.reload();
+          try {
+            await useSettingsStore.getState().resetSettings();
+            window.location.reload();
+          } catch (error) {
+            alert(`Settings not reset: ${error instanceof Error ? error.message : 'the server did not answer'}`);
+          }
         }
       }
     },
@@ -148,7 +152,7 @@ export function registerDefaultCommands() {
               await useSettingsStore.getState().importSettings(text);
               window.location.reload();
             } catch (error) {
-              alert(`Settings not imported: ${error instanceof Error ? error.message : 'check the file format'}`);
+              alert(`Import not finished: ${error instanceof Error ? error.message : 'check the file format'}`);
             }
           }
         };

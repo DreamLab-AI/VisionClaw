@@ -2,7 +2,7 @@ import { createLogger } from '../utils/loggerConfig';
 import { settingsApi } from '../api/settingsApi';
 import { settingsRetryManager } from './settingsRetryManager';
 import { useSettingsSyncStatus, type UnsavedReason } from './settingsSyncStatus';
-import { inOrder } from './settingsWriteOrder';
+import { inOrder, limited } from './settingsWriteOrder';
 import { serverBucketForPath } from '../api/settings/schemaMappings';
 
 interface BatchOperation {
@@ -148,7 +148,7 @@ export class AutoSaveManager {
     logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush: ${sent.length} changes`, sent.map(u => `${u.path}=${JSON.stringify(u.value)}`));
 
     try {
-      await settingsApi.updateSettingsByPaths(sent);
+      await limited(settingsApi.updateSettingsByPaths(sent));
       logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush SUCCESS: ${sent.length} changes sent to server`);
       useSettingsSyncStatus.getState().markSaved(sent.filter(this.isLatest).map((u) => u.path));
     } catch (error) {
@@ -164,7 +164,7 @@ export class AutoSaveManager {
         try {
           // Lazy: the store imports this module, so a static import would be a cycle.
           const { useSettingsStore } = await import('./settingsStore');
-          await useSettingsStore.getState().reloadFromServer(paths);
+          await limited(useSettingsStore.getState().reloadFromServer(paths));
         } catch (reloadError) {
           logger.warn('Could not revert refused settings to the server values', reloadError);
         }

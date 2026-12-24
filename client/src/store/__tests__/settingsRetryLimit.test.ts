@@ -102,6 +102,14 @@ it('a newer save waits for a slow retry, so the newer value is the last to arriv
   settingsRetryManager.stopRetryProcessor();
 });
 
+it('goes on retrying after a retry that never ends', async () => {
+  one.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(undefined);
+  manager.addFailedUpdate('a', 1);
+  await vi.advanceTimersByTimeAsync(5 * MINUTE);
+  expect(one).toHaveBeenCalledTimes(2);
+  expect(manager.getRetryStatus().queueSize).toBe(0);
+});
+
 it('forgets a queued setting inside one that is written whole', () => {
   manager.addFailedUpdate('a.b', 1);
   manager.addFailedUpdate('ab', 1);

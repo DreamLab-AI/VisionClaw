@@ -1,7 +1,7 @@
 import { createLogger } from '../utils/loggerConfig';
 import { settingsApi } from '../api/settingsApi';
 import { SettingsPath } from '../features/settings/config/settings';
-import { inOrder } from './settingsWriteOrder';
+import { inOrder, limited } from './settingsWriteOrder';
 import { useSettingsSyncStatus } from './settingsSyncStatus';
 
 const logger = createLogger('SettingsRetryManager');
@@ -80,7 +80,7 @@ export class SettingsRetryManager {
       await this.sendAlone(updates[0]);
     } else {
       try {
-        await settingsApi.updateSettingsByPaths(updates.map(({ path, value }) => ({ path, value })));
+        await limited(settingsApi.updateSettingsByPaths(updates.map(({ path, value }) => ({ path, value }))));
         this.saved(updates);
       } catch (error) {
         logger.error('Batch retry failed:', error);
@@ -124,7 +124,7 @@ export class SettingsRetryManager {
     // Forgotten while the ones before it were sent.
     if (this.retryQueue.get(update.path) !== update) return;
     try {
-      await settingsApi.updateSettingByPath(update.path, update.value);
+      await limited(settingsApi.updateSettingByPath(update.path, update.value));
       this.saved([update]);
     } catch (error) {
       logger.error(`Retry failed for path ${update.path}:`, error);

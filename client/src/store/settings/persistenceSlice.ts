@@ -3,7 +3,7 @@ import { createLogger, createErrorMetadata } from '../../utils/loggerConfig'
 import { settingsApi } from '../../api/settingsApi'
 import { useSettingsSyncStatus } from '../settingsSyncStatus'
 import { autoSaveManager } from '../autoSaveManager'
-import { inOrder } from '../settingsWriteOrder'
+import { inOrder, limited } from '../settingsWriteOrder'
 import { serverBucketForPath } from '../../api/settings/schemaMappings'
 
 /** Record a direct write's outcome (setByPath / batchUpdate bypass the auto-save queue). */
@@ -54,7 +54,7 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
 
     // Single server write from setByPath
     autoSaveManager.supersede(new Map([[path as string, value as unknown]]));
-    inOrder(() => settingsApi.updateSettingByPath(path, value)).then(() => recordWrite([path], true)).catch(error => {
+    inOrder(() => limited(settingsApi.updateSettingByPath(path, value))).then(() => recordWrite([path], true)).catch(error => {
       recordWrite([path], false)
       logger.error(`Failed to update setting ${path}:`, createErrorMetadata(error));
     });
@@ -79,7 +79,7 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
     // Single batched server write
     const paths = updates.map(u => u.path as string)
     autoSaveManager.supersede(new Map(updates.map(u => [u.path as string, u.value])));
-    return inOrder(() => settingsApi.updateSettingsByPaths(updates.map(u => ({ path: u.path, value: u.value })))).then(() => {
+    return inOrder(() => limited(settingsApi.updateSettingsByPaths(updates.map(u => ({ path: u.path, value: u.value }))))).then(() => {
       recordWrite(paths, true)
       return true
     }, error => {
@@ -97,7 +97,7 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
     try {
       // In the same turn, so nothing chosen before can follow the reset; if it fails, all is kept.
       await inOrder(async () => {
-        await settingsApi.resetSettings();
+        await limited(settingsApi.resetSettings());
         autoSaveManager.discardAll();
       });
 
@@ -152,8 +152,7 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
       }
 
       // The caller reloads the page next, which would cut the write off.
-      // The caller reloads the page next, which would cut the write off.
-      if (!(await get().batchUpdate(updates))) throw new Error('the server did not save them');
+      if (!(await get().batchUpdate(updates))) throw new Error('they are applied in this browser, but the server did not save them');
 
       logger.info(`Successfully imported ${updates.length} settings using path-based updates`);
     } catch (error) {
