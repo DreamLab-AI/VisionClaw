@@ -999,4 +999,8 @@ Main is merged in, with the analytics that move with their pages. This branch ch
 
 The cited code holds.
 
+## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
+
+Main merged; the cited code holds.
+
 **The decision holds.**
