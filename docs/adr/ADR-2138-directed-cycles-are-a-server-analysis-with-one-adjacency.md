@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -277,3 +277,9 @@ The headset's server panel and certificate checks (ADR-2246) meet main, where `l
 The client fixes meet main. The governed statements of this record are untouched by the merge; the client suite passes on the merged tree (2,689 tests).
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
+
+**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.

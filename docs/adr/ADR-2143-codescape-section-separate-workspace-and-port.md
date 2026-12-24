@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -511,3 +511,9 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 The `codescape` submodule moved from `e3b76f63e` to `631d2aace` (Codescape pull requests 1 to 7): the desktop map of all repositories, live edits, who is here, agents reported by a hook, and configuration files counted instead of named unless `CODESCAPE_SHOW_CONFIG_FILES` is set. `codescape-hook` is a new crate that depends on no other member. The cache format went up, so a data directory is read once more on the first start.
 
 **The decision holds.** Checked by running the pinned `codescape-server` (CPU engine) over this repository and passing the frames it sent to the headset's reader: the four captures (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
+
+## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
+
+**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.

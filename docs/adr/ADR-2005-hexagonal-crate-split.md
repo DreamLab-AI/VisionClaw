@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -736,3 +736,9 @@ Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_op
 The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
+
+**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
