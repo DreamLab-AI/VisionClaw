@@ -318,6 +318,13 @@ pub fn build_labels(
         }
     }
 
+    let mut ranked: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+    for m in members.iter().filter(|m| m.is_content && !m.is_domain_root) {
+        if let Some(&d) = degree.get(&m.id) {
+            ranked.entry(m.community).or_default().push((m.id, d));
+        }
+    }
+
     let mut ids: Vec<u32> = size.keys().copied().collect();
     ids.sort_unstable();
     ids.into_iter()
@@ -387,11 +394,7 @@ pub fn build_labels(
                 .first()
                 .is_some_and(|d| d.share < p.cross_domain_below);
 
-            let mut ex: Vec<(u32, u32)> = members
-                .iter()
-                .filter(|m| m.community == c && m.is_content && !m.is_domain_root)
-                .filter_map(|m| degree.get(&m.id).map(|d| (m.id, *d)))
-                .collect();
+            let mut ex = ranked.remove(&c).unwrap_or_default();
             ex.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             let exemplars = ex
                 .into_iter()
@@ -492,19 +495,7 @@ impl StableRegistry {
     pub fn assign(&self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
         let now = members_of(assignments);
         // Every (old, new) pair with Jaccard >= 0.5, best first; each side is claimed once.
-        let mut pairs: Vec<(f64, usize, u32)> = Vec::new();
-        for (&c, members) in &now {
-            for (pi, (_, old)) in self.prev.iter().enumerate() {
-                let inter = members.intersection(old).count();
-                if inter == 0 {
-                    continue;
-                }
-                let j = inter as f64 / (members.len() + old.len() - inter) as f64;
-                if j >= JACCARD_MIN {
-                    pairs.push((j, pi, c));
-                }
-            }
-        }
+        let mut pairs = self.matches(&now);
         pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let mut by_community: HashMap<u32, u64> = HashMap::new();
         let mut used_old: HashSet<usize> = HashSet::new();
@@ -526,6 +517,31 @@ impl StableRegistry {
         }
         by_community
     }
+    /// The communities in `now` that share enough with one of the last published run: overlap, place
+    /// in `prev`, community. Only pairs with a node in common are looked at, as every node without a
+    /// link is a community of its own and there can be as many as nodes.
+    fn matches(&self, now: &HashMap<u32, HashSet<u32>>) -> Vec<(f64, usize, u32)> {
+        let place: HashMap<u32, usize> = (0..)
+            .zip(&self.prev)
+            .flat_map(|(at, (_, members))| members.iter().map(move |&node| (node, at)))
+            .collect();
+        let mut pairs = Vec::new();
+        let mut shared: HashMap<usize, usize> = HashMap::new();
+        for (&c, members) in now {
+            shared.clear();
+            for at in members.iter().filter_map(|node| place.get(node)) {
+                *shared.entry(*at).or_default() += 1;
+            }
+            for (&at, &inter) in &shared {
+                let all = members.len() + self.prev[at].1.len() - inter;
+                let overlap = inter as f64 / all as f64;
+                if overlap >= JACCARD_MIN {
+                    pairs.push((overlap, at, c));
+                }
+            }
+        }
+        pairs
+    }
     /// Record a detection run that clients see now, with the ids they see and the stable id of
     /// each, and return its generation.
     pub fn publish(&mut self, assignments: &[(u32, u32)], by_community: HashMap<u32, u64>) -> u64 {
@@ -536,6 +552,8 @@ impl StableRegistry {
             .into_iter()
             .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
+        // Equal matches go to the first, so to the lowest id, not to whichever the map gave first.
+        self.prev.sort_unstable_by_key(|(id, _)| *id);
         self.by_community = by_community;
         self.generation += 1;
         for (id, _) in &self.prev {
@@ -932,5 +950,85 @@ mod tests {
         r.observe(&run2);
         assert_eq!(r.stable_id(5), Some(a));
         assert_ne!(r.stable_id(6), Some(a));
+    }
+
+    /// Comparing every community with every old one gives the same pairs.
+    #[test]
+    fn matching_by_shared_nodes_finds_what_comparing_all_finds() {
+        let mut state = 7u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut matched = 0;
+        for _ in 0..300 {
+            let groups = 1 + random(40);
+            let mut run: Vec<(u32, u32)> = (0..120).map(|n| (n, random(groups) as u32)).collect();
+            let mut r = StableRegistry::new();
+            for _ in 0..4 {
+                let now = members_of(&run);
+                let mut all = Vec::new();
+                for (&c, members) in &now {
+                    for (at, (_, old)) in r.prev.iter().enumerate() {
+                        let inter = members.intersection(old).count();
+                        let j = inter as f64 / (members.len() + old.len() - inter) as f64;
+                        if j >= JACCARD_MIN {
+                            all.push((j, at, c));
+                        }
+                    }
+                }
+                let mut found = r.matches(&now);
+                for pairs in [&mut all, &mut found] {
+                    pairs.sort_by(|a, b| a.partial_cmp(b).expect("no NaN"));
+                }
+                assert_eq!(found, all);
+                matched += found.len();
+                r.observe(&run);
+                for _ in 0..random(60) {
+                    run[random(120) as usize].1 = random(groups) as u32;
+                }
+            }
+        }
+        assert!(matched > 1000, "{matched}");
+    }
+
+    /// Nodes without a link are a community each. Comparing all with all took minutes here.
+    #[test]
+    fn many_communities_of_one_node_are_matched_and_labelled_quickly() {
+        const NODES: u32 = 50_000;
+        let run: Vec<(u32, u32)> = (0..NODES).map(|n| (n, n + 1)).collect();
+        let mut r = StableRegistry::new();
+        let begun = std::time::Instant::now();
+        r.observe(&run);
+        let first = r.stable_ids();
+        r.observe(&run);
+        assert_eq!(r.stable_ids(), first);
+        assert_eq!(first.len(), NODES as usize);
+        let members: Vec<MemberInput> = run
+            .iter()
+            .map(|&(n, c)| content(n, c, "", "", "d"))
+            .collect();
+        assert_eq!(build_labels(&members, &[], &tiny()).len(), NODES as usize);
+        assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+    }
+
+    /// Two equal communities merge, or one parts into equal halves: the same history always gives
+    /// the same ids, the lowest first.
+    #[test]
+    fn equal_claims_on_an_id_are_settled_the_same_way_every_time() {
+        let halves: Vec<(u32, u32)> = (0..20).map(|n| (n, 1 + n / 10)).collect();
+        let whole: Vec<(u32, u32)> = (0..20).map(|n| (n, 1)).collect();
+        for _ in 0..100 {
+            let mut r = StableRegistry::new();
+            r.observe(&halves);
+            r.observe(&whole);
+            assert_eq!(r.stable_ids(), HashMap::from([(1, 1)]), "merged");
+            r.observe(&halves);
+            let split = r.stable_ids();
+            assert_eq!(split[&1], 1, "the first half keeps the id");
+            assert_eq!(split[&2], 3, "2 rests");
+        }
     }
 }

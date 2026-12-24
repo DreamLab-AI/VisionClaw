@@ -95,7 +95,7 @@ const Row: React.FC<{
   const pressed = values.every((v) => picked.has(v));
   return (
     <li title={title}>
-      <button type="button" aria-pressed={pressed} style={css.button(pressed)}
+      <button type="button" aria-pressed={pressed} aria-label={`${label}, ${nf.format(count)} nodes`} style={css.button(pressed)}
         onClick={(e) => actions.pick(column, values, e.shiftKey)}
         onMouseEnter={() => actions.preview(column, values)} onMouseLeave={() => actions.preview(column, null)}
         onFocus={() => actions.preview(column, values)} onBlur={() => actions.preview(column, null)}>
@@ -207,7 +207,7 @@ const Relations: React.FC<{ relations: readonly RelationCount[] }> = ({ relation
         key: type, color, label: columnLabel(type), pinned: dimmed,
         row: (
           <li key={type}>
-            <button type="button" aria-pressed={!dimmed} title={dimmed ? 'Show these edges' : 'Dim these edges'}
+            <button type="button" aria-pressed={!dimmed} aria-label={`${columnLabel(type)}, ${nf.format(count)} links`} title={dimmed ? 'Show these edges' : 'Dim these edges'}
               style={{ ...css.button(false), opacity: dimmed ? 0.45 : 1 }} onClick={() => relationVisibility.toggle(type)}>
               <span style={css.line(color)} aria-hidden="true" />
               <span style={css.value}>{columnLabel(type)}</span>

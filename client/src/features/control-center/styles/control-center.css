@@ -157,10 +157,11 @@
 /* ---------------------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
+  /* Only the movement goes. The transforms themselves stay: they centre the dock
+     and keep a closed panel off the screen. */
   .cc-panel-transition,
   .cc-dock-transition {
     transition: opacity 120ms linear !important;
-    transform: none !important;
   }
 
   .cc-reveal-highlight {
@@ -276,7 +277,7 @@
   max-height: min(70vh, calc(100vh - var(--cc-dock-clearance) - 2 * var(--cc-edge)));
 }
 .cc-corner--left { left: var(--cc-edge); }
-.cc-corner--right { right: var(--cc-edge); flex-direction: row-reverse; }
+.cc-corner--right { right: var(--cc-edge); }
 
 .cc-dock-frame {
   position: fixed;

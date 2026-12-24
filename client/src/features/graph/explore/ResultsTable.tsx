@@ -13,6 +13,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ExploreStore } from './exploreStore';
 import type { NodeColumns } from './tableSchema';
+import { domainWords } from '../utils/domainColors';
 import { downloadCsv, rowsToCsv } from './exportCsv';
 import { cellText, defaultDirection, sortRows, type Sort, type SortKey } from './resultRows';
 
@@ -200,7 +201,7 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({ store, table, gridRe
                 title={label} style={css.row(at, at === active)} onClick={() => open(row)}>
                 <span role="gridcell" style={css.name}>{label}</span>
                 {(['type', 'domain', 'maturity'] as const).map((key, j) => (
-                  <span key={key} role="gridcell" style={{ ...css.meta, gridColumn: j + 1 }}>{plain(cellText(table, key, row))}</span>
+                  <span key={key} role="gridcell" style={{ ...css.meta, gridColumn: j + 1 }}>{key === 'domain' ? domainWords(cellText(table, key, row)) : plain(cellText(table, key, row))}</span>
                 ))}
                 <span role="gridcell" aria-label={`${table.degree?.[row] ?? 0} links`} style={css.links}>
                   {nf.format(table.degree?.[row] ?? 0)}

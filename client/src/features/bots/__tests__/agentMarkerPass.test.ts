@@ -125,7 +125,7 @@ describe('offsets', () => {
 });
 
 describe('presence and hiding', () => {
-  it('an agent past the 30 s window, or whose work node is off screen, has no marker, and its offset does not outlive it', () => {
+  it('an agent past the presence window, or whose work node is off screen, has no marker, and its offset does not outlive it', () => {
     const p = new AgentMarkerPass();
     const reg = registry('done');
     for (let i = 0; i < 100; i++) p.step(input(reg, { nowMs: i * 100, wallMs: 100 }));
