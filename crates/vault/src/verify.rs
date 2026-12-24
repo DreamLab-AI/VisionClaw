@@ -645,7 +645,7 @@ mod tests {
     fn stamps_that_cannot_stand_are_invalid_offline() {
         let edited = applied(HUMAN).replace("body", "body, edited later");
         assert!(
-            matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("changed after"))
+            matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("does not match"))
         );
         let hand = format!("---\ntype: Class\nstatus: stable\nverified:\n- by: did:nostr:{HUMAN}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
         assert!(
