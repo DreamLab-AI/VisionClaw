@@ -868,7 +868,7 @@ mod tests {
             &[(0, 1), (0, 2)],
         );
         let file = stored(&made, ExportFormat::Gexf, false);
-        let today = graph(vec![page(0, "A"), page(2, "B")], &[]);
+        let today = graph(vec![page(0, "A"), page(2, "B")], &[(0, 2)]);
         let text = String::from_utf8(open(&file, ExportFormat::Gexf, &today).bytes).unwrap();
         assert!(text.contains("edge id=\"0\""), "{text}");
     }
