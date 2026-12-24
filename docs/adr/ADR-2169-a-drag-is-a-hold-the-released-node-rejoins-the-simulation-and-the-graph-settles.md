@@ -249,6 +249,12 @@ On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who 
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
+## Re-verified 2026-12-24 (`5f09541aa`, a comment)
+
+Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
 Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused scan wrapper, three unread helpers and the second bounding-box kernel, and `compute_aabb_reduction_kernel` gained a nullable degree-weight filter; no force, integration, grid-build or constraint code changed; `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. The hold overlay is unchanged. Decision unaffected.

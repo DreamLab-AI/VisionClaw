@@ -67,6 +67,8 @@ vi.mock('../autoSaveManager', () => ({
     setInitialized: vi.fn(),
     queueChange: (...args: unknown[]) => mockQueueChange(...args),
     queueChanges: (...args: unknown[]) => mockQueueChanges(...args),
+    supersede: vi.fn(),
+    discardAll: vi.fn(),
   },
 }));
 
@@ -341,14 +343,14 @@ describe('settingsStore', () => {
       expect(state.loadedPaths.has('system.debug.enabled')).toBe(true);
     });
 
-    it('should call settingsApi.updateSettingsByPaths once', () => {
+    it('should call settingsApi.updateSettingsByPaths once', async () => {
       const store = useSettingsStore.getState();
       store.batchUpdate([
         { path: 'auth.enabled', value: true },
         { path: 'system.debug.enabled', value: false },
       ]);
 
-      expect(mockUpdateSettingsByPaths).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(mockUpdateSettingsByPaths).toHaveBeenCalledTimes(1));
     });
   });
 

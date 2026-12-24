@@ -74,7 +74,7 @@ pub async fn set_layout_mode(
 
     // The one write path: merge, validate, store, push to the GPU actors, persist, broadcast.
     // A request for the mode that is already stored writes nothing: the client repeats this
-    // call on every page load, and a repeat must not rewrite the store, broadcast to other
+    // call on page load for the one-shot modes, and a repeat must not rewrite the store, broadcast to other
     // sessions or resume a settled simulation. CPU one-shot placement below still runs.
     // This skip is only safe while nothing changes the device mode without the store: every
     // sender of `UpdateSimulationParams` now carries the stored mode (`reset_layout` keeps

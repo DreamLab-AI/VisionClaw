@@ -345,6 +345,12 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
 
+## Re-verified 2026-12-24 (`5f09541aa`, a comment)
+
+Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
 Since the last stamp, `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. Force definitions are applied as before. Decision unaffected.
