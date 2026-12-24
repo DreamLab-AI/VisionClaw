@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 34ec1e7d4d18c9864d21982af9bbe9091e20a490
+verified_commit: 261b929221834f53a783ea9097560489801ddab6
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -911,11 +911,19 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
+
+Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
 ## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
+
+Main with #120 and #121, and #122, are in. What this record describes has not changed.
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
@@ -932,5 +940,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
 
 Main taken in after #125, which changes the headset client only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
+
+Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
 **The decision holds.**

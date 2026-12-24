@@ -3,7 +3,7 @@
 use actix::prelude::*;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 use uuid::Uuid;
@@ -59,6 +59,9 @@ pub struct ClusteringActor {
     /// The last community run somebody asked for that produced a grouping. An automatic run
     /// repeats it, so a reload does not replace a chosen resolution with the default.
     last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
+    /// The communities on the wire, if Leiden or Louvain found them: the next run with the same
+    /// settings starts there. Shared by the clones of the actor.
+    last_groups: Arc<std::sync::Mutex<Option<LastGroups>>>,
     /// One community run at a time. The engine lock is let go before the search, so without this
     /// runs pile up, and an older one can finish last and publish over a newer one.
     community_turn: Arc<tokio::sync::Mutex<()>>,
@@ -70,6 +73,7 @@ impl ClusteringActor {
             shared_context: None,
             node_analytics: None,
             last_community: Arc::default(),
+            last_groups: Arc::default(),
             community_turn: Arc::default(),
         }
     }
@@ -266,6 +270,7 @@ impl ClusteringActor {
         let max_iterations = params.max_iterations.unwrap_or(100);
         let seed = params.seed.unwrap_or(42);
         let resolution = params.resolution.unwrap_or(1.0);
+        let last_groups = Arc::clone(&self.last_groups);
 
         // Move blocking GPU operations to dedicated blocking thread pool
         // This prevents std::sync::Mutex::lock() from blocking Tokio worker threads
@@ -328,8 +333,18 @@ impl ClusteringActor {
                         true => AnalyticsKernel::Leiden,
                         false => AnalyticsKernel::Louvain,
                     };
-                    let found =
-                        communities::detect(links.view(), resolution, leiden, max_iterations);
+                    let previous = lock(&last_groups)
+                        .as_ref()
+                        .filter(|last| last.leiden == leiden && last.resolution == resolution)
+                        .map(|last| last.of_slots(&slot_ids))
+                        .unwrap_or_default();
+                    let found = communities::detect_near(
+                        links.view(),
+                        resolution,
+                        leiden,
+                        max_iterations,
+                        &previous,
+                    );
                     record_execution(kernel, ExecutionPath::Cpu);
                     let count = found.sizes.len();
                     (
@@ -362,7 +377,8 @@ impl ClusteringActor {
         })
         .await;
 
-        let (gpu_result, ranks, communities, slot_ids, computation_time) = match blocking_result {
+        let (gpu_result, ranks, mut communities, slot_ids, computation_time) = match blocking_result
+        {
             Ok(inner_result) => inner_result?,
             Err(join_err) => return Err(format!("GPU blocking task panicked: {}", join_err)),
         };
@@ -393,10 +409,28 @@ impl ClusteringActor {
                 .iter()
                 .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
                 .collect();
+            // Each community goes on the wire under its stable id, so that a client that colours by
+            // the number alone, as the headset does, keeps its colours. Not under the analytics
+            // write guard: the registry is not taken while the position broadcast waits.
+            let numbers = match modularity >= MODULARITY_GATE {
+                true => stable_numbers(&node_ids, &ranks),
+                false => HashMap::new(),
+            };
+            let labels: Vec<i32> = ranks
+                .iter()
+                .map(|rank| numbers.get(rank).map_or(-1, |&number| number as i32 - 1))
+                .collect();
             if let Ok(mut map) = analytics_map.write() {
                 accepted =
-                    apply_modularity_gate(&mut map, &node_ids, &ranks, modularity, cluster_ids);
+                    apply_modularity_gate(&mut map, &node_ids, &labels, modularity, cluster_ids);
                 if accepted {
+                    for (rank, community) in communities.iter_mut().enumerate() {
+                        if let Some(number) = numbers.get(&(rank as i32)) {
+                            community.id = number.to_string();
+                        }
+                    }
+                    *lock(&self.last_groups) =
+                        LastGroups::new(&params.algorithm, resolution, &node_ids, &labels);
                     // ADR-2206: record the run as the wire now carries it, so communities keep
                     // a stable identity and clients can tell runs apart. A rejected run leaves
                     // the wire, and so the generation, as they were.
@@ -424,7 +458,9 @@ impl ClusteringActor {
         // taken while the position broadcast's reader is blocked.
         if let Ok(mut reg) = crate::services::community_labels::registry().lock() {
             if let Some(published) = published_run {
-                reg.observe(&published);
+                let ids = published.iter().map(|&(_, id)| (id, u64::from(id)));
+                let ids = ids.filter(|&(id, _)| id > 0).collect();
+                reg.publish(&published, ids);
             }
             reg.record_run(community_run(
                 &params.algorithm,
@@ -959,8 +995,9 @@ fn numbered_colour(n: usize) -> String {
 }
 
 /// `labels` renumbered `0..` from the largest group to the smallest, ties by first member, with
-/// `-1` for a node in no group. A group's rank + 1 is the one number it is known by: on the wire
-/// (where 0 means "none"), in its reply label and in its position in the reply.
+/// `-1` for a node in no group. A cluster's rank + 1 is the one number it is known by: on the wire
+/// (where 0 means "none"), in its reply label and in its position in the reply. A community
+/// goes by its stable id instead (`stable_numbers`).
 fn rank_by_size(labels: &[i32]) -> Vec<i32> {
     let mut groups: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
     for (slot, &label) in labels.iter().enumerate() {
@@ -990,7 +1027,57 @@ fn cluster_id_pairs(node_ids: &[u32], ranks: &[i32]) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// The record of a finished GPU community run, for `lastRun` on the labels endpoint.
+/// The stable id of each community, by rank (`StableRegistry::assign`).
+fn stable_numbers(node_ids: &[u32], ranks: &[i32]) -> HashMap<i32, u32> {
+    let pairs = cluster_id_pairs(node_ids, ranks);
+    lock(crate::services::community_labels::registry())
+        .assign(&pairs)
+        .into_iter()
+        .map(|(community, stable)| (community as i32 - 1, stable as u32))
+        .collect()
+}
+
+/// Communities by graph node id, and how they were found.
+#[derive(Debug)]
+struct LastGroups {
+    leiden: bool,
+    resolution: f32,
+    of: HashMap<u32, i32>,
+}
+
+impl LastGroups {
+    /// `None` for label propagation, which takes no start.
+    fn new(
+        algorithm: &CommunityDetectionAlgorithm,
+        resolution: f32,
+        node_ids: &[u32],
+        labels: &[i32],
+    ) -> Option<Self> {
+        let leiden = match algorithm {
+            CommunityDetectionAlgorithm::Leiden => true,
+            CommunityDetectionAlgorithm::Louvain => false,
+            CommunityDetectionAlgorithm::LabelPropagation => return None,
+        };
+        let of = node_ids
+            .iter()
+            .copied()
+            .zip(labels.iter().copied())
+            .collect();
+        Some(Self {
+            leiden,
+            resolution,
+            of,
+        })
+    }
+
+    fn of_slots(&self, slot_ids: &[u32]) -> Vec<i32> {
+        let mask = crate::utils::binary_protocol::NODE_ID_MASK;
+        let of = |id: &u32| self.of.get(&(id & mask)).copied().unwrap_or(-1);
+        slot_ids.iter().map(of).collect()
+    }
+}
+
+/// The record of a finished community run, for `lastRun` on the labels endpoint.
 fn community_run(
     algorithm: &CommunityDetectionAlgorithm,
     resolution: f32,
@@ -1914,7 +2001,43 @@ mod gpu_tests {
         )
         .await;
         assert_eq!(reply.unwrap().len(), 2);
-        assert_eq!((after[&101].cluster_id, after[&101].community_id), (0, 1));
+        assert!(after.values().all(|a| a.cluster_id == 0));
+        let community = |id: u32| after[&id].community_id;
+        assert!((101..=110).all(|id| community(id) == community(101)));
+        assert!((111..=120).all(|id| community(id) == community(120)));
+        assert!(community(101) > 0 && community(120) > 0 && community(101) != community(120));
+    }
+
+    /// The headset colours by the number alone, so a community keeps it when it becomes the largest.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn communities_keep_their_numbers_from_run_to_run() {
+        let run = |gpu| ask(gpu, shown(0, 0), "communities", serde_json::json!({}));
+        let (_, before) = run(two_blobs(true)).await;
+        // One more node for the second row, which makes that the largest.
+        let ids: Vec<u32> = (101..=121).collect();
+        let points: Vec<[f32; 3]> = (0..21).map(|i| [i as f32 * 10.0, 0.0, 0.0]).collect();
+        let pairs: Vec<(usize, usize)> = (0..21)
+            .flat_map(|a| (a + 1..21).map(move |b| (a, b)))
+            .filter(|&(a, b)| (a < 10) == (b < 10))
+            .collect();
+        let (reply, after) = run(context(&ids, &points, &pairs)).await;
+        for id in 101..=120 {
+            assert_eq!(after[&id].community_id, before[&id].community_id, "{id}");
+        }
+        assert_eq!(after[&121].community_id, before[&120].community_id);
+        let largest = &reply.unwrap()[0];
+        assert_eq!(largest.nodes.len(), 11);
+        assert_eq!(largest.id, before[&120].community_id.to_string());
+    }
+
+    #[test]
+    fn the_last_groups_follow_the_nodes_to_their_new_slots() {
+        let leiden = CommunityDetectionAlgorithm::Leiden;
+        let last = LastGroups::new(&leiden, 1.0, &[7, 8, 9], &[4, 4, 2]).unwrap();
+        assert_eq!(last.of_slots(&[9, 5, 7 | 0x4000_0000]), [2, -1, 4]);
+        let labels = CommunityDetectionAlgorithm::LabelPropagation;
+        assert!(LastGroups::new(&labels, 1.0, &[7], &[1]).is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]

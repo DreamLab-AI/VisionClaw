@@ -420,6 +420,7 @@ impl UnifiedGPUCompute {
             self.clustering_resolution,
             leiden,
             self.clustering_iterations,
+            self.last_communities.clone(),
         )?;
         self.community_search.begin(search);
         Ok(())
@@ -434,6 +435,7 @@ impl UnifiedGPUCompute {
         if found.labels.len() != self.num_nodes {
             return Err(anyhow!("communities of another graph"));
         }
+        self.last_communities.clone_from(&found.labels);
         // A single community, or one per node, has nothing to pull together.
         let count = found.sizes.len();
         if count <= 1 || count == self.num_nodes {
@@ -475,6 +477,7 @@ impl UnifiedGPUCompute {
         // Force re-detection on the next cohesion pass.
         self.community_count_active = 0;
         self.last_cohesion_refresh_iter = None;
+        self.last_communities.clear();
 
         info!(
             "[CohesionDetector] params updated: algorithm={}, resolution={:.3}, iterations={}",

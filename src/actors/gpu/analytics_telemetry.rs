@@ -123,6 +123,7 @@ static GPU_RUNS: [AtomicU64; KERNEL_COUNT] = [
 ];
 
 /// Process-global per-kernel CPU-fallback counters. Index via [`AnalyticsKernel::idx`].
+static CPU_RUNS: [AtomicU64; KERNEL_COUNT] = [const { AtomicU64::new(0) }; KERNEL_COUNT];
 static CPU_FALLBACK_RUNS: [AtomicU64; KERNEL_COUNT] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
@@ -170,6 +171,9 @@ pub fn record_execution(kernel: AnalyticsKernel, path: ExecutionPath) -> Executi
             );
         }
         ExecutionPath::CpuVisibleSubgraph | ExecutionPath::Cpu => {
+            if path == ExecutionPath::Cpu {
+                CPU_RUNS[i].fetch_add(1, Ordering::Relaxed);
+            }
             log::debug!(
                 "analytics-gpu-telemetry: kernel={} path={}",
                 kernel.as_str(),
@@ -186,6 +190,8 @@ pub struct KernelExecutionCounts {
     pub kernel: &'static str,
     pub gpu_runs: u64,
     pub cpu_fallback_runs: u64,
+    /// Runs on the CPU by design (`ExecutionPath::Cpu`).
+    pub cpu_runs: u64,
 }
 
 /// Read the current process-global execution-path counters for every analytics
@@ -212,6 +218,7 @@ pub fn snapshot() -> Vec<KernelExecutionCounts> {
                 kernel: k.as_str(),
                 gpu_runs: GPU_RUNS[i].load(Ordering::Relaxed),
                 cpu_fallback_runs: CPU_FALLBACK_RUNS[i].load(Ordering::Relaxed),
+                cpu_runs: CPU_RUNS[i].load(Ordering::Relaxed),
             }
         })
         .collect()
@@ -266,6 +273,21 @@ mod tests {
             "CPU fallback must increment the gated fallback counter"
         );
         assert_eq!(path.as_str(), "cpu_fallback");
+    }
+
+    #[test]
+    fn a_run_on_the_cpu_by_design_is_counted_and_is_no_fallback() {
+        let leiden = || {
+            snapshot()
+                .into_iter()
+                .find(|c| c.kernel == "leiden")
+                .unwrap()
+        };
+        let before = leiden();
+        let path = record_execution(AnalyticsKernel::Leiden, ExecutionPath::Cpu);
+        assert!(!path.is_fallback() && !path.is_gpu());
+        assert_eq!(leiden().cpu_runs, before.cpu_runs + 1);
+        assert_eq!(leiden().cpu_fallback_runs, before.cpu_fallback_runs);
     }
 
     #[test]
