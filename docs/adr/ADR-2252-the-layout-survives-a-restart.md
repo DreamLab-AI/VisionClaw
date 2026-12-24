@@ -86,6 +86,19 @@ node count.
     shrank. Refusing such numbers for a few seconds was weighed and left out: it would not cover a
     client that stays behind longer, and only a graph revision in the message would.
 
+13. **Pins and holds follow their node.** A page added or removed gives the nodes after it other
+    numbers; a pin used to stay on the number, so on another page. A pin or hold ends when its page
+    leaves the graph, is renamed or is made private, and does not come back with it. While a hand holds
+    a node, its client may go on using the number it knows; that ends when it lets go. The
+    engine's own mask goes by index, so it is written for every new graph, also when the last pin has
+    just ended. A hold that nobody refreshes ends after 5 s, with physics off too. The desktop keeps its
+    pins by page, so "Unpin all" releases the right nodes after a change.
+14. **The first graph is served once the engine has placed it.** Until then every graph route answers
+    `graph_loading`, for at most 6 s: without a GPU, or with an engine slower than that, the stored
+    positions are served then. Before, a page opened right after a start showed the positions of the
+    last import and then jumped. A first load that fails and then succeeds answers `graph_loading`
+    during that wait, no longer `graph_load_failed`.
+
 ## Consequences
 
 - The file names every page, private ones included, as the graph store beside it does. It has the same
@@ -189,5 +202,9 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
 **The decision holds.**

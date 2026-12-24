@@ -8,16 +8,36 @@ const logger = createLogger('GraphDataManager.topology');
 
 export type GraphDataChangeListener = (data: GraphData) => void;
 
+/** The page a node stands for. Its id is only its number in this graph and can go to another page. */
+export function pageOf(node: Node): string {
+  const n = node as { metadataId?: string; metadata_id?: string };
+  return n.metadataId ?? n.metadata_id ?? String(node.id);
+}
+
 /**
- * Cheap topology hash — collapses REST/WebSocket/retry duplicate deliveries.
- * Uses nodeCount + edgeCount + first/last node id (ADR-03 D5).
+ * Topology hash: collapses REST/WebSocket/retry duplicate deliveries (ADR-03 D5). It covers which
+ * page has which number, how it is called and what links to what, so a rename or one page swapped
+ * for another is a change even when every count stays the same. Positions are not part of it.
  */
 export function topologyHash(g: GraphData): string {
   const nodes = g.nodes || [];
   const edges = g.edges || [];
-  const first = nodes.length > 0 ? String(nodes[0].id) : '';
-  const last  = nodes.length > 0 ? String(nodes[nodes.length - 1].id) : '';
-  return `${nodes.length}-${edges.length}-${first}-${last}`;
+  let h = 0x811c9dc5; // FNV-1a over the text, with a separator after each part
+  const add = (part: unknown) => {
+    const text = String(part ?? '');
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    h = Math.imul(h ^ 0x1f, 0x01000193);
+  };
+  for (const node of nodes) {
+    add(node.id);
+    add(pageOf(node));
+    add(node.label);
+  }
+  for (const edge of edges) {
+    add(edge.source);
+    add(edge.target);
+  }
+  return `${nodes.length}-${edges.length}-${(h >>> 0).toString(16)}`;
 }
 
 /**

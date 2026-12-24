@@ -297,4 +297,8 @@ Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
 **The decision holds.**

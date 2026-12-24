@@ -967,6 +967,8 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                         // Release initial-graph requests held at the boot gate.
                         let first = act.readiness.state() != GraphLoad::Ready;
                         if first && !act.graph_data.nodes.is_empty() {
+                            // An earlier load may have failed; this one has not.
+                            act.readiness.mark_loading();
                             if !std::mem::replace(&mut act.awaits_first_frame, true) {
                                 ctx.run_later(FIRST_FRAME_WAIT, |act, _| {
                                     if std::mem::take(&mut act.awaits_first_frame) {
@@ -1290,6 +1292,38 @@ mod boot_gate_tests {
         assert_eq!(gate.state(), GraphLoad::Loading, "empty before any load");
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         assert_eq!(gate.state(), GraphLoad::Ready);
+    }
+
+    /// Without an engine the first request is still answered, so the wait for a frame
+    /// is shorter than a request is held.
+    #[test]
+    fn the_wait_for_the_first_frame_is_shorter_than_the_wait_of_a_request() {
+        assert!(FIRST_FRAME_WAIT < crate::actors::graph_readiness::REST_GRAPH_WAIT);
+    }
+
+    /// A first load that failed and then succeeds is "loading" while it waits for the
+    /// engine, not still "failed" (the desktop does not ask again after "failed").
+    #[actix_rt::test]
+    async fn a_load_that_succeeds_after_a_failure_reports_loading_while_it_waits() {
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let mut page = Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.save_graph(&GraphData {
+            nodes: vec![page],
+            ..GraphData::default()
+        })
+        .await
+        .unwrap();
+        let gate = Arc::new(GraphReadiness::new());
+        gate.mark_failed();
+        let addr = GraphStateActor::new(repo)
+            .with_readiness(gate.clone())
+            .start();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(gate.state(), GraphLoad::Loading);
     }
 
     /// The first graph is not served with the store's positions while the engine is about to put
