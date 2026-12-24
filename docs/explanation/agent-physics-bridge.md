@@ -45,7 +45,9 @@ one agent passes one strictly-increasing timestamp guard.
   with the next action.
   The activity record (`agentActivityStore`) holds the last 200 actions of all agents. It is shown in
   Agent Ops, where an action repeated within five minutes of the last is one line with a count, and per
-  node in the node panel, from the same runs (`activityRuns.ts`).
+  node in the node panel, from the same runs (`activityRuns.ts`). What agents said is dropped when the
+  server says that the graph changed, or when a load shows a number with another page
+  (`useForgetPages.ts`): the words would otherwise stand under a page they were not about.
 - **Headset.** `RenderStore`'s agent registry and `agent_choreography.gd` embody the agent. The beam
   starts at the embodiment anchor and nowhere else; an agent without an anchor has no beam.
 

@@ -5,6 +5,7 @@ import { createLogger } from '../utils/loggerConfig';
 import MainLayout from './MainLayout';
 import { BotsDataProvider } from '../features/bots/contexts/BotsDataContext';
 import { useAgentActivityStore } from '../features/bots/agentActivityStore';
+import { useForgetPages } from '../features/bots/useForgetPages';
 import { useAgentTargetStore } from '../store/agentTargetStore';
 import { CommandPalette } from '../features/command-palette/components/CommandPalette';
 import { initializeCommandPalette } from '../features/command-palette/defaultCommands';
@@ -40,6 +41,8 @@ function App() {
   useBotsWebSocketIntegration();
 
   useAutoBalanceNotifications();
+
+  useForgetPages();
 
   // What agents did belongs to the session that watched it. These stores outlive the graph's components, so
   // they are emptied when the person changes, not on every renewal of the same sign-in.
