@@ -1498,6 +1498,38 @@ async fn the_graph_socket_seats_whom_the_room_admits() {
     );
 }
 
+/// The development sign-in only asserts a key. Once a connection has used it, the connection is no
+/// longer the person who signed its upgrade, and neither identity is seated.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
+#[actix_web::test]
+async fn an_asserted_identity_takes_no_seat() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    std::env::set_var("DEV_AUTH_LOOPBACK", "1");
+    // In place of the client address `dial` gives, which the development sign-in refuses.
+    let headers = [
+        ("Origin", w.own_origin()),
+        ("X-Real-IP", "127.0.0.1".into()),
+        w.signed_protocol(&w.viewer, "/wss"),
+    ];
+    let socket = w.dial("/wss", &headers).await;
+    std::env::remove_var("DEV_AUTH_LOOPBACK");
+    let mut socket = socket.expect("the graph opens");
+
+    let asserted = w.editor.public_key().to_hex();
+    let frames = [
+        json!({"type": "authenticate", "token": "dev-session-token", "pubkey": asserted}),
+        json!({"type": "roomJoin", "data": {"room": "urn:visionclaw:room:sha256-12-deadbeefcafe"}}),
+    ];
+    for frame in frames {
+        socket.send(M::Text(frame.to_string())).await.unwrap();
+    }
+    assert_eq!(
+        room_frames(&mut socket, Duration::from_millis(1500)).await,
+        [("roomRefused".into(), json!({"reason": "not_admitted"}))]
+    );
+}
+
 #[actix_web::test]
 async fn presence_refuses_an_old_answer_to_its_challenge() {
     let _one = SERIAL.lock().await;

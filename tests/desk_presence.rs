@@ -21,6 +21,10 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use visionclaw_domain::utils::visibility_filter::NodeVisibility;
 use visionclaw_server::actors::messages::SendToClientText;
+use visionclaw_server::actors::presence_actor::{
+    BroadcastFrame, JoinDesk, JoinRoom, LeaveDesk, PresenceActor, RoomEventEnvelope, RoomView,
+    SessionReplaced, SetParticipantState,
+};
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
 };
@@ -30,6 +34,7 @@ use visionclaw_server::services::node_sight::{NodeSight, Sight};
 use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
 use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+use visionclaw_xr_presence::{AvatarMetadata, Did, ParticipantState, RoomId, Surface};
 
 mod presence_client;
 use presence_client::{ending, enter, key, pubkey, Entry, Socket, DEMO_ROOM};
@@ -77,9 +82,12 @@ impl World {
     }
 
     async fn holding(max_members: Option<&str>) -> Self {
+        Self::with(PresenceRoomSettings::from_values(max_members, None, None)).await
+    }
+
+    async fn with(settings: PresenceRoomSettings) -> Self {
         let roles_db = Arc::new(tokio_rusqlite::Connection::open_in_memory().await.unwrap());
         let roles = Arc::new(RoleStore::new(roles_db.clone()).await.unwrap());
-        let settings = PresenceRoomSettings::from_values(max_members, None, None);
         let graph = Graph::default();
         let rooms = web::Data::new(PresenceHandlerState {
             registry: new_room_registry(),
@@ -391,6 +399,213 @@ async fn a_desk_that_is_no_longer_admitted_is_put_out() {
     assert_eq!(last["type"], "roomLeft");
     assert_eq!(last["data"]["reason"], "not_admitted");
     assert!(onlooker.others().is_empty());
+}
+
+/// The list of a private room that cannot be read lets no desk in, and one that stays unreadable
+/// empties the room of those already there.
+#[actix_web::test]
+async fn a_list_that_cannot_be_read_seats_no_desk_and_in_the_end_keeps_none() {
+    const PRIVATE: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
+    let ada = key();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rooms.json");
+    let list = format!(r#"{{ "{PRIVATE}": ["did:nostr:{}"] }}"#, pubkey(&ada));
+    std::fs::write(&file, list).unwrap();
+    let world = World::with(PresenceRoomSettings::from_values(
+        None,
+        Some(PRIVATE),
+        file.to_str(),
+    ))
+    .await;
+
+    let mut desk = Desk::signed_in(&world, &pubkey(&ada));
+    desk.ask("roomJoin", json!({ "room": PRIVATE, "name": "Ada" }));
+    desk.settle().await;
+    assert_eq!(desk.kinds()[0], "roomJoined", "{:?}", desk.said());
+
+    std::fs::remove_file(&file).unwrap();
+    let mut late = Desk::signed_in(&world, &pubkey(&ada));
+    late.ask("roomJoin", json!({ "room": PRIVATE, "name": "Ada" }));
+    late.settle().await;
+    assert_eq!(late.kinds(), ["roomRefused"], "{:?}", late.said());
+    assert_eq!(late.said()[0]["data"], json!({ "reason": "not_admitted" }));
+
+    // Five looks a second apart, and some room for a loaded machine.
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let last = desk.said().pop().unwrap();
+    assert_eq!(last["type"], "roomLeft", "it stays away");
+    assert_eq!(last["data"]["reason"], "not_admitted");
+}
+
+/// What a room tells a desk, as it arrives.
+struct Watcher(Arc<Mutex<Vec<RoomView>>>);
+
+impl Actor for Watcher {
+    type Context = Context<Self>;
+}
+
+impl Handler<RoomView> for Watcher {
+    type Result = ();
+
+    fn handle(&mut self, view: RoomView, _: &mut Self::Context) {
+        self.0.lock().unwrap().push(view);
+    }
+}
+
+/// The connection ends without a word to the room.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct Gone;
+
+impl Handler<Gone> for Watcher {
+    type Result = ();
+    fn handle(&mut self, _: Gone, ctx: &mut Self::Context) {
+        ctx.stop();
+    }
+}
+
+/// A headset in the room hears these too, and here nothing is done with them.
+impl Handler<BroadcastFrame> for Watcher {
+    type Result = ();
+    fn handle(&mut self, _: BroadcastFrame, _: &mut Self::Context) {}
+}
+
+impl Handler<RoomEventEnvelope> for Watcher {
+    type Result = ();
+    fn handle(&mut self, _: RoomEventEnvelope, _: &mut Self::Context) {}
+}
+
+impl Handler<SessionReplaced> for Watcher {
+    type Result = ();
+    fn handle(&mut self, _: SessionReplaced, _: &mut Self::Context) {}
+}
+
+/// Only the present headset of a key says where its head is, and a desk has no head at all.
+#[actix_web::test]
+async fn only_the_present_headset_places_a_head() {
+    let room = PresenceActor::new(RoomId::parse(DEMO_ROOM).unwrap()).start();
+    let did = |key: &Keypair| Did::parse(format!("did:nostr:{}", pubkey(key))).unwrap();
+    let (ada, bob) = (did(&key()), did(&key()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let onlooker = Watcher(seen.clone()).start().recipient();
+    let sit = async |did: &Did, receiver: Recipient<RoomView>| {
+        let desk = JoinDesk {
+            did: did.clone(),
+            name: "Ada".into(),
+            receiver,
+        };
+        room.send(desk).await.unwrap().unwrap()
+    };
+    sit(&bob, onlooker).await;
+    let desk = sit(&ada, Watcher(Arc::default()).start().recipient()).await;
+    let headset = async || {
+        let link = Watcher(Arc::default()).start();
+        let join = JoinRoom {
+            did: ada.clone(),
+            metadata: AvatarMetadata {
+                did: ada.clone(),
+                display_name: "Ada".into(),
+                model_uri: None,
+            },
+            frame_recipient: link.clone().recipient(),
+            event_recipient: link.clone().recipient(),
+            replaced_recipient: link.recipient(),
+        };
+        room.send(join).await.unwrap().unwrap().session
+    };
+    let older = headset().await;
+    let newer = headset().await;
+    let says = |surface, session| SetParticipantState {
+        did: ada.clone(),
+        surface,
+        session,
+        state: ParticipantState {
+            head: Some([1.0, 2.0, 3.0]),
+            ..Default::default()
+        },
+    };
+    let heads = || {
+        let views = seen.lock().unwrap();
+        let last = views.iter().rev().find_map(|view| match view {
+            RoomView::Heads(heads) => Some(heads.len()),
+            _ => None,
+        });
+        last.unwrap_or_default()
+    };
+
+    room.send(says(Surface::Desk, desk)).await.unwrap();
+    room.send(says(Surface::Headset, older)).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert_eq!(heads(), 0);
+    room.send(says(Surface::Headset, newer)).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert_eq!(heads(), 1);
+}
+
+/// A desk that has been replaced may still have messages on their way. The room takes none of them
+/// for the newer one's.
+#[actix_web::test]
+async fn an_older_desks_late_words_are_not_the_newer_ones() {
+    let graph = Graph::default();
+    graph.set(NodeVisibility::public(7));
+    let room = PresenceActor::new(RoomId::parse(DEMO_ROOM).unwrap())
+        .with_node_sight(Arc::new(graph))
+        .start();
+    let sit = async |did: &Did| {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let link = Watcher(said.clone()).start();
+        let session = room
+            .send(JoinDesk {
+                did: did.clone(),
+                name: "Ada".into(),
+                receiver: link.clone().recipient(),
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        (session, said, link)
+    };
+    let did = |key: &Keypair| Did::parse(format!("did:nostr:{}", pubkey(key))).unwrap();
+    let (ada, bob) = (did(&key()), did(&key()));
+    let (older, _, _) = sit(&ada).await;
+    let (_, seen, _onlooker) = sit(&bob).await;
+    let (newer, _, link) = sit(&ada).await;
+    let ada_as_seen = || {
+        let views = seen.lock().unwrap();
+        let last = views.iter().rev().find_map(|view| match view {
+            RoomView::Participants(people) => Some(people.clone()),
+            _ => None,
+        });
+        last.unwrap_or_default()
+    };
+    let points = |session| SetParticipantState {
+        did: ada.clone(),
+        surface: Surface::Desk,
+        session,
+        state: ParticipantState {
+            selected: Some(7),
+            ..Default::default()
+        },
+    };
+
+    room.send(points(older)).await.unwrap();
+    room.send(LeaveDesk {
+        did: ada.clone(),
+        session: older,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert_eq!(ada_as_seen().len(), 1, "still in the room");
+    assert_eq!(ada_as_seen()[0].selected, None);
+
+    room.send(points(newer)).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert_eq!(ada_as_seen()[0].selected, Some(7));
+
+    link.send(Gone).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert!(ada_as_seen().is_empty(), "nobody is left at that desk");
 }
 
 /// Before joining and after leaving nothing is passed on; leaving takes the marks away at once.
