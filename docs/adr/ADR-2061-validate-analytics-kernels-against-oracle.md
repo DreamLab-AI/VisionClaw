@@ -352,3 +352,28 @@ Since the last stamp, the conformance suite changed in a comment only and `GPU-w
 ## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
 
 Since the last stamp, `GPU-wire-abi.md` gained one source entry. Decision unaffected.
+
+## Amendment — 2026-12-24: a Louvain pass is linear in the links
+
+`louvain_local_pass_kernel` read all links of a node again for each neighbouring community, so a hub cost
+the square of its links, and the layout stands still while it runs. Each node now adds up its links per
+community once, in an open-addressing table in two scratch buffers the host passes in (`slot_community`,
+`slot_weight`: two entries for each directed link, 16 bytes together). A node has at most as many neighbouring
+communities as links, so its table is never more than half full and cannot overflow.
+
+Measured on an RTX A6000, old and new kernel started from the same state at every pass:
+
+| Graph | Passes | Choices that differ | Old, per pass | New, per pass |
+|---|---|---|---|---|
+| 1,000 nodes, 20 graphs | 960 | 0 of 847,483 | 17 to 20 ms | 2 ms |
+| 10,000 nodes, 20 graphs | 785 | 0 of 7,255,286 | 49 to 55 ms | 1.7 to 1.8 ms |
+| 100,000 nodes, 6 graphs | 807 | 0 of 31,011,254 | 84 to 106 ms | 3.0 to 3.6 ms |
+| the real 9,909-node graph, largest hub 1,801 links | 228 | 0 of 1,011,416 | 20 to 24 ms | 1.0 to 1.2 ms |
+
+Half the runs had weighted links. In a server with that graph, one whole detection while the layout ran took
+0.25 s instead of 7.9 s on a shared GPU (about 4 s when it was quiet), with the same 12 communities, modularity 0.5898 and 224 passes.
+
+Leiden's refinement settled equal gains in the random order of a hash map; the lowest id wins now, so the
+same graph has the same communities every time (`leiden_finds_the_same_communities_every_time`). On 40
+unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
+the same.
