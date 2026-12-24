@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 58f052b093947e6e3c9ba785edde2dfb9f3ba680
+verified_commit: 0f716a7e3d85a3c39cd6a12b9d29dfbfa56b10a3
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -517,3 +517,9 @@ The `codescape` submodule moved from `e3b76f63e` to `631d2aace` (Codescape pull 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
 **The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+
+## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
+
+`docs/PROTOCOL-registry.md` gains the held-speech frames of `/ws/speech`, on VisionClaw's side only. Codescape's section, its voice and its submodule are untouched. An operator may point both servers at one recogniser; it serves one stream at a time, so they may have to wait for each other.
+
+**The decision holds.** Checked by reading the diff.
