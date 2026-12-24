@@ -116,4 +116,43 @@ describe('useGraphSelection events', () => {
     process.stdout.write(`[timing] select 800-link node: ${ms.toFixed(1)} ms\n`);
     expect(seen.at(-1)!.detail.connectionCount).toBe(800);
   });
+
+  describe('when a new graph gives the page another number', () => {
+    const page = (id: string, name: string) => ({ ...mk(id, name), metadataId: name }) as GraphNode;
+    const pages = (...nodes: GraphNode[]): GraphData => ({ nodes, edges: [] } as unknown as GraphData);
+    const before = pages(page('1', 'arm'), page('2', 'ledger'));
+
+    it('keeps the page selected, as an update that names the old number, and leaves the camera', () => {
+      const seen = record();
+      const hook = setup(before);
+      act(() => { hook.result.current.setSelectedNodeId('1'); });
+      expect(hook.result.current.flyToTargetRef.current).not.toBeNull();
+      hook.result.current.flyToTargetRef.current = null;
+      seen.length = 0;
+      hook.rerender({ graphData: pages(page('1', 'ledger'), page('5', 'arm')) });
+      expect(hook.result.current.selectedNodeId).toBe('5');
+      expect(seen.map((s) => [s.type, s.detail.nodeId, s.detail.previousNodeId, s.detail.label])).toEqual([['node-updated', '5', '1', 'arm']]);
+      expect(hook.result.current.flyToTargetRef.current).toBeNull();
+      act(() => { hook.result.current.setSelectedNodeId('1'); });
+      expect(seen.at(-1)).toMatchObject({ type: 'node-selected', detail: { nodeId: '1', label: 'ledger' } });
+    });
+
+    it('selects nothing rather than the page that took the number', () => {
+      const seen = record();
+      const hook = setup(before);
+      act(() => { hook.result.current.setSelectedNodeId('1'); });
+      hook.rerender({ graphData: pages(page('1', 'ledger')) });
+      expect(hook.result.current.selectedNodeId).toBeNull();
+      expect(seen.at(-1)).toEqual({ type: 'node-selected', detail: null });
+    });
+
+    it('finds the page again after a graph without it', () => {
+      const hook = setup(before);
+      act(() => { hook.result.current.setSelectedNodeId('1'); });
+      hook.rerender({ graphData: pages() });
+      expect(hook.result.current.selectedNodeId).toBe('1');
+      hook.rerender({ graphData: pages(page('1', 'ledger'), page('5', 'arm')) });
+      expect(hook.result.current.selectedNodeId).toBe('5');
+    });
+  });
 });

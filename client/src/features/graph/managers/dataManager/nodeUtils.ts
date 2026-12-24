@@ -19,6 +19,9 @@ function nodePopulationType(node: Node): string {
     || '';
 }
 
+/** A page only linked to, not written: `includeLinkedPages` decides whether such nodes are held. */
+export const isLinkedPageStub = (node: Node): boolean => nodePopulationType(node) === 'linked_page';
+
 /**
  * Drop `linked_page` wikilink-stub nodes (and any edge that touches one) from a
  * graph BEFORE it reaches the physics worker, topology cache, and render meshes.
@@ -38,7 +41,7 @@ function nodePopulationType(node: Node): string {
 export function dropLinkedPageStubs(data: GraphData, includeLinkedPages: boolean): GraphData {
   if (includeLinkedPages || !data?.nodes?.length) return data;
 
-  const keptNodes = data.nodes.filter(node => nodePopulationType(node) !== 'linked_page');
+  const keptNodes = data.nodes.filter(node => !isLinkedPageStub(node));
   if (keptNodes.length === data.nodes.length) return data; // nothing to drop
 
   const keptIds = new Set(keptNodes.map(n => String(n.id)));

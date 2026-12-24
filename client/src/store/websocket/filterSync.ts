@@ -193,9 +193,10 @@ export async function forceRefreshFilter(get: FilterSyncGet) {
   if (nodeFilter) {
     logger.info('[Refresh] Clearing local graph and requesting fresh filtered data', nodeFilter);
 
-    await graphDataManager.setGraphData({ nodes: [], edges: [] });
-    // Cleared to be replaced, so not an empty graph.
+    const cleared = graphDataManager.setGraphData({ nodes: [], edges: [] });
+    // Cleared to be replaced, so not an empty graph. Said at once, before anyone acts on the empty one.
     setGraphLoadStatus({ phase: 'loading' });
+    await cleared;
     logger.info('[Refresh] Local graph cleared, awaiting server response...');
 
     syncFilterToServer(get, { force: true });

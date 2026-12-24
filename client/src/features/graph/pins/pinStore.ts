@@ -191,6 +191,17 @@ export function unpinAll(): void {
   });
 }
 
+/**
+ * The person has changed: forget what the former one pinned and asked for, and wait for no answer to it.
+ * The server keeps the pins, which hold the shared layout.
+ */
+export function forgetPins(): void {
+  timers.forEach(clearTimeout);
+  timers.clear();
+  asked.clear();
+  usePinStore.setState({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() });
+}
+
 export interface NodePin { known: boolean; status: string; pending: PinAction | null; problem: string | null; pinnedCount: number }
 
 /** One node's pin state. `known` is false for selections the server has no node for (agent markers). */

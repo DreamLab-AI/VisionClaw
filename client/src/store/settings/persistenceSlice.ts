@@ -3,11 +3,12 @@ import { createLogger, createErrorMetadata } from '../../utils/loggerConfig'
 import { settingsApi } from '../../api/settingsApi'
 import { useSettingsSyncStatus } from '../settingsSyncStatus'
 import { autoSaveManager } from '../autoSaveManager'
-import { inOrder, limited } from '../settingsWriteOrder'
+import { currentWriter, inOrder, limited } from '../settingsWriteOrder'
 import { serverBucketForPath } from '../../api/settings/schemaMappings'
 
 /** Record a direct write's outcome (setByPath / batchUpdate bypass the auto-save queue). */
-function recordWrite(paths: string[], ok: boolean): void {
+function recordWrite(paths: string[], ok: boolean, writer: number): void {
+  if (writer !== currentWriter()) return // the next person's settings know nothing of it
   const server = paths.filter((p) => serverBucketForPath(p) !== null)
   if (server.length === 0) return
   const status = useSettingsSyncStatus.getState()
@@ -48,14 +49,15 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
 
   setByPath: <T>(path: SettingsPath, value: T) => {
     const state = get();
+    const writer = currentWriter();
 
     // Update Zustand state without triggering server sync from set()
     state.set(path, value, true);
 
     // Single server write from setByPath
     autoSaveManager.supersede(new Map([[path as string, value as unknown]]));
-    inOrder(() => limited(settingsApi.updateSettingByPath(path, value))).then(() => recordWrite([path], true)).catch(error => {
-      recordWrite([path], false)
+    inOrder(() => limited(settingsApi.updateSettingByPath(path, value))).then(() => recordWrite([path], true, writer)).catch(error => {
+      recordWrite([path], false, writer)
       logger.error(`Failed to update setting ${path}:`, createErrorMetadata(error));
     });
   },
@@ -78,12 +80,13 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
 
     // Single batched server write
     const paths = updates.map(u => u.path as string)
+    const writer = currentWriter()
     autoSaveManager.supersede(new Map(updates.map(u => [u.path as string, u.value])));
     return inOrder(() => limited(settingsApi.updateSettingsByPaths(updates.map(u => ({ path: u.path, value: u.value }))))).then(() => {
-      recordWrite(paths, true)
+      recordWrite(paths, true, writer)
       return true
     }, error => {
-      recordWrite(paths, false)
+      recordWrite(paths, false, writer)
       logger.error('Failed to batch update settings:', createErrorMetadata(error));
       return false
     });
