@@ -303,6 +303,8 @@ owning ADR (the Protocol Registry becomes its owner).
   missing, or the WebGPU init hangs past 5 s, it runs on three's own WebGL2
   backend (`WebGPURenderer.getFallback` → `WebGLBackend`). The
   `visionclaw-force-webgl` localStorage override maps to `forceWebGL: true`.
+  A WebGPU canvas that fails while running, or loses its device twice within a
+  minute, is built again on WebGL2 for that visit; the stored choice is kept.
   - **One dialect.** Every material is TSL, which the backend compiles to WGSL
     or GLSL, so there are no GLSL `ShaderMaterial` twins and no
     `onBeforeCompile` injections.

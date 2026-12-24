@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: c954fd445b09404612d63136414aeb9bfa5a3deb
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -247,3 +247,9 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 `hud.gd` carries the bare-hand Help wording beside main's changes. The cycles control and its request are untouched.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+
+## Re-verified 2026-12-24 (`c954fd445`, client fixes)
+
+The governed client files gained the page-local effects reduction (`GraphCanvas.tsx`) and the test for modes the server places once (`layoutApi.ts`). Neither touches what this record decides.
+
+**The decision holds.**
