@@ -241,6 +241,7 @@ Under `xr-client/`. No script, scene, resource, Rust source or test named the GD
 | Pins held by a connection | `_pinned`, `pinned_ids`, `release_pins` in `backend_connection.gd` | nothing recorded a pin there; the server frees a released node (ADR-2172 F3) |
 | A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
 | Meshes and materials of each person and agent (removed 2026-12-24 with ADR-2268) | `frame_mesh`, `triangle_count` in `agent_role.gd`; the `CoreBillboard` quad in `AgentAvatar.tscn`, which never faced the viewer; `_apply_look` in `avatar.gd` | `crowd_view.gd`, from `AgentRole.struts` and one mesh each for head, body and hand; the core itself at 15 m and more |
+| Titles of nodes chosen in script (removed 2026-12-24) | `nodes_near_masked`, `rank_labels` in `binary_protocol.rs`; `select`, `interleave`, `rect_of`, `rect_at`, `stand_off` in `label_budget.gd`; `_ranked_rows`, `_title_rect`, `_name_rects` in `graph_scene.gd` | `rust/src/title_pick.rs`, same choice |
 | Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
 
 A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
