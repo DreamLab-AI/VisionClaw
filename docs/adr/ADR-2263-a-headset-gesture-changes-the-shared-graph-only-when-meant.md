@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 1c09c704178cab61893e5ab2b4f523428e0625aa
+verified_commit: b1228a888e8226e8d0e4029a090216166e02ed75
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -48,3 +48,9 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 
 ## Verification
 `xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. A second review drove `test_decisions.gd`, `test_one_aim.gd` and `test_panel_order.gd` too and planted 30 more: 23 were caught, and the seven that were not have tests now that catch them. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.
+
+## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+
+Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
+
+**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.

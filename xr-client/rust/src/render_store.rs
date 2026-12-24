@@ -1734,6 +1734,33 @@ impl RenderStore {
         heap.into_sorted_vec().into_iter().map(|h| h.id).collect()
     }
 
+    /// Whether the node has a place and no fold, type switch or filter hides it.
+    pub fn on_screen(&self, id: u32) -> bool {
+        self.id_index.contains_key(&id)
+            && !self.fold_hidden.contains(&id)
+            && self.fold_target(id) == id
+            && !self.type_excluded(id)
+            && !self.is_filtered_out(id)
+    }
+
+    /// The nodes of `classes` (a class bit mask, as the volumes use) that a spoken name
+    /// means (ADR-2262). It looks through what is on screen: labels this client was sent,
+    /// of nodes that have a place and that no fold, type switch or filter hides.
+    pub fn find_named(
+        &self,
+        name: &str,
+        class_of: impl Fn(u32) -> bool,
+    ) -> crate::voice_command::Found {
+        let labels = self
+            .meta
+            .iter()
+            .filter(|(&id, _)| class_of(id) && self.on_screen(id));
+        crate::voice_command::find(
+            name,
+            labels.map(|(&id, m)| (id, m.label.as_str(), self.centrality_of(id))),
+        )
+    }
+
     /// Ids of nodes within `radius` (server space) of `center`, nearest first,
     /// capped at `max`. A plain O(N) scan — fine at 13k for a few-Hz query.
     pub fn nodes_near(&self, center: [f32; 3], radius: f32, max: usize) -> Vec<u32> {
@@ -4262,6 +4289,32 @@ mod tests {
             s.build_node_buffer(&[1, 2, 3], 1.0, 0.7, 1.9).len(),
             3 * NODE_STRIDE
         );
+    }
+
+    /// A spoken name finds only what is on screen (ADR-2262).
+    #[test]
+    fn a_folded_hidden_type_or_filtered_node_is_not_found_by_name() {
+        let mut s = RenderStore::new();
+        for id in 1..=4 {
+            s.upsert(id, [0.0, id as f32, 0.0], 0, 0.0, 0.0);
+            s.set_node_kind(id, KIND_KNOWLEDGE);
+            let label = format!("Violet Gate {id}");
+            s.set_meta(id, String::new(), label, String::new(), String::new());
+        }
+        s.set_node_kind(2, KIND_ONTOLOGY);
+        let found = |s: &RenderStore| {
+            let mut ids = s.find_named("violet gate", |_| true).ids;
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(found(&s), [1, 2, 3, 4]);
+        s.set_type_visible(KIND_ONTOLOGY, false);
+        assert_eq!(found(&s), [1, 3, 4]);
+        filter_out(&mut s, &[1, 2, 3, 4], &[3]);
+        s.build_node_buffer(&[1, 2, 3, 4], 1.0, 0.7, 1.9);
+        assert_eq!(found(&s), [1, 4]);
+        s.set_fold_plan(&[4], &[], &[]);
+        assert_eq!(found(&s), [1]);
     }
 
     /// Grey `out` with the received filter (ADR-2188 D4): every id in `all` gets

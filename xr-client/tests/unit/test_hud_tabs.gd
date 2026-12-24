@@ -240,11 +240,12 @@ func _key_row(rows: Array, label: String) -> Node:
 func test_flash_notice_overrides_hint_then_expires() -> void:
 	var hud: Node3D = await _make_hud()
 	var bar: Label = hud.get_node("HudViewport/HudControl/Root/HintBar")
-	hud.flash_notice("Layout write denied (HTTP 401)", 0.2)
+	hud.flash_notice("Layout write denied (HTTP 401)", 60.0)  # a slow frame must not outlast it
 	assert_true(hud._notice_active(), "notice active right after flash")
 	await get_tree().process_frame
 	assert_true(bar.text.begins_with("⚠ Layout write denied"), "hint bar shows the notice")
-	await get_tree().create_timer(0.35).timeout
+	hud.flash_notice("Layout write denied (HTTP 401)", 0.02)
+	await get_tree().create_timer(0.1).timeout
 	assert_false(hud._notice_active(), "notice expires")
 	await get_tree().process_frame
 	assert_true(bar.text.begins_with("ⓘ "), "hint bar returns to hover hints")

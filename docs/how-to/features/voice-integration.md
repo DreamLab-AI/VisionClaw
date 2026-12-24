@@ -3,12 +3,14 @@
 The server turns text into speech and speech into text over `/ws/speech`, and carries spoken commands to a
 selected agent. VisionClaw's web page has no voice controls: they were withdrawn on 23 December 2026
 ([ADR-2247](../../adr/ADR-2247-withdraw-features-no-screen-offers.md)). Codescape has its own voice.
+The headset uses this socket for *hold to talk* ([ADR-2262](../../adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md)).
 
 ## Before you start
 
 - The caller needs the Editor role. Speaking uses the transcription and speech services, which counts as a write.
 - Text to speech uses Pocket TTS; its voice and speed are the `pocketTts` settings.
-- Speech to text calls the service at the `whisper.apiUrl` setting. Nothing in this repository starts one.
+- Speech to text (`stt`) calls the service at the `whisper.apiUrl` setting. Nothing in this repository starts one.
+- Held speech (`utterance_*`) calls the recogniser at `VISIONCLAW_ASR_URL`. It has no default.
 
 ## Connect
 
@@ -23,6 +25,7 @@ may hold up to 1 MB.
 | `tts` | `text`, and optionally `voice`, `speed`, `stream` | Speaks the text to the caller |
 | `cancel_tts` | | Stops the caller's playback |
 | `stt` | `action`: `start` or `stop`; optionally `language`, `model` | Starts or stops transcription; send audio as binary frames between the two |
+| `utterance_status`, `utterance_start`, `utterance_end`, `utterance_cancel` | see the [protocol registry](../../PROTOCOL-registry.md) | Held speech: recognised after `utterance_end`, and only returned to the sender |
 | `set_ptt` | `active`, optionally `actorDid` | Push to talk, bound to an agent |
 | `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Sends a signed request to that agent |
 
@@ -36,6 +39,8 @@ refused with an `error` that says so, and nothing is done.
 | `authenticate_success`, `authenticate_error` | The answer to signing in |
 | `stt_started`, `stt_stopped` | Transcription state |
 | `transcription` | Recognised text |
+| `utterance`, `utterance_status` | The state of held speech, and its words |
+| `speech_notice` | Something the server has to say, such as a failed transcription; never the user's words |
 | `voice_response` | The agent accepted the command; the text is also spoken |
 | `voice_clarification` | The command was unclear and was not sent; answer the question |
 | `voice_intent_error` | The agent's service could not be reached; nothing was sent |

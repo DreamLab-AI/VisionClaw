@@ -160,9 +160,14 @@ presence indicator almost always means `/ws/presence` is 401/404.
 
 ### Voice
 
-Voice is provided by the deployment's voice plane rather than configured in the
-XR client itself; see the voice documentation (Agentbox, private: `voice/README.md`) for the
-operator console and room wiring.
+Hold to talk moves you around the graph by name (ADR-2262, proposed; not yet tried on a headset).
+
+1. The operator sets `VISIONCLAW_ASR_URL` on the server and restarts it. Your key needs the Editor role, and
+   the headset must reach the server over https.
+2. On the headset, open System › Headset and turn **Voice** on. Allow the microphone when asked.
+3. Hold the right stick click, or the **Hold to talk** button, say "help", and let go.
+
+Voice is off again each time the app starts. Calls between people are not built.
 
 ---
 
