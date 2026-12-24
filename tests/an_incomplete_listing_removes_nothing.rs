@@ -300,3 +300,27 @@ async fn a_changed_rule_reaches_the_pages_that_are_not_listed() {
     assert!(h.node("Alpha").await.is_some());
     assert!(h.node("Held").await.is_none());
 }
+
+/// `Ns/Page.md` and `Ns___Page.md` are one page. The stored one keeps the node while nothing says
+/// that it is gone, and a file that comes to light meanwhile waits.
+#[actix_rt::test]
+async fn an_unlisted_file_keeps_its_node_from_another_one_of_the_same_name() {
+    let stored = "knowledge/Ns___Page.md";
+    let h = Harness::synced(&[(stored, &public("The old file. #oldfile"))]).await;
+    let tag = |n: Option<Node>| n.and_then(|n| n.metadata.get("tags").cloned());
+    let marker = h.marker(stored).await;
+
+    h.write("knowledge/Ns/Page.md", &public("The new file. #newfile"));
+    for full in [false, true] {
+        h.sync_without(&[stored], full).await;
+        assert_eq!(tag(h.node("Page").await).as_deref(), Some("oldfile"));
+        assert_eq!(h.marker(stored).await, marker);
+        assert_eq!(h.marker("knowledge/Ns/Page.md").await, None);
+    }
+    h.complete_sync().await;
+    assert_eq!(tag(h.node("Page").await).as_deref(), Some("oldfile"));
+
+    h.delete(stored);
+    h.complete_sync().await;
+    assert_eq!(tag(h.node("Page").await).as_deref(), Some("newfile"));
+}

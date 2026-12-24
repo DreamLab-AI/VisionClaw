@@ -147,9 +147,11 @@ the graph store, not the reverse.
 it a wire number (ADR-2252, point 15). Two different pages can have one stored id: names that differ only in case,
 accents or punctuation, or a hash collision (about 2 % likely for one pair among 10,000 pages). So do two files of
 one identity, such as `Ns/Page.md` and the older `Ns___Page.md`. Only one of them is in the graph then: a `knowledge/`
-page before others, and otherwise the first public one by path (`services/page_claims.rs`). Every sync looks for this
-over the whole corpus, logs it and names the files in its answer (`pages_sharing_a_node`), except a page and its
-`working/` twin; renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
+page before others, otherwise the public file that has it already, and else the first by path
+(`services/page_claims.rs`). When that one is deleted or held back, the next public one gets the node in the same sync.
+Pins, shares and settings go by identity: they stay between two files of one identity, and not between different pages.
+Every sync looks for this over the whole corpus, except for a page and its `working/` twin. The log names all the
+files; the answer of the sync only those that are public (`pages_sharing_a_node`). Renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 

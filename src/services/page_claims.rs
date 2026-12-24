@@ -1,11 +1,12 @@
-//! Which file holds a node of the graph when several come out at the same one.
+//! Which file has a node of the graph when several come out at the same one.
 //!
 //! Files with one identity (`Ns/Page.md` and the older `Ns___Page.md`), and pages whose names have
 //! one slug or one 31-bit hash, share a node id. A `knowledge/` page and its `working/` twin do so
-//! on purpose, and the sync has its own rule for them. Between any others the first public one by
-//! path holds the node, whatever order the files are read in; the rest are left out of the sync.
+//! on purpose, and the sync has its own rule for them. Between any others the file that is stored
+//! already keeps the node, and else the first by path gets it, whatever order they are listed in.
+//! Only a public file can have it. The others are left out of the sync.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::services::github_sync_service::is_knowledge_path;
 
@@ -15,33 +16,53 @@ pub struct Claim {
     pub path: String,
     pub identity: String,
     pub node: u32,
+    /// An earlier sync read it. One that gave way is not stored.
+    pub stored: bool,
 }
 
-/// The files of one node.
+/// The files of one node, by path.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SharedNode {
-    /// By path.
     knowledge: Vec<Claim>,
-    /// By path.
     others: Vec<Claim>,
 }
 
 impl SharedNode {
-    /// Files of which only one can hold the node, in the order they come into question.
-    pub fn rivals(&self) -> impl Iterator<Item = &[Claim]> {
-        let sides = [&self.knowledge, &self.others].into_iter();
-        sides.map(Vec::as_slice).filter(|side| side.len() > 1)
+    pub fn claims(&self) -> impl Iterator<Item = &Claim> {
+        self.knowledge.iter().chain(&self.others)
     }
 
-    /// The paths to tell the operator about: all, unless they are a page and its twin.
-    pub fn to_report(&self) -> Option<Vec<String>> {
-        let name = |claim: &Claim| claim.identity.to_lowercase();
-        let twins = match (self.knowledge.as_slice(), self.others.as_slice()) {
-            ([a], [b]) => name(a) == name(b),
+    /// Whether these are only a `knowledge/` page and the note of the same name.
+    pub fn is_page_and_twin(&self) -> bool {
+        match (self.knowledge.as_slice(), self.others.as_slice()) {
+            ([a], [b]) => a.identity.to_lowercase() == b.identity.to_lowercase(),
             _ => false,
-        };
-        let all = self.knowledge.iter().chain(&self.others);
-        (!twins).then(|| all.map(|claim| claim.path.clone()).collect())
+        }
+    }
+
+    /// The files that another one keeps out. `admitted` says of each path whether it is public, or
+    /// `None` if it could not be read; nothing takes the place of such a file. After a listing that
+    /// may have left files out, no stored file has to go.
+    pub fn giving_way(
+        &self,
+        admitted: &HashMap<&str, Option<bool>>,
+        listing_complete: bool,
+    ) -> Vec<String> {
+        let mut give_way = Vec::new();
+        for rivals in [&self.knowledge, &self.others] {
+            let may = |claim: &&Claim| admitted.get(claim.path.as_str()) != Some(&Some(false));
+            let holder = rivals
+                .iter()
+                .filter(may)
+                .min_by_key(|claim| (!claim.stored, &claim.path));
+            let Some(holder) = holder else {
+                continue;
+            };
+            let others = rivals.iter().filter(|claim| *claim != holder);
+            let leaving = others.filter(|claim| listing_complete || !claim.stored);
+            give_way.extend(leaving.map(|claim| claim.path.clone()));
+        }
+        give_way
     }
 }
 
@@ -62,7 +83,7 @@ pub fn shared_nodes(claims: impl IntoIterator<Item = Claim>) -> Vec<SharedNode> 
     }
     nodes
         .into_values()
-        .filter(|node| node.knowledge.len() + node.others.len() > 1)
+        .filter(|node| node.claims().nth(1).is_some())
         .collect()
 }
 
@@ -70,56 +91,95 @@ pub fn shared_nodes(claims: impl IntoIterator<Item = Claim>) -> Vec<SharedNode> 
 mod tests {
     use super::*;
 
-    fn claims(files: &[(&str, &str, u32)]) -> Vec<Claim> {
-        let claim = |&(path, identity, node): &(&str, &str, u32)| Claim {
+    const NEW: bool = false;
+    const STORED: bool = true;
+
+    /// The one shared node of these files, all with the node id 1.
+    fn shared(files: &[(&str, &str, bool)]) -> SharedNode {
+        let claim = |&(path, identity, stored): &(&str, &str, bool)| Claim {
             path: path.into(),
             identity: identity.into(),
-            node,
+            node: 1,
+            stored,
         };
-        files.iter().map(claim).collect()
+        let forward = shared_nodes(files.iter().map(claim));
+        let backward = shared_nodes(files.iter().rev().map(claim));
+        assert_eq!(forward, backward, "whatever the order");
+        forward.into_iter().next().expect("a shared node")
+    }
+
+    fn leaving(
+        node: &SharedNode,
+        private: &[&str],
+        unread: &[&str],
+        complete: bool,
+    ) -> Vec<String> {
+        let verdict = |claim: &Claim| match claim.path.as_str() {
+            path if private.contains(&path) => Some(false),
+            path if unread.contains(&path) => None,
+            _ => Some(true),
+        };
+        let admitted = node
+            .claims()
+            .map(|c| (c.path.as_str(), verdict(c)))
+            .collect();
+        node.giving_way(&admitted, complete)
     }
 
     #[test]
-    fn a_page_and_its_twin_are_neither_rivals_nor_reported() {
-        let nodes = shared_nodes(claims(&[
-            ("knowledge/Alpha.md", "Alpha", 1),
-            ("working/alpha.md", "alpha", 1),
-            ("knowledge/Beta.md", "Beta", 2),
-        ]));
-        assert_eq!(nodes.len(), 1);
-        assert_eq!(nodes[0].rivals().count(), 0);
-        assert_eq!(nodes[0].to_report(), None);
-    }
-
-    #[test]
-    fn two_files_of_one_identity_are_rivals_in_path_order() {
-        let mut files = claims(&[
-            ("knowledge/Ns___Page.md", "Ns/Page", 1),
-            ("knowledge/Ns/Page.md", "Ns/Page", 1),
-            ("working/Ns/Page.md", "Ns/Page", 1),
+    fn a_page_and_its_twin_keep_their_own_rule() {
+        let node = shared(&[
+            ("knowledge/Alpha.md", "Alpha", NEW),
+            ("working/alpha.md", "alpha", NEW),
         ]);
-        let nodes = shared_nodes(files.clone());
-        let rivals: Vec<&[Claim]> = nodes[0].rivals().collect();
-        assert_eq!(rivals, [[files[1].clone(), files[0].clone()]]);
-        assert_eq!(nodes[0].to_report().unwrap().len(), 3);
-        files.reverse();
-        assert_eq!(shared_nodes(files), nodes, "whatever the order");
+        assert!(node.is_page_and_twin());
+        assert!(leaving(&node, &[], &[], true).is_empty());
+        let other_page = shared(&[("knowledge/C.md", "C", NEW), ("working/C++.md", "C++", NEW)]);
+        assert!(!other_page.is_page_and_twin());
+        assert!(leaving(&other_page, &[], &[], true).is_empty());
     }
 
     #[test]
-    fn different_pages_on_one_node_are_reported_across_the_roots_too() {
-        let nodes = shared_nodes(claims(&[
-            ("knowledge/C.md", "C", 1),
-            ("working/C++.md", "C++", 1),
-        ]));
-        assert_eq!(nodes[0].rivals().count(), 0, "the knowledge page holds it");
-        let paths = ["knowledge/C.md", "working/C++.md"].map(String::from);
-        assert_eq!(nodes[0].to_report(), Some(paths.to_vec()));
+    fn the_stored_file_keeps_the_node_and_else_the_first_by_path_gets_it() {
+        let (a, b) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+        let node = |a_is, b_is| shared(&[(a, "Ns/Page", a_is), (b, "Ns/Page", b_is)]);
+        assert_eq!(leaving(&node(NEW, NEW), &[], &[], true), [b]);
+        assert_eq!(leaving(&node(NEW, STORED), &[], &[], true), [a]);
+        assert_eq!(leaving(&node(STORED, STORED), &[], &[], true), [b]);
+    }
+
+    #[test]
+    fn only_a_public_file_can_have_the_node() {
+        let (a, b) = ("knowledge/A.md", "knowledge/B.md");
+        let node = shared(&[(a, "A", STORED), (b, "B", NEW)]);
+        assert_eq!(leaving(&node, &[a], &[], true), [a]);
+        assert!(
+            leaving(&node, &[a, b], &[], true).is_empty(),
+            "both are held back"
+        );
+        assert_eq!(leaving(&node, &[], &[a], true), [b], "not read: it stays");
+    }
+
+    #[test]
+    fn an_incomplete_listing_removes_nothing_that_is_stored() {
+        let (a, b, c) = ("knowledge/A.md", "knowledge/B.md", "knowledge/C.md");
+        let node = shared(&[(a, "A", NEW), (b, "B", STORED), (c, "C", STORED)]);
+        assert_eq!(
+            leaving(&node, &[], &[], false),
+            [a],
+            "B may be all there is"
+        );
+        assert_eq!(leaving(&node, &[], &[], true), [a, c]);
     }
 
     #[test]
     fn a_file_listed_twice_is_one_file() {
-        let file = ("knowledge/deep/A.md", "A", 1);
-        assert_eq!(shared_nodes(claims(&[file, file])), []);
+        let claim = Claim {
+            path: "knowledge/deep/A.md".into(),
+            identity: "A".into(),
+            node: 1,
+            stored: false,
+        };
+        assert_eq!(shared_nodes([claim.clone(), claim]), []);
     }
 }

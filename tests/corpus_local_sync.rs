@@ -853,77 +853,106 @@ async fn frontmatter_relations_are_typed_edges_and_a_class_wins_its_working_twin
     );
 }
 
+impl Harness {
+    /// Write a page whose text carries `tag`, by which its node is known.
+    fn write_tagged(&self, path: &str, public: bool, tag: &str) {
+        let path = self.vault.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let page = format!("---\npublic: {public}\n---\n\nAbout it. #{tag}\n");
+        std::fs::write(path, page).unwrap();
+    }
+
+    /// The tags of the nodes that stand in the graph, of those given.
+    async fn shown<'a>(&self, tags: &[&'a str]) -> Vec<&'a str> {
+        let graph = self.kg_repo.load_graph().await.expect("graph");
+        let nodes = graph.nodes.iter();
+        let text: String = nodes.map(|n| format!("{:?}", n.metadata)).collect();
+        let shown = tags.iter().filter(|tag| text.contains(**tag));
+        shown.copied().collect()
+    }
+}
+
 /// Several files can come out at one node: by the same identity, the same slug, or different slugs
-/// with the same hash. The first public one by path holds it, and every sync names them all, also one
-/// that reads no page again.
+/// with the same hash. One keeps it from sync to sync, and every sync names them all, also one that
+/// reads no page again.
 #[actix_rt::test]
-async fn files_that_share_a_node_are_reported_and_the_first_public_one_holds_it() {
+async fn files_that_share_a_node_are_named_and_one_keeps_it() {
     let h = harness().await;
     let first = h.service.sync_graphs().await.expect("first sync");
     assert!(first.pages_sharing_a_node.is_empty(), "twins are one page");
 
-    let write = |path: &str, public: bool, text: &str| {
-        let path = h.vault.path().join("knowledge").join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let page = format!("---\npublic: {public}\n---\n\n# {text}\n\nAbout {text}.\n");
-        std::fs::write(path, page).unwrap();
-    };
-    // What stands at each node, by the title of the page.
-    let holds = |names: [&'static str; 2]| {
-        let kg_repo = h.kg_repo.clone();
-        async move {
-            let graph = kg_repo.load_graph().await.expect("graph");
-            let of = |name: &str| graph.nodes.iter().filter(|n| n.label == name).count();
-            names.map(of)
-        }
-    };
-    // The later one by path comes first, and holds the node while it is alone.
-    write("C.md", true, "C plain");
-    write("Ns___Page.md", true, "Old file");
-    write("Page 44560.md", true, "Second hash");
-    let alone = h.service.sync_graphs().await.expect("alone");
-    assert!(alone.pages_sharing_a_node.is_empty());
-    assert_eq!(holds(["Old file", "New file"]).await, [1, 0]);
+    h.write_tagged("knowledge/C.md", true, "cplain");
+    h.write_tagged("knowledge/Ns___Page.md", true, "oldfile");
+    h.write_tagged("knowledge/Page 16092.md", true, "firsthash");
+    h.write_tagged("knowledge/Page 44560.md", true, "secondhash");
+    h.service.sync_graphs().await.expect("alone");
+    let tags = [
+        "cplain",
+        "cplus",
+        "oldfile",
+        "newfile",
+        "firsthash",
+        "secondhash",
+    ];
+    let kept = ["cplain", "oldfile", "firsthash"];
+    assert_eq!(
+        h.shown(&tags).await,
+        kept,
+        "of two new ones the first by path"
+    );
 
-    write("C++.md", true, "C plus");
-    write("Ns/Page.md", true, "New file");
-    write("Page 16092.md", true, "First hash");
-    for sync in ["with them", "without a change"] {
-        let stats = h.service.sync_graphs().await.expect(sync);
+    // Files that come before the stored ones by path do not take their nodes.
+    h.write_tagged("knowledge/C++.md", true, "cplus");
+    h.write_tagged("knowledge/Ns/Page.md", true, "newfile");
+    for (sync, full) in [("with them", false), ("again", false), ("full", true)] {
+        let stats = h.service.sync_graphs_with(full).await.expect(sync);
         assert_no_stage_failed(&stats);
         let mut groups = stats.pages_sharing_a_node;
         groups.sort();
-        assert_eq!(
-            groups,
-            [
-                ["knowledge/C++.md", "knowledge/C.md"],
-                ["knowledge/Ns/Page.md", "knowledge/Ns___Page.md"],
-                ["knowledge/Page 16092.md", "knowledge/Page 44560.md"],
-            ],
-            "{sync}"
-        );
-        assert_eq!(holds(["C plus", "C plain"]).await, [1, 0], "{sync}");
-        assert_eq!(holds(["New file", "Old file"]).await, [1, 0], "{sync}");
-        assert_eq!(holds(["First hash", "Second hash"]).await, [1, 0], "{sync}");
+        let expected = [
+            ["knowledge/C++.md", "knowledge/C.md"],
+            ["knowledge/Ns/Page.md", "knowledge/Ns___Page.md"],
+            ["knowledge/Page 16092.md", "knowledge/Page 44560.md"],
+        ];
+        assert_eq!(groups, expected, "{sync}");
+        assert_eq!(h.shown(&tags).await, kept, "{sync}");
     }
 
-    // Held back, renamed or deleted, it leaves the node to the other one.
-    write("C++.md", false, "C plus");
-    std::fs::remove_file(h.vault.path().join("knowledge/Ns/Page.md")).unwrap();
+    // One that is deleted leaves its node to the other in the same sync.
+    std::fs::remove_file(h.vault.path().join("knowledge/Ns___Page.md")).unwrap();
+    std::fs::remove_file(h.vault.path().join("knowledge/C.md")).unwrap();
     let left = h.service.sync_graphs().await.expect("left");
     assert_no_stage_failed(&left);
-    assert_eq!(holds(["C plus", "C plain"]).await, [0, 1]);
-    assert_eq!(holds(["New file", "Old file"]).await, [0, 1]);
+    assert_eq!(h.shown(&tags).await, ["cplus", "newfile", "firsthash"]);
+    assert_eq!(left.pages_sharing_a_node.len(), 1);
+}
 
-    // The one that has it now is read when it changes.
-    write("C.md", true, "C changed");
-    h.service.sync_graphs().await.expect("changed");
-    assert_eq!(holds(["C plain", "C changed"]).await, [0, 1]);
+/// A file that is held back never has a shared node, and the answer of a sync does not name it.
+#[actix_rt::test]
+async fn a_file_that_is_held_back_has_no_part_in_a_shared_node() {
+    let h = harness().await;
+    let (a, b) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+    let tags = ["textofa", "textofb"];
+    h.write_tagged(a, false, "textofa");
+    h.write_tagged(b, true, "textofb");
+    let stats = h.service.sync_graphs().await.expect("one is private");
+    assert_eq!(h.shown(&tags).await, ["textofb"]);
+    assert!(stats.pages_sharing_a_node.is_empty());
 
-    // The same files give the same graph when all are read again.
-    h.service.sync_graphs_with(true).await.expect("full");
-    assert_eq!(holds(["C plus", "C changed"]).await, [0, 1]);
-    assert_eq!(holds(["First hash", "Second hash"]).await, [1, 0]);
+    // The one that has the node is held back, and the other public now.
+    h.write_tagged(a, true, "textofa");
+    h.write_tagged(b, false, "textofb");
+    let stats = h.service.sync_graphs().await.expect("exchanged");
+    assert_no_stage_failed(&stats);
+    assert_eq!(h.shown(&tags).await, ["textofa"], "in the same sync");
+    assert!(stats.pages_sharing_a_node.is_empty());
+
+    h.write_tagged(a, false, "textofa");
+    let stats = h.service.sync_graphs().await.expect("none is public");
+    assert_no_stage_failed(&stats);
+    assert!(h.shown(&tags).await.is_empty());
+    let graph = h.kg_repo.load_graph().await.expect("graph");
+    assert!(graph.nodes.iter().all(|n| n.metadata_id != "Ns/Page"));
 }
 
 /// A public note stands in for its class page while that one is held back, and is read when it
@@ -932,25 +961,16 @@ async fn files_that_share_a_node_are_reported_and_the_first_public_one_holds_it(
 async fn a_note_whose_knowledge_page_is_held_back_goes_on_being_read() {
     let h = harness().await;
     let write = |path: &str, text: String| std::fs::write(h.vault.path().join(path), text).unwrap();
-    let note = |title: &str| {
-        format!("---\ntype: Note\npublic: true\nvisibility: public\n---\n\n# {title}\n")
+    let note = |tag: &str| {
+        format!("---\ntype: Note\npublic: true\nvisibility: public\n---\n\nA note. #{tag}\n")
     };
-    write(
-        "knowledge/Twin.md",
-        "---\npublic: false\n---\n\n# Hidden\n".into(),
-    );
-    write("working/Twin.md", note("Before"));
-    h.service.sync_graphs().await.expect("first");
-    write("working/Twin.md", note("Afterwards"));
-    h.service.sync_graphs().await.expect("second");
-    let graph = h.kg_repo.load_graph().await.expect("graph");
-    let labels: Vec<&str> = graph
-        .nodes
-        .iter()
-        .filter(|n| n.metadata_id == "Twin")
-        .map(|n| n.label.as_str())
-        .collect();
-    assert_eq!(labels, ["Afterwards"]);
+    h.write_tagged("knowledge/Twin.md", false, "hiddentext");
+    let tags = ["hiddentext", "atfirst", "afterwards"];
+    for tag in ["atfirst", "afterwards"] {
+        write("working/Twin.md", note(tag));
+        h.service.sync_graphs().await.expect(tag);
+        assert_eq!(h.shown(&tags).await, [tag]);
+    }
 }
 
 #[actix_rt::test]

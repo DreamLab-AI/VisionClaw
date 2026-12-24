@@ -25,6 +25,7 @@ use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
 use crate::services::markdown_mirror::{MirrorPaths, SyncOutcome, SyncedPages};
+use crate::services::page_claims::{self, Claim, SharedNode};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -107,8 +108,10 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
-    /// Different pages of the corpus that have one node id, a group for each such node. Only one
-    /// page of a group can be in the graph; renaming the others brings them in.
+    /// The public files that come out at one node, a group of paths for each such node; a
+    /// `knowledge/` page and its `working/` twin are not named. Only one of a group is in the graph
+    /// ([`crate::services::page_claims`]); renaming the others brings them in. Files that are held
+    /// back are named in the server's log only.
     pub pages_sharing_a_node: Vec<Vec<String>>,
 }
 
@@ -453,7 +456,7 @@ impl GitHubSyncService {
         // already declines to walk those folders; this is the one rule both
         // sources are held to, so a GitHub listing cannot smuggle a template in.
         let base_paths = self.source.base_paths().to_vec();
-        let files: Vec<CorpusPage> = listed
+        let mut files: Vec<CorpusPage> = listed
             .into_iter()
             .filter(|f| {
                 let is_page =
@@ -470,8 +473,6 @@ impl GitHubSyncService {
             files.len(),
             base_paths
         );
-
-        stats.total_files = files.len();
 
         let recorded = match self.get_existing_file_metadata().await {
             Ok(recorded) => recorded,
@@ -513,13 +514,6 @@ impl GitHubSyncService {
             files.len()
         );
         let vault_ctx = visionclaw_domain::vault::VaultContext::new(&vault_index, &base_paths);
-        stats.pages_sharing_a_node =
-            visionclaw_ontology::services::canonical_iri::identities_sharing_a_node(
-                files.iter().filter_map(|f| vault_ctx.identity_of(&f.path)),
-            );
-        for pages in &stats.pages_sharing_a_node {
-            warn!("These pages have one node id, so only one of them can be in the graph; rename the others: {pages:?}");
-        }
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
@@ -548,14 +542,29 @@ impl GitHubSyncService {
                 return Err(format!("Corpus sync failed: vocabulary: {}", e));
             }
         };
-        // Node ids with a `knowledge/` page behind them, from the FULL listing:
-        // a `working/` twin yields to its knowledge page whichever batch
-        // either lands in.
-        let knowledge_ids: std::collections::HashSet<u32> = known_paths()
-            .filter(|path| is_knowledge_path(path))
-            .filter_map(|path| vault_ctx.identity_of(path))
-            .map(|identity| self.kg_parser.page_name_to_id(&identity))
-            .collect();
+        let node_id = |path: &str| {
+            let identity = vault_ctx.identity_of(path)?;
+            Some(self.kg_parser.page_name_to_id(&identity))
+        };
+        let shared = page_claims::shared_nodes(known_paths().filter_map(|path| {
+            Some(Claim {
+                path: path.clone(),
+                identity: vault_ctx.identity_of(path)?,
+                node: node_id(path)?,
+                stored: recorded.contains_key(path),
+            })
+        }));
+        let gate = Gate {
+            base_paths: &base_paths,
+            vocabulary: vocabulary.as_ref(),
+        };
+        // From here on a file that gives way is not in the corpus: one that an earlier sync stored
+        // is withdrawn like a deleted one, and it is read as a new one once it may have the node.
+        let gives_way = self
+            .settle_shared_nodes(&shared, &files, listing_complete, gate, &mut stats)
+            .await;
+        files.retain(|f| !gives_way.contains(&f.path));
+        stats.total_files = files.len();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
 
         let force_full_sync = force_full_override
@@ -617,6 +626,38 @@ impl GitHubSyncService {
                 }
             }
         }
+
+        // Node ids with a `knowledge/` page behind them, from the FULL listing:
+        // a `working/` twin yields to its knowledge page whichever batch
+        // either lands in.
+        let mut knowledge: std::collections::HashMap<u32, &String> = files
+            .iter()
+            .map(|f| &f.path)
+            .chain(&unlisted)
+            .filter(|path| is_knowledge_path(path))
+            .filter_map(|path| Some((node_id(path)?, path)))
+            .collect();
+        // But not to one that is held back: the twin has the node then, and its changes count. A
+        // knowledge page read in this sync is judged there.
+        let reading: std::collections::HashSet<&str> =
+            files_to_process.iter().map(|f| f.path.as_str()).collect();
+        for twin in files_to_process
+            .iter()
+            .filter(|f| !is_knowledge_path(&f.path))
+        {
+            let Some(id) = node_id(&twin.path) else {
+                continue;
+            };
+            let Some(path) = knowledge.get(&id) else {
+                continue;
+            };
+            if !reading.contains(path.as_str())
+                && self.is_admitted(path, &files, gate).await == Some(false)
+            {
+                knowledge.remove(&id);
+            }
+        }
+        let knowledge_ids: std::collections::HashSet<u32> = knowledge.into_keys().collect();
 
         // One history read per sync, for the pages this sync builds (none when nothing changed).
         let history = if files_to_process.is_empty() {
@@ -2047,6 +2088,59 @@ impl GitHubSyncService {
         ]
     }
 
+    /// Whether the gate lets the page at `path` into the graph; `None` if it cannot be read.
+    async fn is_admitted(&self, path: &str, files: &[CorpusPage], gate: Gate<'_>) -> Option<bool> {
+        let listed = files.iter().find(|f| f.path == path).cloned();
+        let page = listed.or_else(|| self.source.page_at(path))?;
+        match self.source.fetch_page(&page).await {
+            Ok(content) => Some(gate.admits(&content, path)),
+            Err(e) => {
+                warn!("Error fetching {}: {}", path, e);
+                None
+            }
+        }
+    }
+
+    /// Settle which file has each shared node, and tell the operator. Returns the paths of the
+    /// files that give way.
+    async fn settle_shared_nodes(
+        &self,
+        shared: &[SharedNode],
+        files: &[CorpusPage],
+        listing_complete: bool,
+        gate: Gate<'_>,
+        stats: &mut SyncStatistics,
+    ) -> std::collections::HashSet<String> {
+        let mut give_way = std::collections::HashSet::new();
+        let mut told = Vec::new();
+        for node in shared.iter().filter(|node| !node.is_page_and_twin()) {
+            let mut admitted = std::collections::HashMap::new();
+            for claim in node.claims() {
+                let verdict = self.is_admitted(&claim.path, files, gate).await;
+                admitted.insert(claim.path.as_str(), verdict);
+            }
+            give_way.extend(node.giving_way(&admitted, listing_complete));
+            let paths = node.claims().map(|claim| claim.path.clone());
+            told.push(paths.collect::<Vec<_>>());
+            let public = node.claims().map(|claim| claim.path.clone());
+            let public: Vec<String> = public
+                .filter(|path| admitted[path.as_str()] == Some(true))
+                .collect();
+            if public.len() > 1 {
+                stats.pages_sharing_a_node.push(public);
+            }
+        }
+        if !told.is_empty() {
+            warn!(
+                "{} node(s) have several files each, of which one can be in the graph; {} file(s) \
+                 are left out. Rename them: {told:?}",
+                told.len(),
+                give_way.len()
+            );
+        }
+        give_way
+    }
+
     /// Process a batch of files incrementally — adds nodes/edges to an
     /// already-cleared store without wiping previous batches. Bridge edges
     /// (cross-graph, e.g. agent↔knowledge) are collected into `deferred_edges`
@@ -2128,7 +2222,11 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
-                            let admitted = page_is_admitted(&content, &file, scope);
+                            let gate = Gate {
+                                base_paths: scope.vault.base_paths(),
+                                vocabulary: scope.vocabulary,
+                            };
+                            let admitted = gate.admits(&content, &file.path);
                             if admitted {
                                 published.push(file.name.clone());
                             }
@@ -2928,10 +3026,19 @@ impl GitHubSyncService {
 /// read and stored. A page that failed on the way is absent.
 type PageVerdicts = std::collections::HashMap<String, bool>;
 
-/// Whether `process_fetched_file` puts this page in the graph.
-fn page_is_admitted(content: &str, file: &CorpusPage, scope: SyncScope<'_>) -> bool {
-    parse_page(content, &file.path, scope.vault.base_paths()).is_ok()
-        && page_is_kg_included(content, scope.rules_for(&file.path))
+/// What decides whether a page is public.
+#[derive(Clone, Copy)]
+struct Gate<'a> {
+    base_paths: &'a [String],
+    vocabulary: Option<&'a Vocabulary>,
+}
+
+impl Gate<'_> {
+    /// Whether `process_fetched_file` puts the page at `path` in the graph.
+    fn admits(self, content: &str, path: &str) -> bool {
+        let rules = visionclaw_domain::vault::Rules::for_path(path, self.vocabulary);
+        parse_page(content, path, self.base_paths).is_ok() && page_is_kg_included(content, rules)
+    }
 }
 
 /// The pages whose change marker is not the recorded one.

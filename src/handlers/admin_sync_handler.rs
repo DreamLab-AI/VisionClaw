@@ -38,7 +38,7 @@ pub struct SyncStatisticsDto {
     pub duration_secs: f64,
     pub total_nodes: usize,
     pub total_edges: usize,
-    /// Different pages with one node id: only one page of each group is in the graph.
+    /// Public files with one node id: only one file of each group is in the graph.
     pub pages_sharing_a_node: Vec<Vec<String>>,
 }
 
