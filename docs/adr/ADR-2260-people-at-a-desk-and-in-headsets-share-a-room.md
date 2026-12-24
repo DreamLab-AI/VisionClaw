@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -37,7 +37,7 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 - An older headset works as before, but its user is not told about people at desks, and desks see that person without a selection or a head.
 - A selection arrives within about a quarter of a second. A desk's state is passed to the room at most ten times a second, the newest winning. A node made private stays named for up to about three seconds.
 - A name is the person's own choice, so the end of the key is always shown with it at the desk.
-- The sign-in of `/ws/presence` can still be relayed (ADR-2246). A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
+- The sign-in of `/ws/presence` can still be relayed (ADR-2246). *Closed by ADR-2264 (proposed), 2026-12-24.* A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
 
 ## Verification
 Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
@@ -48,3 +48,15 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 - Images of both clients with synthetic people, in software rendering, were looked at.
 
 **Partial**: no headset and no deployed server has run this, and no real desk and headset have met in one room. The marks were looked at over 4,000 nodes, not 10,000.
+
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
+
+**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+`presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
+
+**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.

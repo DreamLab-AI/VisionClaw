@@ -9,8 +9,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use thiserror::Error;
 
-use visionclaw_xr_presence::ports::SignedChallenge;
-use visionclaw_xr_presence::Did;
+use visionclaw_xr_presence::{Did, RoomId};
 
 #[derive(Debug, Clone, Error)]
 pub enum TransportError {
@@ -57,11 +56,15 @@ pub struct CloseReason {
 
 pub trait Signer: Send + Sync {
     fn pubkey_hex(&self) -> String;
-    fn sign_challenge(
+    /// Sign in to `room` of the server at `address` (ADR-2264): a NIP-98 event, in base64.
+    /// `address` is the `http(s)` URL of the socket as this headset dialled it, never as the
+    /// server gives it. `challenge` is all that comes from the server.
+    fn sign_room_entry(
         &self,
-        nonce: &[u8; 32],
-        timestamp_us: u64,
-    ) -> Result<SignedChallenge, SignerError>;
+        address: &str,
+        room: &RoomId,
+        challenge: &[u8; 32],
+    ) -> Result<String, SignerError>;
     fn did(&self) -> Result<Did, SignerError>;
 }
 
@@ -140,17 +143,13 @@ pub mod fakes {
         fn pubkey_hex(&self) -> String {
             self.did.pubkey_hex().to_owned()
         }
-        fn sign_challenge(
+        fn sign_room_entry(
             &self,
-            nonce: &[u8; 32],
-            timestamp_us: u64,
-        ) -> Result<SignedChallenge, SignerError> {
-            Ok(SignedChallenge {
-                nonce: *nonce,
-                timestamp_us,
-                claimed_pubkey_hex: self.pubkey_hex(),
-                signature_hex: "00".repeat(64),
-            })
+            address: &str,
+            room: &RoomId,
+            challenge: &[u8; 32],
+        ) -> Result<String, SignerError> {
+            Ok(format!("{address} {room} {}", hex::encode(challenge)))
         }
         fn did(&self) -> Result<Did, SignerError> {
             Ok(self.did.clone())

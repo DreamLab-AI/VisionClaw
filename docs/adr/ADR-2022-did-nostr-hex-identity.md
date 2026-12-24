@@ -79,3 +79,7 @@ id unchecked.
 challenge freshness, reuse and audience policy; role admission as a separate
 gate; complete route and durable-store coverage for
 `verify_did_matches_challenge`. No live proof ran.
+
+> **Note, 2026-12-24.** `verify_did_matches_challenge` is removed: nothing called it but its own tests. A
+> presence sign-in no longer states a DID beside its signature. The member is the key that signed the event
+> (ADR-2264, proposed), in canonical hex, so the rule of this record holds with nothing left to compare.

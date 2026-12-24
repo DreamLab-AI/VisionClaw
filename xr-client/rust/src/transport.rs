@@ -18,6 +18,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
+use tokio_tungstenite::tungstenite::http::Uri;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
@@ -36,7 +37,7 @@ fn ws_config() -> WebSocketConfig {
 }
 use tracing::{error, warn};
 
-use visionclaw_xr_presence::{ParticipantState, PoseFrame, RoomId};
+use visionclaw_xr_presence::{ParticipantState, PoseFrame, RoomId, SignInError};
 
 use crate::binary_protocol::GraphInbound;
 use crate::liveness::{Liveness, LivenessAction, LivenessConfig, ReadClock, ReadProgress};
@@ -56,20 +57,8 @@ pub(crate) fn signed_upgrade_request(
     secret: &str,
 ) -> Result<tokio_tungstenite::tungstenite::http::Request<()>, String> {
     let mut request = url.into_client_request().map_err(|e| e.to_string())?;
-    let scheme = match request.uri().scheme_str() {
-        Some("ws") => "http",
-        Some("wss") => "https",
-        _ => return Err("graph socket requires ws or wss".into()),
-    };
-    let authority = request
-        .uri()
-        .authority()
-        .ok_or("missing socket authority")?;
-    let origin = format!("{scheme}://{authority}");
-    let signed_url = format!(
-        "{origin}{}",
-        request.uri().path_and_query().map_or("/", |p| p.as_str())
-    );
+    let origin = http_origin(request.uri()).ok_or("graph socket requires ws or wss and a host")?;
+    let signed_url = signed_url(&origin, request.uri());
     request
         .headers_mut()
         .insert("Origin", origin.parse().map_err(|_| "invalid Origin")?);
@@ -91,6 +80,25 @@ pub(crate) fn signed_upgrade_request(
         protocols.parse().map_err(|_| "invalid signed protocol")?,
     );
     Ok(request)
+}
+
+/// The `http(s)` origin of a socket as it is dialled. Taken from the parts the connection is made
+/// from, without a user name, so that a signature cannot name another host than was dialled.
+fn http_origin(dialled: &Uri) -> Option<String> {
+    let scheme = match dialled.scheme_str()? {
+        "ws" => "http",
+        "wss" => "https",
+        _ => return None,
+    };
+    let host = dialled.host().filter(|host| !host.is_empty())?;
+    let port = dialled.port().map_or(String::new(), |p| format!(":{p}"));
+    Some(format!("{scheme}://{host}{port}"))
+}
+
+/// What a NIP-98 event for the socket `dialled` names, given its [`http_origin`].
+fn signed_url(origin: &str, dialled: &Uri) -> String {
+    let path = dialled.path_and_query().map_or("/", |p| p.as_str());
+    format!("{origin}{path}")
 }
 
 /// A message to the graph socket. Text carries the server-authoritative interactions (drag, pin,
@@ -409,6 +417,9 @@ fn push_graph(inbox: &Arc<Mutex<VecDeque<GraphInbound>>>, ev: GraphInbound) {
 
 // --- presence stream (/ws/presence 0x43) -------------------------------------
 
+/// The close code of a server that does not accept a sign-in to a room.
+const SIGN_IN_REFUSED: u16 = 4401;
+
 /// Connect to `/ws/presence`, run the challenge/auth/joined handshake with a
 /// Nostr identity (`secret_hex` empty => ephemeral), then bridge inbound room
 /// events / sibling pose frames into `inbox` and outbound local poses onto the
@@ -495,11 +506,17 @@ async fn presence_pump(
             return;
         }
     };
+    let Some(origin) = http_origin(request.uri()) else {
+        error!("presence: the address is not ws or wss with a host");
+        push_presence(&inbox, PresenceInbound::Disconnected);
+        return;
+    };
+    let address = signed_url(&origin, request.uri());
     let progress = ReadProgress::new(std::time::Instant::now());
     match connect_ws(&dialler, request, progress).await {
         Ok((ws, _resp)) => {
             let transport = Arc::new(TungsteniteWsTransport::new(ws));
-            let mut client = PresenceClient::new(transport.clone(), signer, room);
+            let mut client = PresenceClient::new(transport.clone(), signer, room, address);
             match client.handshake(display_name, None).await {
                 Ok(joined) => {
                     // Emit Connected only after the join handshake completes, so
@@ -518,8 +535,22 @@ async fn presence_pump(
                 }
                 Err(e) => {
                     error!(err = %e, "presence handshake failed");
-                    if let PresenceError::Closed(reason) = e {
-                        push_presence(&inbox, PresenceInbound::Kicked(reason));
+                    let at = origin.split_once("://").map_or("", |(_, at)| at);
+                    match e {
+                        PresenceError::OldServer => {
+                            let old = Problem::new(ProblemKind::OldServer, at, "");
+                            push_presence(&inbox, PresenceInbound::Failed(old));
+                        }
+                        PresenceError::Closed(why)
+                            if why.code == SIGN_IN_REFUSED && !SignInError::passes(&why.text) =>
+                        {
+                            let refused = Problem::new(ProblemKind::SignInRefused, at, why.text);
+                            push_presence(&inbox, PresenceInbound::Failed(refused));
+                        }
+                        PresenceError::Closed(reason) => {
+                            push_presence(&inbox, PresenceInbound::Kicked(reason));
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -718,6 +749,36 @@ impl WsTransport for TungsteniteWsTransport {
 mod tests {
     use super::*;
     use crate::ports::Signer;
+
+    #[test]
+    fn what_is_signed_is_the_address_as_dialled_and_nothing_before_the_host() {
+        let signed = |url: &str| {
+            let dialled: Uri = url.parse().unwrap();
+            http_origin(&dialled).map(|origin| signed_url(&origin, &dialled))
+        };
+        for (url, want) in [
+            (
+                "ws://kg.lan:3001/ws/presence",
+                "http://kg.lan:3001/ws/presence",
+            ),
+            (
+                "wss://kg.example/ws/presence",
+                "https://kg.example/ws/presence",
+            ),
+            (
+                "wss://[2001:db8::7]:3001/a?b=1",
+                "https://[2001:db8::7]:3001/a?b=1",
+            ),
+            (
+                "ws://honest.example@evil.example/ws/presence",
+                "http://evil.example/ws/presence",
+            ),
+        ] {
+            assert_eq!(signed(url).as_deref(), Some(want), "{url}");
+        }
+        assert_eq!(signed("http://kg.lan/ws/presence"), None);
+        assert_eq!(signed("/ws/presence"), None);
+    }
 
     #[tokio::test]
     // The handshake callback's error type is tungstenite's, not ours.

@@ -1,8 +1,8 @@
 //! Who may enter an XR presence room, and what its members see of each other, over the real `/ws/presence` handshake (ADR-2157
 //! decisions 8 and 9, first step; ADR-2236, ADR-2237).
 //!
-//! A real actix server, a real WebSocket client and real BIP-340 signatures: the server decides
-//! from the key that signed its challenge, never from a field the client sends.
+//! A real actix server, a real WebSocket client and real signed events: the server decides
+//! from the key that signed, never from a field the client sends.
 
 use std::sync::Arc;
 
@@ -21,7 +21,9 @@ use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, Prese
 use visionclaw_xr_presence::{encode, AvatarId, Did, PoseFrame, RoomId, Transform};
 
 mod presence_client;
-use presence_client::{ending, enter, enter_as, key, pubkey, role_store, Entry, Socket, DEMO_ROOM};
+use presence_client::{
+    ending, enter, enter_claiming, key, pubkey, role_store, Entry, Socket, DEMO_ROOM,
+};
 
 const PRIVATE_ROOM: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
 
@@ -76,8 +78,7 @@ async fn the_default_room_admits_only_keys_with_a_role() {
     let refused = enter(&url, DEMO_ROOM, &stranger).await;
     assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
     // Naming someone who has a role, without their key, fails the handshake itself.
-    let claimed = format!("did:nostr:{}", pubkey(&known));
-    let impostor = enter_as(&url, DEMO_ROOM, &stranger, &claimed).await;
+    let impostor = enter_claiming(&url, DEMO_ROOM, &stranger, &pubkey(&known)).await;
     assert_eq!(impostor.close_code(), Some(4401), "{impostor:?}");
     // Nor is there another room to slip into.
     let elsewhere = enter(
@@ -189,8 +190,7 @@ async fn the_cap_is_configurable() {
     assert_eq!(c.close_code(), Some(4409), "{c:?}");
 }
 
-/// Hex has two cases, so one key can spell its DID many ways. They are one person, who has one
-/// place: coming back, as a headset whose connection dropped does, takes it over at once.
+/// One key is one person, who has one place: coming back, as a headset whose connection dropped does, takes it over at once.
 #[actix_web::test]
 async fn one_key_takes_one_place_and_its_newest_session_has_it() {
     let url = serve(Some("2"), None, None).await;
@@ -199,8 +199,7 @@ async fn one_key_takes_one_place_and_its_newest_session_has_it() {
     let Entry::Joined(mut first, _) = enter(&url, DEMO_ROOM, &k).await else {
         panic!("there is room")
     };
-    let shouted = format!("did:nostr:{}", pubkey(&k).to_uppercase());
-    let again = enter_as(&url, DEMO_ROOM, &k, &shouted).await;
+    let again = enter(&url, DEMO_ROOM, &k).await;
     let Entry::Joined(mut second, frame) = again else {
         panic!("the same key may come back: {again:?}")
     };
@@ -234,8 +233,7 @@ async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
     let refused = enter(&url, PRIVATE_ROOM, &stranger).await;
     assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
     // Naming a member without holding the member's key fails the handshake itself.
-    let claimed = format!("did:nostr:{}", pubkey(&member));
-    let impostor = enter_as(&url, PRIVATE_ROOM, &stranger, &claimed).await;
+    let impostor = enter_claiming(&url, PRIVATE_ROOM, &stranger, &pubkey(&member)).await;
     assert_eq!(impostor.close_code(), Some(4401), "{impostor:?}");
     // The same room spelt in capitals is the same private room.
     let shouted = PRIVATE_ROOM.replace("0123456789ab", "0123456789AB");

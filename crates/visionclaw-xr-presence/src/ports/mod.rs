@@ -5,22 +5,35 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::error::RoomError;
+use crate::error::{RoomError, SignInError};
 use crate::types::{Did, RoomId};
 
-/// Bytes signed by the client during the NIP-98 challenge handshake. Server
-/// generates a 32-byte nonce and timestamp; client returns the schnorr signature
-/// over `(nonce || ts)` per `xr-godot-threat-model.md` T-WS-1 mitigation.
-#[derive(Debug, Clone)]
-pub struct SignedChallenge {
-    pub nonce: [u8; 32],
-    pub timestamp_us: u64,
-    pub claimed_pubkey_hex: String,
-    pub signature_hex: String,
+/// The value of `sign_in` in a server's `challenge`: the answer is a NIP-98 event with the tags
+/// [`CHALLENGE_TAG`] and [`ROOM_TAG`] (ADR-2264). A challenge without it is from a server that
+/// takes a signature naming neither server nor room, which no client may give.
+pub const SIGN_IN_NIP98: &str = "nip98";
+/// The tag that names the server's challenge, as in NIP-42.
+pub const CHALLENGE_TAG: &str = "challenge";
+/// The tag that names the room to enter.
+pub const ROOM_TAG: &str = "room";
+
+/// A client's answer to the challenge, beside what the server knows that it must name. Nothing in
+/// it but `event` comes from the client's proof.
+#[derive(Debug, Clone, Copy)]
+pub struct RoomSignIn<'a> {
+    /// The signed NIP-98 event, in base64.
+    pub event: &'a str,
+    /// The `http(s)` URL of this socket at the server's own address.
+    pub address: &'a str,
+    pub room: &'a RoomId,
+    /// The challenge sent on this connection.
+    pub challenge: &'a str,
 }
 
 pub trait IdentityVerifier: Send + Sync {
-    fn verify_signed_challenge(&self, challenge: &SignedChallenge) -> Result<Did, RoomError>;
+    /// Who signed `sign_in`, if it was made for this address, this room and this challenge, now,
+    /// and has not been used.
+    fn verify_sign_in(&self, sign_in: &RoomSignIn<'_>) -> Result<Did, SignInError>;
 }
 
 /// What [`RoomAdmission::admit`] resolves to, once the source of truth has been read.
@@ -47,11 +60,11 @@ pub mod test_doubles {
     use std::sync::Mutex;
 
     pub struct MockIdentityVerifier {
-        pub answer: Result<Did, RoomError>,
+        pub answer: Result<Did, SignInError>,
     }
 
     impl IdentityVerifier for MockIdentityVerifier {
-        fn verify_signed_challenge(&self, _c: &SignedChallenge) -> Result<Did, RoomError> {
+        fn verify_sign_in(&self, _: &RoomSignIn<'_>) -> Result<Did, SignInError> {
             self.answer.clone()
         }
     }

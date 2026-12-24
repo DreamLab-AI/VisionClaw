@@ -1,20 +1,20 @@
-//! Nostr-backed [`IdentityVerifier`] for the XR presence handshake.
+//! Nostr-backed [`IdentityVerifier`]: who signs in to a presence room (ADR-2264).
 //!
-//! Implements the `(nonce || timestamp_us)` Schnorr verification path described
-//! in `docs/xr-godot-threat-model.md` §T-WS-1. Uses `secp256k1` directly (the
-//! same crate `nostr-sdk` 0.44 transitively depends on) so we share a single
-//! global context and skip the extra layer of `nostr_sdk::Event` synthesis.
+//! The proof is a NIP-98 event, checked by the validator every other signed request goes through
+//! ([`crate::utils::nip98`]: kind, age, address, method, id, signature, single use). On top of
+//! that its tags must name the room and the challenge this connection was given.
 
-use secp256k1::schnorr::Signature;
-use secp256k1::{Message, XOnlyPublicKey, SECP256K1};
-use sha2::{Digest, Sha256};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use nostr_sdk::{Event, JsonUtil};
 use tracing::warn;
 
 use visionclaw_xr_presence::{
-    error::RoomError,
-    ports::{IdentityVerifier, SignedChallenge},
-    types::Did,
+    error::SignInError,
+    ports::{IdentityVerifier, RoomSignIn, CHALLENGE_TAG, ROOM_TAG},
+    types::{Did, RoomId},
 };
+
+use crate::utils::nip98::{validate_nip98_token_bound, BodyBinding, Nip98ValidationError};
 
 #[derive(Debug, Default, Clone)]
 pub struct NostrIdentityVerifier;
@@ -25,226 +25,234 @@ impl NostrIdentityVerifier {
     }
 }
 
-fn fail(claimed: &str) -> RoomError {
-    RoomError::InvalidDid {
-        did: format!("did:nostr:{}", claimed),
-    }
-}
-
 impl IdentityVerifier for NostrIdentityVerifier {
-    fn verify_signed_challenge(&self, challenge: &SignedChallenge) -> Result<Did, RoomError> {
-        let pubkey_bytes = hex::decode(&challenge.claimed_pubkey_hex)
-            .map_err(|_| fail(&challenge.claimed_pubkey_hex))?;
-        if pubkey_bytes.len() != 32 {
-            return Err(fail(&challenge.claimed_pubkey_hex));
+    fn verify_sign_in(&self, sign_in: &RoomSignIn<'_>) -> Result<Did, SignInError> {
+        let checked = validate_nip98_token_bound(
+            sign_in.event,
+            sign_in.address,
+            "GET",
+            None,
+            BodyBinding::NoBody,
+        )
+        .map_err(refusal)?;
+        // A browser session key (ADR-2205) speaks for somebody else, and is not looked up here.
+        if checked.session_principal.is_some() {
+            return Err(SignInError::Malformed);
         }
-        let xonly = XOnlyPublicKey::from_slice(&pubkey_bytes)
-            .map_err(|_| fail(&challenge.claimed_pubkey_hex))?;
-
-        let sig_bytes = hex::decode(&challenge.signature_hex)
-            .map_err(|_| fail(&challenge.claimed_pubkey_hex))?;
-        if sig_bytes.len() != 64 {
-            return Err(fail(&challenge.claimed_pubkey_hex));
+        // The validator verified the signature over exactly these tags.
+        let event = BASE64
+            .decode(sign_in.event)
+            .ok()
+            .and_then(|json| Event::from_json(json).ok())
+            .ok_or(SignInError::Malformed)?;
+        // The validator reads the last of each; a signer or a proxy might read the first.
+        only_tag(&event, "u")?;
+        only_tag(&event, "method")?;
+        if only_tag(&event, CHALLENGE_TAG)? != sign_in.challenge {
+            return Err(SignInError::OtherChallenge);
         }
-        let signature =
-            Signature::from_slice(&sig_bytes).map_err(|_| fail(&challenge.claimed_pubkey_hex))?;
+        if RoomId::parse(only_tag(&event, ROOM_TAG)?).as_ref() != Ok(sign_in.room) {
+            return Err(SignInError::OtherRoom);
+        }
+        Did::parse(format!("did:nostr:{}", checked.pubkey)).map_err(|_| SignInError::Malformed)
+    }
+}
 
-        let mut hasher = Sha256::new();
-        hasher.update(challenge.nonce);
-        hasher.update(challenge.timestamp_us.to_le_bytes());
-        let digest: [u8; 32] = hasher.finalize().into();
-        let message = Message::from_digest(digest);
+/// The value of the tag `name`, of which there must be one and no more: two would let signer and
+/// server read different ones.
+fn only_tag<'a>(event: &'a Event, name: &str) -> Result<&'a str, SignInError> {
+    let mut found = event
+        .tags
+        .iter()
+        .map(|tag| tag.as_slice())
+        .filter(|tag| tag.first().is_some_and(|first| first == name));
+    match (found.next(), found.next()) {
+        (Some([_, value]), None) => Ok(value),
+        _ => Err(SignInError::Malformed),
+    }
+}
 
-        if let Err(e) = SECP256K1.verify_schnorr(&signature, &message, &xonly) {
+fn refusal(why: Nip98ValidationError) -> SignInError {
+    use Nip98ValidationError as E;
+    match why {
+        E::UrlMismatch { expected, actual } => {
+            // For the operator. The sender chose `actual`, so it is cut short and escaped.
+            let actual: String = actual.chars().take(200).collect();
             warn!(
-                "schnorr verify failed for {}: {e}",
-                challenge.claimed_pubkey_hex
+                "a room sign-in is for {actual:?}, and is checked here against {expected:?}; \
+                 if the first is this server too, add its origin to VISIONCLAW_PUBLIC_ORIGINS"
             );
-            return Err(fail(&challenge.claimed_pubkey_hex));
+            SignInError::OtherAddress
         }
-        Did::parse(format!("did:nostr:{}", challenge.claimed_pubkey_hex))
-    }
-}
-
-/// Verify a claimed spawn-payload `did:nostr` against a signed challenge from the
-/// agent, per ADR-130 Decision 6 (COM-14 verify-before-trust). Two gates, in order:
-///
-///  1. **Well-formedness (ADR-125 I1).** `payload_did` must round-trip through the
-///     canonical `uri::did_nostr()` primitive; a non-DID or malformed claim is
-///     rejected before any crypto runs.
-///  2. **Control of the key (ADR-125 I3-safe).** The BIP-340 Schnorr signature over
-///     `(nonce || timestamp_us)` is verified against `event.pubkey`
-///     (`challenge.claimed_pubkey_hex`) by `verifier` — the raw event pubkey, never
-///     a resolved DID-document verificationMethod — and the derived
-///     `did:nostr:{event.pubkey}` must equal `payload_did`.
-///
-/// Returns the verified [`Did`] only when both gates pass. A signature failure or a
-/// derived-DID/payload mismatch yields [`RoomError::InvalidDid`]; a node that does
-/// not pass is not trusted and cannot receive a 31402 (WP-1, DDD invariant 2).
-pub fn verify_did_matches_challenge(
-    payload_did: &str,
-    challenge: &SignedChallenge,
-    verifier: &dyn IdentityVerifier,
-) -> Result<Did, RoomError> {
-    // Gate 1 — the payload DID is a canonical `did:nostr` (I1). Reject anything
-    // that is not a `ParsedUri::DidNostr` before spending a crypto verify.
-    let payload_pubkey = match crate::uri::parse(payload_did) {
-        Ok(crate::uri::ParsedUri::DidNostr { pubkey }) => pubkey,
-        _ => {
-            return Err(RoomError::InvalidDid {
-                did: payload_did.to_string(),
-            })
-        }
-    };
-
-    // Gate 2 — the challenge proves control of `event.pubkey` (I3-safe: the verifier
-    // reads the raw pubkey, never a DID-document verificationMethod).
-    let verified = verifier.verify_signed_challenge(challenge)?;
-
-    // The proven key must be exactly the one the spawn payload claims.
-    if verified.pubkey_hex() != payload_pubkey {
-        warn!(
-            "did:nostr mismatch: payload claims {payload_pubkey}, challenge proved {}",
-            verified.pubkey_hex()
-        );
-        return Err(RoomError::InvalidDid {
-            did: payload_did.to_string(),
-        });
-    }
-    Ok(verified)
-}
-
-/// Permissive verifier that only checks well-formedness — used when the Nostr
-/// pipeline is unavailable (CI, integration tests). Documented as a stub by
-/// PRD-008 §5.3 so the rest of the service can be exercised end-to-end.
-#[derive(Debug, Default, Clone)]
-pub struct WellFormedOnlyVerifier;
-
-impl IdentityVerifier for WellFormedOnlyVerifier {
-    fn verify_signed_challenge(&self, challenge: &SignedChallenge) -> Result<Did, RoomError> {
-        if challenge.signature_hex.len() != 128
-            || !challenge
-                .signature_hex
-                .chars()
-                .all(|c| c.is_ascii_hexdigit())
-        {
-            return Err(fail(&challenge.claimed_pubkey_hex));
-        }
-        if challenge.claimed_pubkey_hex.len() != 64
-            || !challenge
-                .claimed_pubkey_hex
-                .chars()
-                .all(|c| c.is_ascii_hexdigit())
-        {
-            return Err(fail(&challenge.claimed_pubkey_hex));
-        }
-        Did::parse(format!("did:nostr:{}", challenge.claimed_pubkey_hex))
+        E::TokenExpired(_) | E::TokenFromFuture(_) => SignInError::NotNow,
+        E::TokenReplayed => SignInError::Used,
+        E::InvalidSignature | E::VerificationFailed(_) => SignInError::BadSignature,
+        E::ReplayCacheFull | E::PubkeyAdmissionExceeded => SignInError::Busy,
+        E::InvalidBase64
+        | E::InvalidUtf8
+        | E::InvalidJson(_)
+        | E::InvalidKind(_)
+        | E::MissingTag(_)
+        | E::MethodMismatch { .. }
+        | E::PayloadHashMismatch
+        | E::PayloadHashMissing
+        | E::UnexpectedPayloadHash => SignInError::Malformed,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use secp256k1::{Keypair, Secp256k1, SecretKey};
+    use nostr_sdk::{EventBuilder, Keys, Kind, Tag, Timestamp};
 
-    /// Build a valid [`SignedChallenge`] for `sk` over `(nonce || ts)`, returning
-    /// the challenge and the x-only pubkey hex the payload DID must match.
-    fn signed(sk: &SecretKey, nonce: [u8; 32], ts: u64) -> (SignedChallenge, String) {
-        let secp = Secp256k1::new();
-        let keypair = Keypair::from_secret_key(&secp, sk);
-        let (xonly, _parity) = keypair.x_only_public_key();
-        let pk_hex = hex::encode(xonly.serialize());
+    const ADDRESS: &str = "https://kg.example/ws/presence";
+    const ROOM: &str = "urn:visionclaw:room:sha256-12-deadbeefcafe";
+    const CHALLENGE: &str = "0707070707070707070707070707070707070707070707070707070707070707";
 
-        let mut hasher = Sha256::new();
-        hasher.update(nonce);
-        hasher.update(ts.to_le_bytes());
-        let digest: [u8; 32] = hasher.finalize().into();
-        let message = Message::from_digest(digest);
-        let sig = secp.sign_schnorr_no_aux_rand(&message, &keypair);
-
-        let challenge = SignedChallenge {
-            nonce,
-            timestamp_us: ts,
-            claimed_pubkey_hex: pk_hex.clone(),
-            signature_hex: hex::encode(sig.as_ref()),
-        };
-        (challenge, pk_hex)
+    fn good() -> Vec<Vec<&'static str>> {
+        vec![
+            vec!["u", ADDRESS],
+            vec!["method", "GET"],
+            vec!["room", ROOM],
+            vec!["challenge", CHALLENGE],
+        ]
     }
 
-    #[test]
-    fn accepts_matching_did_over_real_schnorr_signature() {
-        let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
-        let (challenge, pk_hex) = signed(&sk, [7u8; 32], 1_720_000_000_000_000);
-        let payload_did = format!("did:nostr:{pk_hex}");
-
-        let verified =
-            verify_did_matches_challenge(&payload_did, &challenge, &NostrIdentityVerifier::new())
-                .expect("a valid signature over a matching payload DID must verify");
-        assert_eq!(verified.as_str(), payload_did);
-        assert_eq!(verified.pubkey_hex(), pk_hex);
-    }
-
-    #[test]
-    fn the_verified_did_has_one_spelling() {
-        let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
-        let (mut challenge, pk_hex) = signed(&sk, [7u8; 32], 42);
-        challenge.claimed_pubkey_hex = pk_hex.to_ascii_uppercase();
-        let verified = NostrIdentityVerifier::new()
-            .verify_signed_challenge(&challenge)
+    fn signed(keys: &Keys, kind: u16, tags: Vec<Vec<&str>>, age: i64) -> String {
+        let at = Timestamp::now().as_u64() as i64 - age;
+        let event = EventBuilder::new(Kind::Custom(kind), "")
+            .tags(tags.into_iter().map(|t| Tag::parse(t).unwrap()))
+            .custom_created_at(Timestamp::from(at as u64))
+            .sign_with_keys(keys)
             .unwrap();
-        assert_eq!(verified.pubkey_hex(), pk_hex);
+        BASE64.encode(event.as_json())
+    }
+
+    fn verdict(event: &str) -> Result<Did, SignInError> {
+        NostrIdentityVerifier::new().verify_sign_in(&RoomSignIn {
+            event,
+            address: ADDRESS,
+            room: &RoomId::parse(ROOM).unwrap(),
+            challenge: CHALLENGE,
+        })
+    }
+
+    /// The good tags with one replaced, or left out.
+    fn but(name: &'static str, value: Option<&'static str>) -> Vec<Vec<&'static str>> {
+        let mut tags = good();
+        tags.retain(|t| t[0] != name);
+        tags.extend(value.map(|v| vec![name, v]));
+        tags
     }
 
     #[test]
-    fn rejects_payload_did_for_a_different_key() {
-        // The signature is valid for key A, but the payload claims key B's DID —
-        // the spoof the register's identity-blind finding forbids (Decision 6).
-        let sk_a = SecretKey::from_slice(&[0x11; 32]).unwrap();
-        let sk_b = SecretKey::from_slice(&[0x22; 32]).unwrap();
-        let (challenge_a, _) = signed(&sk_a, [3u8; 32], 42);
-
-        let secp = Secp256k1::new();
-        let (xonly_b, _) = Keypair::from_secret_key(&secp, &sk_b).x_only_public_key();
-        let payload_did_b = format!("did:nostr:{}", hex::encode(xonly_b.serialize()));
-
-        let err = verify_did_matches_challenge(
-            &payload_did_b,
-            &challenge_a,
-            &NostrIdentityVerifier::new(),
-        )
-        .unwrap_err();
-        assert!(matches!(err, RoomError::InvalidDid { .. }));
+    fn a_sign_in_made_for_here_and_now_proves_its_signer_once() {
+        let keys = Keys::generate();
+        let event = signed(&keys, 27235, good(), 0);
+        let who = verdict(&event).unwrap();
+        assert_eq!(who.pubkey_hex(), keys.public_key().to_hex());
+        assert_eq!(verdict(&event), Err(SignInError::Used));
     }
 
     #[test]
-    fn rejects_tampered_signature() {
-        let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
-        let (mut challenge, pk_hex) = signed(&sk, [9u8; 32], 100);
-        // Flip a signature byte — BIP-340 verify must fail even though the payload
-        // DID matches the claimed pubkey.
-        let mut bytes = hex::decode(&challenge.signature_hex).unwrap();
-        bytes[10] ^= 0xff;
-        challenge.signature_hex = hex::encode(bytes);
-
-        let payload_did = format!("did:nostr:{pk_hex}");
-        let err =
-            verify_did_matches_challenge(&payload_did, &challenge, &NostrIdentityVerifier::new())
-                .unwrap_err();
-        assert!(matches!(err, RoomError::InvalidDid { .. }));
+    fn a_sign_in_for_anything_else_is_refused_and_says_why() {
+        use SignInError::*;
+        const ELSEWHERE: &str = "https://evil.example/ws/presence";
+        const OTHER_ROOM: &str = "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa";
+        let twice = |name, value| [good(), vec![vec![name, value]]].concat();
+        for (what, kind, tags, age, why) in [
+            ("address", 27235, but("u", Some(ELSEWHERE)), 0, OtherAddress),
+            (
+                "route",
+                27235,
+                but("u", Some("https://kg.example/wss")),
+                0,
+                OtherAddress,
+            ),
+            (
+                "plain",
+                27235,
+                but("u", Some("http://kg.example/ws/presence")),
+                0,
+                OtherAddress,
+            ),
+            ("no address", 27235, but("u", None), 0, Malformed),
+            ("room", 27235, but("room", Some(OTHER_ROOM)), 0, OtherRoom),
+            ("no room", 27235, but("room", None), 0, Malformed),
+            (
+                "two addresses",
+                27235,
+                [vec![vec!["u", ELSEWHERE]], good()].concat(),
+                0,
+                Malformed,
+            ),
+            (
+                "two methods",
+                27235,
+                [vec![vec!["method", "POST"]], good()].concat(),
+                0,
+                Malformed,
+            ),
+            // Signed for a request with a body, which a sign-in is not.
+            ("body", 27235, twice("payload", "ab"), 0, Malformed),
+            ("two rooms", 27235, twice("room", OTHER_ROOM), 0, Malformed),
+            (
+                "challenge",
+                27235,
+                but("challenge", Some("00")),
+                0,
+                OtherChallenge,
+            ),
+            ("no challenge", 27235, but("challenge", None), 0, Malformed),
+            (
+                "two challenges",
+                27235,
+                twice("challenge", "00"),
+                0,
+                Malformed,
+            ),
+            ("method", 27235, but("method", Some("POST")), 0, Malformed),
+            ("kind", 22242, good(), 0, Malformed),
+            ("old", 27235, good(), 120, NotNow),
+            ("early", 27235, good(), -120, NotNow),
+            ("session key", 27235, twice("session", "ab"), 0, Malformed),
+        ] {
+            let event = signed(&Keys::generate(), kind, tags, age);
+            assert_eq!(verdict(&event), Err(why), "{what}");
+        }
+        assert_eq!(verdict("nonsense"), Err(Malformed));
     }
 
     #[test]
-    fn rejects_non_did_payload_before_crypto() {
-        // Gate 1 rejects a payload that is not a did:nostr at all (I1), regardless
-        // of an otherwise-valid challenge.
-        let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
-        let (challenge, _) = signed(&sk, [1u8; 32], 1);
-        let err = verify_did_matches_challenge(
-            "urn:visionclaw:room:sha256-12-deadbeef0011",
-            &challenge,
-            &NostrIdentityVerifier::new(),
-        )
-        .unwrap_err();
-        assert!(matches!(err, RoomError::InvalidDid { .. }));
+    fn nobody_signs_in_as_somebody_else() {
+        let event = signed(&Keys::generate(), 27235, good(), 0);
+        let mut forged: serde_json::Value =
+            serde_json::from_slice(&BASE64.decode(event).unwrap()).unwrap();
+        forged["pubkey"] = Keys::generate().public_key().to_hex().into();
+        assert_eq!(
+            verdict(&BASE64.encode(forged.to_string())),
+            Err(SignInError::BadSignature)
+        );
+    }
+
+    /// A close frame carries at most 123 bytes of reason.
+    #[test]
+    fn every_reason_fits_a_close_frame() {
+        use SignInError::*;
+        for why in [
+            OtherAddress,
+            OtherRoom,
+            OtherChallenge,
+            NotNow,
+            Used,
+            BadSignature,
+            Malformed,
+            Busy,
+            TooLate,
+            NotThisMachine,
+            OtherLocalPort,
+        ] {
+            assert!(why.to_string().len() <= 123, "{why}");
+        }
     }
 }

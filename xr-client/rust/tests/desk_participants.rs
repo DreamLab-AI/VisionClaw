@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
@@ -41,7 +42,7 @@ async fn joined(state: &watch::Sender<ParticipantState>) -> (Server, Inbox, Sess
     let mut server = tokio_tungstenite::accept_async(tcp).await.unwrap();
     say(
         &mut server,
-        json!({ "type": "challenge", "nonce": "00".repeat(32), "ts": 1 }),
+        json!({ "type": "challenge", "nonce": "00".repeat(32), "ts": 1, "sign_in": "nip98" }),
     )
     .await;
     let auth = hear(&mut server).await.expect("it signs in");
@@ -49,10 +50,12 @@ async fn joined(state: &watch::Sender<ParticipantState>) -> (Server, Inbox, Sess
     fields.sort();
     assert_eq!(
         fields,
-        ["did", "metadata", "room_id", "signature", "type"],
-        "the sign-in is as it was"
+        ["event", "metadata", "room_id", "type"],
+        "the sign-in says nothing of what this headset can do"
     );
-    let me = auth["did"].as_str().unwrap();
+    let event = BASE64.decode(auth["event"].as_str().unwrap()).unwrap();
+    let event: Value = serde_json::from_slice(&event).unwrap();
+    let me = format!("did:nostr:{}", event["pubkey"].as_str().unwrap());
     let avatar = me.replace("did:nostr:", "urn:visionclaw:avatar:");
     say(
         &mut server,

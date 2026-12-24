@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1cec3046043ddca36d0516625b934109ce7b190a
+verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -58,6 +58,12 @@ commands over a real socket and that a command to a named agent still goes throu
 
 **The decision holds.** Checked by reading the diff; the file's 59 tests pass.
 
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+`tests/speech_socket_auth.rs` loses the test of the time in the old room sign-in, which is gone. `tests/presence_sign_in.rs` tests the time in the new one. Nothing this record withdraws returns.
+
+**The decision holds.** Checked by reading the diff; the file's 58 tests pass.
+
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `speech_socket_handler.rs` gains held speech for the headset (ADR-2262), and the tests of it. Nothing this record withdraws returns: the browser has no voice control.
@@ -69,3 +75,9 @@ commands over a real socket and that a command to a named agent still goes throu
 `speech_socket_handler.rs`: a socket that has sent any utterance frame is a held-speech socket, so its audio is never taken for a recording; with tests. Nothing this record withdraws returns.
 
 **The decision holds.** Checked by reading the diff; the server crate's tests gave 2,740 passed, 0 failed, 90 ignored.
+
+## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
+
+The speech handler and its tests are as main left them, apart from what ADR-2264 had already changed in `tests/speech_socket_auth.rs`. Nothing this record withdraws returns.
+
+**The decision holds.** Checked by reading the diff; the file's 69 tests pass.
