@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -37,7 +37,7 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 9. The headset counts minutes up to an hour, then says "no word for over an hour". `quiet_s: 0` means that the agent has just acted.
 
 ## Consequences
-- A connection lost for over a minute empties the scene of agents. They return with the first frames.
+- A lost connection empties the scene and the Agents list of agents at once (since 2026-12-24; before, after a minute or at the next dial), because nobody knows what they do now. They return with the first frames.
 - A producer must name its agents at least once a minute. Both of today's do: the server's feed every 5 s, the demo within about 31 s.
 - Nothing tells the server that an agent on no roster has gone, so one that has stands at its last node, for up to 30 minutes, on the desktop as well. The headset says how long it has been silent. The desktop says so too: it reads `quiet_s` (nothing above a day, and "under a minute" below 60), draws the agent in slate and does not count it as at work. It reads `blocked: true` as well (decision 8): such an agent is amber-red, stands first in the list and is not counted as at work. The server cannot tell it from one that waits. A producer can end it at once with an action whose metadata has `"state": "retired"`, or say `"done"`.
 - **Why a key and not another `state`.** A headset from before this reads an unknown state as idle, which would do. The desktop knows only `working`, `done` and `retired` as a state, and takes a frame with any other word for an ordinary action (`agentActionPayload.ts`), so each keep-alive would draw a beam. `done` is false too, and sends the body to the edge of the scene. Clients from before this ignore the key and show what they showed.
@@ -78,3 +78,9 @@ The changes are the ones decisions 8 and 9 describe.
 `binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. How agents' frames are read is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. The headset lets go of all agents when the connection is lost, as the consequences now say, where it waited a minute or for the next dial.
+
+**The decision holds.** Checked by reading the diff; `test_swarm_tab.gd` holds the order, `test_graph_agents.gd` the lost connection.

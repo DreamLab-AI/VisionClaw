@@ -1,0 +1,186 @@
+extends "res://addons/gut/test.gd"
+
+# What the wheel offers for each kind of node (scripts/node_menu.gd), and pins, which count only
+# when the server has said so.
+
+const RadialMenuScript := preload("res://scripts/radial_menu.gd")
+
+var _scene: Node3D
+var _fake: FakeClient
+
+
+class FakeClient:
+	extends RefCounted
+	var asked: Array = []
+	var up: bool = true
+	var classes: Dictionary = {}
+
+	func class_of(id: int) -> int:
+		return int(classes.get(id, 0))
+
+	func label_of(id: int) -> String:
+		return "Node %d" % id
+
+	func send_node_pin(id: int, pin: bool) -> bool:
+		if up:
+			asked.append([id, pin])
+		return up
+
+	func close() -> void:
+		pass
+
+
+func before_each() -> void:
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(_scene)
+	await get_tree().process_frame
+	_scene.set_physics_process(false)
+	_scene._vc_conn.close()
+	_fake = FakeClient.new()
+	_scene._binary_client = _fake
+	_scene.hud.flash_notice("", 0.0)
+
+
+func after_each() -> void:
+	_scene.queue_free()
+	await get_tree().process_frame
+
+
+func _item(id: int, slot: String, relations: Variant = []) -> Dictionary:
+	for it: Dictionary in _scene._node_menu.items(id, relations):
+		if it["slot"] == slot:
+			return it
+	return {}
+
+
+func test_each_action_has_a_place_of_its_own_and_words() -> void:
+	_fake.classes = {2: 1, 3: 2}
+	for id: int in [1, 2, 3]:
+		var seen: Dictionary = {}
+		for it: Dictionary in _scene._node_menu.items(id, []):
+			assert_true(RadialMenuScript.SLOTS.has(it["slot"]), it["slot"])
+			assert_false(seen.has(it["slot"]), "one action a place")
+			seen[it["slot"]] = true
+			assert_gt(str(it["label"]).length(), 3, "words, not signs")
+		assert_eq(_item(id, "upper_right")["action"], "teleport:%d" % id, "the same place for every kind")
+		assert_eq(_item(id, "bottom")["action"], "close")
+	assert_eq(_item(1, "top")["label"], "Open page")
+	for slot: String in ["top", "left", "upper_left"]:
+		assert_eq(_item(3, slot), {}, "an agent has no page and is not laid out: %s stays empty" % slot)
+
+
+func test_arranging_for_all_asks_twice_unless_surely_alone() -> void:
+	var before: Callable = _item(3, "upper_left")["again"]
+	assert_string_contains(before.call(), "may be here", "the room has not answered yet")
+	_scene._presence_client.emit_signal("connection_changed", true)
+	assert_string_contains(before.call(), "may be here", "connected, but nothing said of who is there")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	assert_eq(before.call(), "", "alone: one press, on a wheel that was open already")
+	_scene._presence_client.emit_signal("participants_changed", JSON.stringify([{"did": "did:nostr:aa", "name": "Ada", "surface": "desk"}]))
+	assert_string_contains(before.call(), "everyone")
+	_scene._presence_client.emit_signal("participants_changed", "{}")
+	assert_string_contains(before.call(), "may be here")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	_scene._presence_client.emit_signal("connection_changed", false)
+	assert_string_contains(before.call(), "may be here", "the room is lost")
+	_scene._presence_client.emit_signal("participants_changed", "[]")
+	_scene._connect_presence()
+	assert_string_contains(before.call(), "may be here", "joining anew")
+	_scene.hud.set_room("")
+	assert_eq(before.call(), "", "there is no room")
+
+
+func test_marking_offers_the_way_back() -> void:
+	assert_eq(_item(1, "lower_left")["action"], "qb_mark:1")
+	_scene._query.mark(1)
+	assert_eq(_item(1, "lower_left")["action"], "qb_unmark:1")
+
+
+func test_relations_say_whether_there_are_any() -> void:
+	assert_eq(_item(1, "lower_right", null)["why"], "reading…")
+	assert_eq(_item(1, "lower_right", [])["why"], "none")
+	assert_eq(_item(1, "lower_right", "not available")["why"], "not available")
+	var some: Dictionary = _item(1, "lower_right", [{}, {}])
+	assert_false(some.has("why"))
+	assert_string_contains(some["label"], "2 kinds")
+
+
+func test_a_pin_counts_when_the_server_says_so() -> void:
+	assert_eq(_item(1, "left")["action"], "pin:1")
+	assert_string_contains(_item(1, "left")["label"], "for everyone")
+	_scene._on_radial_item_selected("pin:1")
+	assert_eq(_fake.asked, [[1, true]])
+	assert_true(_scene._node_menu.pinned.is_empty(), "not yet")
+	assert_eq(_item(1, "left")["why"], "asking…")
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
+	assert_eq(_item(1, "left")["action"], "unpin:1")
+	assert_eq(_scene._pinned_ids_csv(), "1", "and folding leaves it alone")
+	assert_string_contains(_scene.hud._notice_text, "for everyone")
+	_scene._on_radial_item_selected("unpin:1")
+	_scene._on_graph_text(JSON.stringify({"type": "nodeUnpinAck", "data": {"nodeId": 1}}))
+	assert_eq(_fake.asked, [[1, true], [1, false]])
+	assert_eq(_item(1, "left")["action"], "pin:1")
+
+
+func test_a_refused_pin_says_why_from_then_on() -> void:
+	_scene._on_radial_item_selected("pin:1")
+	_scene._on_graph_text(JSON.stringify({"type": "layoutWriteRefused", "data": {"nodeId": 1, "message": "Pinning needs the Editor role."}}))
+	assert_eq(_item(1, "left")["why"], "not your role")
+	assert_eq(_item(2, "left")["why"], "not your role", "the server says it once only")
+	_scene._node_menu.reset()
+	assert_false(_item(1, "left").has("why"), "another connection, another role perhaps")
+
+
+func test_a_pin_nobody_answers_is_given_up_aloud() -> void:
+	_scene._on_radial_item_selected("pin:1")
+	_scene._node_menu.step()
+	assert_eq(_item(1, "left")["why"], "asking…")
+	_scene._node_menu._asked[1] = -1
+	_scene._node_menu.step()
+	assert_false(_item(1, "left").has("why"))
+	assert_string_contains(_scene.hud._notice_text, "did not answer")
+
+
+func test_not_connected_nothing_is_pinned() -> void:
+	_fake.up = false
+	_scene._on_radial_item_selected("pin:1")
+	assert_string_contains(_scene.hud._notice_text, "Not connected")
+	assert_false(_item(1, "left").has("why"))
+
+
+# Among its neighbours the node the menu is for has a ring, and the card with its name points to it.
+func test_the_node_whose_menu_is_open_is_marked_until_it_closes() -> void:
+	var marks: Node3D = _scene._marks()
+	marks.show_people([{"did": "did:nostr:ada", "name": "Ada", "surface": "desk", "selected": 7}])
+	var balls: MultiMesh = marks._balls.multimesh
+	assert_eq(balls.visible_instance_count, 1)
+	marks.point_out(7)
+	assert_true(marks.drawn())
+	assert_eq(balls.visible_instance_count, 2, "one more in the same draw call")
+	assert_gt(marks.menu_radius(0.05, 1), marks.ball_radius(0.05, 0), "round Ada's mark, not in it")
+	marks.show_people([])
+	assert_eq(balls.visible_instance_count, 1, "Ada has gone, the menu has not")
+	marks.point_out(-1)
+	assert_eq(balls.visible_instance_count, 0)
+	assert_false(marks.drawn())
+
+
+func test_the_name_points_to_the_node_and_a_list_points_nowhere() -> void:
+	var menu: Node3D = _scene._radial
+	menu.open([{"slot": "top", "label": "Go there", "action": "x"}], Vector3.ZERO, "Violet Gate")
+	assert_true(menu._tip.visible)
+	assert_lt(menu._tip.polygon[0].y, menu._plate.position.y, "from the card up")
+	menu.open([{"label": "Violet Gate", "action": "x"}], Vector3.ZERO, "Go to")
+	assert_false(menu._tip.visible)
+
+
+# The menu stands on the way to what it is for, never far off, and always the same size to the eye.
+func test_a_menu_is_in_reach_and_as_large_near_as_far() -> void:
+	var eye: Vector3 = _scene._find_xr_camera().global_position
+	for far: float in [0.2, 1.0, 9.0]:
+		_scene.open_menu([{"slot": "bottom", "label": "Close", "action": "close"}], eye + Vector3(0.0, 0.0, -far), "A")
+		var d: float = _scene._radial.global_position.distance_to(eye)
+		assert_between(d, 0.44, _scene.MENU_FAR_M + 0.01)
+		assert_almost_eq(_scene._radial.scale.x / d, _scene.MENU_SCALE, 0.001)
+		assert_gt(_scene._radial.global_basis.z.normalized().dot((eye - _scene._radial.global_position).normalized()), 0.99, "faces the wearer")
+	_scene._on_radial_item_selected("close")

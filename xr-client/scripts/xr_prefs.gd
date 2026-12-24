@@ -152,19 +152,19 @@ static func set_merged_splat_scale(mult: float) -> int:
 
 # --- ADR-2189 view preferences (headset-local; nothing here reads the desktop's
 # deleted xr.* settings) ------------------------------------------------------
-## Encode › Labels: the ranked label budget (ADR-2188 D5) and node-label text scale.
+## Show › Labels & size: the ranked label budget (ADR-2188 D5) and node-label text scale.
 const KEY_LABEL_BUDGET := "label_budget"
 const KEY_LABEL_TEXT_SCALE := "label_text_scale"
-## System › Headset: gaze-dwell time in ms (selection arbiter band 400–800) and haptics.
+## Settings › Comfort: gaze-dwell time in ms (selection arbiter band 400–800) and haptics.
 const KEY_DWELL_MS := "dwell_ms"
 const KEY_HAPTICS := "haptics"
-## Look › Animation / System › Performance comfort toggles (audit finding 13), and the
-## VisionClaw colour mode (Encode › Colour & size: 0 domain, 1 community, 2 codescape).
+## Settings › Comfort: reduce motion and low-cost visuals, and the
+## VisionClaw colour mode (Show › Colours: 0 domain, 1 community, 2 codescape).
 const KEY_REDUCED_MOTION := "reduced_motion"
 const KEY_LOW_COST := "low_cost_visuals"
-## System › Headset: the room behind the graph (ADR-2246). Off by default.
+## Settings › Comfort: the room behind the graph (ADR-2246). Off by default.
 const KEY_PASSTHROUGH := "passthrough"
-## System › Connection: Mute. Kept, so that a wearer who muted the headset finds it muted.
+## Mute, on every page. Kept, so that a wearer who muted the headset finds it muted.
 const KEY_MIC_MUTED := "mic_muted"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
@@ -217,36 +217,41 @@ static func get_flag(key: String, fallback: bool) -> bool:
 	return fallback
 
 
-## Whether the headset starts muted: as it was left, and muted when there is a file that does not
-## say. Somebody who had muted it must not be heard because the file broke. Without a file it is
-## the first start, and not muted.
+## Whether the headset starts muted: as it was left, not muted if Mute was never chosen, and muted
+## when what was chosen cannot be read. Somebody who had muted it must not be heard because a
+## file broke.
 static func starts_muted() -> bool:
-	return _view_prefs_live() and _muted_in(path())
+	return mute_is_a_guess() or get_flag(KEY_MIC_MUTED, false)
 
 
-static func _muted_in(file: String) -> bool:
+## Whether what was chosen about Mute cannot be read. A sound file without it is no such case.
+static func mute_is_a_guess() -> bool:
+	return _view_prefs_live() and _mute_unreadable_in(path())
+
+
+# The client writes whole lines and always the section, so a file without one, or whose last line
+# is only the beginning of a key, is damaged like one that does not parse.
+static func _mute_unreadable_in(file: String) -> bool:
 	if not FileAccess.file_exists(file):
 		return false
 	var cfg := ConfigFile.new()
-	if cfg.load(file) != OK:
+	if cfg.load(file) != OK or not cfg.has_section(SECTION):
 		return true
-	var v: Variant = cfg.get_value(SECTION, KEY_MIC_MUTED, true)
-	return v if typeof(v) == TYPE_BOOL else true
+	if cfg.has_section_key(SECTION, KEY_MIC_MUTED):
+		return typeof(cfg.get_value(SECTION, KEY_MIC_MUTED)) != TYPE_BOOL
+	var text: String = FileAccess.get_file_as_bytes(file).get_string_from_ascii()
+	var last: String = text.substr(text.rfind("\n") + 1).strip_edges()
+	return KEY_MIC_MUTED in text or not (last == "" or "=" in last or last.begins_with("["))
 
 
-# Every file says whether the headset is muted, so one that does not was cut short. It is written
-# beside the old one and then put in its place, so that it cannot be.
+# Written beside the old file and then put in its place, so that it cannot be cut short. A damaged
+# one is not replaced by a sound one that has forgotten that the headset may have been muted.
 static func _save(cfg: ConfigFile, file: String) -> int:
-	if typeof(cfg.get_value(SECTION, KEY_MIC_MUTED, "")) != TYPE_BOOL:
-		cfg.set_value(SECTION, KEY_MIC_MUTED, _muted_in(file))
+	if typeof(cfg.get_value(SECTION, KEY_MIC_MUTED, "")) != TYPE_BOOL and _mute_unreadable_in(file):
+		cfg.set_value(SECTION, KEY_MIC_MUTED, true)
 	var beside: String = file + ".new"
 	var err: int = cfg.save(beside)
 	return err if err != OK else DirAccess.rename_absolute(beside, file)
-
-
-## Whether that is because the file does not say.
-static func mute_is_a_guess() -> bool:
-	return starts_muted() and not get_flag(KEY_MIC_MUTED, false)
 
 
 static func set_flag(key: String, on: bool) -> int:

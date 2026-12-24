@@ -130,7 +130,7 @@ static func rect_at(cam: Transform3D, world_pos: Vector3, letter: float, wide: f
 	return Rect2(Vector2(atan2(local.x, forward), atan2(local.y, forward)) - size * 0.5, size)
 
 
-## Encode › Labels steps (ADR-2189, audit finding 13). The budget never exceeds
+## Show › Labels & size, its steps (ADR-2189). The budget never exceeds
 ## DEFAULT_BUDGET: the pool and the draw-call worst case are sized for it.
 const BUDGET_STEP: int = 2
 const TEXT_SCALES: Array[float] = [0.75, 1.0, 1.25, 1.5, 2.0]

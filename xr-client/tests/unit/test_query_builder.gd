@@ -62,48 +62,6 @@ func test_clear_resets_all_state():
 	assert_eq(qb.mark(7), "?v1", "after clear, numbering restarts at ?v1")
 
 
-func test_menu_items_unmarked_node_offers_mark():
-	var qb := QueryBuilder.new()
-	var items := qb.build_node_menu_items(42)
-	assert_eq(items.size(), 1, "no query yet: only the Mark action")
-	assert_eq(items[0]["action"], "qb_mark:42")
-	assert_true(String(items[0]["label"]).contains("?v1"))
-
-
-func test_menu_items_marked_node_offers_unmark_and_clear():
-	var qb := QueryBuilder.new()
-	qb.mark(42)
-	var items := qb.build_node_menu_items(42)
-	var actions: Array = []
-	for it in items:
-		actions.append(it["action"])
-	assert_true(actions.has("qb_unmark:42"), "marked node offers unmark")
-	assert_true(actions.has("qb_clear"), "active query offers clear")
-
-
-func test_execute_and_toggle_offered_when_active():
-	# Phase D: Execute is enabled; an active query also offers the edge-type toggle
-	# and Clear.
-	assert_eq(QueryBuilder.EXECUTE_ENABLED, true, "Phase D: execute wired")
-	var qb := QueryBuilder.new()
-	qb.mark(1)
-	var actions: Array = []
-	for it in qb.build_node_menu_items(1):
-		actions.append(it["action"])
-	assert_true(actions.has("qb_execute"), "Execute offered")
-	assert_true(actions.has("qb_toggle_edges"), "edge-type toggle offered")
-	assert_true(actions.has("qb_clear"), "Clear offered")
-
-
-func test_menu_items_pass_through_extra_items_in_order():
-	var qb := QueryBuilder.new()
-	var extra := [{"label": "Expand: references (12)", "action": "expand:references:outgoing"}]
-	var items := qb.build_node_menu_items(1, extra)
-	# Section order: variable action, then the extra (Wave-2) item.
-	assert_eq(items[0]["action"], "qb_mark:1")
-	assert_eq(items[1]["action"], "expand:references:outgoing", "extra items follow verbatim")
-
-
 func test_derive_triples_only_marked_marked_edges():
 	var qb := QueryBuilder.new()
 	qb.mark(10)  # ?v1
@@ -170,7 +128,7 @@ func test_pattern_summary_pluralises():
 	var qb := QueryBuilder.new()
 	qb.mark(1)
 	qb.derive_triples(PackedInt32Array([]))
-	assert_eq(qb.pattern_summary(), "1 var · 0 edges")
+	assert_eq(qb.pattern_summary(), "1 node marked, 0 edges between them")
 	qb.mark(2)
 	qb.derive_triples(PackedInt32Array([1, 2]))
-	assert_eq(qb.pattern_summary(), "2 vars · 1 edge")
+	assert_eq(qb.pattern_summary(), "2 nodes marked, 1 edge between them")

@@ -460,6 +460,118 @@ func test_every_way_out_of_a_drag_sends_exactly_one_end() -> void:
 			XRServer.add_tracker(_trackers[RIGHT])
 
 
+# The voice connection to a server that goes on saying it is there, and never what became of
+# the words it was sent.
+class MuteServer:
+	extends RefCounted
+	var log: Array[String] = []
+
+	func poll() -> Array[Dictionary]: return [{"kind": "ready", "configured": true}]
+	func sending() -> bool: return not "close" in log
+	func open(_url: String, _secret: String) -> bool:
+		log.append("open")
+		return true
+	func close() -> void: log.append("close")
+	func cancel() -> void: log.append("cancel")
+
+
+class RoomLink:
+	extends RefCounted
+	var log: Array[String] = []
+
+	func close() -> void: log.append("close")
+	func join(_url: String, _room: String, _name: String, _secret: String) -> void: log.append("join")
+
+
+func test_giving_up_on_the_voice_connection_leaves_graph_room_and_hand_alone() -> void:
+	var scene: Node3D = await _make_scene()
+	var spy: DragSpy = _hold(scene)
+	var room := RoomLink.new()
+	scene._presence_client = room
+	scene._vc_conn._connected = true
+	scene._on_participants_changed(JSON.stringify([{"did": "did:nostr:aa", "name": "Ada", "surface": "desk", "selected": 7}]))
+	var voice: Node = scene._voice
+	voice.set_physics_process(false)
+	var server := MuteServer.new()
+	voice.link = server
+	voice.state = voice.State.RECOGNISING
+	var before: Array = scene._conns.values().map(func(c: Node) -> Array: return [c.generation, c._open, c.is_connected_now()])
+	for tenth: int in int((voice.ANSWER_MAX_SEC + voice.CANCEL_MAX_SEC) * 10.0) + 5:
+		voice.step(0.1, false)
+		_tick(scene)
+	assert_eq(server.log.slice(0, 2), ["cancel", "close"], "its word that it is there is no answer")
+	assert_eq(scene._conns.values().map(func(c: Node) -> Array: return [c.generation, c._open, c.is_connected_now()]), before)
+	assert_eq(room.log, [], "the room is not left")
+	assert_eq(scene._room_marks.marks.size(), 1, "and who is there stays on show")
+	assert_eq(scene._grab_id[RIGHT], 5)
+	assert_false("end" in spy.kinds(), "the node is still in the hand")
+	spy.calls.clear()
+	_aim(scene, RIGHT, Vector3(0.0, 1.0, 0.5), Vector3(0.5, 1.5, -2.0))
+	_tick(scene, 10)
+	assert_true("update" in spy.kinds(), "and still follows it")
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq(spy.kinds().back(), "end")
+	await _free(scene)
+
+
+func test_back_waits_until_the_node_is_let_go() -> void:
+	var scene: Node3D = await _make_scene()
+	var spy: DragSpy = _hold(scene)
+	var rig: Node3D = scene.get_node("XROrigin3D")
+	var here: Transform3D = rig.transform
+	scene._remember_move("the last jump", here.translated(Vector3(3.0, 0.0, 0.0)))
+	scene._on_hud_control("back")
+	assert_eq(scene.hud._notice_text, "Let go of the node first.")
+	for i: int in 100:
+		scene._portals.tick(0.02)
+	_tick(scene, 3)
+	assert_eq(rig.transform, here)
+	assert_eq(scene._grab_id[RIGHT], 5, "the node is still in the hand")
+	assert_false("end" in spy.kinds())
+	_trigger(RIGHT, 0.0)
+	_tick(scene)
+	assert_eq(scene.go_back(), "", "and the step is still there to be undone")
+	await _free(scene)
+
+
+# Both hands closed, moved apart and tilted, and opened again.
+func _turn_with_both_hands(scene: Node3D) -> void:
+	for step: Array in [[0.2, 1.2, 1.0], [0.4, 1.4, 1.0], [0.4, 1.4, 0.0]]:
+		_aim(scene, LEFT, Vector3(-step[0], 2.4 - step[1], 0.0), Vector3(-step[0], 2.4 - step[1], -5.0))
+		_aim(scene, RIGHT, Vector3(step[0], step[1], 0.0), Vector3(step[0], step[1], -5.0))
+		for h: int in 2:
+			(_trackers[h] as XRControllerTracker).set_input(&"grip", step[2])
+		scene._update_two_hand_manip(0.02)
+
+
+func test_back_names_what_it_undoes_after_a_hand_has_overtaken_a_step() -> void:
+	for by: String in ["both hands", "one hand"]:
+		var scene: Node3D = await _make_scene()
+		var hint := func() -> String: return str(scene.hud._back.get_meta("hint"))
+		scene._remember_move("a jump before", Transform3D.IDENTITY)
+		if by == "both hands":
+			_turn_with_both_hands(scene)
+			scene._on_hud_control("fit_view")
+			assert_string_contains(hint.call(), "fitting the view")
+			_turn_with_both_hands(scene)
+		else:
+			scene._on_hud_control("volume_front:ontology")
+			# The step moved two boxes, and is overtaken once both have been moved again.
+			for vid: StringName in [&"ontology", &"codescape"]:
+				assert_string_contains(hint.call(), "to the front")
+				var hand := Node3D.new()
+				scene.add_child(hand)
+				hand.global_position = Vector3(0.0, 1.0, 0.0)
+				scene.begin_box_grip(hand, {"volume": vid, "part": "frame", "handle": -1, "distance": 1.6,
+						"world_pos": scene._volumes[vid].global_position})
+				hand.global_position += Vector3(0.3, 0.0, 0.0)
+				scene.drive_box_grip()
+				scene._end_box_grip()
+		assert_string_contains(hint.call(), "a jump before", by)
+		await _free(scene)
+
+
 func test_two_hands_on_two_nodes_each_end_their_own() -> void:
 	var scene: Node3D = await _make_scene()
 	for h: int in 2:
@@ -674,11 +786,11 @@ func _button(root: Node, text: String) -> Button:
 	return null
 
 
-func test_reset_layout_and_unpin_all_take_a_second_press() -> void:
+func test_reset_layout_takes_a_second_press() -> void:
 	var scene: Node3D = await _make_scene()
 	var said := []
 	scene.hud.control_pressed.connect(func(a: String) -> void: said.append(a))
-	for spec: Array in [["Reset Layout", "reset_layout"], ["Unpin All", "unpin_all"]]:
+	for spec: Array in [["Reset layout", "reset_layout"]]:
 		said.clear()
 		var b: Button = _button(scene.hud, spec[0])
 		assert_not_null(b, spec[0])
