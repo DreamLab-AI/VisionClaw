@@ -5,6 +5,10 @@
 //! names are looked up among the labels this headset was sent, which the server has
 //! already cut down to what its user may see; nothing is asked of the server.
 
+// gdext's #[godot_api] expands to closures returning its own CallError
+// (176 bytes); that generated code is outside this crate's control.
+#![allow(clippy::result_large_err)]
+
 /// One thing a wearer may ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {

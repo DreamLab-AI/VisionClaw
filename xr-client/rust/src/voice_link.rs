@@ -8,6 +8,10 @@
 //! Audio belongs to one utterance. Once that is cancelled or over, what of it has not
 //! been written to the socket is dropped. Nothing said or heard is logged.
 
+// gdext's #[godot_api] expands to closures returning its own CallError
+// (176 bytes); that generated code is outside this crate's control.
+#![allow(clippy::result_large_err)]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

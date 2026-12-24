@@ -220,8 +220,10 @@ impl Recogniser {
             return Err(Unheard::TooLong);
         }
         let samples: Vec<f32> = pcm
-            .chunks_exact(2)
-            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect();
         let peak = samples.iter().fold(0.0f32, |p, s| p.max(s.abs()));
         if samples.len() < MIN_SAMPLES || peak < MIN_PEAK {
