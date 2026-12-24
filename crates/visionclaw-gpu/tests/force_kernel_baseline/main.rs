@@ -17,9 +17,9 @@
 //! test and regenerate the affected goldens in the same change.
 //!
 //! Everything is `#[ignore]`d so a CPU-only `cargo test` stays green. Run on
-//! a CUDA host as described in `README.md` in this directory. A host with no
-//! CUDA driver or device skips the as-implemented tests (`visionclaw_gpu::test_device`);
-//! any other failure (including a PTX load or JIT failure) fails the test.
+//! a CUDA host as described in `README.md` in this directory. Without a
+//! CUDA driver or device they fail (`visionclaw_gpu::test_device`), as they do when the PTX does
+//! not load.
 
 #![allow(clippy::too_many_arguments)]
 

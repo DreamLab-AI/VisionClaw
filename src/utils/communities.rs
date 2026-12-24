@@ -97,7 +97,7 @@ pub struct Communities {
     /// Newman's modularity, at resolution 1 whatever the search used.
     pub modularity: f32,
     pub rounds: u32,
-    /// The last round found next to nothing, rather than the rounds having run out.
+    /// The last round gained nothing, and no limit cut a round short.
     pub converged: bool,
 }
 
@@ -136,8 +136,9 @@ impl Tied {
 /// both directions need a few looks; with others one node can follow another round for ever.
 const LOOKS_PER_NODE: usize = 100;
 
-/// Move nodes one at a time until none gains. `scale` is the resolution over twice the total weight.
-fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usize]) {
+/// Move nodes one at a time until none gains; `false` if [`LOOKS_PER_NODE`] ended it before that.
+/// `scale` is the resolution over twice the total weight.
+fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usize]) -> bool {
     let n = community.len();
     let mut total = vec![0.0; n];
     let mut members = vec![0usize; n];
@@ -190,6 +191,7 @@ fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usi
             }
         }
     }
+    open.is_empty()
 }
 
 /// Split every community into the parts its links hold together, numbered by their first node.
@@ -336,22 +338,24 @@ pub fn modularity(graph: Links<'_>, labels: &[i32], resolution: f32) -> f64 {
     inside / all - f64::from(resolution) * expected
 }
 
-/// One round: from the communities given, level by level, to the communities found.
+/// One round: from the communities given, level by level, to the communities found, and whether
+/// every move on the way came to its own end.
 fn round(
     graph: Links<'_>,
     degree: &[f64],
     scale: f64,
     leiden: bool,
     from: Vec<usize>,
-) -> Vec<usize> {
+) -> (Vec<usize>, bool) {
     let mut place: Vec<usize> = (0..degree.len()).collect();
     let mut community = from;
     let mut level: Option<Level> = None;
+    let mut settled = true;
     loop {
         let (links, degree) = level
             .as_ref()
             .map_or((graph, degree), |l| (l.links(), l.degree.as_slice()));
-        local_move(links, degree, scale, &mut community);
+        settled &= local_move(links, degree, scale, &mut community);
         let (whole, count) = split_unconnected(links, &community);
         let (group, seed) = if leiden {
             refine(links, degree, scale, &whole)
@@ -365,7 +369,7 @@ fn round(
             *p = if last { whole[*p] } else { group[*p] };
         }
         if last {
-            return place;
+            return (place, settled);
         }
         community = seed;
         level = next;
@@ -448,19 +452,27 @@ fn search(
         .map(|node| graph.of(node).map(|(_, w)| w).sum())
         .collect();
     let twice_total: f64 = degree.iter().sum();
-    let (mut rounds, mut converged) = (0, twice_total <= 0.0);
+    let (mut rounds, mut done, mut settled) = (0, twice_total <= 0.0, true);
     place = split_unconnected(graph, &place).0;
     let mut reached = modularity(graph, &numbered(&place).0, resolution);
-    while !converged && rounds < max_rounds.max(1) {
+    while !done && rounds < max_rounds.max(1) {
         rounds += 1;
         let scale = f64::from(resolution) / twice_total;
-        let next = round(graph, &degree, scale, leiden, place.clone());
+        let (next, ended) = round(graph, &degree, scale, leiden, place.clone());
+        settled &= ended;
         let next = split_unconnected(graph, &next).0;
         let now = modularity(graph, &numbered(&next).0, resolution);
-        converged = now <= reached;
-        if !converged {
+        done = now <= reached;
+        if !done {
             (place, reached) = (next, now);
         }
+    }
+    if !settled {
+        log::warn!(
+            "[Communities] Nodes still moved after {LOOKS_PER_NODE} looks at each of {}: links that \
+             weigh more one way than the other? The groups are the best found so far.",
+            place.len()
+        );
     }
     let (labels, sizes) = numbered(&place);
     Communities {
@@ -468,7 +480,7 @@ fn search(
         labels,
         sizes,
         rounds,
-        converged,
+        converged: done && settled,
     }
 }
 
@@ -1046,7 +1058,7 @@ mod tests {
             ],
         };
         let found = detect(graph.view(), 1.0, false, 50);
-        assert!(found.converged);
+        assert!(!found.converged, "the limit ended it");
         assert_eq!(found.labels.len(), 5);
     }
 

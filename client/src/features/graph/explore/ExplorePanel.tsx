@@ -15,6 +15,7 @@
  * the menus lane positions it through `className` / `style`.
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { domainWords } from '../utils/domainColors';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
 import { useExploreState, useExploreTableSource, useActiveFilterCount } from './useExplore';
 import { clearAllFilters, type ExploreStore } from './exploreStore';
@@ -288,7 +289,7 @@ export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
     if (next.has(v)) next.delete(v); else next.add(v);
     store.setClause(WIDGET.CATEGORIES, next.size ? { kind: 'values', column, values: [...next] } : null);
   };
-  const nameOf = (v: string) => (column === 'community' ? names.get(v) ?? `Community ${v}` : v);
+  const nameOf = (v: string) => (column === 'community' ? names.get(v) ?? `Community ${v}` : column === 'domain' ? domainWords(v) : v);
   const shown = cats.values.slice(0, limit);
   return (
     <section aria-label="Category bars" data-testid="explore-categories">
@@ -390,7 +391,7 @@ export const ExplorePanel: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ s
         </span>
       </div>
       <div style={css.muted}>
-        Counts are of nodes lit in the graph (explore and node-filter settings applied); nodes inside collapsed hierarchy groups are still counted.
+        Every count is of the nodes lit in the graph now, including those inside collapsed hierarchy groups.
       </div>
       {selected > 0 && (
         <div role="status" data-testid="explore-selection" style={{ ...css.header, background: 'rgba(79,195,247,0.12)', borderRadius: 4, padding: '4px 6px' }}>

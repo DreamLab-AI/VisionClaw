@@ -241,6 +241,8 @@ describe('ControlCenter shell', () => {
     render(<ControlCenter />);
     const onFit = vi.fn();
     window.addEventListener('visionclaw:camera-fit', onFit);
+    // The default leaves the ontology and the cloud out, so the control says what it frames.
+    expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit knowledge');
     fireEvent.click(screen.getByTestId('dock-fit'));
     window.removeEventListener('visionclaw:camera-fit', onFit);
     expect(onFit).toHaveBeenCalledTimes(1);

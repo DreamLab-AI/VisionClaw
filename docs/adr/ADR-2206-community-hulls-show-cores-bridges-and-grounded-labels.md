@@ -92,6 +92,8 @@ number alone, as the headset does, swapped their colours. Now `StableRegistry::a
 `community_id` is the matched id, so `communityId` and `stableId` are equal in answers over the whole graph's run.
 The frame, the endpoint and 0 for "none" are as they were. After a restart the numbers begin at 1, largest first.
 
+- **Matching looks only at communities with a page in common.** Every page without a link is a community of its own,
+  and comparing 50,000 communities with 2,000 took 15 s before the colours were sent.
 - **Numbers stay small.** The number of a community that is gone rests for ten runs, then the lowest free one goes
   to the next new community. With 12 communities, one of them replaced at each of 10,000 runs, no number is above 23.
 - **Colours in the headset.** Its hue is `fract(number * 0.618)`. Up to 12 the hues of any two numbers are at least 0.056

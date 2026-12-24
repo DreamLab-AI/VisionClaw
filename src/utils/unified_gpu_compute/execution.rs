@@ -3503,7 +3503,7 @@ mod codescape_abi_tests {
 /// The chain is the one `POST /api/layout/mode` runs: a patch is merged onto the stored document
 /// (`merge_physics_patch`, the first step of `apply_physics_patch`), validated for the GPU
 /// (`validate_for_gpu`), converted once by `From<&PhysicsSettings>`, and uploaded by the physics
-/// step. Nothing in between substitutes a value. Without a CUDA device they skip (`test_device`).
+/// step. Nothing in between substitutes a value. They skip in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod adr_2140_layout_mode_gpu_tests {
     use super::*;
@@ -3688,9 +3688,8 @@ mod adr_2140_layout_mode_gpu_tests {
 /// stored LinLog and adaptive-speed behaviour, then the hub is pinned and dragged along +X
 /// exactly as the actor drags a held node (position rewritten every step, integration skipped).
 ///
-/// These tests need a CUDA device. Like the other GPU modules here they skip (`test_device`) without
-/// one; set `VISIONCLAW_GPU_TESTS_REQUIRED=1` to make a missing device a failure instead
-/// (the GPU CI lane, and the evidence runs for ADR-2169).
+/// These tests need a CUDA device. Like the other GPU modules here they use it only in a run that
+/// asks for it, with `VISIONCLAW_GPU_TESTS_REQUIRED=1` for example (`test_device`).
 #[cfg(test)]
 mod hold_spring_overlay_gpu_tests {
     use super::*;
@@ -4432,7 +4431,7 @@ mod hold_spring_overlay_gpu_tests {
 /// (kNN graph-neighbour recall equal to random, every edge type about 1x a random pair's distance).
 /// This runs a planted-partition graph through the real kernel with parameters taken from
 /// `PhysicsSettings::default()` and nothing hand-set, so it pins the shipped defaults.
-/// Without a CUDA device it skips (`test_device`).
+/// It skips in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod layout_balance_gpu_tests {
     use super::*;
@@ -4580,7 +4579,7 @@ mod layout_balance_gpu_tests {
 /// ADR-2204 D5/D7: re-uploading edge weights for a new weighting profile writes the weights and
 /// nothing else. On a real device, after the layout has run (so velocities are non-zero), the
 /// CSR topology, positions, velocities and degree buffers are bit-identical across the upload
-/// and only the weights differ. Without a CUDA device they skip (`test_device`).
+/// and only the weights differ. They skip in a run that does not ask for the GPU (`test_device`).
 #[cfg(test)]
 mod adr_2204_reweight_gpu_tests {
     use super::*;
@@ -4745,8 +4744,8 @@ mod adr_2204_reweight_gpu_tests {
 
 /// ADR-2204 D4 / S4a: repulsion has one owner. The degree buffer the force kernel reads for
 /// FA2 repulsion is written by the weighting/upload path alone, so running an analytics pass
-/// (community detection) never changes the physics. On a real device; without CUDA these
-/// tests skip (`test_device`).
+/// (community detection) never changes the physics. On a real device, in a run that
+/// asks for it (`test_device`).
 #[cfg(test)]
 mod adr_2204_repulsion_gpu_tests {
     use super::*;

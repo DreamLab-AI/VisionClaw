@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: da760e474e8a5fcf3df78dc9afcd94ef31f35ceb
+verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -617,5 +617,11 @@ The merge joins two sides that were each verified above. In `github_sync_service
 ## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
 
 A GPU test that cannot run says so and fails instead of passing.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
 **The decision holds.**

@@ -3,7 +3,11 @@
 //!
 //! The shortcuts and their release stubs are chosen when compiling, so a test in a development
 //! build cannot call the stubs. These tests read the source instead: each shortcut must have a
-//! release version that refuses. They hold in every build and run in every build.
+//! release version that refuses. That finds a shortcut or stub that was moved, renamed or changed.
+//! It says nothing about what a build does with them: another `cfg` at the call, a changed release
+//! profile or a new default feature needs a real release build to show.
+//!
+//! GitHub's jobs do not run this file; whoever tests the server's `tests/` folder does.
 
 const DEV: &str = "#[cfg(any(debug_assertions, feature = \"dev-auth\"))]\n";
 const RELEASE: &str = "#[cfg(not(any(debug_assertions, feature = \"dev-auth\")))]\n";
@@ -159,7 +163,7 @@ fn v4_no_runtime_env_reads_of_bypass_vars() {
                             }
                         }
                         // Now check for forbidden reads.
-                        if line.contains("std::env::var(")
+                        if (line.contains("env::var(") || line.contains("env::var_os("))
                             && (line.contains("SETTINGS_AUTH_BYPASS")
                                 || line.contains("ALLOW_INSECURE_DEFAULTS")
                                 || line.contains("VISIONCLAW_DEV_MODE"))

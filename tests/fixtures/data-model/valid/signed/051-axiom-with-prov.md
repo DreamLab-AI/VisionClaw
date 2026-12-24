@@ -14,8 +14,7 @@ turn was acting on behalf of the project itself. PROV-O `Activity` and
 
 ```json-ld
 {
-  "@context": "https://narrativegoldmine.com/context/v1.jsonld",
-  "@version": 1.1,
+  "@context": ["https://narrativegoldmine.com/context/v1.jsonld", { "@version": 1.1 }],
   "@id": "urn:visionclaw:owl:axiom:4c8e2a1f9b73",
   "@type": ["Axiom", "owl:Axiom"],
   "ontology": true,

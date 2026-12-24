@@ -86,4 +86,21 @@ describe('NodeDetailPanel facts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open full page' }));
     expect(openSpy).toHaveBeenCalledWith('https://narrativegoldmine.com/page/private-plan', '_blank', 'noopener,noreferrer');
   });
+
+  it('says once that no link has an origin, instead of on every row', () => {
+    show({ connections: [link(2, 'relatedTo', 'outgoing', null), link(3, 'relatedTo', 'outgoing', null)] });
+    expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Node 2', 'Node 3']);
+    expect(screen.getByText('The server did not say where these links came from.')).toBeInTheDocument();
+  });
+
+  it('names the domain in words, and folds the tools so that the neighbours come first', () => {
+    show({ metadata: { domain: 'earth-observation' }, connections: [link(2, 'relatedTo', 'outgoing', null)] });
+    expect(rowsOf('About this node')).toMatchObject({ Domain: 'earth observation' });
+    const tools = screen.getByRole('button', { name: /Distance, paths and pins/ });
+    expect(tools).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Find a path from here' })).toBeNull();
+    fireEvent.click(tools);
+    expect(screen.getByRole('button', { name: 'Find a path from here' })).toBeInTheDocument();
+    fireEvent.click(tools);
+  });
 });
