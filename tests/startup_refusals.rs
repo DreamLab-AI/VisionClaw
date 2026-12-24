@@ -242,6 +242,9 @@ fn an_unknown_command_starts_no_server() {
 /// CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 \
 ///   CARGO_PROFILE_RELEASE_OPT_LEVEL=1 cargo test --release --test startup_refusals
 /// ```
+///
+/// Everything else is as in `Dockerfile.production`: the default features and the release profile.
+/// If the output lists no `release_build` tests, one of the two has let the shortcuts in.
 #[cfg(not(any(debug_assertions, feature = "dev-auth")))]
 mod release_build {
     use super::*;
@@ -249,7 +252,13 @@ mod release_build {
     /// Start with `set` and `args` in a data directory that is taken, so that a server that gets
     /// past the check ends there, before it opens a store or a port.
     fn start(set: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
+        start_beside("", set, args)
+    }
+
+    /// The same with this `.env` file in the working directory.
+    fn start_beside(env_file: &str, set: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".env"), env_file).unwrap();
         let data = dir.path().join("data");
         let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
         let mut cmd = server(&dir);
@@ -286,6 +295,15 @@ mod release_build {
             assert!(out.contains(&said), "{set:?}: {out}");
             assert!(!out.contains(PAST_THE_CHECK), "{set:?}: {out}");
         }
+    }
+
+    #[test]
+    fn a_development_setting_in_the_env_file_refuses_start_up() {
+        let (code, out) = start_beside("ALLOW_INSECURE_DEFAULTS=true\n", &[], &[]);
+        assert_eq!(code, Some(2), "{out}");
+        let said = "FATAL: dev env var 'ALLOW_INSECURE_DEFAULTS' set in release build.";
+        assert!(out.contains(said), "{out}");
+        assert!(!out.contains(PAST_THE_CHECK), "{out}");
     }
 
     #[test]
