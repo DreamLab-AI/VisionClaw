@@ -421,3 +421,17 @@ func test_reduce_motion_brings_a_box_forward_without_moving_it_through_the_view(
 	assert_true(scene._arrangement.is_easing(), "with motion allowed it eases")
 	await _free(scene)
 
+
+
+func test_a_press_on_a_panel_being_carried_does_not_grab_the_node_behind_it() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	_node_behind_hud(scene, at)
+	scene._hud_grab_controller = scene.left_controller  # it drives no pointer while carried
+	_tick(scene, 2)
+	_trigger(RIGHT, 0.9)
+	_tick(scene, 30)
+	assert_eq(scene._trigger_claim[RIGHT], "hud", "precondition: the press was the panel's")
+	assert_eq(scene._grab_id[RIGHT], -1)
+	scene._hud_grab_controller = null
+	await _free(scene)
