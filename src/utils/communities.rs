@@ -381,9 +381,6 @@ fn numbered(groups: &[usize]) -> (Vec<i32>, Vec<i32>) {
     (labels, sizes)
 }
 
-/// A round that adds less modularity than this is the last.
-const WORTH_ANOTHER_ROUND: f64 = 1e-3;
-
 /// Find the communities of `graph`, in at most `max_rounds` rounds. A higher `resolution` gives more
 /// and smaller ones. The same graph gives the same communities every time.
 pub fn detect(graph: Links<'_>, resolution: f32, leiden: bool, max_rounds: u32) -> Communities {
@@ -428,7 +425,8 @@ pub fn detect_near(
     }
 }
 
-/// Rounds from the groups in `place` until one gains nothing worth another.
+/// Rounds from the groups in `place` until one gains nothing. Whatever a search left undone, the next
+/// one would do, and nodes would change groups on an unchanged graph.
 fn search(
     graph: Links<'_>,
     resolution: f32,
@@ -447,7 +445,7 @@ fn search(
         let scale = f64::from(resolution) / twice_total;
         place = round(graph, &degree, scale, leiden, place);
         let now = modularity(graph, &numbered(&place).0, resolution);
-        converged = now < reached + WORTH_ANOTHER_ROUND;
+        converged = now <= reached;
         reached = now;
     }
     let (labels, sizes) = numbered(&place);
@@ -959,15 +957,11 @@ mod tests {
         1.0 - kept as f64 / before.len().min(after.len()) as f64
     }
 
-    /// One node after the other is added to a sparse graph with clear groups. A search from nothing
-    /// regroups up to a fifth of it each time.
-    #[test]
-    fn a_small_change_moves_few_nodes_and_does_not_add_up() {
-        let n = 3000;
-        let mut random = Random(5);
+    /// Links of a sparse graph with clear groups of 50, `per_node` from each node.
+    fn sparse(n: usize, per_node: usize, random: &mut Random) -> Vec<(usize, usize, f32)> {
         let mut links = Vec::new();
         for a in 0..n {
-            for _ in 0..3 {
+            for _ in 0..per_node {
                 let near = random.below(10) < 8;
                 let b = if near {
                     a / 50 * 50 + random.below(50)
@@ -979,6 +973,33 @@ mod tests {
                 }
             }
         }
+        links
+    }
+
+    /// Asking again about the same graph moves nothing, however many groupings are about as good.
+    #[test]
+    fn a_repeated_search_changes_nothing() {
+        for (per_node, seed) in [(2, 1), (2, 9), (3, 2), (5, 3)] {
+            let graph = Graph::new(10_000, &sparse(10_000, per_node, &mut Random(seed)));
+            for leiden in [false, true] {
+                let first = detect(graph.links(), 1.0, leiden, 100);
+                let again = detect_near(graph.links(), 1.0, leiden, 100, &first.labels);
+                assert_eq!(
+                    moved(&first.labels, &again.labels),
+                    0.0,
+                    "{per_node} {leiden}"
+                );
+            }
+        }
+    }
+
+    /// One node after the other is added to a sparse graph with clear groups. A search from nothing
+    /// regroups up to a fifth of it each time.
+    #[test]
+    fn a_small_change_moves_few_nodes_and_does_not_add_up() {
+        let n = 3000;
+        let mut random = Random(5);
+        let links = sparse(n, 3, &mut random);
         for leiden in [false, true] {
             let mut links = links.clone();
             let mut groups = detect(Graph::new(n, &links).links(), 1.0, leiden, 100).labels;

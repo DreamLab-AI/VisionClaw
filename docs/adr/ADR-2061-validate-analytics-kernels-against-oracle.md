@@ -436,8 +436,8 @@ raises the modularity, so the search ends by itself.
 
 **What it does.** Levels as Leiden has them (Traag, Waltman and van Eck, 2019): move nodes, split communities
 into their connected parts, refine (Leiden), contract. Then further rounds from the communities found, until
-a round gains less than 0.001. `clusteringIterations` and `max_iterations` limit the rounds; the graphs below
-needed two to five. No random numbers, no threads: the same graph, with its nodes in the same
+a round gains nothing (until the amendment on steady groups: less than 0.001). `clusteringIterations` and `max_iterations` limit the rounds; the graphs below
+needed two to five with the old limit. No random numbers, no threads: the same graph, with its nodes in the same
 order, gives the same communities on any machine.
 
 Modularity, and the time of one detection on the HP (RTX 6000 Ada before, one core of its processor after):
@@ -510,6 +510,11 @@ raised), nodes that changed group per change:
 nothing, and takes the second only if its modularity is higher by more than 0.01. So the groups cannot drift
 away from what a fresh search finds; the widest gap seen was 0.004. It costs about a quarter more time
 (real graph: 82 ms for 63 ms).
+
+A search used to stop when a round gained less than 0.001. What it left undone the next one did: on a sparse
+graph a repeat moved up to 3.5 % of the nodes although nothing had changed. It now goes on until a round gains
+nothing, and a repeat moves no node (`a_repeated_search_changes_nothing`; also on the real graph). One search from
+nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a busy machine), beside the layout.
 
 - **Detection route:** starts from the communities on the wire, by node id, if algorithm and resolution are the same.
 - **Cohesion force:** starts from the engine's last communities, by index. New settings start from nothing, unless a

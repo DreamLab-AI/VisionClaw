@@ -5295,11 +5295,7 @@ mod adr_2204_repulsion_gpu_tests {
         assert_eq!(g.community_count_active, 0, "no pull to k-means clusters");
         cohesion_step(&mut g);
         cohesion_step(&mut g);
-        // The search goes on from the groups it had, and may still improve a node or two.
-        assert_eq!(g.community_count_active, communities.0);
-        let after = read(&g);
-        let other = after.iter().zip(&communities.1).filter(|(a, b)| a != b);
-        assert!(other.count() <= N / 20, "{after:?} for {:?}", communities.1);
+        assert_eq!((g.community_count_active, read(&g)), communities);
     }
 
     /// Community cohesion pulls towards the mean position of each community, at the positions
