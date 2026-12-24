@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -98,6 +98,10 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `room_marks.gd`: a mark has its person's own colour again; it was drawn darker, because the shader converted it for a renderer that works in linear light. Who is marked, and where, is unchanged.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+`room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. The node whose menu is open gets a ring among the marks, seen by the wearer only. Other people's marks and what is told to the room are untouched. While the room has not said who is in it, the panel says that this is not known instead of “nobody else”.
 
 **The decision holds.** Checked by reading the diff.
 

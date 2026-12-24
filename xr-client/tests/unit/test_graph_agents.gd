@@ -182,6 +182,23 @@ func test_a_blocked_agent_stays_blocked_and_its_badge_goes_first() -> void:
 	scene.queue_free()
 	await get_tree().process_frame
 
+# Like the people in the room: who cannot be heard is not named.
+func test_no_agent_is_named_once_the_connection_is_lost() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	_say_of(scene, 3, 1000, '{"name":"busy","state":"working"}')
+	_say_of(scene, 7, 1000, '{"name":"waiting","state":"working","blocked":true}')
+	scene._reconcile_embodiment()
+	scene._update_swarm_roster()
+	assert_eq(scene._agents.size(), 2)
+	assert_eq(scene.hud.agents_pages.waiting(), 1)
+	scene._on_conn_connected_changed(&"visionclaw", false)
+	assert_eq(scene._agents.size(), 0, "no body and no badge")
+	assert_eq(scene.hud.agents_pages.waiting(), 0, "nor a row, nor the count on the tab")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
 func test_a_body_drawn_smaller_is_as_much_smaller_to_hit() -> void:
 	var scene: Node3D = await _make_scene()
 	scene.spawn_agent("near", "Near", "did:nostr:%064x" % 9, true)
@@ -204,7 +221,7 @@ func test_the_swarm_list_has_the_blocked_agent_first() -> void:
 	scene._update_swarm_roster()
 	await get_tree().process_frame
 	var seen := PackedStringArray()
-	for row: Node in scene.hud._swarm_list.get_children():
+	for row: Node in scene.hud.agents_pages.list.get_children():
 		if not row.is_queued_for_deletion():
 			for label: Node in row.find_children("*", "", true, false) + [row]:
 				if "text" in label:

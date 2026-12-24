@@ -33,8 +33,8 @@ const DT := 1.0 / 90.0
 ## Calls kept free for what this scene does not hold: controllers' models, a fault's notice.
 const SPARE_CALLS := 4
 const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
-## Views that may take some of the spare calls. This check shows everything at once, and the view
-## with the panel (`panel`) takes all 46, so one more mark on a node puts it over. First see
+## Views that may take some of the spare calls. This check shows everything at once, and the
+## dearest views take 44, so a few more marks on a node put them over. First see
 ## whether the new thing can share a call with something drawn already. If it cannot, and is on show
 ## only for a while, name the view here with the calls it adds and the reason:
 ##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}
@@ -216,9 +216,11 @@ func _use(view: String) -> void:
 	scene._parity.hull_source = 1
 	if not scene._radial.visible:
 		scene._open_top_labels_radial(scene.right_controller)
+	scene._radial.scale = Vector3.ONE
 	scene._radial.global_position = eye.global_position + ahead * 1.2
 	scene._radial.look_at(eye.global_position, Vector3.UP)
 	scene._radial.rotate_object_local(Vector3.UP, PI)
+	scene._radial.scale = Vector3.ONE * 1.2 * scene.MENU_SCALE
 
 
 func _in_use() -> Dictionary:

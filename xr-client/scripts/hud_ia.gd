@@ -1,20 +1,11 @@
 extends RefCounted
 
-## The HUD's information architecture (ADR-2189): the seven sections shared with
-## the desktop, read from `data/ia.json`, and where each XR page sits under them.
+## How the panel is divided (ADR-2189). The desktop's seven sections come from `data/ia.json`,
+## which `client/scripts/emit-settings-manifest.ts` generates from the settings registry; never
+## edit it by hand. A headset shows a few controls to somebody who stands in the graph, so it has
+## places of its own, and each of its pages names the sections its controls belong to.
 ##
-## `data/ia.json` is generated on the desktop from the settings registry
-## (`client/scripts/emit-settings-manifest.ts`, `buildIa()`) and committed
-## byte-identical next to the desktop copy; a Vitest test pins both copies to the
-## registry. Its fields are desktop registry paths, which the headset does not
-## render one by one. What the HUD takes from it is the vocabulary: section ids,
-## labels, order and hotkeys, the subsection names, and the scope texts. The XR
-## controls are placed into those sections by `XR_PAGES` below, and the GUT parity
-## test (`tests/unit/test_hud_ia.gd`) checks that every XR subsection name is one
-## of that section's ia.json subsections or is listed in `XR_ONLY`.
-##
-## Two levels at most (ADR-2188 §6, ADR-2189 §1): a section tab, then a
-## subsection on the rail beside the page.
+## Two levels at most: a place on the tab bar, then a page on the rail beside it.
 
 const IA_PATH := "res://data/ia.json"
 
@@ -38,49 +29,79 @@ const FALLBACK_SCOPES: Dictionary = {
 	"browser": "This browser only",
 }
 
-## Section → its XR subsections, in rail order. `page` is the HUD page id
-## (hud.gd `_pages`); `label` is the rail text; `groups` are the group headers the
-## page shows (each a subsection name too). One page per rail entry.
-const XR_PAGES: Dictionary = {
-	"layers": [
-		{"page": "layers", "label": "Populations", "groups": ["Populations", "Memory cloud", "Cluster hulls", "Splat scene"]},
-	],
-	"explore": [
-		{"page": "query", "label": "Query builder", "groups": ["Query builder", "Memory"]},
-		{"page": "pins", "label": "Pins", "groups": ["Pins"]},
-	],
-	"encode": [
-		{"page": "encode", "label": "Colour & size", "groups": ["Colour & size", "Labels"]},
-		{"page": "key", "label": "Legend", "groups": ["Legend"]},
-	],
-	"layout": [
-		{"page": "layout", "label": "Mode", "groups": ["Mode", "Forces", "Shape"]},
-		{"page": "shapes", "label": "Shape", "groups": ["Shape"]},
-		{"page": "forces", "label": "Semantic forces", "groups": ["Semantic forces"]},
-	],
-	"look": [
-		{"page": "look", "label": "Nodes", "groups": ["Nodes", "Edges", "Animation"]},
-	],
-	"agents": [
-		{"page": "swarm", "label": "Agent operations", "groups": ["Agent operations"]},
-	],
-	"system": [
-		{"page": "session", "label": "Connection", "groups": ["Connection"]},
-		{"page": "headset", "label": "Headset", "groups": ["Headset", "Performance"]},
-		{"page": "help", "label": "Help & keys", "groups": ["Help & keys"]},
-	],
-}
+## The headset's places (ADR-2189, amended for the headset): what the wearer wants to do, in plain
+## words, each with the pages on its rail. `sections` names the desktop sections whose controls a
+## page holds, so that the one can be found from the other; every section is covered
+## (`tests/unit/test_hud_ia.gd`).
+const PLACES: Array[Dictionary] = [
+	{"id": "show", "label": "Show", "hint": "What is in view, and how it looks", "pages": [
+		{"page": "view", "label": "In view", "sections": ["layers"]},
+		{"page": "boxes", "label": "Boxes", "sections": ["layers"]},
+		{"page": "colours", "label": "Colours", "sections": ["encode", "layers"]},
+		{"page": "sizes", "label": "Labels & size", "sections": ["encode", "look"]},
+		{"page": "legend", "label": "Legend", "sections": ["encode"]},
+	]},
+	{"id": "find", "label": "Find", "hint": "A node by its name, the agents' memory, or a query", "pages": [
+		{"page": "find", "label": "By name", "sections": ["explore"]},
+		{"page": "memory", "label": "Memory", "sections": ["explore"]},
+		{"page": "query", "label": "Query", "sections": ["explore"]},
+	]},
+	{"id": "agents", "label": "Agents", "hint": "What the agents do, and which of them waits for you", "pages": [
+		{"page": "agents", "label": "Now", "sections": ["agents"]},
+		{"page": "agent_options", "label": "Options", "sections": ["agents"]},
+	]},
+	{"id": "room", "label": "Room", "hint": "Who is here, and other rooms to join", "pages": [
+		{"page": "room", "label": "Room", "sections": ["system"]},
+	]},
+	{"id": "layout", "label": "Layout", "hint": "How the graph is laid out, for everyone", "pages": [
+		{"page": "arrange", "label": "Arrange", "sections": ["layout"]},
+		{"page": "shape", "label": "Shape", "sections": ["layout"]},
+		{"page": "forces", "label": "Forces", "sections": ["layout"]},
+	]},
+	{"id": "settings", "label": "Settings", "hint": "Comfort, voice, the server and help", "pages": [
+		{"page": "comfort", "label": "Comfort", "sections": ["look", "system"]},
+		{"page": "voice", "label": "Voice & beat", "sections": ["system"]},
+		{"page": "server", "label": "Server", "sections": ["system"]},
+		{"page": "help", "label": "Help", "sections": ["system"]},
+		{"page": "about", "label": "About", "sections": ["system"]},
+	]},
+]
 
-## XR subsection names that have no desktop field (headset-only controls), by section.
-const XR_ONLY: Dictionary = {
-	"layers": ["Splat scene"],
-	"explore": ["Query builder", "Pins"],
-	"encode": ["Legend"],
-	"layout": ["Semantic forces"],
-	"look": [],
-	"agents": [],
-	"system": ["Headset", "Help & keys"],
-}
+
+## The place with this id, or {}.
+static func place(id: String) -> Dictionary:
+	for p: Dictionary in PLACES:
+		if p["id"] == id:
+			return p
+	return {}
+
+
+## The id of the place that holds page `page_id`, or "".
+static func place_of(page_id: String) -> String:
+	for p: Dictionary in PLACES:
+		for e: Dictionary in p["pages"]:
+			if e["page"] == page_id:
+				return p["id"]
+	return ""
+
+
+## Every page id, in the order of tabs and rails.
+static func page_ids() -> Array[String]:
+	var out: Array[String] = []
+	for p: Dictionary in PLACES:
+		for e: Dictionary in p["pages"]:
+			out.append(e["page"])
+	return out
+
+
+## Where the things on a page are on the desktop, as "Encode, Look". `sections` are load_doc's.
+static func on_desktop(entry: Dictionary, sections: Array) -> String:
+	var names := PackedStringArray()
+	for s: Dictionary in sections:
+		if s["id"] in entry["sections"]:
+			names.append(s["label"])
+	return ", ".join(names)
+
 
 ## Parse an ia.json document. Returns {"ok", "error", "sections", "scopes"}, where
 ## each section is {"id", "label", "hotkey", "subsections": Array[String]}. On any
@@ -124,43 +145,4 @@ static func _fallback_sections() -> Array:
 		var d: Dictionary = s.duplicate()
 		d["subsections"] = [] as Array[String]
 		out.append(d)
-	return out
-
-
-## The section that holds HUD page `page_id`, or "" when no section does.
-static func section_of_page(page_id: String) -> String:
-	for sid: String in XR_PAGES:
-		for e: Dictionary in XR_PAGES[sid]:
-			if e["page"] == page_id:
-				return sid
-	return ""
-
-
-## The HUD page ids of section `sid`, in rail order.
-static func pages_of(sid: String) -> Array[String]:
-	var out: Array[String] = []
-	for e: Dictionary in XR_PAGES.get(sid, []):
-		out.append(e["page"])
-	return out
-
-
-## Rail label of HUD page `page_id` ("" when unplaced).
-static func rail_label(page_id: String) -> String:
-	for sid: String in XR_PAGES:
-		for e: Dictionary in XR_PAGES[sid]:
-			if e["page"] == page_id:
-				return e["label"]
-	return ""
-
-
-## Names in `XR_PAGES[sid]` (rail labels and group headers) that are neither an
-## ia.json subsection of that section nor XR-only. Empty when the map is consistent.
-static func unknown_names(sid: String, ia_subsections: Array) -> Array[String]:
-	var out: Array[String] = []
-	var allowed: Array = ia_subsections.duplicate()
-	allowed.append_array(XR_ONLY.get(sid, []))
-	for e: Dictionary in XR_PAGES.get(sid, []):
-		for name: String in [e["label"]] + Array(e["groups"]):
-			if not allowed.has(name) and not out.has(name):
-				out.append(name)
 	return out

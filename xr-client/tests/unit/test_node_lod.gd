@@ -136,7 +136,7 @@ func test_ribbons_breathe_with_the_cylinders_and_the_key_matches_the_gold_edges(
 	assert_almost_eq(float(r.get_shader_parameter("breathe_depth")), 0.3, 1e-6)
 	# The shipped edge colour is gold and the HUD key mirrors it exactly.
 	var live: Color = (load("res://materials/edge_flow.tres") as ShaderMaterial).get_shader_parameter("flow_color")
-	var key: Color = (load("res://scripts/hud.gd") as GDScript).get_script_constant_map()["KEY_EDGE_FLOW"]
+	var key: Color = (load("res://scripts/hud_legend.gd") as GDScript).get_script_constant_map()["KEY_EDGE_FLOW"]
 	assert_almost_eq(live.r, 1.0, 1e-3)
 	assert_almost_eq(live.g, 0.80, 1e-3)
 	assert_almost_eq(live.b, 0.36, 1e-3)

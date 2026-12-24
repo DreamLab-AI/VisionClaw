@@ -103,7 +103,7 @@ rm -f "$lifecycle_log"
 step "first engine of a process (each test in its own, so that none starts CUDA for another)"
 cargo test --test gpu_first_start_test -- --ignored
 for smoke in ptx_module_loads_and_kernels_present unified_gpu_compute_new_smoke; do
-  RUN_GPU_SMOKE=1 cargo test --test ptx_smoke_test -- --exact "$smoke"
+  cargo test --test ptx_smoke_test -- --exact "$smoke"
 done
 
 step "force-kernel golden harness (40 tests; the five intended_law_* are expected failures)"

@@ -258,6 +258,19 @@ history and must not be reused.
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.
 
+### Headset menus, 2026-12-24 (ADR-2270)
+
+`git show b91cd6a91:<path>` has all of these.
+
+| Feature | Where | Now |
+|---|---|---|
+| List of pins, "Unpin All (0)" | `xr-client/scripts/hud.gd` `_build_pins_page`, `graph_scene.gd` `_unpin_all` | nothing had filled the list since a released node rejoins the physics (ADR-2169). Pin and Unpin are in the node's menu; undoing everybody's pins is not offered |
+| MTP, motion-to-photon time | `hud.gd` `set_mtp_ms` | nothing; no code ever measured it |
+| Pulsing lamp for open cases, "ACSP: 0 open" | `hud.gd` | the count on the Agents tab and the cases first in its list |
+| Frame rate in the header | `hud.gd` | Settings › About |
+| Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
+| Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
+
 ## Verification
 
 At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none failing; the

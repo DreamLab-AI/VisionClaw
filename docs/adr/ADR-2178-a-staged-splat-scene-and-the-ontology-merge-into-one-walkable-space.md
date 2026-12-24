@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 935a0726a4f490bc7291134fca43d36b67750257
-verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
 repo: visionclaw
@@ -270,3 +270,9 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 `graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). The merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+The switch, Enter, merge and scale of the scanned scene stand under Show › Boxes (`hud_show_pages.gd`), with the same actions and steps. `space_portals.gd` as in ADR-2166.
+
+**The decision holds.** Checked by reading the diff; `test_splat_volume.gd` passes.

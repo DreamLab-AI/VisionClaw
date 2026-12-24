@@ -1,0 +1,64 @@
+---
+id: ADR-2270
+title: The headset shows six places of its own, each mapped to the shared sections
+date: 2026-12-24
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
+repo: visionclaw
+domain: XR-client
+relates: [ADR-2033, ADR-2189, ADR-2238, ADR-2242, ADR-2262, ADR-2263, ADR-2266]
+evidence_class: source+test
+acceptance_boundary: headless and software-GL evidence of layout, words, presses and draw calls; nobody has worn a headset to judge size, distance or reach
+---
+
+# ADR-2270 — The headset shows six places of its own, each mapped to the shared sections
+
+## Context
+
+- ADR-2189 gave desktop and headset the same seven sections. On the panel they became seven tabs, three more buttons in another style, and a rail. "Encode", "Look" and "Layers" name how the settings registry is divided; somebody standing in the graph wants to find a node, see who is there or be left alone by the microphone.
+- Each state had a look of its own ("off ×", a tick, a tiny switch, a coloured button), some text was 13 px, and the most-used controls stood along the top edge.
+- The owner said of the headset's menus: "you can change whatever makes sense to change". This record is an engineer's proposal of the shared rule that follows; the panel is built to it.
+
+## Decision
+
+1. **Shared are the sections, not the tabs.** `ia.json` stays the one map, generated from the desktop's registry. The headset has six places: **Show, Find, Agents, Room, Layout, Settings** (`hud_ia.gd` `PLACES`). Each page names the section or sections its controls belong to, and every section is covered; tests hold both. Pointing at a page's button says where its controls are on the desktop.
+2. **A control has the desktop's word where the desktop has the control**, and stands in one place. Two levels at most, as in ADR-2189, and at most eight choices of a kind at once; longer lists scroll or turn pages.
+3. **Back, Fit view, Mute and Legend are on every page**, in the lower half. Back undoes the last jump, Enter, Fit view or box brought to the front, however it was asked for, only what that step changed, and only what its hint names, and moves nobody except in the dark. No control names a node that the present graph does not have.
+4. **One look for a state**: the name left, a sign and a word right. ☑ On, ☐ Off, the value of a choice, or a dash and why not. The microphone is "☐ Mic idle", "● Mic on", "▲ Sending" or "× Muted", in those words on the panel and the voice card. A message of something gone wrong says what to do.
+5. **The node menu has fixed places**: page above, Go there upper right, Relations lower right, Close below, Mark lower left, Pin left, Arrange upper left. What makes no sense for a node leaves its place empty. Names are never in the wheel; they are a list of whole lines. It keeps its size to the eye at any distance, and the node stays visible in the middle.
+6. **Pin is for everyone and counts when the server says so.** The menu shows "asking…" until then, and why not where the server refuses. There is no Unpin all: it would undo other people's pins. Arranging the graph round a node and the demonstration take a second press unless the room has said that nobody else is in it (a room that is not connected or has not answered may hold somebody); layout mode, rings and forces take one and say "for everyone".
+7. **What can be pressed can be said**, within ADR-2262: voice shows, hides, moves, opens and mutes. It does not unmute, and changes nothing that others see.
+8. **Sizes are given in degrees** (`docs/XR-client.md`, *Sizes*). Summoned by a bare hand the panel stands at 0.46 m, not 0.55 m.
+
+## Consequences
+
+- ADR-2189's table of XR tabs, its rail and its header buttons no longer describe the headset. Its sections, `ia.json`, the scopes and the desktop are untouched.
+- The desktop can gain or rename a section only together with `hud_ia.gd`; `test_hud_ia.gd` fails otherwise.
+- Gone, with the commit to mine, are the controls listed in ADR-2238: the list of pins and Unpin All, which nothing filled; the MTP figure, which nothing measured; and the pulsing case lamp, for which the Agents tab now has a count.
+- Pins set by others are not known to the headset: the server does not send them to it. Such a node offers "Pin here", which the server accepts again.
+- Neither server nor client keeps names of rooms. The list has the main room, the one this headset is set up for and those joined since the start, called by the end of their id.
+
+## Alternatives
+
+- **Seven tabs with better words.** The words are the desktop's, so they would change there too, and "Room" would still be deep in System.
+- **Generating the headset's places from `ia.json`.** Its fields are registry paths. The headset has a small part of them, and some controls the desktop has not.
+
+## Verification
+
+`test_hud_ia.gd` (places, sections, sizes, words, 532 px), `test_radial_menu.gd`, `test_node_menu.gd`, `test_back.gd`, `test_stale_names.gd`, `test_voice_control.gd`, `test_xr_visual_accessibility.gd` (4.5:1 for all text). `tests/visual/menu_capture.gd` makes a picture of every place through the headset's camera. No headset.
+
+Old tests that went without a replacement, each with the thing it tested:
+
+- `test_hud_set_mtp_ms`: the MTP figure.
+- `test_the_count_on_unpin_all_is_right_after_the_first_press_lapses`: Unpin All. That a first press lapses is still tested on Reset layout.
+- `test_check_buttons_draw_their_switch_from_the_atlas`: the panel has no `CheckButton` any more.
+- `test_a_live_fps_readout_cannot_move_the_compared_layout`: the header shows no frame rate any more.
+
+All others were rewritten for the new places.

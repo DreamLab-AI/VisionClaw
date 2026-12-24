@@ -51,9 +51,19 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ),
     // Test code inside a source file.
     (
+        "crates/visionclaw-gpu/src/test_device.rs",
+        1,
+        "the test binary itself without a visible card, to see a GPU test fail when one is asked for",
+    ),
+    (
         "src/services/github_pr_service.rs",
         2,
         "git hash-object, to check our blob hash in a unit test",
+    ),
+    (
+        "src/services/proposal_spine.rs",
+        1,
+        "the test binary itself, to read the signature setting where no other test sees it",
     ),
     (
         "src/services/role_store.rs",
