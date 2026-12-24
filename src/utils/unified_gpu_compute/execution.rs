@@ -5030,6 +5030,45 @@ mod adr_2204_repulsion_gpu_tests {
         assert_eq!(detected_at(&mut g), after_change);
     }
 
+    /// Links without weights give many equal gains. The same graph has the same communities every
+    /// time, whatever order the candidates are looked at in.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn leiden_finds_the_same_communities_every_time() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut seed = 5u64;
+        let mut rows = vec![Vec::new(); N];
+        for i in 0..N {
+            for _ in 0..3 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let j = (seed >> 33) as usize % N;
+                if j != i {
+                    rows[i].push(j as i32);
+                    rows[j].push(i as i32);
+                }
+            }
+        }
+        let mut offsets = vec![0i32];
+        let mut links = Vec::new();
+        for row in rows {
+            links.extend(row);
+            offsets.push(links.len() as i32);
+        }
+        let weights = vec![1.0; links.len()];
+        let mut g = engine_on(&ptx, (offsets, links, weights)).expect("engine");
+        let mut detect = || {
+            g.run_leiden_community_detection(50, 1.0, 0)
+                .expect("leiden")
+        };
+        let (labels, count, ..) = detect();
+        assert!(count > 2, "{count} communities");
+        for _ in 0..5 {
+            assert!(detect().0 == labels, "other communities on the same graph");
+        }
+    }
+
     /// Community cohesion pulls towards the mean position of each community, at the positions
     /// the step started from.
     #[test]

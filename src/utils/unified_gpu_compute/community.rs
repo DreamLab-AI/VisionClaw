@@ -450,6 +450,13 @@ impl UnifiedGPUCompute {
             let mut d_cw_snapshot = DeviceBuffer::from_slice(&cw_host)?;
             let mut d_cw_next = DeviceBuffer::from_slice(&cw_host)?;
             let mut d_improve = DeviceBuffer::from_slice(&[false])?;
+            // SAFETY: scratch. The kernel writes each entry before it reads it.
+            let (d_slot_community, d_slot_weight) = unsafe {
+                (
+                    DeviceBuffer::<i32>::uninitialized(2 * cur_indices.len())?,
+                    DeviceBuffer::<f32>::uninitialized(2 * cur_indices.len())?,
+                )
+            };
 
             // The kernel alternates move direction by iteration parity, so a
             // single no-improvement pass may just mean "no moves in this
@@ -472,7 +479,8 @@ impl UnifiedGPUCompute {
                 // SAFETY: arg order matches louvain_local_pass_kernel:
                 // (edge_weights, edge_indices, edge_offsets, node_communities_in,
                 //  node_communities_out, node_weights, community_weights_snapshot,
-                //  community_weights_next, improvement_flag, num_nodes,
+                //  community_weights_next, improvement_flag, slot_community,
+                //  slot_weight, num_nodes,
                 //  total_weight, resolution, iteration).
                 unsafe {
                     launch!(
@@ -486,6 +494,8 @@ impl UnifiedGPUCompute {
                             d_cw_snapshot.as_device_ptr(),
                             d_cw_next.as_device_ptr(),
                             d_improve.as_device_ptr(),
+                            d_slot_community.as_device_ptr(),
+                            d_slot_weight.as_device_ptr(),
                             cur_n as i32,
                             total_weight,
                             resolution,

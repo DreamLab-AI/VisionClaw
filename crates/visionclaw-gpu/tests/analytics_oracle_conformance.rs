@@ -720,22 +720,16 @@ impl LevelGraph {
     }
 }
 
-/// Run `louvain_local_pass_kernel` to a fixpoint on one level. Returns the raw
-/// (non-dense) community id per node.
-///
-/// This is the host half of the D1 fix's contract, spelled out in the kernel's
-/// own comment: before each pass the host seeds `out == in` and
-/// `next == snapshot`, and after each pass copies `out -> in` and
-/// `next -> snapshot`. Passes alternate `iteration` parity, which is the
-/// kernel's symmetry break against two adjacent nodes swapping communities
-/// forever — so convergence needs **two** consecutive quiet passes, one of each
-/// parity, not one.
-fn louvain_local_move(
+/// One pass of `louvain_local_pass_kernel` from the given partition and community weights. Returns the
+/// partition and weights after it, and whether any node moved.
+fn louvain_pass(
     gpu: &Gpu,
     lg: &LevelGraph,
+    communities: &[i32],
+    community_weights: &[f32],
     total_weight: f32,
-    max_passes: usize,
-) -> Vec<i32> {
+    iteration: i32,
+) -> (Vec<i32>, Vec<f32>, bool) {
     let n = lg.n;
     let block = 256u32;
     let grid = grid_for(n, block);
@@ -745,77 +739,193 @@ fn louvain_local_move(
     let d_idx = DeviceBuffer::from_slice(&lg.indices).unwrap();
     let d_off = DeviceBuffer::from_slice(&lg.offsets).unwrap();
     let d_nw = DeviceBuffer::from_slice(&lg.node_weights).unwrap();
-    let mut d_in = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let mut d_out = DeviceBuffer::<i32>::zeroed(n).unwrap();
-    let mut d_snap = DeviceBuffer::<f32>::zeroed(n).unwrap();
-    let mut d_next = DeviceBuffer::<f32>::zeroed(n).unwrap();
-    let mut d_flag = DeviceBuffer::<u8>::zeroed(1).unwrap();
+    let d_in = DeviceBuffer::from_slice(communities).unwrap();
+    let d_out = DeviceBuffer::from_slice(communities).unwrap();
+    let d_snap = DeviceBuffer::from_slice(community_weights).unwrap();
+    let d_next = DeviceBuffer::from_slice(community_weights).unwrap();
+    let d_flag = DeviceBuffer::<u8>::zeroed(1).unwrap();
+    // What the scratch holds before a pass must not matter.
+    let d_slot_community = DeviceBuffer::from_slice(&vec![7i32; 2 * lg.indices.len()]).unwrap();
+    let d_slot_weight = DeviceBuffer::from_slice(&vec![7f32; 2 * lg.indices.len()]).unwrap();
 
-    let k_init = gpu
-        .kernel("init_communities_kernel")
-        .expect("init_communities_kernel");
-    let k_pass = gpu
+    let pass = gpu
         .kernel("louvain_local_pass_kernel")
         .expect("louvain_local_pass_kernel");
-
-    // SAFETY: `d_in`, `d_out`, `d_snap`, `d_next` and `d_nw` are each length
-    // `n`, indexed by a bounds-checked thread id; `d_off` is length `n + 1` and
-    // `d_idx`/`d_w` length `|indices|`, the exact ranges
-    // `edge_offsets[node]..edge_offsets[node + 1]` address. `d_flag` is a single
-    // byte matching the kernel's `bool*`. Every pass synchronises before the
-    // host reads back, so no launch races a copy.
+    // SAFETY: the partitions, community weights and node weights are each length `n`, indexed by a
+    // bounds-checked thread id or by a community id below `n`; `d_off` is length `n + 1` and
+    // `d_idx`/`d_w` length `|indices|`, the exact ranges it addresses; the two scratch buffers have
+    // twice that length. `d_flag` is a single byte matching the kernel's `bool*`. The stream is
+    // synchronised before the host reads back.
     unsafe {
-        launch!(k_init<<<grid, block, 0, stream>>>(
+        launch!(pass<<<grid, block, 0, stream>>>(
+            d_w.as_device_ptr(),
+            d_idx.as_device_ptr(),
+            d_off.as_device_ptr(),
             d_in.as_device_ptr(),
-            d_snap.as_device_ptr(),
+            d_out.as_device_ptr(),
             d_nw.as_device_ptr(),
-            n as i32
+            d_snap.as_device_ptr(),
+            d_next.as_device_ptr(),
+            d_flag.as_device_ptr(),
+            d_slot_community.as_device_ptr(),
+            d_slot_weight.as_device_ptr(),
+            n as i32,
+            total_weight,
+            1.0f32,
+            iteration
         ))
         .unwrap();
-        gpu.stream.synchronize().unwrap();
+    }
+    gpu.stream.synchronize().unwrap();
+    (
+        download(&d_out, n),
+        download(&d_next, n),
+        download(&d_flag, 1)[0] != 0,
+    )
+}
 
-        let mut communities = download(&d_in, n);
-        let mut snapshot = download(&d_snap, n);
-        let mut quiet = 0usize;
+/// Run `louvain_local_pass_kernel` to a fixpoint on one level. Returns the raw
+/// (non-dense) community id per node.
+///
+/// Every pass starts from the partition and the community weights the one before it left (the D1
+/// fix's contract). Passes alternate `iteration` parity, which is the kernel's symmetry break against
+/// two adjacent nodes swapping communities forever — so convergence needs **two** consecutive quiet
+/// passes, one of each parity, not one.
+fn louvain_local_move(
+    gpu: &Gpu,
+    lg: &LevelGraph,
+    total_weight: f32,
+    max_passes: usize,
+) -> Vec<i32> {
+    let mut communities: Vec<i32> = (0..lg.n as i32).collect();
+    let mut community_weights = lg.node_weights.clone();
+    let mut quiet = 0usize;
+    for iteration in 0..max_passes {
+        let moved;
+        (communities, community_weights, moved) = louvain_pass(
+            gpu,
+            lg,
+            &communities,
+            &community_weights,
+            total_weight,
+            iteration as i32,
+        );
+        quiet = if moved { 0 } else { quiet + 1 };
+        if quiet >= 2 {
+            break;
+        }
+    }
+    communities
+}
 
-        for iteration in 0..max_passes {
-            d_in.copy_from(&communities).unwrap();
-            d_out.copy_from(&communities).unwrap();
-            d_snap.copy_from(&snapshot).unwrap();
-            d_next.copy_from(&snapshot).unwrap();
-            d_flag.copy_from(&[0u8]).unwrap();
+/// A weighted graph with hubs, self-loops, repeated edges and a node without edges, already in 40
+/// communities.
+fn hubs_in_communities() -> (LevelGraph, Vec<i32>, Vec<f32>, f32) {
+    const NODES: usize = 3000;
+    let mut seed = 7u64;
+    let mut random = |below: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % below
+    };
+    let mut rows: Vec<Vec<(i32, f32)>> = vec![Vec::new(); NODES];
+    for i in 0..NODES - 1 {
+        let hub = i % 4;
+        for j in [hub, random(NODES - 1), random(NODES - 1), random(NODES - 1)] {
+            let w = 0.25 + random(100) as f32 / 50.0;
+            rows[i].push((j as i32, w));
+            rows[j].push((i as i32, w));
+        }
+    }
+    let mut offsets = vec![0i32];
+    let (mut indices, mut weights) = (Vec::new(), Vec::new());
+    for row in &rows {
+        indices.extend(row.iter().map(|e| e.0));
+        weights.extend(row.iter().map(|e| e.1));
+        offsets.push(indices.len() as i32);
+    }
+    let node_weights: Vec<f32> = rows
+        .iter()
+        .map(|row| row.iter().map(|e| e.1).sum())
+        .collect();
+    // Community ids far apart, as they are after a few passes from single nodes.
+    let communities: Vec<i32> = (0..NODES).map(|_| (random(40) * 71) as i32).collect();
+    let mut community_weights = vec![0f32; NODES];
+    for (node, &c) in communities.iter().enumerate() {
+        community_weights[c as usize] += node_weights[node];
+    }
+    let total = node_weights.iter().sum::<f32>() / 2.0;
+    let graph = LevelGraph {
+        n: NODES,
+        offsets,
+        indices,
+        weights,
+        node_weights,
+    };
+    (graph, communities, community_weights, total)
+}
 
-            launch!(k_pass<<<grid, block, 0, stream>>>(
-                d_w.as_device_ptr(),
-                d_idx.as_device_ptr(),
-                d_off.as_device_ptr(),
-                d_in.as_device_ptr(),
-                d_out.as_device_ptr(),
-                d_nw.as_device_ptr(),
-                d_snap.as_device_ptr(),
-                d_next.as_device_ptr(),
-                d_flag.as_device_ptr(),
-                n as i32,
-                total_weight,
-                1.0f32,
-                iteration as i32
-            ))
-            .unwrap();
-            gpu.stream.synchronize().unwrap();
-
-            communities = download(&d_out, n);
-            snapshot = download(&d_next, n);
-
-            if download(&d_flag, 1)[0] == 0 {
-                quiet += 1;
-                if quiet >= 2 {
-                    break;
-                }
+/// Every node goes to the neighbouring community with the highest gain, in the direction of the pass,
+/// and stays where none is worth it. The gains are worked out here one by one.
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_a_louvain_pass_takes_the_best_neighbouring_community() {
+    const TEST: &str = "adr_2061_a_louvain_pass_takes_the_best_neighbouring_community";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let (graph, before, weights, total) = hubs_in_communities();
+    let m = total as f64;
+    for iteration in 0..2 {
+        let (after, next, moved) = louvain_pass(&gpu, &graph, &before, &weights, total, iteration);
+        assert!(moved);
+        let mut expected_weights: Vec<f64> = weights.iter().map(|&w| w as f64).collect();
+        let mut movers = 0;
+        for node in 0..graph.n {
+            let own = before[node];
+            let k = graph.node_weights[node] as f64;
+            let edges = graph.offsets[node] as usize..graph.offsets[node + 1] as usize;
+            let tied = |community: i32| -> f64 {
+                edges
+                    .clone()
+                    .filter(|&e| graph.indices[e] as usize != node)
+                    .filter(|&e| before[graph.indices[e] as usize] == community)
+                    .map(|e| graph.weights[e] as f64)
+                    .sum()
+            };
+            let gain = |community: i32| -> f64 {
+                let sigma = weights[community as usize] as f64 - (weights[own as usize] as f64 - k);
+                (tied(community) - tied(own)) / m - k * sigma / (2.0 * m * m)
+            };
+            let best = edges
+                .clone()
+                .map(|e| before[graph.indices[e] as usize])
+                .filter(|&c| if iteration == 0 { c < own } else { c > own })
+                .map(gain)
+                .fold(0.0, f64::max);
+            let slack = 1e-7;
+            if after[node] == own {
+                assert!(
+                    best < 1e-6 + slack,
+                    "node {node} stayed, but {best:e} was there"
+                );
             } else {
-                quiet = 0;
+                movers += 1;
+                let got = gain(after[node]);
+                assert!(got > best - slack, "node {node} took {got:e}, not {best:e}");
+                assert_eq!(after[node] < own, iteration == 0, "node {node}: direction");
+                expected_weights[own as usize] -= k;
+                expected_weights[after[node] as usize] += k;
             }
         }
-        communities
+        assert!(movers > graph.n / 4, "only {movers} nodes moved");
+        for (c, (&got, want)) in next.iter().zip(expected_weights).enumerate() {
+            assert!(
+                (got as f64 - want).abs() < 0.05,
+                "community {c}: {got}, not {want}"
+            );
+        }
     }
 }
 

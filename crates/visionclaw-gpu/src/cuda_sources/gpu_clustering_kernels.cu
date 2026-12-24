@@ -397,51 +397,20 @@ __global__ void init_communities_kernel(
     community_weights[idx] = node_weights[idx];
 }
 
-// Compute modularity gain for community reassignment
-__device__ float compute_modularity_gain_device(
-    const int node,
-    const int current_community,
-    const int target_community,
-    const float* __restrict__ edge_weights,
-    const int* __restrict__ edge_indices,
-    const int* __restrict__ edge_offsets,
-    const int* __restrict__ node_communities,
-    const float* __restrict__ node_weights,
-    const float* __restrict__ community_weights,
-    const float total_weight,
-    const float resolution)
+// The weight that ties one node to each community around it: an open-addressing table with two slots
+// per edge, so it is never more than half full. Every node has its own part of the two scratch
+// buffers, [2 * edge_offsets[node], 2 * edge_offsets[node + 1]), so no thread touches another's.
+__device__ __forceinline__ unsigned int community_slot(
+    const int community,
+    const int* __restrict__ slots,
+    const unsigned int capacity)
 {
-    if (current_community == target_community) return 0.0f;
-
-    float ki = node_weights[node];
-    float ki_in_current = 0.0f;
-    float ki_in_target = 0.0f;
-
-    // Sum weights to current and target communities
-    int start = edge_offsets[node];
-    int end = edge_offsets[node + 1];
-
-    for (int e = start; e < end; e++) {
-        int neighbor = edge_indices[e];
-        float weight = edge_weights[e];
-        int neighbor_community = node_communities[neighbor];
-
-        if (neighbor_community == current_community && neighbor != node) {
-            ki_in_current += weight;
-        } else if (neighbor_community == target_community) {
-            ki_in_target += weight;
-        }
+    unsigned int slot =
+        (unsigned int)(((unsigned long long)((unsigned int)community * 2654435761u) * capacity) >> 32);
+    while (slots[slot] != community && slots[slot] != -1) {
+        slot = slot + 1 == capacity ? 0 : slot + 1;
     }
-
-    float sigma_current = community_weights[current_community] - ki;
-    float sigma_target = community_weights[target_community];
-
-    // Modularity gain formula (Blondel et al.). total_weight == m, so the
-    // expected-weight penalty uses 2m^2 in the denominator.
-    float delta_q = (ki_in_target - ki_in_current) / total_weight;
-    delta_q -= resolution * ki * (sigma_target - sigma_current) / (2.0f * total_weight * total_weight);
-
-    return delta_q;
+    return slot;
 }
 
 // Louvain local optimization pass.
@@ -460,6 +429,10 @@ __device__ float compute_modularity_gain_device(
 //     and their weight deltas accumulate into `community_weights_next` via
 //     atomicAdd. The host seeds out==in and next==snapshot before launch and
 //     copies out->in / next->snapshot between passes.
+//
+// `slot_community` and `slot_weight` are scratch, two entries per edge each; what they hold before or
+// after a pass means nothing. They make a node's cost linear in its edges. Reading all its edges again
+// for each neighbouring community cost the square: on a real graph with hubs, seconds per detection.
 __global__ void louvain_local_pass_kernel(
     const float* __restrict__ edge_weights,
     const int* __restrict__ edge_indices,
@@ -470,6 +443,8 @@ __global__ void louvain_local_pass_kernel(
     const float* __restrict__ community_weights_snapshot,  // READ-ONLY this pass
     float* __restrict__ community_weights_next,            // delta accumulator
     bool* __restrict__ improvement_flag,
+    int* __restrict__ slot_community,                      // scratch, 2 per edge
+    float* __restrict__ slot_weight,                       // scratch, 2 per edge
     const int num_nodes,
     const float total_weight,
     const float resolution,
@@ -494,6 +469,30 @@ __global__ void louvain_local_pass_kernel(
     // Check all neighboring communities
     int start = edge_offsets[node];
     int end = edge_offsets[node + 1];
+    if (start == end) {
+        node_communities_out[node] = current_community;
+        return;
+    }
+
+    int* slots = slot_community + 2 * (size_t)start;
+    float* tied = slot_weight + 2 * (size_t)start;
+    const unsigned int capacity = 2u * (unsigned int)(end - start);
+    for (unsigned int s = 0; s < capacity; s++) slots[s] = -1;
+    for (int e = start; e < end; e++) {
+        if (edge_indices[e] == node) continue;  // a self-loop ties the node to nothing
+        const int community = node_communities_in[edge_indices[e]];
+        const unsigned int slot = community_slot(community, slots, capacity);
+        if (slots[slot] == -1) {
+            slots[slot] = community;
+            tied[slot] = edge_weights[e];
+        } else {
+            tied[slot] += edge_weights[e];
+        }
+    }
+    const unsigned int own = community_slot(current_community, slots, capacity);
+    const float ki = node_weights[node];
+    const float ki_in_current = slots[own] == -1 ? 0.0f : tied[own];
+    const float sigma_current = community_weights_snapshot[current_community] - ki;
 
     for (int e = start; e < end; e++) {
         int neighbor = edge_indices[e];
@@ -505,12 +504,11 @@ __global__ void louvain_local_pass_kernel(
         if (!prefer_lower && neighbor_community <= current_community) continue;
 
         // Gain is computed entirely against the frozen snapshot — no race.
-        float gain = compute_modularity_gain_device(
-            node, current_community, neighbor_community,
-            edge_weights, edge_indices, edge_offsets,
-            node_communities_in, node_weights, community_weights_snapshot,
-            total_weight, resolution
-        );
+        // Blondel et al.; total_weight == m, so the expected weight has 2m^2 below the line.
+        const float ki_in_target = tied[community_slot(neighbor_community, slots, capacity)];
+        const float sigma_target = community_weights_snapshot[neighbor_community];
+        float gain = (ki_in_target - ki_in_current) / total_weight;
+        gain -= resolution * ki * (sigma_target - sigma_current) / (2.0f * total_weight * total_weight);
 
         if (gain > best_gain) {
             best_gain = gain;

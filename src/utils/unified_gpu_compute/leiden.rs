@@ -147,7 +147,8 @@ fn leiden_refine(
             let mut best_gain = 0.0f64;
             for (&t, &evt) in e_vt.iter() {
                 let gain = evt - resolution as f64 * kv * sub_degree[t as usize] / m2;
-                if gain > best_gain {
+                // Equal gains go to the lowest id: a map hands them out in a random order.
+                if gain > best_gain || (gain == best_gain && best_t >= 0 && t < best_t) {
                     best_gain = gain;
                     best_t = t;
                 }
@@ -286,6 +287,13 @@ impl UnifiedGPUCompute {
             let mut d_cw_snapshot = DeviceBuffer::from_slice(&cw_host)?;
             let mut d_cw_next = DeviceBuffer::from_slice(&cw_host)?;
             let mut d_improve = DeviceBuffer::from_slice(&[false])?;
+            // SAFETY: scratch. The kernel writes each entry before it reads it.
+            let (d_slot_community, d_slot_weight) = unsafe {
+                (
+                    DeviceBuffer::<i32>::uninitialized(2 * cur_indices.len())?,
+                    DeviceBuffer::<f32>::uninitialized(2 * cur_indices.len())?,
+                )
+            };
 
             let mut level_converged = false;
             let mut quiet = 0u32;
@@ -311,6 +319,8 @@ impl UnifiedGPUCompute {
                             d_cw_snapshot.as_device_ptr(),
                             d_cw_next.as_device_ptr(),
                             d_improve.as_device_ptr(),
+                            d_slot_community.as_device_ptr(),
+                            d_slot_weight.as_device_ptr(),
                             cur_n as i32,
                             total_weight,
                             resolution,
