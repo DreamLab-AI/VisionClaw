@@ -287,6 +287,8 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
    revokes write access estate-wide.
 3. Release builds must retain the boot-time refusal of dev-auth env/argv
    (`main.rs:105-150`) and the report-mode acknowledgement gate.
+   `tests/startup_refusals.rs` starts a real release build with each of them except `DEV_AUTH_LOOPBACK`; the
+   command, and which changes call for it, stand there above `release_build`.
 4. NIP-98 must keep both layers — window **and** single-use cache. Removing the
    cache re-opens replay-within-60s. The cache is **process-local** by design:
    replay protection does not span replicas, so any multi-replica deployment must

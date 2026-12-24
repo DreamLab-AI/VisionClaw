@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 8f76116aa643d1ea0b751d14f261713c28c3560d
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -242,3 +242,9 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The `ontomark-compile` entry and `Cargo.lock` are unchanged by it.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
+**The decision holds.**

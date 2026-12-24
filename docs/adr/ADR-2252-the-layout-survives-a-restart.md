@@ -36,7 +36,8 @@ node count.
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
 2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+   half a unit. A stop waits at most 5 s for open connections: with the 30 s of before, a server with one
+   page open was killed before it saved. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -69,8 +70,9 @@ node count.
 13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
     number, so on another page. A pin or hold ends when its page leaves the graph or is renamed, and does
     not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
-    by who may see them. Whoever set the pin can still take it off, by name or by the number they used, and gets
-    the same answer as for a page that is gone; so can everybody who sees the page. While a hand holds a node, its client may go on using the
+    by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
+    take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
+    page that is gone; a pin that somebody else has set on it stays. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
