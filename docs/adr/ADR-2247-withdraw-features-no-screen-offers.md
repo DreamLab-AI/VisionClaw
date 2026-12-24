@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -57,3 +57,9 @@ commands over a real socket and that a command to a named agent still goes throu
 `tests/speech_socket_auth.rs` gains one test, that a graph socket which switches to an asserted identity is not seated in a room. No existing test changes, and nothing this record withdraws returns.
 
 **The decision holds.** Checked by reading the diff; the file's 59 tests pass.
+
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+`tests/speech_socket_auth.rs` loses the test of the time in the old room sign-in, which is gone. `tests/presence_sign_in.rs` tests the time in the new one. Nothing this record withdraws returns.
+
+**The decision holds.** Checked by reading the diff; the file's 58 tests pass.

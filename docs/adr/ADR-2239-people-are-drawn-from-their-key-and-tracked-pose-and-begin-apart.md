@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -64,3 +64,9 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 `avatar.gd` takes invisible and reordering characters out of the name on a plate, and calls a name that draws nothing no name. The look, the badge and the starting places are untouched; the name still identifies.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+`presence.rs` signs in with an event. The look and the starting place of a person still come from the key, which is the one that signs.
+
+**The decision holds.** Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass.

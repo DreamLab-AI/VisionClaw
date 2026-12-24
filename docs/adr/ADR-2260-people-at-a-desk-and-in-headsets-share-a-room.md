@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -48,3 +48,9 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 - Images of both clients with synthetic people, in software rendering, were looked at.
 
 **Partial**: no headset and no deployed server has run this, and no real desk and headset have met in one room. The marks were looked at over 4,000 nodes, not 10,000.
+
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
+
+**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.

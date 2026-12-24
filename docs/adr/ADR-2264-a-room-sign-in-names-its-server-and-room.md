@@ -48,6 +48,6 @@ Run on 2026-12-24 at the `verified_commit`.
 - `tests/presence_sign_in.rs` (9), over real sockets: another room; another connection's challenge, a repeated answer, a late one, clocks two minutes off; another person's key; the old form; each way to reach the server by its own address (LAN, https at a tunnel, nginx dropping the port, default port, capitals, IPv6, the machine itself), and thirteen that are not its own; no key and no signed event in the log. The verifier's unit tests cover each missing, doubled or wrong tag.
 - `xr-client/rust/tests/room_sign_in.rs`: a server that offers other addresses and rooms to sign; one that is too old and is sent nothing; a refusal that reaches the wearer.
 - The headset built from `db00436f9` against this server is closed with 4401 and the reason; this headset against that server signs nothing and reports `OldServer`.
-- Server library 2,305 passed (49 ignored), `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 58, presence crate 94, headset Rust 808 passed (3 ignored), and the headset's library builds for `aarch64-linux-android`.
+- Server library 2,305 passed (49 ignored), `xr_room_admission` 14, `desk_presence` 18, `speech_socket_auth` 58, presence crate 94, headset Rust 808 passed (3 ignored), GUT headless 934 of 937 (3 pending), and the headset's library builds for `aarch64-linux-android`.
 
 **Partial**: no headset, deployed server or real proxy has run this. The proxies are represented by the headers that `nginx.dev.conf` and `nginx.production.conf` set.

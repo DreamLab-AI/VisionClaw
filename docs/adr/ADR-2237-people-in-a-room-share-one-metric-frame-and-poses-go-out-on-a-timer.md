@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_commit: dfe0917286370f14738ae2084669e3186dd6b908
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -65,3 +65,9 @@ Poses, their timer, the pings and the one session of a key in a headset are unto
 `avatar.gd` takes invisible and reordering characters out of the name on a plate. Poses and their timer are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+
+## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+
+The sign-in of `/ws/presence` changes. Poses, their timer, the frame they are in and the close codes do not.
+
+**The decision holds.** Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (808 passed, 3 ignored) pass.
