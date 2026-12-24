@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -369,3 +369,9 @@ Bare hands (ADR-2242), the shared room (ADR-2237) and the new avatars meet in `g
 `graph_scene.gd` marks the nodes other people point at. The marks are not agents and move none: `agent_choreography.gd` is still the only writer of an agent's pose.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Agent embodiment, its single pose owner and ingest are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.

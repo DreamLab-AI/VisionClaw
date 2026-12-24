@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -51,3 +51,9 @@ commands over a real socket and that a command to a named agent still goes throu
 `speech_socket_auth.rs` gains a test that seats a desk over `/wss`. The withdrawn addresses and their tests are untouched.
 
 **The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+
+## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
+
+`tests/speech_socket_auth.rs` gains one test, that a graph socket which switches to an asserted identity is not seated in a room. No existing test changes, and nothing this record withdraws returns.
+
+**The decision holds.** Checked by reading the diff; the file's 59 tests pass.
