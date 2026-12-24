@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.36
+version: 0.1.39
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
@@ -283,6 +284,10 @@ After its first `utterance_start`, `utterance_end` or `utterance_cancel`, readab
 Client→server frames from an **authenticated** session (an unauthenticated one is ignored with a warning).
 `nodeId` is a `u32`; `position` is `{x,y,z}` in display space, finite and within ±10,000, else the frame is
 rejected. Handlers: `position_updates.rs` (`handle_node_drag_*`, `handle_node_pin`, `handle_node_unpin`).
+Each frame may also carry `metadataId`, the page meant. The page then decides which node it is, as a number
+can go to another page at a reload; a page that is missing or hidden from the caller is answered
+`layoutWriteRefused` with `requires: "page_in_graph"`, and the number is not used instead. Without it the
+number decides, as before. Replies repeat the `nodeId` that was sent.
 
 | `type` | Fields | Effect | Reply |
 |--------|--------|--------|-------|

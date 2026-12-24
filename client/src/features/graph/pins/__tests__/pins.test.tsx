@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({ relations: vi.fn(), expand: vi.fn() }));
 vi.mock('../../../../api/graphExpandApi', () => ({ fetchNodeRelations: api.relations, expandNode: api.expand }));
 
 import { PinControls } from '../PinControls';
-import { ACK_TIMEOUT_MS, pinNode, usePinStore } from '../pinStore';
+import { ACK_TIMEOUT_MS, pinNode, unpinNode, usePinStore } from '../pinStore';
 import { NodeContextMenu } from '../../components/NodeContextMenu';
 import { NodeDetailPanel } from '../../components/NodeDetailPanel';
 import { setSharedNodeIdToIndexMap, setSharedNodePositions } from '../../contexts/NodePositionContext';
@@ -52,7 +52,7 @@ describe('pin controls', () => {
     render(<PinControls nodeId="7" />);
     expect(screen.getByText(/moves the shared layout/)).toBeInTheDocument();
     click('Pin');
-    expect(ws.sent).toEqual([['nodePin', { nodeId: 7, position: { x: 1.5, y: -2, z: 3 } }]]);
+    expect(ws.sent).toEqual([['nodePin', { nodeId: 7, metadataId: 'loom', position: { x: 1.5, y: -2, z: 3 } }]]);
     expect(screen.getByRole('status')).toHaveTextContent('Pinning…');
     expect(usePinStore.getState().pinned.size).toBe(0);
     click('Pin'); // still waiting: not sent twice
@@ -68,7 +68,7 @@ describe('pin controls', () => {
     answer('nodePinAck', { nodeId: 8 });
     ws.sent = [];
     click('Unpin all (2)');
-    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7 }], ['nodeUnpin', { nodeId: 8 }]]);
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7, metadataId: 'loom' }], ['nodeUnpin', { nodeId: 8, metadataId: 'model' }]]);
     expect(usePinStore.getState().pinned.size).toBe(2);
     answer('nodeUnpinAck', { nodeId: 7 });
     expect(screen.getByRole('status')).toHaveTextContent('');
@@ -122,7 +122,7 @@ describe('pin controls', () => {
     expect(screen.getByRole('status')).toHaveTextContent('');
     ws.sent = [];
     click('Unpin all (1)');
-    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 8 }]]);
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 8, metadataId: 'loom' }]]);
     answer('nodeUnpinAck', { nodeId: 8 });
     expect(usePinStore.getState().pinned.size).toBe(0);
   });
@@ -157,7 +157,24 @@ describe('pin controls', () => {
     expect(screen.getByRole('status')).toHaveTextContent('it may no longer be held');
     ws.sent = [];
     click('Unpin all (1)');
-    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7 }]]);
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7, metadataId: 'loom' }]]);
+  });
+
+  it('takes only an answer to the request that is waiting', () => {
+    vi.useFakeTimers();
+    act(() => { pinNode('7'); });
+    act(() => { vi.advanceTimersByTime(ACK_TIMEOUT_MS); });
+    act(() => { unpinNode('7'); });
+    answer('nodePinAck', { nodeId: 7 });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(), pending: new Map([['loom', 'nodeUnpin']]) });
+    answer('nodeUnpinAck', { nodeId: 7 });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(), pending: new Map() });
+  });
+
+  it('names no page for a node that has none', () => {
+    act(() => { ws.graph.forEach((h) => h({ nodes: [{ id: '7', label: 'plain' }], edges: [] })); });
+    act(() => { pinNode('7'); });
+    expect(ws.sent).toEqual([['nodePin', { nodeId: 7, position: { x: 1.5, y: -2, z: 3 } }]]);
   });
 
   it('offers nothing for a selection the server has no node for', () => {
@@ -204,7 +221,7 @@ describe('the node menu', () => {
   it('pins from the menu and stays open for the answer', async () => {
     await openFromPanel();
     fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Pin' }));
-    expect(ws.sent).toEqual([['nodePin', { nodeId: 7, position: { x: 1.5, y: -2, z: 3 } }]]);
+    expect(ws.sent).toEqual([['nodePin', { nodeId: 7, metadataId: 'loom', position: { x: 1.5, y: -2, z: 3 } }]]);
     expect(within(menu()).getByRole('status')).toHaveTextContent('Pinning…');
     answer('nodePinAck', { nodeId: 7 });
     expect(within(menu()).getByRole('status')).toHaveTextContent('Pinned here');
