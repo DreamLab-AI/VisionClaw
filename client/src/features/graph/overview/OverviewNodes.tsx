@@ -121,7 +121,7 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, otherSour
     setOverviewLive('nodes', spritesLive);
     return () => setOverviewLive('nodes', false);
   }, [spritesLive]);
-  const last = useRef({ colorVersion: -1, encVersion: -1, count: -1, spritePx: -1, nodeSize: -1, geo: null as unknown, maskVersion: -1, haloGeo: null as unknown, glow: true, others: -1 });
+  const last = useRef({ colorVersion: -1, encVersion: -1, count: -1, spritePx: -1, nodeSize: -1, geo: null as unknown, maskVersion: -1, haloGeo: null as unknown, glow: true, others: [] as number[] });
 
   useFrame(() => {
     // Nothing to draw at the origin before the texture has real positions; a
@@ -164,16 +164,22 @@ export const OverviewNodes: React.FC<Props> = ({ positions, sourceRef, otherSour
     // Halo: the emphasised subset and the focal ring, rebuilt when the mask, the
     // colours or what the populations draw changes.
     const hgeo = halo.geometry;
-    let others = 0;
+    let othersChanged = l.others.length !== otherSourceRefs.length * 2;
     _others.length = 0;
-    for (const ref of otherSourceRefs) {
-      const o = ref.current?.getOverviewSource();
-      if (o) { _others.push(o); others = others * 31 + o.count; }
+    for (let i = 0; i < otherSourceRefs.length; i++) {
+      const o = otherSourceRefs[i].current?.getOverviewSource() ?? null;
+      const drawn = o ? o.count : -1, members = o ? o.memberVersion : -1;
+      if (o) _others.push(o);
+      if (l.others[i * 2] !== drawn || l.others[i * 2 + 1] !== members) {
+        l.others[i * 2] = drawn; l.others[i * 2 + 1] = members;
+        othersChanged = true;
+      }
     }
-    if (highlightMask.version !== l.maskVersion || hgeo !== l.haloGeo || style.halo !== l.glow || others !== l.others) {
+    if (othersChanged) { l.others.length = otherSourceRefs.length * 2; l.maskVersion = -1; }
+    if (highlightMask.version !== l.maskVersion || hgeo !== l.haloGeo || style.halo !== l.glow) {
       const plan = planHalo(src, _others, highlightMask.getMask(), highlightMask.presentFlags, style.halo);
       if (plan.length > haloCapacity) { setHaloCapacity(nextPow2(plan.length)); return; }
-      l.maskVersion = highlightMask.version; l.haloGeo = hgeo; l.glow = style.halo; l.others = others;
+      l.maskVersion = highlightMask.version; l.haloGeo = hgeo; l.glow = style.halo;
       const sa = geo.getAttribute('aSize').array as Float32Array;
       const ca = geo.getAttribute('aColor').array as Float32Array;
       const hi = hgeo.getAttribute('aIndex').array as Float32Array;

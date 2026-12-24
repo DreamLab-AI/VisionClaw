@@ -108,6 +108,8 @@ export interface GemOverviewSource {
   colors: Float32Array;
   count: number;
   colorVersion: number;
+  /** Bumps when `renderIndex` is rewritten: other nodes may be drawn at the same count. */
+  memberVersion: number;
   /** Gem LOD per instance (1 = gem drawn), null while every gem is drawn; `gemVersion` bumps when it changes. */
   gems: Uint8Array | null;
   gemVersion: number;
@@ -242,6 +244,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   const posSnapshotRef = useRef(new PositionSnapshot());
   const lastWriteRef = useRef({ scaleHash: '', lodVersion: -1, visCount: -1, gpu: false, mesh: null as THREE.InstancedMesh | null, waving: false });
   const colorVersionRef = useRef(0);
+  const memberVersionRef = useRef(0);
+  const drawnMembersRef = useRef<{ nodes: unknown; index: unknown }>({ nodes: null, index: null });
+  /** Read every frame, so one object is filled again each time. */
+  const overviewSourceRef = useRef<GemOverviewSource | null>(null);
   const prevMetaHashRef = useRef('');
   // Attention-heat re-upload throttle (task V1). The bucket advances at ~2Hz
   // while heat is live (driving the fade) and once more on settle; folding it
@@ -483,10 +489,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       const ri = posIdxCacheRef.current;
       const cols = m?.instanceColor?.array as Float32Array | undefined;
       if (!m || !ri || !cols) return null;
-      return {
-        renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current,
-        gems: lodActiveRef.current ? lodFlagsRef.current : null, gemVersion: lodVersionRef.current,
-      };
+      const out = overviewSourceRef.current ??= { renderIndex: ri, colors: cols, count: 0, colorVersion: 0, memberVersion: 0, gems: null, gemVersion: 0 };
+      out.renderIndex = ri; out.colors = cols;
+      out.count = Math.min(nodesRef.current.length, ri.length);
+      out.colorVersion = colorVersionRef.current;
+      out.memberVersion = memberVersionRef.current;
+      out.gems = lodActiveRef.current ? lodFlagsRef.current : null;
+      out.gemVersion = lodVersionRef.current;
+      return out;
     },
   }), [mesh]);
 
@@ -806,6 +816,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       prevColorHashRef.current = '';
     }
 
+    // Other nodes at the same count: the hashes below only see how many there are.
+    const members = drawnMembersRef.current;
+    if (members.nodes !== currentNodes || members.index !== props.nodeIdToIndexMap) {
+      members.nodes = currentNodes; members.index = props.nodeIdToIndexMap;
+      prevScaleHashRef.current = '';
+      prevColorHashRef.current = '';
+    }
+
     // --- Scale + posIdx caches: recompute only when affecting inputs change --
     const cacheLen = capacityRef.current || nextPowerOf2(Math.max(nodeCount, 4096));
     // ADR-04 D10 compliance: these are GROW-ONLY caches, not per-frame
@@ -847,6 +865,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const scaleHash = `${nodeCount}-${connectionCountMap.size}-${baseScale}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
     if (scaleHash !== prevScaleHashRef.current) {
       prevScaleHashRef.current = scaleHash;
+      memberVersionRef.current++;
       for (let i = 0; i < nodeCount; i++) {
         const node = currentNodes[i];
         const nodeIdStr = String(node.id);
