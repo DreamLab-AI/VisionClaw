@@ -748,3 +748,15 @@ The merge joins two sides that were each verified above. The only file outside t
 `Cargo.toml` gains `rmp-serde` for the server crate. No crate is added and no dependency between layers changes.
 
 **The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+
+## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
+
+A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
+
+Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
+
+**The decision holds.**

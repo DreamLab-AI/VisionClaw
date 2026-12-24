@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_180 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_179 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -227,5 +227,4 @@ _180 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2251](ADR-2251-a-client-without-the-stream-asks-for-the-layout-again.md) | A client without the position stream asks for the layout again | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2252](ADR-2252-the-layout-survives-a-restart.md) | The layout survives a restart | DATA-authority-erasure | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2260](ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md) | People at a desk and people in headsets share a room | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
-| [ADR-2262](ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md) | Hold to talk moves the wearer and nothing else | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2263](ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md) | A headset gesture changes the shared graph only when the wearer meant it | XR-client | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
