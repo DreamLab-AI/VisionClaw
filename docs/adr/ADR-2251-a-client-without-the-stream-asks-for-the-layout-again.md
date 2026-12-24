@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
+verified_commit: da419449ed704d5cb749090c3d814cf963246caf
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -62,3 +62,9 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 `graphDataManager.ts`, `restClient.ts`: loads are numbered and an older answer is left out; a 401 or 403 ends the stay and every follow with it; polls and retries ask first whether the signer would open its window, as the follow already did.
 
 **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
+
+`graphDataManager.ts`: the load for unknown nodes asks first whether the signer would open its window, and looks again after its pause if so. The follow is unchanged.
+
+**The decision holds.** Checked by reading the diff.

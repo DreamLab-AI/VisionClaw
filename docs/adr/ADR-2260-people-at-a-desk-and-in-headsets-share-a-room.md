@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: da419449ed704d5cb749090c3d814cf963246caf
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -108,5 +108,11 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 ## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
 
 `useRoomLink.ts` is this branch's and `room_marks.gd` main's, each as described above. Who is told what is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
+
+`RoomStrip.tsx`, `rememberedJoin.ts`: the name and room last used are kept for the person who used them and removed when they sign out. `useRoomLink.ts`: a comment. Joining, leaving and who is told what are unchanged; the headset files are main's.
 
 **The decision holds.** Checked by reading the diff.
