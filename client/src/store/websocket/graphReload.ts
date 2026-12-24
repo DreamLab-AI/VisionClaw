@@ -12,7 +12,7 @@ import { mayAskUnprompted } from '../../features/graph/managers/dataManager/mayA
 import { useInferredEdgesStore } from '../../features/ontology/store/useInferredEdgesStore';
 import { useSettingsStore } from '../settingsStore';
 import { emit, probeConnection } from './connectionManager';
-import { doubtMark, graphInDoubt, noteChanged, noteFailedLoad, noteNoRetry, raiseDoubt, resetDoubt, settleDoubt, useGraphDoubt } from './graphDoubt';
+import { doubtMark, graphInDoubt, noteChanged, noteFailedLoad, noteNeedsUser, raiseDoubt, resetDoubt, settleDoubt, useGraphDoubt } from './graphDoubt';
 import { reconnectDelay } from './reconnect';
 import { heldTopologyRevision } from './topologyRevision';
 
@@ -37,12 +37,14 @@ let loading = false;
 /** Another load fell due during this one. */
 let again = false;
 let openedBefore = false;
+/** This is the first connection, and nothing has been named or signalled on it: nothing can have been missed. */
+let untold = false;
 /** The last graph the server named, or null once it has said that it changed. */
 let lastNamed: string | null = null;
 /** Changes when the person does, so that the end of an earlier load changes nothing. */
 let run = 0;
 
-function after(ms: number, then: () => void = () => void load()): void {
+function after(ms: number, then: () => void = attempt): void {
   if (timer !== null) clearTimeout(timer);
   timer = setTimeout(() => { timer = null; then(); }, ms);
 }
@@ -53,11 +55,12 @@ function loadAfter(ms: number, then?: () => void): void {
   after(ms, then);
 }
 
-/** Nobody asked for this attempt, and the session key may have lapsed since it was planned. */
-function retry(): void {
+/** Nobody asked for this load, and the session key may have lapsed since it was planned. */
+function attempt(): void {
+  if (!graphInDoubt()) { waitingForName = loadDue = false; return; }
   if (mayAskUnprompted()) { void load(); return; }
-  loadDue = false;
-  noteNoRetry();
+  waitingForName = loadDue = false;
+  noteNeedsUser();
 }
 
 /**
@@ -98,7 +101,7 @@ async function load(): Promise<void> {
     const mayRetry = mayAskUnprompted();
     noteFailedLoad(mayRetry);
     if (!mayRetry) return;
-    if (timer === null) loadAfter(reconnectDelay(useGraphDoubt.getState().failures), retry);
+    if (timer === null) loadAfter(reconnectDelay(useGraphDoubt.getState().failures));
     else loadDue = true;
   } finally {
     if (mine === run) loading = again = false;
@@ -108,6 +111,7 @@ async function load(): Promise<void> {
 /** The server said that its graph changed. */
 export function graphChanged(): void {
   lastNamed = null;
+  untold = false;
   raiseDoubt();
   noteChanged();
   loadAfter(SIGNAL_DEBOUNCE_MS);
@@ -117,6 +121,7 @@ export function graphChanged(): void {
 export function connectionOpened(): void {
   const first = !openedBefore;
   openedBefore = true;
+  untold = first;
   const loadingFirst = graphDataManager.isRestLoadInFlight();
   if (graphDataManager.nodeIdMap.size === 0 && !loadingFirst) {
     settleDoubt(doubtMark()); // nothing held: the server's own load is taken
@@ -143,8 +148,9 @@ export function connectionLost(): void {
 export function serverNamedGraph(revision: unknown): void {
   if (typeof revision !== 'string' || revision === '') return;
   // Without a name from before (a signal takes it away) nobody can say that nothing was missed.
-  const changed = lastNamed !== revision;
+  const changed = !untold && lastNamed !== revision;
   lastNamed = revision;
+  untold = false;
   if (!waitingForName) return;
   // Its signal was missed, so it is given here to whoever needs it.
   if (changed) {
@@ -160,7 +166,7 @@ export function serverNamedGraph(revision: unknown): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   settleDoubt(doubtMark());
-  if (changed) refreshInferred();
+  if (changed && mayAskUnprompted()) refreshInferred();
 }
 
 /** The server could not answer the filter_update, so it will not name its graph. */
@@ -170,7 +176,7 @@ export function serverCannotNameGraph(): void {
 
 /** The user asks for an attempt now. */
 export function loadGraphNow(): void {
-  if (!loading) loadAfter(0);
+  if (!loading) loadAfter(0, () => void load());
 }
 
 /**
@@ -198,7 +204,7 @@ export function resetGraphReload(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   run++;
-  waitingForName = loadDue = loading = again = openedBefore = false;
+  waitingForName = loadDue = loading = again = openedBefore = untold = false;
   lastNamed = null;
   resetDoubt();
 }

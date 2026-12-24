@@ -404,8 +404,7 @@ describe('graph reload', () => {
     });
 
     it('does not poll a loading server when each request would open the signer', async () => {
-      signing.prompts = true;
-      rest.fetch.mockImplementation(async () => { throw Object.assign(new Error('503'), { status: 503, data: { error: 'graph_loading' } }); });
+      rest.fetch.mockImplementation(async () => { signing.prompts = true; throw Object.assign(new Error('503'), { status: 503, data: { error: 'graph_loading' } }); });
       await signal();
       await tick(120_000);
       expect(rest.fetch).toHaveBeenCalledTimes(1);
@@ -559,12 +558,32 @@ describe('graph reload', () => {
 
     it('is left to the user when each attempt would open the signer', async () => {
       signing.prompts = true;
-      fail();
       render(<GraphStaleNotice />);
       await signal();
       await tick(120_000);
+      expect(rest.fetch).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('needs your signature');
+      act(() => screen.getByRole('button', { name: 'Load now' }).click());
+      await tick();
       expect(rest.fetch).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('status')).not.toHaveTextContent('keeps trying');
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      // The next doubt starts without the last one's sentence.
+      await drop();
+      await open();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('keeps the graph when the user declines to sign for it', async () => {
+      signing.prompts = true;
+      render(<GraphStaleNotice />);
+      rest.fetch.mockImplementation(async () => { throw Object.assign(new Error('401'), { status: 401, unsigned: true }); });
+      await signal();
+      await tick(750);
+      act(() => screen.getByRole('button', { name: 'Load now' }).click());
+      await tick(60_000);
+      expect(rest.fetch).toHaveBeenCalledTimes(1);
+      expect(held()).toEqual(A);
+      expect(screen.getByRole('button', { name: 'Load now' })).toBeInTheDocument();
     });
 
     it('is settled by any other load that succeeds', async () => {
@@ -607,6 +626,23 @@ describe('the page starting', () => {
     await first;
     await tick(60_000);
     expect(rest.fetch).toHaveBeenCalledTimes(1);
+    expect(graphInDoubt()).toBe(false);
+  });
+
+  it('keeps the first words of agents when the graph was in before the socket opened', async () => {
+    useAgentActivityStore.getState().clear();
+    renderHook(() => useForgetPages());
+    rest.fetch.mockImplementation(async () => graphOf(A));
+    await graphDataManager.fetchInitialData();
+    await open();
+    acts(action(1, { intent: 'reading a' }));
+    await say(wire(A));
+    // Another load settles the doubt, so the words are shown before the server names its graph.
+    await act(async () => { await graphDataManager.fetchInitialData(); });
+    expect(lines()).toEqual([[1, 'reading a']]);
+    await counts('r1');
+    await tick(60_000);
+    expect(lines()).toEqual([[1, 'reading a']]);
     expect(graphInDoubt()).toBe(false);
   });
 });

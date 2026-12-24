@@ -4,12 +4,12 @@ import { useWebSocketStore } from '../store/websocketStore';
 import { useGraphDoubt } from '../store/websocket/graphDoubt';
 import { loadGraphNow } from '../store/websocket/graphReload';
 
-/** Says that the graph on screen may be an old one, once loading the present one has failed. */
+/** Says that the graph on screen may be an old one, once loading the present one has failed or needs the user. */
 export const GraphStaleNotice: React.FC = () => {
-  const { inDoubt, failures, retrying } = useGraphDoubt();
+  const { inDoubt, failures, retrying, needsUser } = useGraphDoubt();
   // Without a connection ConnectionWarning says so.
   const connected = useWebSocketStore((s) => s.isConnected);
-  const shown = inDoubt && failures > 0 && connected;
+  const shown = inDoubt && (failures > 0 || needsUser) && connected;
 
   return (
     <div
@@ -20,7 +20,9 @@ export const GraphStaleNotice: React.FC = () => {
     >
       {/* Always there: a screen reader reads what enters a live region, not one that comes with its text. */}
       <span role="status">
-        {shown && 'The graph shown may be out of date: loading the present one failed.'}
+        {shown && (failures > 0
+          ? 'The graph shown may be out of date: loading the present one failed.'
+          : 'The graph shown may be out of date. Loading the present one needs your signature.')}
         {shown && retrying && ' The page keeps trying.'}
       </span>
       {shown && <button

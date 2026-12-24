@@ -25,6 +25,7 @@ vi.mock('../../utils/loggerConfig', () => ({
 }));
 
 import { nostrAuth } from '../nostrAuthService';
+import { refusalOf } from '../session';
 import { UnifiedApiClient } from '../api/UnifiedApiClient';
 import { computeAuthHeaders, initializeAuthInterceptor } from '../api/authInterceptor';
 
@@ -266,6 +267,104 @@ describe('bound session key (ADR-2205)', () => {
     await nostrAuth.login();
     expect(binds).toHaveLength(2);
     expect(JSON.parse(binds[1].body).sessionPubkey).not.toBe(JSON.parse(binds[0].body).sessionPubkey);
+  });
+
+  /** The answer to a bind, given when the test likes. */
+  const slowBind = () => {
+    const usual = fetchMock.getMockImplementation()!;
+    let give: () => void = () => undefined;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const answer = usual(url, init);
+      return url === BIND_URL && init?.method === 'POST' ? new Promise((resolve) => { give = () => resolve(answer); }) : answer;
+    });
+    return () => give();
+  };
+
+  it('takes no key from a bind that ends after its person has signed out', async () => {
+    const give = slowBind();
+    const login = nostrAuth.login().catch(() => undefined);
+    await vi.waitFor(() => expect(binds).toHaveLength(1));
+    await nostrAuth.logout();
+    give();
+    await login;
+    expect(nostrAuth.hasSessionKey()).toBe(false);
+  });
+
+  it('keeps no key of the person somebody signs in over', async () => {
+    await nostrAuth.login();
+    expect(nostrAuth.hasSessionKey()).toBe(true);
+    (window as any).nostr.getPublicKey = vi.fn(async () => 'cd'.repeat(32));
+    const give = slowBind();
+    const login = nostrAuth.login();
+    await vi.waitFor(() => expect(binds).toHaveLength(2));
+    expect(nostrAuth.hasSessionKey()).toBe(false);
+    give();
+    await login;
+  });
+
+  it('sends no write that was waiting for a signature once the person has changed, and starts none after one', async () => {
+    const api = new UnifiedApiClient('/api');
+    initializeAuthInterceptor(api);
+    await nostrAuth.login();
+    let sign: () => void = () => undefined;
+    const waiting = vi.spyOn(nostrAuth, 'signRequest').mockImplementationOnce(() => new Promise((resolve) => { sign = () => resolve('x'); }));
+    const write = api.put('/settings/physics', { repelK: 999 }).then(() => 'sent', (e) => e.message);
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled());
+    const before = apiCalls;
+    api.endStay();
+    sign();
+    expect(await write).toMatch(/person has changed/);
+    expect(apiCalls).toBe(before);
+    const first = api.post('/a', {}).then(() => api.post('/b', {}));
+    api.endStay();
+    await expect(first).rejects.toThrow(/person has changed/);
+    waiting.mockRestore();
+  });
+
+  it('does not take the answer to an unsigned request for a refusal of the person who declined to sign', async () => {
+    const api = new UnifiedApiClient('/api');
+    initializeAuthInterceptor(api);
+    await nostrAuth.login();
+    const declined = vi.spyOn(nostrAuth, 'signRequest').mockRejectedValue(new Error('declined'));
+    apiBehaviour = () => json({ error: 'sign in' }, 401);
+    const error = await api.get('/graph/data', { retries: 0 }).catch((e) => e);
+    expect(error.status).toBe(401);
+    expect(refusalOf(error)).toBeNull();
+    declined.mockRestore();
+    expect(refusalOf(await api.get('/graph/data', { retries: 0 }).catch((e) => e))).toBe(401);
+  });
+
+  it('signs no decision for somebody who has left while the prompt was open', async () => {
+    await nostrAuth.login();
+    let sign: () => void = () => undefined;
+    signEvent.mockImplementationOnce((e: any) => new Promise((resolve) => { sign = () => resolve(finalizeEvent(e, realSecret)); }));
+    const decision = nostrAuth.signHumanEvent({ kind: 31403, created_at: 1, tags: [], content: '' });
+    await nostrAuth.logout();
+    sign();
+    await expect(decision).rejects.toThrow(/changed/);
+  });
+
+  describe('another tab', () => {
+    const elsewhere = (user: object | null, key: string | null = 'nostr_user') => {
+      if (user) localStorage.setItem('nostr_user', JSON.stringify(user)); else localStorage.removeItem('nostr_user');
+      window.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: null }));
+    };
+
+    it.each([['signs out', null], ['signs in as somebody else', { pubkey: 'ef'.repeat(32) }]])('ends the sign-in here when it %s, and leaves what it stored', async (_, user) => {
+      await nostrAuth.login();
+      elsewhere(user);
+      await vi.waitFor(() => expect(nostrAuth.isAuthenticated()).toBe(false));
+      expect(localStorage.getItem('nostr_user')).toBe(user && JSON.stringify(user));
+      expect(nostrAuth.hasSessionKey()).toBe(false);
+    });
+
+    it('changes nothing here when the same person signs in there, or something else is stored', async () => {
+      await nostrAuth.login();
+      elsewhere({ pubkey: realPub });
+      elsewhere({ pubkey: realPub }, 'something.else');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(nostrAuth.isAuthenticated()).toBe(true);
+    });
   });
 
   it('says that nobody is signed in without waiting for the server to revoke the key', async () => {

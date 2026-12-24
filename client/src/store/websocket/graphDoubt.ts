@@ -16,9 +16,11 @@ interface GraphDoubt {
   failures: number;
   /** Whether the next attempt starts by itself. */
   retrying: boolean;
+  /** Loading would open the signer's window, so it waits for the user to ask. */
+  needsUser: boolean;
 }
 
-const SETTLED = { inDoubt: false, changed: false, failures: 0, retrying: false };
+const SETTLED = { inDoubt: false, changed: false, failures: 0, retrying: false, needsUser: false };
 
 export const useGraphDoubt = create<GraphDoubt>(() => ({ ...SETTLED, raised: 0 }));
 
@@ -38,9 +40,9 @@ export function settleDoubt(mark: number): void {
 }
 
 export const noteFailedLoad = (retrying: boolean) =>
-  useGraphDoubt.setState((s) => ({ failures: s.failures + 1, retrying }));
+  useGraphDoubt.setState((s) => ({ failures: s.failures + 1, retrying, needsUser: false }));
 
 /** Nothing more is tried until the user asks. */
-export const noteNoRetry = () => useGraphDoubt.setState({ retrying: false });
+export const noteNeedsUser = () => useGraphDoubt.setState({ retrying: false, needsUser: true });
 
 export const resetDoubt = () => useGraphDoubt.setState((s) => ({ ...SETTLED, raised: s.raised + 1 }));

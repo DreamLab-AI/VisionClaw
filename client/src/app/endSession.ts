@@ -8,6 +8,9 @@
 import { nostrAuth } from '../services/nostrAuthService';
 import { endSession, onSessionEnd, sessionRefused } from '../services/session';
 import { unifiedApiClient } from '../services/api/UnifiedApiClient';
+import { invalidateSettingsCache } from '../api/settings/endpoints';
+import { agentTelemetry } from '../telemetry/AgentTelemetry';
+import { autoSaveManager } from '../store/autoSaveManager';
 import { useAgentTargetStore } from '../store/agentTargetStore';
 import { useTimelineStore } from '../store/timelineStore';
 import { useTransientBeamStore } from '../store/transientBeamStore';
@@ -30,6 +33,7 @@ import { usePathStore } from '../features/graph/paths/pathStore';
 import { forgetPins } from '../features/graph/pins/pinStore';
 import { highlightMask } from '../features/graph/state/highlightMask';
 import { releaseView, trackSelection } from '../features/graph/state/heldView';
+import { forgetJoin } from '../features/room-presence/rememberedJoin';
 import { useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
 import { EMPTY_REASONING_REPORT } from '../features/ontology/services/inferredAxiomsService';
 import { useInferredEdgesStore } from '../features/ontology/store/useInferredEdgesStore';
@@ -39,7 +43,7 @@ import { useMemoryCloudStore } from '../features/visualisation/memoryCloud/memor
 
 function forgetAll(): void {
   // What still brings something comes first.
-  unifiedApiClient.endReads();
+  unifiedApiClient.endStay();
   useWebSocketStore.getState().close();
   useWebSocketStore.getState().clearMessageQueue();
   resetBinaryState();
@@ -47,6 +51,7 @@ function forgetAll(): void {
   clearFilterResponseExpectation();
   resetTopologyRevision();
   resetGraphReload();
+  invalidateSettingsCache();
 
   graphDataManager.endSession();
   usePopulationStore.setState({ population: 'all', loading: false, error: null });
@@ -80,6 +85,13 @@ function forgetAll(): void {
   useMemoryCloudStore.setState({ snapshot: null, vectors: null, health: null, healthError: null, error: null, query: cloud.query, recallHistory: [] });
 }
 
+/** What a person left waiting to be sent, and what is kept of them beyond a reload. */
+function forgetPerson(): void {
+  autoSaveManager.endStay();
+  forgetJoin();
+  agentTelemetry.forget();
+}
+
 const personNow = () => (nostrAuth.isAuthenticated() ? nostrAuth.getCurrentUser()?.pubkey ?? null : null);
 
 /** End the stay whenever the person signed in is another than before. Returns the way to stop watching. */
@@ -93,6 +105,8 @@ export function watchPerson(): () => void {
       if (sessionRefused() !== null && state.authenticated) endSession();
       return;
     }
+    // Not on arrival: at every start of the page the person comes after nobody, with changes still unsaved.
+    if (person !== null) forgetPerson();
     person = now;
     endSession();
   });

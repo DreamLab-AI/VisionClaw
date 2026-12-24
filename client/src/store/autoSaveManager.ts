@@ -2,7 +2,7 @@ import { createLogger } from '../utils/loggerConfig';
 import { settingsApi } from '../api/settingsApi';
 import { settingsRetryManager } from './settingsRetryManager';
 import { useSettingsSyncStatus, type UnsavedReason } from './settingsSyncStatus';
-import { inOrder, limited } from './settingsWriteOrder';
+import { currentWriter, dropQueuedWrites, inOrder, limited } from './settingsWriteOrder';
 import { serverBucketForPath } from '../api/settings/schemaMappings';
 
 interface BatchOperation {
@@ -108,6 +108,15 @@ export class AutoSaveManager {
   }
 
 
+  /** The person has changed: what they chose is not sent as the next one's choice. */
+  endStay() {
+    dropQueuedWrites();
+    if (this.saveDebounceTimer) clearTimeout(this.saveDebounceTimer);
+    this.saveDebounceTimer = null;
+    this.discardAll();
+  }
+
+
   private isLatest = ({ path, value }: BatchOperation) => Object.is(this.latest.get(path), value);
 
 
@@ -117,7 +126,7 @@ export class AutoSaveManager {
     }
 
     this.saveDebounceTimer = setTimeout(() => {
-      this.flushPendingChanges();
+      this.flushPendingChanges().catch(() => { /* dropped with its person */ });
     }, this.DEBOUNCE_DELAY);
   }
 
@@ -142,6 +151,7 @@ export class AutoSaveManager {
     const sent: BatchOperation[] = Array.from(this.pendingChanges.entries())
       .map(([path, value]) => ({ path, value }));
 
+    const writer = currentWriter();
     // Clear pending immediately to avoid re-sending on next flush
     this.pendingChanges.clear();
 
@@ -152,6 +162,7 @@ export class AutoSaveManager {
       logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush SUCCESS: ${sent.length} changes sent to server`);
       useSettingsSyncStatus.getState().markSaved(sent.filter(this.isLatest).map((u) => u.path));
     } catch (error) {
+      if (writer !== currentWriter()) return;
       // A path changed again while this was in flight is the newer change's business.
       const updates = sent.filter(this.isLatest);
       if (updates.length === 0) return;

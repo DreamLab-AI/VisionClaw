@@ -125,12 +125,14 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
 
         // Wait for BOTH, but neither blocks the other
         await Promise.all([wsPromise, dataPromise]);
+        if (ended()) return; // the next person's start says so for them
 
         logger.debug(`+${((performance.now() - t0) / 1000).toFixed(1)}s  initialization complete`);
         onInitialized();
         logger.info('onInitialized called successfully');
 
       } catch (error) {
+        if (ended()) return;
         logger.error('Failed to initialize application components:', createErrorMetadata(error as Error));
         onError(error as Error);
       }

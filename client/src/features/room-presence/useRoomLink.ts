@@ -31,7 +31,7 @@ export function useRoomLink(): void {
       useRoomStore.getState().leave();
     }));
 
-    // Another tab's sign-out changes nothing here by itself, but its user has said they are done.
+    // Another tab's sign-out, also where the sign-in service keeps a person of this tab's own.
     const onStored = (event: StorageEvent): void => {
       if (event.key !== 'nostr_user' && event.key !== null) return;
       let stored: unknown;

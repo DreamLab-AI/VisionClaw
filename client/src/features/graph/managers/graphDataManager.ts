@@ -695,6 +695,7 @@ class GraphDataManager {
     }
 
     this.lastUnknownNodesRefetch = Date.now();
+    if (!mayAskUnprompted()) { this.refetchForUnknownNodes(); return; } // looks again after the cooldown
     const before = this.lastGraphDataHash;
     const epoch = sessionEpoch();
     logger.info('The position stream names nodes missing from the topology: fetching it again');
@@ -706,7 +707,7 @@ class GraphDataManager {
       },
       err => {
         logger.error('Topology refetch for unknown nodes failed:', createErrorMetadata(err));
-        if (epoch !== sessionEpoch() || !mayAskUnprompted()) return;
+        if (epoch !== sessionEpoch()) return;
         this.refetchForUnknownNodes(); // after the cooldown: the nodes may not be named again
       },
     );

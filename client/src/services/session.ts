@@ -34,9 +34,11 @@ export function endSession(refused: number | null = null): void {
 
 /**
  * The status, if this failure says that the person may not read. An expired session key is not that:
- * the same person signs once more (ADR-2205).
+ * the same person signs once more (ADR-2205). Nor is the answer to a request without their signature,
+ * which they may have declined.
  */
 export function refusalOf(error: unknown): number | null {
-  const { status, data } = (error ?? {}) as { status?: number; data?: { code?: unknown } | null };
+  const { status, data, unsigned } = (error ?? {}) as { status?: number; data?: { code?: unknown } | null; unsigned?: boolean };
+  if (unsigned) return null;
   return status === 403 || (status === 401 && data?.code !== 'session_key_expired') ? status : null;
 }

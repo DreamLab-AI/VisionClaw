@@ -4,9 +4,9 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
-const { postSpy } = vi.hoisted(() => ({ postSpy: vi.fn() }));
+const { postSpy, getSpy } = vi.hoisted(() => ({ postSpy: vi.fn(), getSpy: vi.fn() }));
 
 vi.mock('../../contexts/BotsDataContext', () => ({
   useBotsData: () => ({
@@ -32,11 +32,12 @@ vi.mock('../../contexts/BotsDataContext', () => ({
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({
   unifiedApiClient: {
     post: (...args: unknown[]) => postSpy(...args),
-    get: vi.fn(),
+    get: getSpy,
     getData: vi.fn(),
   },
 }));
 
+import { endSession } from '../../../../services/session';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
 beforeEach(() => {
@@ -60,5 +61,22 @@ describe('AgentDetailPanel interrupt (D2)', () => {
     expect(body).toMatchObject({ taskId: 'task-1', agentId: 'task-1' });
 
     await screen.findByText('Agent task task-1 interrupted');
+  });
+
+  it('stops asking about a task once the person who set it has gone', async () => {
+    postSpy.mockResolvedValue({ data: { taskId: 't-9' } });
+    getSpy.mockResolvedValue({ data: { status: 'running' } });
+    render(<AgentDetailPanel />);
+    fireEvent.change(await screen.findByPlaceholderText('Enter task description...'), { target: { value: 'sort' } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /submit/i }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+      expect(getSpy).toHaveBeenCalledTimes(1);
+      cleanup();
+      endSession();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getSpy).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 });
