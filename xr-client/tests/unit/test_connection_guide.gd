@@ -194,7 +194,7 @@ func test_a_pin_outlives_the_app_and_old_settings_are_kept() -> void:
 		assert_eq(ServerTrust.known(authority)["fingerprint"], print_)
 		ServerTrust.forget(authority)
 	assert_eq(_saved().get_value("headset", "room_urn"), "urn:visionclaw:room:sha256-12-deadbeefcafe")
-	assert_false(NetTrust.pin("home.local:3001", {"fingerprint": print_.replace(print_.left(2), "00"), "pem": pem}))
+	assert_false(NetTrust.pin("home.local:3001", {"fingerprint": ("11" if print_.begins_with("00") else "00") + print_.substr(2), "pem": pem}))
 
 
 func _fingerprint(pem: String) -> String:
@@ -771,6 +771,7 @@ func test_the_changed_screen_shows_the_new_fingerprint_beside_the_old() -> void:
 			shown.append((l as Label).text)
 		assert_eq(shown.count("EF"), 31, "the old one once")
 		assert_eq(shown.count("AB"), 31, "and the new one")
+		assert_lt(shown.find("EF"), shown.find("AB"), "under their own captions")
 		_press("It was replaced")
 		assert_string_contains(_panel()._body.text, "signs its new certificate" if kind == "self_signed" else "A public authority")
 
@@ -783,3 +784,29 @@ func test_each_server_chosen_is_warned_about_and_given_its_certificate() -> void
 	_scene._guide._on_address_chosen("wss://127.0.0.1:8")
 	assert_false(_scene._guide._warned)
 	assert_eq(_scene._conns[&"visionclaw"].ws_base, "wss://127.0.0.1:8")
+
+
+func test_a_record_that_says_nothing_is_damage_and_not_a_public_server() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("servers", "odd.local:1", {"public": false})
+	cfg.save(HeadsetConfig.TEST_PATH)
+	NetTrust.restore()
+	assert_true(NetTrust.damaged)
+	assert_true(ServerTrust.known("odd.local:1").is_empty())
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH + ".damaged"))
+
+
+func test_a_server_from_the_environment_is_not_made_the_start_up_one() -> void:
+	OS.set_environment("XR_BACKEND_WS", "ws://127.0.0.1:9")
+	await _start("ws://127.0.0.1:9")
+	HeadsetConfig.chosen = {}
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_false(_saved().has_section_key("headset", "backend_ws"))
+	assert_eq(NetTrust.recent().size(), 1)
+
+
+func test_an_unencrypted_server_elsewhere_is_warned_about_on_connecting() -> void:
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	await _start("ws://192.0.2.7:9")
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_string_contains(_scene.hud._notice_text, "Not encrypted")
