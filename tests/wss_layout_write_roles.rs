@@ -245,6 +245,7 @@ async fn layout_writes_follow_the_callers_present_role() {
             .unwrap(),
     );
     let content = Arc::new(ContentAPI::new(github.clone()));
+    visionclaw_gpu::test_device::hide_unless_asked_for("wss_layout_write_roles");
     let mut state = AppState::new(
         settings,
         github,
