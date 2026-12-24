@@ -1,6 +1,7 @@
 /** State frames (ADR-2142 / ADR-2135, real swarm agents): presence plus state, no beam, no heat, no drift credit. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useAgentTargetStore } from '../agentTargetStore';
+import { VIRTUAL_AGENT_TTL_MS } from '../../features/bots/virtualAgents';
 import { useTransientBeamStore } from '../transientBeamStore';
 import { AgentActionType, type AgentActionEvent } from '../../services/binaryProtocol/frameTypes';
 import { decodeFrame } from '../../features/bots/__tests__/realAgentFrames';
@@ -47,9 +48,9 @@ describe('registry state', () => {
     expect(store().seenAt.size).toBe(1);
   });
 
-  it('entries past the 30 s presence window are pruned on the next push', () => {
+  it('entries past the presence window are pruned on the next push', () => {
     store().pushActions([action(ID, 5)]);
-    vi.setSystemTime(50_000 + 31_000);
+    vi.setSystemTime(50_000 + VIRTUAL_AGENT_TTL_MS);
     store().pushActions([action(ID + 1, 5)]);
     expect(store().seenAt.has(ID)).toBe(false);
     expect(store().seenAt.has(ID + 1)).toBe(true);

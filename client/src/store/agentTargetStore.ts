@@ -7,7 +7,7 @@
  * heard (`seenAt`, presence for node-less agents) and its lifecycle (`agents`: state and name).
  *
  * A *state frame* (payload `state`: working | done | retired) is presence plus lifecycle: it never makes a
- * beam. `retired` removes the agent at once; the 30 s presence window (`VIRTUAL_AGENT_TTL_MS`) is only the
+ * beam. `retired` removes the agent at once; the 60 s presence window (`VIRTUAL_AGENT_TTL_MS`) is only the
  * backstop. An ordinary action frame means the agent is working. The marker pass reads this registry and is
  * the only writer of an agent's drawn position.
  */

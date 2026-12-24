@@ -1,5 +1,6 @@
 // agents-4: the panel lists what is drawn and what the roster records, joined by wire id.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { VIRTUAL_AGENT_TTL_MS } from '../virtualAgents';
 import React from 'react';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 
@@ -53,8 +54,8 @@ describe('agent rows', () => {
   it('lets a done frame override the roster status, and drops an expired signal', () => {
     const registry = { targets: new Map(), seenAt: new Map([[REAL, 1000]]), agents: new Map([[REAL, { state: 'done' as const }]]) };
     expect(buildAgentRows([record as never], registry, [], 2000)[0].state).toBe('done');
-    expect(buildAgentRows([], registry, [], 1000 + 30_000)).toEqual([]);
-    expect(buildAgentRows([record as never], registry, [], 1000 + 30_000)[0]).toMatchObject({ live: false, state: 'busy' });
+    expect(buildAgentRows([], registry, [], 1000 + VIRTUAL_AGENT_TTL_MS)).toEqual([]);
+    expect(buildAgentRows([record as never], registry, [], 1000 + VIRTUAL_AGENT_TTL_MS)[0]).toMatchObject({ live: false, state: 'busy' });
   });
 
   it('never takes a state frame\'s "intent" (it is the agent\'s name) as an intent', () => {

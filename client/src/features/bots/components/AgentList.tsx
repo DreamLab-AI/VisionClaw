@@ -54,7 +54,7 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
                 {record && <span>{record.type}</span>}
                 {record?.health !== undefined && <span>health {record.health.toFixed(0)}%</span>}
                 {record?.workload !== undefined && <span>workload {Math.round(record.workload * 100)}%</span>}
-                {!row.live && <span title="No activity or state frame in the last 30 seconds, so no marker is drawn">no live signal</span>}
+                {!row.live && <span title="No activity or state frame in the last minute, so no marker is drawn">no live signal</span>}
               </div>
             )}
             {row.intent && (
