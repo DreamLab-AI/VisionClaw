@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
+verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -319,5 +319,17 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
 **The decision holds.**
