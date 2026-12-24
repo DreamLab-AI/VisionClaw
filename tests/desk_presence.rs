@@ -634,3 +634,23 @@ async fn a_node_that_changes_owner_follows_its_owner() {
     // Nor is it his to be told of: she, who points at it, may not see it now.
     assert!(!seen(&onlooker), "{:?}", onlooker.others());
 }
+
+/// However fast a desk talks, what it said last is what the others are left with.
+#[actix_web::test]
+async fn the_last_word_of_a_flood_stands() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    world.graph.set(NodeVisibility::public(8));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let mut desk = world.desk(&ada).await;
+    let onlooker = world.desk(&bob).await;
+    for turn in 0..5_000 {
+        desk.ask("roomState", json!({ "selected": 7 + turn % 2 }));
+    }
+    desk.ask("roomState", json!({ "selected": 8, "held": [7] }));
+    onlooker.settle().await;
+    let others = onlooker.others();
+    assert_eq!(others[0]["selected"], 8, "{others:?}");
+    assert_eq!(others[0]["held"], json!([7]), "{others:?}");
+    assert!(onlooker.said().len() < 8, "{}", onlooker.said().len());
+}

@@ -39,6 +39,35 @@ use crate::handlers::presence_handler::{
 
 /// Each attempt to join asks the role store, so one socket may not make them back to back.
 const JOIN_SPACING: Duration = Duration::from_millis(250);
+/// A room tells of changes five times a second, so passing on more than this from one desk would
+/// only fill its mailbox.
+const STATE_SPACING: Duration = Duration::from_millis(100);
+
+/// When the newest thing a desk has said may go to its room. Whatever arrives while one is
+/// waiting replaces it, so the last word always gets there.
+#[derive(Default)]
+struct Pace {
+    last: Option<Instant>,
+    waiting: bool,
+}
+
+impl Pace {
+    /// How long to wait before passing on, or `None` if a wait is already running.
+    fn offer(&mut self, now: Instant) -> Option<Duration> {
+        if self.waiting {
+            return None;
+        }
+        self.waiting = true;
+        Some(self.last.map_or(Duration::ZERO, |last| {
+            STATE_SPACING.saturating_sub(now.saturating_duration_since(last))
+        }))
+    }
+
+    fn passed(&mut self, now: Instant) {
+        self.waiting = false;
+        self.last = Some(now);
+    }
+}
 
 type Rooms = web::Data<PresenceHandlerState>;
 
@@ -124,6 +153,8 @@ impl DeskLink {
             place: None,
             unknown_looks: 0,
             looking: false,
+            said: ParticipantState::default(),
+            pace: Pace::default(),
         };
         self.vacate("left");
         self.seat = Some(seat.start());
@@ -163,9 +194,24 @@ struct DeskSeat {
     place: Option<(Addr<PresenceActor>, SessionId)>,
     unknown_looks: u32,
     looking: bool,
+    /// The newest thing this desk has said, and when it may be passed on.
+    said: ParticipantState,
+    pace: Pace,
 }
 
 impl DeskSeat {
+    fn pass_on(&mut self, _: &mut Context<Self>) {
+        self.pace.passed(Instant::now());
+        if let Some((room, session)) = &self.place {
+            room.do_send(SetParticipantState {
+                did: self.member.clone(),
+                surface: Surface::Desk,
+                session: *session,
+                state: self.said.clone(),
+            });
+        }
+    }
+
     fn refuse(&self, reason: &str, ctx: &mut Context<Self>) {
         say(&self.socket, "roomRefused", json!({ "reason": reason }));
         ctx.stop();
@@ -270,14 +316,17 @@ impl Actor for DeskSeat {
 impl Handler<PointAt> for DeskSeat {
     type Result = ();
 
-    fn handle(&mut self, msg: PointAt, _: &mut Self::Context) {
-        if let Some((room, session)) = &self.place {
-            room.do_send(SetParticipantState {
-                did: self.member.clone(),
-                surface: Surface::Desk,
-                session: *session,
-                state: msg.0,
-            });
+    fn handle(&mut self, msg: PointAt, ctx: &mut Self::Context) {
+        if self.place.is_none() {
+            return;
+        }
+        self.said = msg.0;
+        match self.pace.offer(Instant::now()) {
+            None => {}
+            Some(Duration::ZERO) => self.pass_on(ctx),
+            Some(wait) => {
+                ctx.run_later(wait, Self::pass_on);
+            }
         }
     }
 }
@@ -307,5 +356,24 @@ impl Handler<RoomView> for DeskSeat {
                 self.leave("replaced", ctx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flood_of_states_reaches_the_room_at_most_once_in_a_spacing() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut pace = Pace::default();
+        assert_eq!(pace.offer(at(0)), Some(Duration::ZERO));
+        pace.passed(at(0));
+        assert_eq!(pace.offer(at(10)), Some(Duration::from_millis(90)));
+        // The rest of the flood rides on the wait already running.
+        assert!((11..100).all(|ms| pace.offer(at(ms)).is_none()));
+        pace.passed(at(100));
+        assert_eq!(pace.offer(at(500)), Some(Duration::ZERO));
     }
 }
