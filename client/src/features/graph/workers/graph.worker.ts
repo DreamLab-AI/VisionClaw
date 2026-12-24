@@ -305,8 +305,9 @@ class GraphWorker {
     // ~60Hz, publishing to the SAB each tick. The previous hard snap here (D7
     // hotfix for the orphaned tick() caller) made positions step at server
     // broadcast cadence (~5Hz) — the long-standing stutter despite fast
-    // rendering. Snap remains only for tweening-disabled mode.
-    if (!this.tweenSettings.enabled) {
+    // rendering. Snap remains for tweening-disabled mode and without the SAB, where nobody
+    // sees the loop's steps: only the array handed back with this frame reaches the screen.
+    if (!this.tweenSettings.enabled || this.positionView === null) {
       if (this.currentPositions && this.currentPositions.length === this.targetPositions!.length) {
         this.currentPositions.set(this.targetPositions!);
       }
