@@ -16,7 +16,7 @@ import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
 import { nameplateText } from '../agentNames';
-import { agentState, agentStateText, NO_WORD, stateColour } from '../agentState';
+import { agentState, agentStateText, isWaitingState, stateColour } from '../agentState';
 import { agentMarkerRadius, isVirtualAgentId, worldPerPxAtUnit } from '../virtualAgents';
 import { reportNameless } from '../namedAgents';
 import { observeResize } from '../../control-center/primitives/observeResize';
@@ -54,7 +54,8 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
   const ref = useRef<THREE.Group>(null);
   const camera = useThree(s => s.camera);
   const registryName = useAgentTargetStore(s => s.agents.get(wireId)?.name);
-  const silent = useAgentTargetStore(s => agentState(s.agents.get(wireId), record) === NO_WORD);
+  const state = useAgentTargetStore(s => agentState(s.agents.get(wireId), record));
+  const waits = isWaitingState(state);
   const stateText = useAgentTargetStore(s => agentStateText(s.agents.get(wireId), record));
   const agentVisuals = useSettingsStore(s => s.settings?.visualisation?.graphTypeVisuals?.agent);
   const lod = agentVisuals?.nameplateLod ?? true;
@@ -120,14 +121,14 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
       {tier !== 'hidden' && (
         // drei's `center` is itself a transform, which this one would replace: centre here.
         <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: `translate(-50%, calc(-100% - ${NAMEPLATE_GAP_PX}px))` }}>
-          <div ref={attachPlate} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', borderStyle: 'solid', borderColor: silent ? stateColour(NO_WORD) : color, borderWidth: '1px 1px 1px 4px', background: 'rgba(0, 0, 20, 0.92)' }}>
+          <div ref={attachPlate} data-testid="agent-nameplate" style={{ color: '#fff', fontSize: '11px', lineHeight: '14px', padding: '1px 6px', borderRadius: '4px', borderStyle: 'solid', borderColor: waits ? stateColour(state) : color, borderWidth: '1px 1px 1px 4px', background: 'rgba(0, 0, 20, 0.92)' }}>
             {/* On the name's own line: the stack reserves one line per plate. */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', height: '14px' }}>
               <span style={{ maxWidth: NAMEPLATE_NAME_MAX_PX, overflow: 'hidden', textOverflow: 'ellipsis' }}>{text}</span>
               {isVirtualAgentId(wireId) && <DemoBadge />}
-              {silent && <span>· {stateText}</span>}
+              {waits && <span>· {stateText}</span>}
             </div>
-            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{silent ? record.type : `${record.type} · ${stateText}`}</div>}
+            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{waits ? record.type : `${record.type} · ${stateText}`}</div>}
           </div>
         </Html>
       )}

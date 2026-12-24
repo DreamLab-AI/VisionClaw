@@ -4,7 +4,7 @@
  */
 import { nameplateText } from './agentNames';
 import type { AgentActionFeedEntry } from './agentFeedEntry';
-import { agentState, agentStateText, isFinishedState, NO_WORD } from './agentState';
+import { agentState, agentStateText, BLOCKED, isFinishedState, NO_WORD } from './agentState';
 import { agentWireId, isVirtualAgentId, livePresence } from './virtualAgents';
 import type { MarkerRegistry } from './agentMarkerPass';
 import type { AgentInfo } from '../../store/agentTargetStore';
@@ -80,5 +80,6 @@ export function buildAgentRows(
 
   return [...ids].map(id => row(id, records.get(id)))
     .concat(unjoined.map(a => row(undefined, a)))
-    .sort((a, b) => Number(b.live) - Number(a.live) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    // Whoever needs its user comes first.
+    .sort((a, b) => Number(b.state === BLOCKED) - Number(a.state === BLOCKED) || Number(b.live) - Number(a.live) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }

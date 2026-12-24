@@ -6,6 +6,9 @@ import { agentMarkerColour } from './virtualAgents';
 /** Still announced by the server, but without an action for a minute or more: waiting for its user, or gone. */
 export const NO_WORD = 'no word';
 
+/** It has said that it cannot go on without its user. */
+export const BLOCKED = 'blocked';
+
 /** States that count as doing something. */
 export const isActiveState = (state: string): boolean => state === 'active' || state === 'busy' || state === 'working';
 
@@ -21,12 +24,14 @@ export function rosterStatus(raw: string | undefined): BotsAgent['status'] {
 /**
  * A live `done` frame outranks the roster, which keeps an agent's last status after it has left; but the
  * server sends `done` for a failure too, so a roster word that already says how it ended is kept. Silence says
- * less than either: it is the state only of an agent whose producer gives none.
+ * less than either: it is the state only of an agent whose producer gives none. That it is blocked is the agent's
+ * own word, or already the roster's, and outranks all but its end.
  */
 export function agentState(info: AgentInfo | undefined, record: Pick<BotsAgent, 'status'> | undefined): string {
   const recorded = record && record.status !== 'unknown' ? record.status : undefined;
   if (recorded && isFinishedState(recorded)) return recorded;
   if (info?.state === 'done') return 'done';
+  if (info?.blocked) return BLOCKED;
   if (recorded) return recorded;
   if (!info) return 'unknown';
   return info.quietS === undefined ? 'working' : NO_WORD;
@@ -49,16 +54,21 @@ const STATE_COLOUR: Record<string, string> = {
   initializing: '#3b82f6',
   terminating: '#a855f7',
   [NO_WORD]: '#9e99b8', // the headset's slate
+  [BLOCKED]: '#ff5933', // and its amber-red
 };
 
 export const stateColour = (state: string): string => STATE_COLOUR[state] ?? '#6b7280';
 
-/** The colour an agent is drawn in on the graph: its role's or type's, and slate while there is no word from it. */
+/** States an agent is not at work in, which its marker and nameplate must therefore say. */
+export const isWaitingState = (state: string): boolean => state === NO_WORD || state === BLOCKED;
+
+/** The colour an agent is drawn in on the graph: its role's or type's, or that of the state it waits in. */
 export function agentDrawColour(
   wireId: number,
   info: AgentInfo | undefined,
   record: Pick<BotsAgent, 'status' | 'type'> | undefined,
   typeColour?: (type: string) => string,
 ): string {
-  return agentState(info, record) === NO_WORD ? stateColour(NO_WORD) : agentMarkerColour(wireId, record?.type, typeColour);
+  const state = agentState(info, record);
+  return isWaitingState(state) ? stateColour(state) : agentMarkerColour(wireId, record?.type, typeColour);
 }

@@ -5,7 +5,8 @@
  * (`{intent, verification}` on action frames; `{intent, name, state}` on state frames) or a bare intent
  * string. A *state frame* is an event whose payload has a `state` key: presence plus lifecycle only, never
  * a beam, heat or drift credit. A `working` one may carry `quiet_s` (ADR-2266): the whole seconds since the agent's
- * last action, sent once that is a minute or more. A server without it simply never says so.
+ * last action, sent once that is a minute or more; or `blocked: true`, from an agent's word that it cannot go on
+ * without its user until its next action. A server without these keys simply never says so.
  */
 import type { AgentActionEvent } from './frameTypes';
 
@@ -18,6 +19,8 @@ export interface ParsedActionPayload {
   state?: AgentLifecycle;
   /** Seconds since the agent's last action, when the server says it has been quiet. */
   quietS?: number;
+  /** The agent waits for its user. Only ever `true`. */
+  blocked?: true;
 }
 
 const STATES: ReadonlySet<string> = new Set(['working', 'done', 'retired']);
@@ -43,6 +46,7 @@ export function parseActionPayload(payload?: Uint8Array): ParsedActionPayload {
         name: str(obj.name) || undefined,
         state: typeof obj.state === 'string' && STATES.has(obj.state) ? (obj.state as AgentLifecycle) : undefined,
         quietS: typeof obj.quiet_s === 'number' && Number.isFinite(obj.quiet_s) && obj.quiet_s >= 0 ? obj.quiet_s : undefined,
+        blocked: obj.blocked === true ? true : undefined,
       };
       if (out.intent || out.verification || out.name || out.state) return out;
     } catch {

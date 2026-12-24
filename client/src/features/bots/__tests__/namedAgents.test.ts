@@ -26,6 +26,12 @@ describe('chooseNamedAgents', () => {
     expect(sorted(chooseNamedAgents(input({ agents, actedAt }), none))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
+  it('gives a blocked agent a place before those that act', () => {
+    const agents = new Map(ids.map(id => [id, id === 40 ? { state: 'working' as const, blocked: true as const } : { state: 'working' as const }]));
+    const actedAt = new Map(ids.map(id => [id, id === 40 ? 0 : NOW]));
+    expect(sorted(chooseNamedAgents(input({ agents, actedAt, selected: 50 }), new Set([1, 2, 3, 4, 5, 6, 7, 8])))).toEqual([1, 2, 3, 4, 5, 6, 40, 50]);
+  });
+
   it('holds its choice while others act, and lets go of one that has stopped acting', () => {
     const actedAt = new Map(ids.map(id => [id, NOW - 1000 * id]));
     const first = chooseNamedAgents(input({ actedAt }), none);

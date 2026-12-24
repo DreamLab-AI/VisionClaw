@@ -15,7 +15,7 @@ vi.mock('../../graph/managers/graphDataManager', () => ({
 }));
 
 import { buildAgentRows, isActiveState } from '../agentRows';
-import { agentDrawColour, agentStateText, NO_WORD, stateColour } from '../agentState';
+import { agentDrawColour, agentState, agentStateText, BLOCKED, NO_WORD, stateColour } from '../agentState';
 import { AgentList } from '../components/AgentList';
 import { useAgentRows } from '../hooks/useAgentRows';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
@@ -94,6 +94,32 @@ describe('agent rows', () => {
     expect(agentDrawColour(REAL, { state: 'working', quietS: 90 }, undefined)).toBe(stateColour(NO_WORD));
     expect(own).not.toBe(stateColour(NO_WORD));
     expect(stateColour(NO_WORD)).not.toBe(stateColour('unknown'));
+  });
+
+  it('puts a blocked agent first, not at work, with what it last said; its next action ends that', () => {
+    ctx.agents = [{ ...record, status: 'active' }];
+    const rows = () => {
+      const { agents, targets, seenAt } = useAgentTargetStore.getState();
+      return buildAgentRows(ctx.agents as never, { targets, seenAt, agents }, useAgentActivityStore.getState().entries, Date.now());
+    };
+    heard([act23(DEMO), act23(REAL, { payload: bytes({ intent: 'Which gate?' }) })]);
+    expect(rows().map(r => r.name)).toEqual(['Architect', 'Indexer']);
+    // A state frame goes to the registry only, never to the activity record.
+    for (let i = 0; i < 3; i++) act(() => useAgentTargetStore.getState().pushActions([act23(REAL, { payload: bytes({ state: 'working', name: 'Indexer', blocked: true }) })]));
+    expect(rows().map(r => [r.name, r.stateText])).toEqual([['Indexer', 'blocked'], ['Architect', 'working']]);
+    expect(rows()[0].intent).toBe('Which gate?');
+    expect(isActiveState(rows()[0].state)).toBe(false);
+    heard([act23(REAL)]);
+    expect(rows().map(r => [r.name, r.state])).toEqual([['Architect', 'working'], ['Indexer', 'active']]);
+  });
+
+  it('calls it blocked before what the roster says, unless that is how it ended', () => {
+    const blocked = { state: 'working' as const, blocked: true as const };
+    expect(agentState(blocked, { status: 'busy' } as never)).toBe(BLOCKED);
+    expect(agentState(blocked, { status: 'failed' } as never)).toBe('failed');
+    expect(agentStateText({ ...blocked, quietS: 720 }, undefined)).toBe('blocked');
+    expect(agentDrawColour(REAL, blocked, undefined)).toBe(stateColour(BLOCKED));
+    expect(new Set([BLOCKED, NO_WORD, 'busy', 'working', 'unknown'].map(stateColour)).size).toBe(5);
   });
 
   it('drops an intent once the agent has moved to another node', () => {

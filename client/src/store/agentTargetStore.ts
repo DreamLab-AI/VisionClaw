@@ -24,6 +24,8 @@ export interface AgentInfo {
   name?: string;
   /** Seconds without an action, from the last keep-alive that said so; any other frame clears it. */
   quietS?: number;
+  /** It waits for its user, by the last keep-alive; any frame that does not say so clears it. */
+  blocked?: true;
 }
 
 interface AgentTargetState {
@@ -77,6 +79,7 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
         const info: AgentInfo = { state: p.state ?? 'working' };
         if (name !== undefined) info.name = name;
         if (p.state === 'working' && p.quietS !== undefined) info.quietS = p.quietS;
+        if (p.state === 'working' && p.blocked) info.blocked = true;
         agents.set(id, info);
       }
       return { targets, seenAt: seen, agents, actedAt: acted };

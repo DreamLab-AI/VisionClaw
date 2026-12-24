@@ -125,3 +125,42 @@ describe('quiet_s: the server still names the agent, but it has done nothing for
     expect(beams()).toEqual([0x82000008]);
   });
 });
+
+describe('blocked: the agent has said that it cannot go on without its user', () => {
+  // As the server sends it (agent_roster_feed.rs, heard_event): no intent, no quiet_s, a duration of 0.
+  const keepAlive = (more: object = { blocked: true }, state = 'working'): AgentActionEvent => ({
+    ...stateFrame(ID, state, 5), payload: enc({ state, name: 'agent x', ...more }),
+  });
+
+  it('holds over every keep-alive that says so, and ends with the next action', () => {
+    store().pushActions([action(ID, 5)]);
+    for (let i = 0; i < 4; i++) {
+      store().pushActions([keepAlive()]);
+      expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x', blocked: true });
+    }
+    expect(store().targets.get(ID)).toBe(5);
+    store().pushActions([action(ID, 6)]);
+    expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
+  });
+
+  it('ends with a keep-alive that no longer says so, and is never said of a finished agent', () => {
+    store().pushActions([keepAlive()]);
+    store().pushActions([keepAlive({})]);
+    expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
+    store().pushActions([keepAlive({ blocked: true }, 'done')]);
+    expect(store().agents.get(ID)).toEqual({ state: 'done', name: 'agent x' });
+  });
+
+  it('takes nothing but true', () => {
+    for (const bad of [false, 'true', 1, null, {}, []]) {
+      store().pushActions([keepAlive({ blocked: bad })]);
+      expect(store().agents.get(ID)).toEqual({ state: 'working', name: 'agent x' });
+    }
+  });
+
+  it('makes no beam and ends the one its last action left, and only that one', () => {
+    useTransientBeamStore.getState().pushBeams([action(ID, 5), action(0x82000008, 5)]);
+    useTransientBeamStore.getState().pushBeams([keepAlive()]);
+    expect(useTransientBeamStore.getState().beams.map(b => b.sourceAgentId)).toEqual([0x82000008]);
+  });
+});

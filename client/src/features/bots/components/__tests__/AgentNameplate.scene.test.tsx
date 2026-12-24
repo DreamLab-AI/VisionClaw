@@ -75,6 +75,12 @@ describe('AgentNameplate in the frame loop, far from the camera', () => {
     expect(names(container)[0]).toBe(`${name}demo· no word for 12 min`);
   });
 
+  it('says on the plate that an agent is blocked', () => {
+    useAgentTargetStore.setState({ agents: new Map([[0x82000005, { state: 'working', name: 'Scout', blocked: true }]]) });
+    const { container } = render(<AgentNameplate wireId={0x82000005} color="#fff" />);
+    expect(names(container)).toEqual(['Scout· blocked']);
+  });
+
   it('drops the name of an agent that has no place, and says how many have none', () => {
     const view = render(<><AgentNameplate wireId={1} color="#fff" /><AgentNameplate wireId={2} color="#fff" named={false} /></>);
     for (const g of [...view.container.querySelectorAll('group')] as unknown as { position: THREE.Vector3 }[]) g.position = new THREE.Vector3();
