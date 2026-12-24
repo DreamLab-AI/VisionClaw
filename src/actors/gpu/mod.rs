@@ -63,6 +63,7 @@ pub mod analytics_supervisor;
 pub mod graph_analytics_supervisor;
 pub mod physics_supervisor;
 pub mod resource_supervisor;
+mod saved_layout;
 pub mod supervisor_messages;
 
 // Child actor exports

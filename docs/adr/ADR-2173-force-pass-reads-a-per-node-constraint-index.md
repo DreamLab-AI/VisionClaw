@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -149,3 +149,35 @@ The held-node change and the kernel clean-up from main now stand beside the init
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+Node positions are saved and restored by page identity (ADR-2252). The per-node constraint index and the force pass are untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). The per-node constraint index and the force pass are untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused scan wrapper, three unread helpers and the second bounding-box kernel, and `compute_aabb_reduction_kernel` gained a nullable degree-weight filter; no force, integration, grid-build or constraint code changed; `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper; `memory.rs` lost `download_csr` and `set_mode`. The constraint index is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+
+Since the last stamp, `execution.rs` changed in one test comment only. The constraint index is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). The per-node constraint index and the force pass are unchanged here.
+
+**The decision holds.**

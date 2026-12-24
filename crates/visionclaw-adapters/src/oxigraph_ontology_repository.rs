@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::sparql_migrations::GRAPH_MIGRATIONS;
 use oxigraph::model::Term;
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
@@ -579,6 +580,9 @@ const P_PROV_ENDED_AT: &str = "http://www.w3.org/ns/prov#endedAtTime";
 const P_DERIVATION: &str = "https://narrativegoldmine.com/ns/v1#derivation";
 const P_CONFIDENCE: &str = "https://narrativegoldmine.com/ns/v1#confidence";
 const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
+const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
+/// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
+const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -592,6 +596,14 @@ const P_CACHE_MATRIX: &str = "https://narrativegoldmine.com/ns/v1#matrix";
 const P_CACHE_TARGET: &str = "https://narrativegoldmine.com/ns/v1#targetNode";
 const P_CACHE_COMP_TIME: &str = "https://narrativegoldmine.com/ns/v1#computationTimeMs";
 const APSP_IRI: &str = "urn:ngm:pathcache:apsp";
+
+/// What [`OxigraphOntologyRepository::add_new_corpus_classes`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CorpusClassesAdded {
+    pub classes: usize,
+    /// Whether the store had no record of corpus classes before.
+    pub first: bool,
+}
 
 /// Oxigraph-backed `OntologyRepository` implementation.
 ///
@@ -710,6 +722,146 @@ impl OxigraphOntologyRepository {
             .take(6)
             .map(|b| format!("{:02x}", b))
             .collect()
+    }
+
+    /// SHA-256 over what a run would write for its axioms, in any order, and the reasoner version.
+    /// Two runs with the same digest materialise the same inferred graph.
+    fn closure_digest(results: &InferenceResults) -> String {
+        let blocks: Vec<String> = results
+            .inferred_axioms
+            .iter()
+            .map(Self::axiom_insert_block)
+            .collect();
+        // By line, because the annotations of an axiom come in no fixed order.
+        let mut lines: Vec<&str> = blocks.iter().flat_map(|b| b.lines()).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let mut hasher = Sha256::new();
+        hasher.update(results.reasoner_version.as_bytes());
+        for line in lines {
+            hasher.update(b"\n");
+            hasher.update(line.as_bytes());
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The corpus classes this store was given at some time, deleted ones included.
+    async fn corpus_classes_given(&self) -> RepoResult<HashSet<String>> {
+        self.select_iris(format!(
+            "{PROLOGUE}\
+             SELECT ?class\n\
+             FROM <{GRAPH_MIGRATIONS}>\n\
+             WHERE {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }}\n"
+        ))
+        .await
+    }
+
+    async fn select_iris(&self, query: String) -> RepoResult<HashSet<String>> {
+        let (_v, rows) = self.run_select(query).await?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| r.first().and_then(|t| t.as_ref()).map(term_lexical))
+            .collect())
+    }
+
+    /// Record that the assert graph was just rebuilt from `graph`: it was given these classes, and
+    /// what it was given before no longer counts.
+    pub async fn record_corpus_rebuild(&self, graph: &GraphData) -> RepoResult<()> {
+        let given = given_block(graph.nodes.iter().map(node_class_iri));
+        self.run_update(format!(
+            "{PROLOGUE}\
+             DELETE WHERE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
+             <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }} }} ;\n\
+             INSERT DATA {{\n{given}}}\n"
+        ))
+        .await
+    }
+
+    /// Add the classes of `graph` that this store was never given, with their relations to the
+    /// classes it holds, and record them as given, in one transaction. Nothing is removed. A class
+    /// that is there already keeps what the store says of it, and one that was given and then
+    /// deleted stays deleted.
+    pub async fn add_new_corpus_classes(
+        &self,
+        graph: &GraphData,
+    ) -> RepoResult<CorpusClassesAdded> {
+        let given = self.corpus_classes_given().await?;
+        let iris: Vec<String> = graph.nodes.iter().map(node_class_iri).collect();
+        let first = given.is_empty();
+        if iris.iter().all(|iri| given.contains(iri)) {
+            return Ok(CorpusClassesAdded { classes: 0, first });
+        }
+        let held = self
+            .select_iris(format!(
+                "{PROLOGUE}\
+                 SELECT ?class\n\
+                 FROM <{GRAPH_ONTOLOGY}>\n\
+                 WHERE {{ ?class a <{T_VC_ONTOLOGY_CLASS}> }}\n"
+            ))
+            .await?;
+        let mut new = HashSet::new(); // node ids
+        let mut nodes = Vec::new(); // new ones, and those a relation may lead to
+        for (node, iri) in graph.nodes.iter().zip(&iris) {
+            if held.contains(iri) {
+                nodes.push(node.clone());
+            } else if !given.contains(iri) {
+                new.insert(node.id);
+                nodes.push(node.clone());
+            }
+        }
+        let related = GraphData {
+            nodes,
+            edges: graph
+                .edges
+                .iter()
+                .filter(|e| new.contains(&e.source) || new.contains(&e.target))
+                .cloned()
+                .collect(),
+            ..Default::default()
+        };
+        let mut update = String::with_capacity(8192);
+        update.push_str(PROLOGUE);
+        update.push_str(&format!("INSERT DATA {{\n  GRAPH <{GRAPH_ONTOLOGY}> {{\n"));
+        for (s, p, o) in ontology_graph_iri_triples(&related) {
+            if p != P_TYPE || !held.contains(&s) {
+                update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
+            }
+        }
+        for node in related.nodes.iter().filter(|n| new.contains(&n.id)) {
+            push_class_literals(&mut update, node);
+        }
+        update.push_str("  }\n");
+        update.push_str(&given_block(
+            iris.into_iter().filter(|iri| !given.contains(iri)),
+        ));
+        update.push_str("}\n");
+        self.run_update(update).await?;
+        Ok(CorpusClassesAdded {
+            classes: new.len(),
+            first,
+        })
+    }
+
+    /// The digest of the closure the inferred graph holds. It is written and cleared together with
+    /// that graph, so it is there only while the closure is.
+    async fn closure_digest_stored(&self) -> RepoResult<Option<String>> {
+        let (_v, rows) = self
+            .run_select(format!(
+                "{PROLOGUE}\
+                 SELECT ?digest\n\
+                 FROM <{GRAPH_ONTOLOGY_INFERRED}>\n\
+                 WHERE {{ <{INFER_META_IRI}> <{P_CLOSURE_DIGEST}> ?digest }}\n"
+            ))
+            .await?;
+        Ok(rows
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|t| t.as_ref())
+            .map(term_lexical))
     }
 
     /// ADR-099 D3 — "clear inferred" is a single-graph `CLEAR`. Idempotent;
@@ -1924,24 +2076,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
             update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
         }
         for node in &graph.nodes {
-            let iri = node_class_iri(node);
-            let label = if node.label.is_empty() {
-                node.metadata_id.clone()
-            } else {
-                node.label.clone()
-            };
-            update.push_str(&format!(
-                "    <{iri}> <{P_LABEL}> \"{}\" .\n",
-                escape_literal(&label)
-            ));
-            for (key, predicate) in [("source_domain", P_SOURCE_DOMAIN), ("maturity", P_MATURITY)] {
-                if let Some(value) = node.metadata.get(key) {
-                    update.push_str(&format!(
-                        "    <{iri}> <{predicate}> \"{}\" .\n",
-                        escape_literal(value)
-                    ));
-                }
-            }
+            push_class_literals(&mut update, node);
         }
         update.push_str("  }\n}\n");
         self.run_update(update).await
@@ -2797,6 +2932,18 @@ impl OntologyRepository for OxigraphOntologyRepository {
         // query can cleanly separate asserted from inferred. The run id is
         // content-addressed over the (timestamp, version, axiom count) so the
         // same closure re-materialised is stable, but distinct runs differ.
+        //
+        // A run that infers what the store already holds writes nothing: the stored quads keep
+        // the run that produced them. On the live corpus the rewrite is about a million quads,
+        // and every start repeated it.
+        let digest = Self::closure_digest(results);
+        if self.closure_digest_stored().await?.as_deref() == Some(digest.as_str()) {
+            tracing::info!(
+                "Inferred graph unchanged ({} axioms), not rewritten",
+                results.inferred_axioms.len()
+            );
+            return Ok(());
+        }
         let run_id = Self::inference_run_id(results);
         let run_iri = format!("urn:ngm:inference:run:{run_id}");
 
@@ -2830,6 +2977,9 @@ impl OntologyRepository for OxigraphOntologyRepository {
         body.push_str(&format!(
             "<{INFER_META_IRI}> <{P_RUN_ID}> \"{}\" .\n",
             escape_literal(&run_id)
+        ));
+        body.push_str(&format!(
+            "<{INFER_META_IRI}> <{P_CLOSURE_DIGEST}> \"{digest}\" .\n"
         ));
         body.push_str(&format!(
             "<{INFER_META_IRI}> <{P_PROV_GENERATED_BY}> <{run_iri}> .\n"
@@ -3297,6 +3447,40 @@ fn _force_imports() -> (HashSet<u32>, OntologyRepositoryError) {
 /// characters the IRIREF production forbids.
 /// The assert-graph IRI of a corpus node: its declared OWL class IRI, else the
 /// `ngm` class IRI minted from its metadata id.
+/// The label, domain and maturity of a corpus class, as triples inside a `GRAPH` block.
+fn push_class_literals(update: &mut String, node: &Node) {
+    let iri = node_class_iri(node);
+    let label = if node.label.is_empty() {
+        &node.metadata_id
+    } else {
+        &node.label
+    };
+    update.push_str(&format!(
+        "    <{iri}> <{P_LABEL}> \"{}\" .\n",
+        escape_literal(label)
+    ));
+    for (key, predicate) in [("source_domain", P_SOURCE_DOMAIN), ("maturity", P_MATURITY)] {
+        if let Some(value) = node.metadata.get(key) {
+            update.push_str(&format!(
+                "    <{iri}> <{predicate}> \"{}\" .\n",
+                escape_literal(value)
+            ));
+        }
+    }
+}
+
+/// The record behind [`OxigraphOntologyRepository::add_new_corpus_classes`], as a `GRAPH` block.
+fn given_block(iris: impl Iterator<Item = String>) -> String {
+    let mut block = format!("  GRAPH <{GRAPH_MIGRATIONS}> {{\n");
+    for iri in iris {
+        block.push_str(&format!(
+            "    <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> <{iri}> .\n"
+        ));
+    }
+    block.push_str("  }\n");
+    block
+}
+
 fn node_class_iri(node: &Node) -> String {
     node.owl_class_iri
         .clone()
@@ -3741,6 +3925,50 @@ mod tests {
             crate::provenance_emitter::count_provenance_triples(repo.store()).unwrap() >= 5,
             "reified activity writes 5+ provenance triples"
         );
+    }
+
+    /// A run that infers what is stored keeps the stored run; a changed closure, another reasoner
+    /// or a cleared graph is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unchanged_closure_is_not_rewritten() {
+        let repo = in_memory_repo();
+        let run = |axioms: Vec<OwlAxiom>, version: &str| {
+            let mut results = inference_results_with(axioms);
+            results.reasoner_version = version.to_string();
+            results
+        };
+        let (ab, bc) = (
+            make_axiom("urn:test:A", "urn:test:B"),
+            make_axiom("urn:test:B", "urn:test:C"),
+        );
+        let mut seen = Vec::new();
+        for results in [
+            run(vec![ab.clone(), bc.clone()], "1"),
+            run(vec![bc.clone(), ab.clone()], "1"),
+            run(vec![ab.clone()], "1"),
+            run(vec![ab.clone()], "2"),
+        ] {
+            repo.store_inference_results(&results).await.unwrap();
+            seen.push(repo.inference_run_id_stored().await.unwrap().unwrap());
+        }
+        assert_eq!(seen[0], seen[1], "same closure in another order");
+        assert_ne!(seen[1], seen[2], "an axiom went");
+        assert_ne!(seen[2], seen[3], "another reasoner");
+        assert_eq!(
+            repo.get_inference_results()
+                .await
+                .unwrap()
+                .unwrap()
+                .inferred_axioms
+                .len(),
+            1
+        );
+
+        repo.clear_inferred_graph().await.unwrap();
+        repo.store_inference_results(&run(vec![ab], "2"))
+            .await
+            .unwrap();
+        assert!(graph_len(&repo, GRAPH_ONTOLOGY_INFERRED) > 0);
     }
 
     /// ADR-099 D2: an EquivalentClass inference materialises owl:equivalentClass

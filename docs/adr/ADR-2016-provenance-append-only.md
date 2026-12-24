@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -333,3 +333,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `oxigraph_ontology_repository.rs`: a lock (`lock_derived`) keeps a write-back and a regeneration of `:summary` apart. Nothing clears or deletes from `GRAPH_PROVENANCE`. The decision holds. Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+A reasoner run whose closure is already stored writes nothing, so it also adds no `infer` activity: the axioms keep the run that produced them. A run that changes the closure is recorded as before. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+The new store methods write to `:assert` and to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`. A first ordinary sync appends no corpus history, because it is not a full replace.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The record of classes given is written to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
+
+**The decision holds.**

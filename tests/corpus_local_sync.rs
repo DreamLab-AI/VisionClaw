@@ -309,6 +309,27 @@ async fn header_only_space_domains_survive_fresh_ingest_and_have_navigation_root
     }
 }
 
+/// Whatever is only in the store's log is replayed at the next start, which took 49 s after a full
+/// sync of the live corpus. So the tables alone must hold everything a sync wrote.
+#[actix_rt::test]
+async fn a_sync_leaves_nothing_that_only_the_log_holds() {
+    let h = harness().await;
+    assert!(h.kg_repo.is_empty().await.unwrap());
+    h.service.sync_graphs().await.expect("sync should succeed");
+    assert!(!h.kg_repo.is_empty().await.unwrap());
+    let written = h.onto_repo.store().len().unwrap();
+
+    let tables = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(h._dir.path().join("oxigraph")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "log") {
+            std::fs::copy(&path, tables.path().join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let reopened = oxigraph::store::Store::open(tables.path()).unwrap();
+    assert_eq!(reopened.len().unwrap(), written);
+}
+
 #[actix_rt::test]
 async fn sync_graphs_ingests_the_local_vault() {
     let h = harness().await;
@@ -432,6 +453,211 @@ async fn re_syncing_leaves_one_root_and_one_membership_spoke_per_member() {
         let graph = h.kg_repo.load_graph().await.unwrap();
         assert_one_root_one_spoke_per_member(&graph, "infrastructure");
     }
+}
+
+/// A new install does an ordinary first sync. It must get its ontology from that, and a later
+/// ordinary sync must leave a class added at runtime alone.
+#[actix_rt::test]
+async fn the_first_ordinary_sync_brings_the_classes_and_later_ones_keep_runtime_classes() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let h = harness().await;
+    let stats = h.service.sync_graphs().await.expect("first sync");
+    assert_no_stage_failed(&stats);
+    let first = h.onto_repo.get_classes().await.unwrap();
+    assert!(!first.is_empty(), "a new install has its classes");
+
+    let runtime = "urn:ngm:class:added-at-runtime";
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: runtime.to_string(),
+            label: Some("Added at runtime".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("second sync");
+    let second = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(second.len(), first.len() + 1);
+    assert!(second.iter().any(|c| c.iri == runtime));
+}
+
+/// Review: a store without classes may still hold runtime statements in the assert graph (every
+/// store filled by ordinary syncs has no class). The first-class bootstrap must not clear them.
+#[actix_rt::test]
+async fn an_ordinary_sync_keeps_runtime_axioms_and_properties_in_a_store_without_classes() {
+    use visionclaw_domain::ports::ontology_repository::{AxiomType, OwlAxiom, OwlProperty};
+    let h = harness().await;
+    let property = h
+        .onto_repo
+        .add_owl_property(&OwlProperty {
+            iri: "urn:ngm:property:added-at-runtime".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.onto_repo
+        .add_axiom(&OwlAxiom {
+            id: None,
+            axiom_type: AxiomType::SubClassOf,
+            subject: "urn:ngm:class:runtime-child".to_string(),
+            object: "urn:ngm:class:runtime-parent".to_string(),
+            annotations: Default::default(),
+        })
+        .await
+        .unwrap();
+    let held = || {
+        let ask = "ASK { GRAPH <urn:ngm:graph:ontology:assert> { \
+                   ?a <https://narrativegoldmine.com/ns/v1#subject> \
+                   <urn:ngm:class:runtime-child> } }";
+        matches!(
+            h.onto_repo.store().query(ask).unwrap(),
+            oxigraph::sparql::QueryResults::Boolean(true)
+        )
+    };
+    assert!(held());
+
+    h.service.sync_graphs().await.expect("ordinary sync");
+
+    let property_kept = h
+        .onto_repo
+        .get_owl_property(&property)
+        .await
+        .unwrap()
+        .is_some();
+    assert_eq!(
+        (held(), property_kept),
+        (true, true),
+        "(runtime axiom, runtime property) still asserted"
+    );
+}
+
+/// Review: one class added at runtime before the first sync finishes must not keep the corpus
+/// ontology out of a new install.
+#[actix_rt::test]
+async fn a_runtime_class_does_not_keep_the_corpus_classes_out_of_a_new_install() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let h = harness().await;
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: "urn:ngm:class:added-before-the-first-sync".to_string(),
+            label: Some("Early".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("first sync");
+    let classes = h.onto_repo.get_classes().await.unwrap();
+    assert!(
+        classes.len() > 1,
+        "corpus classes missing: {}",
+        classes.len()
+    );
+}
+
+/// The corpus classes come once. What the store already says of one of them stays, and one removed
+/// afterwards is not brought back by the next sync. A full sync counts as that once.
+#[actix_rt::test]
+async fn corpus_classes_are_added_once_and_leave_what_is_there() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let alpha = "urn:ngm:class:alpha";
+    let label = |classes: &[OwlClass]| {
+        let alpha = classes.iter().find(|c| c.iri == alpha);
+        alpha.map(|c| c.label.clone().unwrap_or_default())
+    };
+    let h = harness().await;
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: alpha.to_string(),
+            label: Some("Named by hand".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("first sync");
+    let first = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(label(&first).as_deref(), Some("Named by hand"));
+    let labels = "SELECT ?l WHERE { GRAPH <urn:ngm:graph:ontology:assert> { \
+                  <urn:ngm:class:alpha> <http://www.w3.org/2000/01/rdf-schema#label> ?l } }";
+    let oxigraph::sparql::QueryResults::Solutions(rows) =
+        h.onto_repo.store().query(labels).unwrap()
+    else {
+        panic!("a SELECT")
+    };
+    assert!(rows.count() <= 1, "one label");
+
+    h.onto_repo.remove_owl_class(alpha).await.unwrap();
+    h.service.sync_graphs().await.expect("second sync");
+    let second = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(label(&second), None, "removed stays removed");
+    assert_eq!(second.len(), first.len() - 1);
+
+    let full = harness().await;
+    full.service
+        .sync_graphs_with(true)
+        .await
+        .expect("full sync");
+    full.onto_repo.remove_owl_class(alpha).await.unwrap();
+    full.service.sync_graphs().await.expect("ordinary sync");
+    assert_eq!(label(&full.onto_repo.get_classes().await.unwrap()), None);
+}
+
+/// Review: a first sync that could not read one ontology page has not written the corpus classes.
+/// The next sync reads the page again, and its class must reach the assert graph.
+#[actix_rt::test]
+async fn a_page_unread_at_the_first_sync_still_gets_its_class_later() {
+    let h = harness().await;
+    let page = h.vault.path().join("knowledge/Delta.md");
+    let good = std::fs::read(&page).unwrap();
+    std::fs::write(&page, [0xff, 0xfe, 0x00]).unwrap();
+    let first = h.service.sync_graphs().await.expect("first sync");
+    assert!(!first.errors.is_empty(), "the page was not read");
+
+    std::fs::write(&page, good).unwrap();
+    let second = h.service.sync_graphs().await.expect("second sync");
+    assert_no_stage_failed(&second);
+    let classes = h.onto_repo.get_classes().await.unwrap();
+    assert!(
+        classes.iter().any(|c| c.iri == "urn:ngm:class:delta"),
+        "urn:ngm:class:delta never written; the store holds {} classes",
+        classes.len()
+    );
+}
+
+/// A page that joins the corpus later brings its class with the next ordinary sync, related to the
+/// classes that are there and not to one that was deleted.
+#[actix_rt::test]
+async fn a_later_page_brings_its_class_but_not_a_deleted_one() {
+    let h = harness().await;
+    h.service.sync_graphs().await.expect("first sync");
+    h.onto_repo
+        .remove_owl_class("urn:ngm:class:beta")
+        .await
+        .unwrap();
+    std::fs::write(
+        h.vault.path().join("knowledge/Epsilon.md"),
+        "---\ntype: Class\ntitle: Epsilon\nresource: urn:ngm:class:epsilon\nstatus: stable\n\
+         public: true\ndomain: data\nmaturity: established\nquality: 0.5\n\
+         is-a:\n- '[[Delta]]'\n- '[[Beta]]'\n---\n\nFixture class Epsilon.\n",
+    )
+    .unwrap();
+    let second = h.service.sync_graphs().await.expect("second sync");
+    assert_no_stage_failed(&second);
+    let holds = |triple: &str| {
+        let ask = format!("ASK {{ GRAPH <urn:ngm:graph:ontology:assert> {{ {triple} }} }}");
+        matches!(
+            h.onto_repo.store().query(&ask).unwrap(),
+            oxigraph::sparql::QueryResults::Boolean(true)
+        )
+    };
+    let parent = "<urn:ngm:class:epsilon> \
+                  <http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+    assert!(holds("<urn:ngm:class:epsilon> a ?t"), "the new class");
+    assert!(holds(&format!("{parent} <urn:ngm:class:delta>")));
+    assert!(!holds(&format!("{parent} <urn:ngm:class:beta>")));
+    assert!(
+        !holds("<urn:ngm:class:beta> ?p ?o"),
+        "deleted stays deleted"
+    );
 }
 
 /// The live store on 2 Oct held what every pre-fix process left behind: an

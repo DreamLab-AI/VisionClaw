@@ -34,6 +34,9 @@ impl KnowledgeGraphRepository for FixedRepo {
     async fn load_graph(&self) -> KgResult<Arc<GraphData>> {
         Ok(Arc::new(self.0.clone()))
     }
+    async fn is_empty(&self) -> KgResult<bool> {
+        Ok(self.0.nodes.is_empty())
+    }
     async fn save_graph(&self, _: &GraphData) -> KgResult<()> {
         Ok(())
     }

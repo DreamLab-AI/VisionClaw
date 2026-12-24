@@ -9,12 +9,9 @@
 //! without requiring CUDA recompilation. The workflow is:
 //!
 //! 1. Register new relationship type with `registry.register("ngm:new-type", config)`
-//! 2. Build GPU buffer with `registry.build_dynamic_gpu_buffer()`
-//! 3. Upload to GPU with `set_dynamic_relationship_buffer(buffer.as_ptr(), count, true)`
-//! 4. GPU kernel uses lookup table instead of switch statement
-//!
-//! Hot-reload is supported: call `update_dynamic_relationship_config` to update
-//! individual types without full buffer re-upload.
+//! 2. The semantic engine uploads the table to the `c_dynamic_relationships` constant
+//!    (`unified_gpu_compute/semantic.rs`)
+//! 3. The GPU kernel uses the lookup table instead of a switch statement
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};

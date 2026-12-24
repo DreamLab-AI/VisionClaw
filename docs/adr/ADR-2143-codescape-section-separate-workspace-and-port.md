@@ -505,3 +505,9 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 `docs/PROTOCOL-registry.md` changes two rows of the desk seat's frames: how often a desk's state is passed on, and that a refused join gives up an earlier seat. The Codescape section and the position wire are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`fcded15e1`, the Codescape pin)
+
+The `codescape` submodule moved from `e3b76f63e` to `631d2aace` (Codescape pull requests 1 to 7): the desktop map of all repositories, live edits, who is here, agents reported by a hook, and configuration files counted instead of named unless `CODESCAPE_SHOW_CONFIG_FILES` is set. `codescape-hook` is a new crate that depends on no other member. The cache format went up, so a data directory is read once more on the first start.
+
+**The decision holds.** Checked by running the pinned `codescape-server` (CPU engine) over this repository and passing the frames it sent to the headset's reader: the four captures (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.

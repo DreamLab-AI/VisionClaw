@@ -122,7 +122,7 @@ pub struct PhysicsSupervisor {
 
 impl PhysicsSupervisor {
     pub fn new() -> Self {
-        Self::with_force_compute_factory(ForceComputeActor::new)
+        Self::with_force_compute_factory(ForceComputeActor::with_saved_layout)
     }
 
     /// A supervisor that builds its ForceComputeActor with `factory`.
@@ -1066,6 +1066,50 @@ mod tests {
             );
             actix::clock::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// The engine the server starts keeps its layout in the data directory, takes it up again in the
+    /// next process, and gives it up on a reset (ADR-2252).
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn the_servers_engine_keeps_its_layout_until_a_reset() {
+        use crate::actors::gpu::saved_layout::{self, TEST_DATA_DIR};
+        use crate::actors::messages::{ResetPositions, UpdateGPUGraphData};
+        use visionclaw_domain::models::graph::GraphData;
+        use visionclaw_domain::models::node::Node;
+
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        TEST_DATA_DIR.set(Some(dir.path().to_path_buf()));
+        let mut graph = GraphData::new();
+        for i in 0..7 {
+            graph.nodes.push(Node::new(format!("n{i}")));
+        }
+        let engine = PhysicsSupervisor::new()
+            .start()
+            .send(GetForceComputeActor)
+            .await
+            .unwrap()
+            .unwrap();
+        engine
+            .send(UpdateGPUGraphData {
+                graph: Arc::new(graph),
+                correlation_id: None,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        let saved = || saved_layout::read(&saved_layout::default_path().unwrap()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while saved().is_none() {
+            assert!(Instant::now() < deadline, "not saved");
+            actix::clock::sleep(Duration::from_millis(20)).await;
+        }
+        let before = saved();
+        engine.send(ResetPositions).await.unwrap().unwrap();
+        // Either removed, or the timer has saved the new layout already.
+        assert_ne!(saved(), before, "a reset gives it up");
+        TEST_DATA_DIR.set(None);
     }
 
     /// After a restart the new ForceComputeActor must get the real graph back (so physics

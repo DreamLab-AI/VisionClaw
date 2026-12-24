@@ -141,6 +141,7 @@ impl UnifiedGPUCompute {
                     self.pos_in_x.as_device_ptr(),
                     self.pos_in_y.as_device_ptr(),
                     self.pos_in_z.as_device_ptr(),
+                    DevicePointer::<f32>::null(),
                     self.aabb_block_results.as_device_ptr(),
                     self.num_nodes as i32
                 )
@@ -509,9 +510,7 @@ impl UnifiedGPUCompute {
         if self.num_nodes == 0 || !self.degree_weights_available {
             return Ok(None);
         }
-        let kernel = self
-            ._module
-            .get_function("compute_connected_aabb_reduction_kernel")?;
+        let kernel = self._module.get_function("compute_aabb_reduction_kernel")?;
         let stream = &self.stream;
         // SAFETY: position/degree buffers contain num_nodes entries and the
         // existing block-result buffer has one AABB per 256-thread block.
@@ -1213,13 +1212,6 @@ impl UnifiedGPUCompute {
         self.hold_overlay.snapshot_count()
     }
 
-    pub fn execute_physics_step(
-        &mut self,
-        params: &crate::models::simulation_params::SimulationParams,
-    ) -> Result<()> {
-        self.execute_physics_step_with_bypass(params, false)
-    }
-
     pub fn execute_physics_step_with_bypass(
         &mut self,
         params: &crate::models::simulation_params::SimulationParams,
@@ -1271,7 +1263,7 @@ impl UnifiedGPUCompute {
         // Log GPU params on first iteration to confirm forces are enabled
         if self.iteration == 0 {
             info!(
-                "GPU execute_physics_step: FIRST iter — feature_flags=0b{:b} (repel={}, spring={}, center={}), dt={}, repel_k={}, spring_k={}, damping={}, stability_bypass={}",
+                "GPU physics step: FIRST iter — feature_flags=0b{:b} (repel={}, spring={}, center={}), dt={}, repel_k={}, spring_k={}, damping={}, stability_bypass={}",
                 feature_flags,
                 feature_flags & 1 != 0,
                 feature_flags & 2 != 0,
@@ -1389,7 +1381,7 @@ mod peripheral_shell_tests {
                 damping: 0.9,
                 max_force: 150.0,
                 max_velocity: 100.0,
-                // Hard-coded in `execute_physics_step` alongside the kernel launch.
+                // Hard-coded in `execute_physics_step_with_bypass` alongside the kernel launch.
                 isolated_spring_k: 0.01,
             }
         }
@@ -1642,6 +1634,39 @@ mod grid_gpu_tests {
         // sort / bounds tests many cells to be meaningful about (the live 400 gives only a few).
         p.repulsion_cutoff = 60.0;
         p
+    }
+
+    /// The scene box covers every node; the connected box leaves out nodes of zero degree.
+    #[test]
+    fn scene_and_connected_boxes_match_the_host() {
+        let Some((_ctx, mut g)) = gpu() else {
+            return;
+        };
+        let (x, y, z) = g.get_node_positions().expect("positions");
+        // The outermost node on each axis is isolated, so the two boxes must differ.
+        let mut weight = vec![1.0f32; N];
+        for axis in [&x, &y, &z] {
+            let far = (0..N).max_by(|&a, &b| axis[a].total_cmp(&axis[b])).unwrap();
+            weight[far] = 0.0;
+        }
+        g.degree_weight.copy_from(&weight).expect("weights");
+        g.degree_weights_available = true;
+
+        let host = |keep: &dyn Fn(usize) -> bool| {
+            let mut b = ([f32::MAX; 3], [f32::MIN; 3]);
+            for i in (0..N).filter(|&i| keep(i)) {
+                for (axis, v) in [x[i], y[i], z[i]].into_iter().enumerate() {
+                    b.0[axis] = b.0[axis].min(v);
+                    b.1[axis] = b.1[axis].max(v);
+                }
+            }
+            b
+        };
+        let scene = g.reduce_scene_aabb().expect("scene box");
+        let connected = g.connected_extent().expect("connected box").expect("some");
+        assert_eq!((scene.min, scene.max), host(&|_| true));
+        assert_eq!((connected.min, connected.max), host(&|i| weight[i] > 0.0));
+        assert_ne!(scene.max, connected.max);
     }
 
     /// Guards against a vacuous pass: a collapsed grid (one key for every node) makes
@@ -4762,8 +4787,7 @@ mod adr_2204_reweight_gpu_tests {
             let (vx, vy, vz) = g.get_node_velocities().expect("velocities");
             let mut dw = vec![0f32; g.degree_weight.len()];
             g.degree_weight.copy_to(&mut dw).expect("degree weight");
-            // The buffers are over-allocated, so read them whole and keep the live prefix
-            // (`download_csr` insists on an exact length).
+            // The buffers are over-allocated, so read them whole and keep the live prefix.
             let mut ro = vec![0i32; g.edge_row_offsets.len()];
             g.edge_row_offsets.copy_to(&mut ro).expect("row offsets");
             let mut ci = vec![0i32; g.edge_col_indices.len()];

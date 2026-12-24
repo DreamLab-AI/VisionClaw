@@ -708,3 +708,31 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `src/actors` gains `room_roster.rs`, which keeps who sits in a room beside the room's actor there; `presence_actor.rs` learns of people at desks. The types both sides share went into `visionclaw-xr-presence`, as this record asks.
 
 **The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+The new `saved_layout.rs` sits with the actor that owns the positions. `KnowledgeGraphRepository` gained `is_empty`, implemented in the adapter. The dependency directions are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+`saved_layout.rs` and the engine changed inside their own modules. The store gained three methods in the adapter that owns it. The dependency directions are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_optimized` choice and a doc comment in `shared.rs` names the surviving step method. The crate split is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
+
+**The decision holds.**

@@ -14,7 +14,7 @@ vi.mock('../../services/api/UnifiedApiClient', async (original) => ({
   unifiedApiClient: { post: (...a: unknown[]) => post(...a), get: vi.fn() },
 }));
 
-import { layoutApi, LAYOUT_MODES } from '../layoutApi';
+import { isPlacedOnce, layoutApi, LAYOUT_MODES } from '../layoutApi';
 
 // The engine's accepted serde names (crates/visionclaw-domain/src/types/layout.rs).
 const ENGINE_MODES = [
@@ -42,5 +42,11 @@ describe('layoutApi.setMode', () => {
     expect(post).toHaveBeenLastCalledWith('/layout/mode', { mode: 'dagLeftRight', transitionMs: 500 });
     await layoutApi.setMode('typeClustering', 500);
     expect(post).toHaveBeenLastCalledWith('/layout/mode', { mode: 'typeClustering', transitionMs: 500 });
+  });
+});
+
+describe('isPlacedOnce', () => {
+  it('is true only for the modes the engine does not run', () => {
+    expect([...LAYOUT_MODES, 'temporal'].filter(isPlacedOnce)).toEqual(['spectral', 'temporal']);
   });
 });

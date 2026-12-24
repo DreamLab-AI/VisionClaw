@@ -324,6 +324,27 @@ impl GitHubSyncService {
         &self,
         force_full_override: bool,
     ) -> Result<SyncStatistics, String> {
+        let result = self.sync_into_store(force_full_override).await;
+        // A failed sync may have written most of its pages too.
+        self.flush_store().await;
+        result
+    }
+
+    /// Write the store's buffers to its tables. RocksDB replays its log when the store is opened,
+    /// and keeps a log until every column family that wrote to it has been flushed. The small ones
+    /// never fill a buffer, so without this the whole of a full sync (660 MB for 9,000 pages) was
+    /// replayed at every start of the server.
+    async fn flush_store(&self) {
+        let store = Arc::clone(self.onto_repo.store());
+        let started = Instant::now();
+        match tokio::task::spawn_blocking(move || store.flush()).await {
+            Ok(Ok(())) => info!("Store flushed in {:?}", started.elapsed()),
+            Ok(Err(e)) => warn!("Store not flushed, the next start will be slow: {e}"),
+            Err(e) => warn!("Store flush did not finish: {e}"),
+        }
+    }
+
+    async fn sync_into_store(&self, force_full_override: bool) -> Result<SyncStatistics, String> {
         info!(
             "Starting corpus sync from {} (batch size: {})",
             self.source.describe(),
@@ -767,10 +788,9 @@ impl GitHubSyncService {
         // → `onto_repo.get_classes()` (→ `list_owl_classes()`) reads the assert
         // graph, so the rebuild must land first for Whelk + the conflict gate to
         // see the clean current classes rather than the stale historical load.
-        // Gated on `force_full_sync`: the CLEAR+INSERT is a full corpus replace,
-        // conservative to run only on an operator-driven full sync. The
-        // CLEAR-vs-decision-provenance tradeoff is documented on
-        // `rebuild_assert_graph`.
+        // The CLEAR+INSERT is a full corpus replace, so it runs only on an operator-driven full
+        // sync; the CLEAR-vs-decision-provenance tradeoff is documented on `rebuild_assert_graph`.
+        // An ordinary sync adds the corpus classes the store was never given, and removes nothing.
         if force_full_sync {
             match self.rebuild_assert_graph(&mut stats).await {
                 Ok(n) => info!("Rebuilt assert graph from {} ontology class nodes", n),
@@ -779,11 +799,9 @@ impl GitHubSyncService {
                     stats.errors.push(format!("assert_rebuild: {}", e));
                 }
             }
-        } else {
-            debug!(
-                "Incremental sync — skipping assert-graph rebuild (force_full only); \
-                 conflict gate + Whelk read the existing assert graph"
-            );
+        } else if let Err(e) = self.add_new_corpus_classes(&mut stats).await {
+            warn!("Adding the corpus classes failed (non-fatal): {}", e);
+            stats.errors.push(format!("assert_new_classes: {}", e));
         }
 
         // Post-sync: run Whelk EL++ reasoning over the full ontology graph.
@@ -1128,7 +1146,8 @@ impl GitHubSyncService {
     ///
     /// GATING: the caller invokes this on `force_full_sync` only. The CLEAR is a
     /// full corpus replace — correct as a full rebuild, but deliberately scoped
-    /// to the operator-driven full-sync path.
+    /// to the operator-driven full-sync path. An ordinary sync uses
+    /// [`Self::add_new_corpus_classes`], which removes nothing.
     ///
     /// CLEAR-vs-decision-provenance tradeoff: `save_ontology_graph`'s CLEAR wipes
     /// the ENTIRE assert graph, including any OWL classes/axioms added at runtime
@@ -1148,53 +1167,10 @@ impl GitHubSyncService {
     /// decision write path is a DIFFERENT writer to the same graph and is NOT
     /// touched here. `save_ontology_graph` itself is left unchanged.
     async fn rebuild_assert_graph(&self, stats: &mut SyncStatistics) -> Result<usize, String> {
-        let graph = self
-            .kg_repo
-            .load_graph()
-            .await
-            .map_err(|e| format!("load_graph for assert rebuild: {}", e))?;
-
-        // Ontology nodes only — pages that DECLARED themselves ontology in
-        // `knowledge/` (PRD-sovereign-corpus Q16). `owl_class_iri.is_some()` is
-        // NOT that test: the per-file ingest sets it on any node whose IRI looks
-        // ontological, so a public `working/` Episode that mints an IRI was
-        // being shipped to Whelk as a class. The declaration is the frontmatter
-        // `type`, stamped by `mark_ontology_type` at ingest.
-        let onto_nodes: Vec<visionclaw_domain::models::node::Node> = graph
-            .nodes
-            .iter()
-            .filter(|n| n.metadata.contains_key(ONTOLOGY_TYPE_KEY))
-            .cloned()
-            .collect();
-
-        if onto_nodes.is_empty() {
-            info!(
-                "No ontology-typed ({}) nodes in KG — skipping assert-graph rebuild",
-                ONTOLOGY_TYPE_KEY
-            );
+        let Some(ontology_graph) = self.corpus_ontology_graph().await? else {
             return Ok(0);
-        }
-
-        // Keep only edges whose BOTH endpoints are ontology class nodes, so the
-        // rebuilt assert graph carries the class↔class relations (subClassOf,
-        // hasPart, requires, …) and drops KG-page bridges. save_ontology_graph
-        // already skips edges whose endpoints aren't in the node set; we
-        // pre-filter to keep the INSERT tight.
-        let onto_ids: std::collections::HashSet<u32> = onto_nodes.iter().map(|n| n.id).collect();
-        let onto_edges: Vec<Edge> = graph
-            .edges
-            .iter()
-            .filter(|e| onto_ids.contains(&e.source) && onto_ids.contains(&e.target))
-            .cloned()
-            .collect();
-
-        let count = onto_nodes.len();
-        let ontology_graph = visionclaw_domain::models::graph::GraphData {
-            nodes: onto_nodes,
-            edges: onto_edges,
-            metadata: Default::default(),
-            id_to_metadata: std::collections::HashMap::new(),
         };
+        let count = ontology_graph.nodes.len();
 
         info!(
             "Rebuilding assert graph <{}>: {} ontology classes, {} class-relation edges (atomic CLEAR+INSERT)",
@@ -1207,6 +1183,11 @@ impl GitHubSyncService {
             .save_ontology_graph(&ontology_graph)
             .await
             .map_err(|e| format!("save_ontology_graph: {}", e))?;
+        // Without the record the next ordinary sync makes it; nothing else depends on it here.
+        if let Err(e) = self.onto_repo.record_corpus_rebuild(&ontology_graph).await {
+            warn!("The corpus classes were not recorded (non-fatal): {e}");
+            stats.errors.push(format!("assert_record: {e}"));
+        }
 
         // Honest reporting: count of ontology class nodes written to the assert
         // graph (was initialised 0 and never incremented before this fix).
@@ -1234,6 +1215,92 @@ impl GitHubSyncService {
         self.verify_and_record_corpus_history(ontology_graph, stats)
             .await;
         Ok(count + decisions)
+    }
+
+    /// The ontology pages of the synced corpus and the relations between them, or `None` if it has
+    /// none.
+    async fn corpus_ontology_graph(
+        &self,
+    ) -> Result<Option<visionclaw_domain::models::graph::GraphData>, String> {
+        let graph = self
+            .kg_repo
+            .load_graph()
+            .await
+            .map_err(|e| format!("load_graph for the corpus classes: {}", e))?;
+
+        // Ontology nodes only — pages that DECLARED themselves ontology in
+        // `knowledge/` (PRD-sovereign-corpus Q16). `owl_class_iri.is_some()` is
+        // NOT that test: the per-file ingest sets it on any node whose IRI looks
+        // ontological, so a public `working/` Episode that mints an IRI was
+        // being shipped to Whelk as a class. The declaration is the frontmatter
+        // `type`, stamped by `mark_ontology_type` at ingest.
+        let onto_nodes: Vec<visionclaw_domain::models::node::Node> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.metadata.contains_key(ONTOLOGY_TYPE_KEY))
+            .cloned()
+            .collect();
+
+        if onto_nodes.is_empty() {
+            info!(
+                "No ontology-typed ({}) nodes in KG — assert graph left as it is",
+                ONTOLOGY_TYPE_KEY
+            );
+            return Ok(None);
+        }
+
+        // Keep only edges whose BOTH endpoints are ontology class nodes, so the
+        // rebuilt assert graph carries the class↔class relations (subClassOf,
+        // hasPart, requires, …) and drops KG-page bridges. save_ontology_graph
+        // already skips edges whose endpoints aren't in the node set; we
+        // pre-filter to keep the INSERT tight.
+        let onto_ids: std::collections::HashSet<u32> = onto_nodes.iter().map(|n| n.id).collect();
+        let onto_edges: Vec<Edge> = graph
+            .edges
+            .iter()
+            .filter(|e| onto_ids.contains(&e.source) && onto_ids.contains(&e.target))
+            .cloned()
+            .collect();
+
+        Ok(Some(visionclaw_domain::models::graph::GraphData {
+            nodes: onto_nodes,
+            edges: onto_edges,
+            metadata: Default::default(),
+            id_to_metadata: std::collections::HashMap::new(),
+        }))
+    }
+
+    /// Give the store the corpus classes it was never given: all of them on a new install, later
+    /// those of new pages and of pages an earlier sync could not read. Classes, properties and
+    /// axioms added at runtime stay, and a class someone deleted is not brought back. The corpus
+    /// history is not recorded here: it describes a full replace.
+    async fn add_new_corpus_classes(&self, stats: &mut SyncStatistics) -> Result<(), String> {
+        let Some(ontology_graph) = self.corpus_ontology_graph().await? else {
+            return Ok(());
+        };
+        let added = self
+            .onto_repo
+            .add_new_corpus_classes(&ontology_graph)
+            .await
+            .map_err(|e| format!("corpus classes: {}", e))?;
+        if added.classes > 0 {
+            info!(
+                "Added {} of the {} corpus classes to the assert graph",
+                added.classes,
+                ontology_graph.nodes.len()
+            );
+        }
+        stats.ontology_files_processed += added.classes;
+        // A new install lacks the decision records of the corpus too.
+        if added.first {
+            match self.rematerialise_decisions().await {
+                Ok(n) => stats.ontology_files_processed += n,
+                Err(e) => {
+                    warn!("[DecisionElevation] read-half re-materialise failed (non-fatal): {e}")
+                }
+            }
+        }
+        Ok(())
     }
 
     /// ADR-2022 P4 then P2 after the assert rebuild; see

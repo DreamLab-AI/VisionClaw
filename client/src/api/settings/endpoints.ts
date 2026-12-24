@@ -361,7 +361,6 @@ export const updateSettingsByPaths = async (
 // ============================================================================
 
 export const resetSettings = async (): Promise<void> => {
-  localStorage.removeItem('graph-viz-settings-v2');
   invalidateSettingsCache();
   try {
     const defaultPhysics: Partial<PhysicsSettings> = {
@@ -373,8 +372,14 @@ export const resetSettings = async (): Promise<void> => {
     };
     await updatePhysics(defaultPhysics);
   } catch (e) {
-    logger.warn('[settingsApi] Failed to reset server settings:', e);
+    // Someone who may not change the shared settings, or has not signed in, still resets their own
+    // view. A session that has expired is a failure.
+    const status = (e as { status?: unknown } | null)?.status;
+    if (status !== 403 && !(status === 401 && !nostrAuth.isAuthenticated())) throw e;
+    logger.warn('[settingsApi] Shared physics not reset: not allowed for this role');
   }
+  localStorage.removeItem('graph-viz-settings-v2');
+  invalidateSettingsCache();
 };
 
 export const exportSettings = (settings: Record<string, unknown>): string =>

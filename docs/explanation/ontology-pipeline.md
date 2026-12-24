@@ -69,7 +69,7 @@ Each page is parsed once by `page_parser::parse_page`. A page whose frontmatter 
 
 ## 3. Stage 2 — OWL projection
 
-`page_parser::project_ontology` turns the ontology pages into an `OntologyProjection` — one `OwlClass` per page, keyed by its `resource`, plus the asserted axioms — through the vocabulary. A relation target resolves to the `resource` of the page it names (by page id, title or slug, case-insensitively), otherwise to `namespace + slug(target)`, the same long-tail IRI `vault build` mints. The taxonomy relation (the key whose property is `rdfs:subClassOf`) fills `parent_classes` and yields the `SubClassOf` axioms; the other vocabulary relations fill the class's relationship lists. The projection is loaded into `urn:ngm:graph:ontology:assert` (`load_ontology`, ADR-2064), rebuilt from the corpus on each full sync.
+`page_parser::project_ontology` turns the ontology pages into an `OntologyProjection` — one `OwlClass` per page, keyed by its `resource`, plus the asserted axioms — through the vocabulary. A relation target resolves to the `resource` of the page it names (by page id, title or slug, case-insensitively), otherwise to `namespace + slug(target)`, the same long-tail IRI `vault build` mints. The taxonomy relation (the key whose property is `rdfs:subClassOf`) fills `parent_classes` and yields the `SubClassOf` axioms; the other vocabulary relations fill the class's relationship lists. The projection is loaded into `urn:ngm:graph:ontology:assert` (`load_ontology`, ADR-2064), rebuilt from the corpus on each full sync. An ordinary sync adds each corpus class the store was never given, with its relations to the classes that are there, and removes nothing (ADR-2252). What the store was given is recorded in `urn:ngm:graph:migrations`, so a class deleted at run time stays deleted until the next full sync. A store from before that record has none, and its first ordinary sync therefore brings back, once, the corpus classes that were deleted from it, and re-creates the decision records of the corpus's decision pages. The class of a page that has left the corpus stays until a full sync.
 
 > The published ontology (`ontology.ttl`) is emitted by `vault build` (`crates/vault/src/build/turtle.rs`) from the same parsed pages; the two projections agree by construction.
 
@@ -95,7 +95,7 @@ Each page is parsed once by `page_parser::parse_page`. A page whose frontmatter 
 
 **Caching.** `compute_ontology_checksum` hashes the sorted axiom set (`DefaultHasher`). If the checksum is unchanged since the last load, `infer()` returns the cached subsumptions without re-running the classifier. **Consistency.** `check_consistency` reports `false` when any class other than `owl:Nothing` is inferred to be `⊑ owl:Nothing`. Results carry `reasoner_version: whelk-rs-<pkg-version>`.
 
-Inferred axioms are materialised into `urn:ngm:graph:ontology:inferred`; the asserted axioms stay in `urn:ngm:graph:ontology:assert`. Asserted-vs-inferred provenance is preserved by graph membership, so a consumer can always tell what was stated from what was derived.
+Inferred axioms are materialised into `urn:ngm:graph:ontology:inferred` with a digest of the closure, and a run that infers what is already there writes nothing, so the axioms keep the run that produced them. The asserted axioms stay in `urn:ngm:graph:ontology:assert`. Asserted-vs-inferred provenance is preserved by graph membership, so a consumer can always tell what was stated from what was derived.
 
 ### Derivation certificates (ADR-2147)
 

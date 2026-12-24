@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.6
+version: 0.2.7
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.7 (2026-12-24): the saved layout added to the store table (ADR-2252, proposed)."
   - "0.2.6 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.2.5 (2026-12-23): What becomes of audio and transcripts is stated, Codescape's timeline file included. Regenerating the derived graphs keeps `:observed` (ADR-2015)."
   - "0.2.4 (2026-12-21): Oxigraph recovery: measured RPO and RTO figures with their limits, and the per-graph restore policy (ADR-2103 Decision items 2 and 4). No invariant changed; the figures are measured, not ratified."
@@ -45,9 +46,10 @@ running code reads back as truth, regardless of what legacy ADR prose claims.
 | Authored content | Vault `public: true` / `owl-class` markdown (ingested from the local vault via `CorpusSource`, ADR-2114) | `src/bin/sync_corpus.rs:~`, `src/services/file_service.rs:~` — gate per [ADR-2040](adr/ADR-2040-obsidian-vault-frontmatter-gate.md) / [`VAULT-corpus-format.md`](VAULT-corpus-format.md) §V4 | Sync run marker (`mtime:size` locally, blob SHA on GitHub); last-writer = the vault edit |
 | Visibility intent | Node `visibility` column + owner pubkey | SQLite (settings/node metadata), projected by `visibility_filter.rs` | Write to the node metadata row |
 | Graph projection | Oxigraph named graphs | `oxigraph_ontology_repository.rs` (`GRAPH_KNOWLEDGE`) | Oxigraph transaction commit |
-| Ontology (asserted + inferred) | Oxigraph | `GRAPH_ONTOLOGY` / `GRAPH_ONTOLOGY_INFERRED` | Oxigraph transaction commit; inferred is derived, never primary |
+| Ontology (asserted + inferred) | Oxigraph | `GRAPH_ONTOLOGY` / `GRAPH_ONTOLOGY_INFERRED` | Oxigraph transaction commit; inferred is derived, never primary. The class of an erased page, and its IRI in the record of classes given (`urn:ngm:graph:migrations`), stay until a forced sync; an ordinary one removes nothing (ADR-2252) |
 | Operational state | SQLite (WAL) | `data/{kpi,enrichment,settings,liveness}.sqlite3` | SQLite commit |
 | Graph shares (a snapshot of the creator's view, ADR-060) | SQLite share store + the share file | `data/shares.sqlite3` (`src/adapters/sqlite_share_repository.rs`), file under `data/shared/` | SQLite commit; the file is written first and removed if the row is not |
+| Graph layout (node positions) | The GPU engine; a cache on disk (ADR-2252) | `data/saved-layout.json` (`src/actors/gpu/saved_layout.rs`), by `metadata_id`, private pages included; not backed up, not served | Rename of the finished file. A page that leaves the graph of a running engine leaves the file at the next save; without a GPU, after a tripped breaker, or if removed while the server is stopped, it stays named until a later save or until the file is deleted (ADR-2252) |
 | Vector / agent memory | RuVector (external Postgres) | `mcp__claude-flow__memory_*` → `ruvector-postgres:5432` | Embedding-pipeline insert |
 | Event journal / provenance | Oxigraph append-only | `GRAPH_PROVENANCE` (PROV-O reification), `oxigraph_ontology_repository.rs:55,641,2568` | Append-only in operation (no runtime delete path; exceptions: a recorded contract refit, ADR-2102 erasure; ADR-2016). Since VisionFlow ADR-2022 it also holds corpus history: each full sync appends assertion-versions for public class typing and class relations, and closes a version that left the corpus by appending a closure record, never an end on the version (`crates/visionclaw-adapters/src/corpus_history.rs`, ADR-2219) |
 | Audit evidence (RBAC/auth) | SQLite role store | `src/services/role_store.rs` | Role-store write |

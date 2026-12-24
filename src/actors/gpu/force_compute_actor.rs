@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use super::edge_csr::{build_csr_from_pairs, Csr};
 use super::hold_registry::{HoldRegistry, Release};
+use super::saved_layout::{self, Places, SavedLayout};
 use super::shared::{GPUOperation, GPUState, SharedGPUContext};
 use crate::actors::messages::*;
 use crate::models::simulation_params::{SimulationParams, ToSimParams};
@@ -79,6 +80,13 @@ const PARAMETER_WAKE_STEPS: u32 = 1800;
 /// so on a large graph this bound, not rest, is what ends the layout. It counts steps and not
 /// seconds, so a slow card takes longer but does not stop half way.
 const INITIAL_LAYOUT_STEPS: u32 = 2400;
+
+/// How often a layout that has changed is written to disk. It is also written when it freezes and
+/// when the server stops, so this bounds what a crash loses.
+#[cfg(not(test))]
+const LAYOUT_SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+#[cfg(test)]
+const LAYOUT_SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicsStats {
@@ -244,6 +252,20 @@ pub struct ForceComputeActor {
     /// positions are replaced by ones that nothing has laid out.
     laid_out: bool,
 
+    /// Where the layout is kept over a restart (ADR-2252); `None` keeps nothing.
+    layout_file: Option<std::path::PathBuf>,
+
+    /// What `layout_file` holds, as far as this actor knows.
+    saved_layout: Option<SavedLayout>,
+
+    /// Places of the last run that no node has taken yet. A first graph may be a part of the
+    /// whole; the rest find their places here when they come.
+    saved_places: Places,
+
+    /// How often the device got other positions than its own steps made. A step that was in
+    /// flight meanwhile read those of the previous graph.
+    position_uploads: u64,
+
     /// Steps the initial layout has taken, up to `INITIAL_LAYOUT_STEPS`.
     initial_layout_steps: u32,
 
@@ -341,6 +363,10 @@ impl ForceComputeActor {
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
             laid_out: false,
+            layout_file: None,
+            saved_layout: None,
+            saved_places: Places::new(),
+            position_uploads: 0,
             initial_layout_steps: 0,
             params_received: false,
             settle_stable_frames: 0,
@@ -451,6 +477,62 @@ impl ForceComputeActor {
         !self.simulation_params.enabled && !self.laid_out && self.gpu_state.num_nodes > 0
     }
 
+    /// An actor that keeps its layout in the server's data directory.
+    pub fn with_saved_layout() -> Self {
+        Self {
+            layout_file: saved_layout::default_path(),
+            ..Self::new()
+        }
+    }
+
+    /// Write the layout if it has visibly changed. Between frames `last_good_positions` holds
+    /// finite physics positions; a tripped breaker leaves the last saved layout in place.
+    fn save_layout(&mut self) {
+        let (Some(path), Some(graph)) = (&self.layout_file, &self.semantic_graph) else {
+            return;
+        };
+        if self.simulation_halted {
+            return;
+        }
+        let positions: Vec<Vec3> = self.last_good_positions.iter().map(|p| p.1).collect();
+        let Some(layout) = SavedLayout::capture(&graph.nodes, &positions, self.is_frozen()) else {
+            return;
+        };
+        if self
+            .saved_layout
+            .as_ref()
+            .is_some_and(|old| !layout.differs_from(old))
+        {
+            return;
+        }
+        match saved_layout::write(path, &layout) {
+            Ok(()) => {
+                debug!(
+                    "ForceComputeActor: layout of {} nodes saved",
+                    positions.len()
+                );
+                self.saved_layout = Some(layout);
+            }
+            Err(e) => warn!("ForceComputeActor: layout not saved: {e}"),
+        }
+    }
+
+    /// The saved layout, for the first graph this actor gets.
+    fn load_saved_layout(&mut self) {
+        let Some(path) = &self.layout_file else {
+            return;
+        };
+        self.saved_layout = saved_layout::read(path).unwrap_or_else(|e| {
+            warn!("ForceComputeActor: saved layout ignored: {e}");
+            None
+        });
+        self.saved_places = self
+            .saved_layout
+            .as_ref()
+            .map(SavedLayout::places)
+            .unwrap_or_default();
+    }
+
     /// The resident positions are only a seed. If physics is off, lay them out once from here.
     fn begin_initial_layout(&mut self) {
         self.laid_out = false;
@@ -512,6 +594,9 @@ impl ForceComputeActor {
         self.set_settlement_paused(true);
         self.frozen_centroids = [None; 3];
         self.publish_frozen_frame(false);
+        if !self.is_computing {
+            self.save_layout();
+        }
     }
 
     /// Publish one full snapshot of the frozen layout, with zero velocities. The only source of
@@ -618,19 +703,18 @@ impl ForceComputeActor {
 
     /// Where the nodes of a layout rest, by the identity that outlives a reload (`metadata_id`;
     /// the numeric ids are renumbered). Nodes that share an identity are matched in graph order.
-    fn resting_by_identity<'g>(
-        graph: &'g visionclaw_domain::models::graph::GraphData,
+    fn resting_by_identity(
+        graph: &visionclaw_domain::models::graph::GraphData,
         resting: &[(u32, Vec3, Vec3)],
-    ) -> std::collections::HashMap<&'g str, std::collections::VecDeque<Vec3>> {
-        let mut by_identity: std::collections::HashMap<_, std::collections::VecDeque<Vec3>> =
-            std::collections::HashMap::new();
+    ) -> Places {
+        let mut by_identity = Places::new();
         if graph.nodes.len() != resting.len() {
             return by_identity;
         }
         for (node, (_, pos, _)) in graph.nodes.iter().zip(resting) {
             if !node.metadata_id.is_empty() && pos.is_finite() {
                 by_identity
-                    .entry(node.metadata_id.as_str())
+                    .entry(node.metadata_id.clone())
                     .or_default()
                     .push_back(*pos);
             }
@@ -661,8 +745,11 @@ impl ForceComputeActor {
 
     /// Build the live settlement telemetry snapshot from tracked state.
     fn settlement_snapshot(&self) -> crate::actors::messages::SettlementSnapshot {
+        // A frozen layout is at rest whatever the latch says: at start-up the orchestrator resumes
+        // the engine after the layout has been put back, which clears the latch.
+        let resting = self.settle_paused || (self.is_frozen() && self.gpu_state.num_nodes > 0);
         let (is_settled, stable_frame_count) = Self::settled_state(
-            self.settle_paused,
+            resting,
             self.settle_stable_frames,
             Self::SETTLE_FRAME_THRESHOLD,
         );
@@ -672,7 +759,7 @@ impl ForceComputeActor {
             kinetic_energy: self.last_mean_kinetic_energy,
             physics_running: self.gpu_state.is_initialized
                 && self.gpu_state.num_nodes > 0
-                && !self.settle_paused,
+                && !resting,
             iterations: u64::from(self.gpu_state.iteration_count),
         }
     }
@@ -1135,23 +1222,57 @@ impl ForceComputeActor {
         }
     }
 
+    /// Forget the saved layout, on disk too.
+    fn forget_layout(&mut self) {
+        if let Some(Err(e)) = self.layout_file.as_deref().map(saved_layout::remove) {
+            warn!("ForceComputeActor: saved layout not removed: {e}");
+        }
+        self.saved_layout = None;
+        self.saved_places.clear();
+    }
+
     /// Upload pending graph data to the GPU compute engine.
     /// Called when both shared_context and pending_graph_data become available.
     fn try_upload_pending_graph_data(&mut self) {
+        let emptied = self
+            .pending_graph_data
+            .as_ref()
+            .is_some_and(|g| g.nodes.is_empty());
+        if self.semantic_graph.is_some() && emptied {
+            // Every page is gone, so none may stay named on disk. An empty graph before the first
+            // one says nothing: the server is still loading.
+            info!("ForceComputeActor: the graph is empty; layout forgotten");
+            self.forget_layout();
+            self.semantic_graph = None;
+        }
+        let first = self.semantic_graph.is_none();
+        if first && self.shared_context.is_some() && self.pending_graph_data.is_some() {
+            self.load_saved_layout();
+        }
         if let Some(kept) = self.upload_pending_graph_data() {
-            // With physics off: a frozen layout of which no node is left is laid out anew, as the
-            // first graph is; one that keeps any node stays frozen. A graph that changes during
-            // its initial layout starts the bound again only if most of it is new, so a run of
-            // small changes cannot prolong the layout.
+            // With physics off, a graph that is mostly new is laid out, as the first one is. One
+            // that keeps most of its nodes stays frozen, or carries on with its initial layout
+            // within the same bound, so a run of small changes cannot prolong it. A first graph
+            // put back from the saved layout is laid out if that one was frozen.
             let mostly_new = 2 * kept < self.gpu_state.num_nodes as usize;
-            if (self.is_frozen() && kept == 0) || (self.is_arranging() && mostly_new) {
+            let restored = first && kept > 0;
+            if restored {
+                info!(
+                    "ForceComputeActor: {kept} of {} nodes put back where they were",
+                    self.gpu_state.num_nodes
+                );
+                self.laid_out = !mostly_new && self.saved_layout.as_ref().is_some_and(|l| l.frozen);
+            }
+            if (self.is_frozen() && mostly_new) || (self.is_arranging() && (mostly_new || restored))
+            {
                 self.begin_initial_layout();
+            } else if mostly_new {
+                // Physics is on. If a stored "off" follows, this graph is still to be laid out.
+                self.laid_out = false;
             }
-            if self.is_arranging() {
-                // The last step's positions are those of the previous graph. A further upload may
-                // come before the next step, and keeps places by these.
-                self.last_good_positions = self.read_resident_positions().unwrap_or_default();
-            }
+            // The last step's positions are those of the previous graph. A further upload may come
+            // before the next step, and keeps places by these.
+            self.last_good_positions = self.read_resident_positions().unwrap_or_default();
             // Fresh graph data needs a full warmup window so the layout can converge before the
             // stability gate may halt it. A graph with no edges has only repulsion and gravity
             // and looks at rest very early: give it extra runway.
@@ -1228,32 +1349,35 @@ impl ForceComputeActor {
         let mut positions_y: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.y).collect();
         let mut positions_z: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.z).collect();
 
-        // The incoming positions are the stored ones, a start for a layout that will run. A frozen
-        // layout will not, so there every node that was already here stays where it rests and only
-        // the new ones take a start position. An initial layout keeps its progress the same way.
+        // The incoming positions are the stored ones, which nothing has laid out. Every node that
+        // was already here stays where it is, running or frozen; for the first graph the saved
+        // layout says where that is. The new ones are placed once their links are known.
         let mut at_rest = vec![false; num_nodes];
-        if self.is_frozen() || self.is_arranging() {
-            if let Some(resident) = self.semantic_graph.clone() {
-                let mut resting = Self::resting_by_identity(&resident, &self.last_good_positions);
-                for (i, node) in graph_data.nodes.iter().enumerate() {
-                    if let Some(p) = resting
-                        .get_mut(node.metadata_id.as_str())
-                        .and_then(|places| places.pop_front())
-                    {
-                        (positions_x[i], positions_y[i], positions_z[i]) = (p.x, p.y, p.z);
-                        at_rest[i] = true;
-                    }
-                }
+        let mut places = match &self.semantic_graph {
+            Some(resident) => Self::resting_by_identity(resident, &self.last_good_positions),
+            None => Places::new(),
+        };
+        let mut saved_places = self.saved_places.clone();
+        let mut take = |id: &str| {
+            [&mut places, &mut saved_places]
+                .into_iter()
+                .find_map(|places| places.get_mut(id)?.pop_front())
+        };
+        for (i, node) in graph_data.nodes.iter().enumerate() {
+            if let Some(p) = take(&node.metadata_id) {
+                (positions_x[i], positions_y[i], positions_z[i]) = (p.x, p.y, p.z);
+                at_rest[i] = true;
             }
-            // A population none of whose nodes stayed has no resting centre to keep.
-            for (p, kept) in self.frozen_centroids.iter_mut().enumerate() {
-                let stayed = at_rest
-                    .iter()
-                    .zip(&self.node_population)
-                    .any(|(&stays, pop)| stays && pop.index() == p);
-                if !stayed {
-                    *kept = None;
-                }
+        }
+        let kept_count = at_rest.iter().filter(|&&kept| kept).count();
+        // A population none of whose nodes stayed has no resting centre to keep.
+        for (p, kept) in self.frozen_centroids.iter_mut().enumerate() {
+            let stayed = at_rest
+                .iter()
+                .zip(&self.node_population)
+                .any(|(&stays, pop)| stays && pop.index() == p);
+            if !stayed {
+                *kept = None;
             }
         }
 
@@ -1279,6 +1403,22 @@ impl ForceComputeActor {
             .iter()
             .map(|adj| adj.iter().map(|&(t, _w)| t).collect())
             .collect();
+
+        // A few new nodes among kept ones go beside their neighbours. In a mostly new graph the
+        // seeds are the better start.
+        if 2 * kept_count >= num_nodes && kept_count < num_nodes {
+            let mut positions: Vec<Vec3> = (0..num_nodes)
+                .map(|i| Vec3::new(positions_x[i], positions_y[i], positions_z[i]))
+                .collect();
+            let links: Vec<Vec<usize>> = adjacency_lists
+                .iter()
+                .map(|adj| adj.iter().map(|&(t, _w)| t as usize).collect())
+                .collect();
+            saved_layout::place_beside_neighbours(&links, &mut at_rest, &mut positions);
+            for (i, p) in positions.iter().enumerate() {
+                (positions_x[i], positions_y[i], positions_z[i]) = (p.x, p.y, p.z);
+            }
+        }
 
         // Place isolated nodes (degree 0) on a spherical shell so they don't
         // clump in the center and obscure community structure of connected nodes.
@@ -1602,6 +1742,8 @@ impl ForceComputeActor {
                     &self.simulation_params.semantic,
                 );
                 self.semantic_graph = Some(graph_data.clone());
+                self.saved_places = saved_places;
+                self.position_uploads += 1;
 
                 let was_uninitialized = self.gpu_state.num_nodes == 0;
                 self.gpu_state.num_nodes = num_nodes as u32;
@@ -1645,7 +1787,7 @@ impl ForceComputeActor {
                         debug!("ForceComputeActor: Deferred GPUInitialized confirmation sent after successful graph upload");
                     }
                 }
-                Some(at_rest.iter().filter(|&&stays| stays).count())
+                Some(kept_count)
             }
             Err(e) => {
                 error!("ForceComputeActor: Failed to upload graph to GPU: {}", e);
@@ -2219,13 +2361,15 @@ impl Default for ForceComputeActor {
 impl Actor for ForceComputeActor {
     type Context = Context<Self>;
 
-    fn started(&mut self, _ctx: &mut Self::Context) {
+    fn started(&mut self, ctx: &mut Self::Context) {
         info!("ForceComputeActor: Started — initializing GPU context");
 
         self.initialize_own_gpu_context();
+        ctx.run_interval(LAYOUT_SAVE_INTERVAL, |actor, _| actor.save_layout());
     }
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
+        self.save_layout();
         info!("[ForceComputeActor] Stopped — cleaning up CUDA stability buffers");
 
         // Drop the shared GPU context reference. When the last Arc<SharedGPUContext>
@@ -2424,6 +2568,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         let impulse = std::mem::take(&mut self.pending_impulse);
         let anneal_restart = std::mem::take(&mut self.anneal_restart);
         let current_iteration = self.gpu_state.iteration_count;
+        let uploads_before = self.position_uploads;
 
         // Log GPU params on first iteration to verify non-zero values
         if current_iteration == 0 {
@@ -2573,8 +2718,11 @@ impl Handler<ComputeForces> for ForceComputeActor {
                             let mut mean_energy = actor.last_mean_kinetic_energy;
 
                             // Process positions for broadcast
-                            if let (Ok((pos_x, pos_y, pos_z)), Ok((vel_x, vel_y, vel_z))) =
-                                (positions_result, velocities_result) {
+                            // Process them only if they are still of this graph: it may have been
+                            // replaced, or its layout reset, while the step ran.
+                            let current = actor.position_uploads == uploads_before;
+                            if let (true, Ok((pos_x, pos_y, pos_z)), Ok((vel_x, vel_y, vel_z))) =
+                                (current, positions_result, velocities_result) {
 
                                 // Reuse pre-allocated buffers to avoid 60Hz allocations
                                 actor.position_velocity_buffer.clear();
@@ -3088,8 +3236,11 @@ impl ForceComputeActor {
         let result = self.apply_simulation_params(UpdateSimulationParams { params });
         match (was_on, self.simulation_params.enabled) {
             // The user switched off: freeze at once, however far the layout has come. The stored
-            // "off" that a new actor receives is not that; there an initial layout is due.
-            (true, false) if self.params_received && self.gpu_state.num_nodes > 0 => {
+            // "off" that a new actor receives is not that; there an initial layout is due, unless
+            // the graph came first and took up a finished one.
+            (true, false)
+                if (self.params_received || self.laid_out) && self.gpu_state.num_nodes > 0 =>
+            {
                 self.laid_out = true;
                 self.freeze();
             }
@@ -4257,6 +4408,10 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         self.reheat(1.0);
         self.stability_iterations = 0;
         self.gpu_state.iteration_count = 0;
+        self.position_uploads += 1;
+        // The user asked for a new layout: a restart must not bring the old one back.
+        self.forget_layout();
+        self.last_good_positions = self.read_resident_positions().unwrap_or_default();
         // The random sphere is a seed: with physics off it is laid out once, not shown for ever.
         self.begin_initial_layout();
 
@@ -6661,11 +6816,8 @@ mod freeze_tests {
             [rest[3], rest[1], rest[0]],
             "alone, b and a keep their places"
         );
-        assert_eq!(
-            now[0].1,
-            Vec3::new(900.0, 0.0, 0.0),
-            "the new page is seeded"
-        );
+        let from_a = now[0].1.distance(rest[0]);
+        assert!((1.0..50.0).contains(&from_a), "the new page is beside a");
         assert_eq!(
             actor.last_good_positions, now,
             "and that is what is published"
@@ -6687,14 +6839,376 @@ mod freeze_tests {
         actor.try_upload_pending_graph_data();
         assert_eq!(actor.initial_layout_steps, 0, "mostly another graph");
 
-        // Running again, an upload starts from the incoming positions as before.
+        // The same frozen graph grown to mostly new pages is laid out as well.
+        actor.laid_out = true;
+        actor.pending_graph_data = Some(graph(&["x", "1", "2", "3"], &[(0, 1), (2, 3)]));
+        actor.try_upload_pending_graph_data();
+        assert!(
+            actor.is_arranging(),
+            "a large import is not left on its seeds"
+        );
+
+        // Running, an upload keeps places too, and unknown pages start from the incoming ones.
         actor.simulation_params.enabled = true;
+        let before = actor.read_resident_positions().unwrap();
+        actor.pending_graph_data = Some(graph(&["2", "3", "1", "x"], &[(0, 1), (2, 3)]));
+        actor.try_upload_pending_graph_data();
+        let after = actor.read_resident_positions().unwrap();
+        assert_eq!(
+            [after[0].1, after[1].1, after[2].1, after[3].1],
+            [before[2].1, before[3].1, before[1].1, before[0].1]
+        );
         actor.pending_graph_data = Some(graph(&["a", "b"], &[(0, 1)]));
         actor.try_upload_pending_graph_data();
         assert_eq!(
             actor.read_resident_positions().unwrap()[0].1,
             Vec3::new(900.0, 0.0, 0.0)
         );
+    }
+
+    #[derive(actix::Message)]
+    #[rtype(result = "()")]
+    struct Stall;
+
+    impl actix::Handler<Stall> for ForceComputeActor {
+        type Result = ();
+
+        fn handle(&mut self, _: Stall, _: &mut Self::Context) {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+
+    /// Review: physics is switched off while a step is in flight and a graph that lost a page is
+    /// uploaded. The step's read-back is of the old graph, and must not be saved under the names
+    /// of the new one.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_step_in_flight_over_a_graph_change_saves_each_page_at_its_own_place() {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let graph = |names: &[&str]| {
+            let mut g = GraphData::new();
+            for (i, name) in names.iter().enumerate() {
+                let mut node = Node::new_with_id((*name).to_string(), None);
+                node.id = i as u32;
+                // Far apart, by name, so that one step cannot confuse them.
+                let at = 200.0 * f32::from(name.as_bytes()[0] - b'a');
+                (node.data.x, node.data.y, node.data.z) = (at, 10.0, 10.0);
+                g.nodes.push(node);
+            }
+            g.edges = (1..names.len() as u32)
+                .map(|i| Edge::new(i - 1, i, 1.0))
+                .collect();
+            Arc::new(g)
+        };
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file.clone());
+        actor.receive_params(params(true)).unwrap();
+        actor.initialize_own_gpu_context();
+        actor.pending_graph_data = Some(graph(&["a", "b", "c", "d", "e"]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "uploaded");
+        let a = actor.start();
+
+        a.do_send(ComputeForces {
+            correlation_id: None,
+        });
+        // Once this is answered the step is on the blocking pool. `Stall` then keeps the actor
+        // busy while the step reads the old graph, so its result waits behind the two messages.
+        a.send(GetSettlementState).await.unwrap().unwrap();
+        a.do_send(Stall);
+        a.do_send(UpdateSimulationParams {
+            params: params(false),
+        });
+        a.send(UpdateGPUGraphData {
+            graph: graph(&["b", "c", "d", "e"]),
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        actix::clock::sleep(std::time::Duration::from_secs(2)).await;
+
+        let saved = saved_layout::read(&file).unwrap().expect("saved");
+        let places = saved.places();
+        for (name, at) in [("b", 200.0), ("c", 400.0), ("d", 600.0), ("e", 800.0)] {
+            let x = places[name][0].x;
+            assert!(
+                (x - at).abs() < 100.0,
+                "{name} saved at x={x}, it is at {at}"
+            );
+        }
+    }
+
+    /// ADR-2252: a new process puts the graph back where the last one left it, by identity, and
+    /// does not lay a frozen one out again.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_restart_keeps_the_layout() {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let graph = |names: &[&str]| {
+            let mut g = GraphData::new();
+            for (i, name) in names.iter().enumerate() {
+                let mut node = Node::new_with_id((*name).to_string(), None);
+                node.id = i as u32;
+                (node.data.x, node.data.y, node.data.z) = (900.0 + i as f32, 0.0, 0.0);
+                g.nodes.push(node);
+            }
+            g.edges = vec![Edge::new(0, 1, 1.0)];
+            Arc::new(g)
+        };
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let boot = |physics: bool, names: &[&str]| {
+            let mut actor = ForceComputeActor::new();
+            actor.layout_file = Some(file.clone());
+            actor.simulation_params.enabled = physics;
+            actor.initialize_own_gpu_context();
+            assert!(actor.shared_context.is_some(), "needs a CUDA device");
+            actor.pending_graph_data = Some(graph(names));
+            actor.try_upload_pending_graph_data();
+            assert!(actor.pending_graph_data.is_none(), "uploaded");
+            actor
+        };
+        let at = |actor: &ForceComputeActor| -> Vec<Vec3> {
+            let resident = actor.read_resident_positions().unwrap();
+            resident.iter().map(|p| p.1).collect()
+        };
+        let rest = [
+            Vec3::new(10.0, 20.0, 30.0),
+            Vec3::new(-40.0, 5.0, 0.0),
+            Vec3::new(60.0, -60.0, 1.0),
+        ];
+
+        let mut first = boot(false, &["a", "b", "alone"]);
+        assert!(first.is_arranging(), "nothing saved: laid out");
+        first.save_layout();
+        let unfinished = boot(false, &["a", "b", "alone"]);
+        assert!(unfinished.is_arranging(), "an unfinished layout goes on");
+        drop(unfinished);
+        for (kept, p) in first.last_good_positions.iter_mut().zip(rest) {
+            kept.1 = p;
+        }
+        first.laid_out = true;
+        first.freeze();
+        drop(first);
+
+        // The ids of the next boot are in another order.
+        let off = boot(false, &["alone", "a", "b"]);
+        assert!(off.is_frozen(), "not laid out again");
+        assert_eq!(at(&off), [rest[2], rest[0], rest[1]]);
+        let mut on = boot(true, &["b", "a", "alone"]);
+        assert_eq!(at(&on), [rest[1], rest[0], rest[2]], "running starts there");
+
+        // The breaker keeps the good layout; a reset gives it up.
+        on.last_good_positions[0].1.x = 500.0;
+        on.simulation_halted = true;
+        on.save_layout();
+        assert_eq!(at(&boot(false, &["a", "b", "alone"])), rest);
+        let reset = crate::actors::messages::ResetPositions;
+        Handler::handle(&mut on, reset, &mut Context::new()).unwrap();
+        assert!(!file.exists(), "a reset removes the file");
+        assert!(boot(false, &["a", "b", "alone"]).is_arranging());
+        std::fs::write(&file, "damaged").unwrap();
+        assert!(boot(false, &["a", "b", "alone"]).is_arranging());
+    }
+
+    /// The first graph after a start may be only a part of the whole, and the stored settings may
+    /// come after it. Neither may cost the saved layout.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_restart_in_pieces_keeps_the_layout() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let names = ["a", "b", "c", "d", "e"];
+        let at = |i: usize| Vec3::new(100.0 * i as f32, -7.0, 3.0);
+        let places: Vec<Vec3> = (0..names.len()).map(at).collect();
+        let saved = SavedLayout::capture(&named(&names).nodes, &places, true).unwrap();
+        saved_layout::write(&file, &saved).unwrap();
+
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file);
+        actor.initialize_own_gpu_context();
+        let upload = |actor: &mut ForceComputeActor, names: &[&str]| {
+            actor.pending_graph_data = Some(named(names));
+            actor.try_upload_pending_graph_data();
+            assert!(actor.pending_graph_data.is_none(), "uploaded");
+        };
+        upload(&mut actor, &names[..2]);
+        actor.receive_params(params(false)).unwrap();
+        assert!(actor.is_frozen(), "a finished layout is not laid out again");
+        // Fewer than half of these are resident.
+        upload(&mut actor, &names);
+        assert!(actor.is_frozen());
+        let resident = actor.read_resident_positions().unwrap();
+        assert_eq!(resident.iter().map(|p| p.1).collect::<Vec<_>>(), places);
+    }
+
+    /// Review: a restored layout must not count as the layout of a much larger graph that replaces
+    /// it before the stored "physics off" arrives: that one has never been laid out.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_mostly_new_graph_before_the_stored_settings_is_still_laid_out() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let saved =
+            SavedLayout::capture(&named(&["a", "b"]).nodes, &[Vec3::X, Vec3::Y], true).unwrap();
+        saved_layout::write(&file, &saved).unwrap();
+
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file);
+        actor.initialize_own_gpu_context();
+        for names in [
+            &["a", "b"][..],
+            &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"][..],
+        ] {
+            actor.pending_graph_data = Some(named(names));
+            actor.try_upload_pending_graph_data();
+            assert!(actor.pending_graph_data.is_none(), "uploaded");
+        }
+        actor.receive_params(params(false)).unwrap();
+        assert!(
+            actor.is_arranging(),
+            "eight of ten nodes are on their seeds and the graph is frozen"
+        );
+    }
+
+    fn named(names: &[&str]) -> Arc<visionclaw_domain::models::graph::GraphData> {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let mut graph = GraphData::new();
+        for (i, name) in names.iter().enumerate() {
+            let mut node = Node::new_with_id((*name).to_string(), None);
+            node.id = i as u32;
+            (node.data.x, node.data.y, node.data.z) = (900.0 + i as f32, 0.0, 0.0);
+            graph.nodes.push(node);
+        }
+        graph.edges = (1..names.len() as u32)
+            .map(|i| Edge::new(i - 1, i, 1.0))
+            .collect();
+        Arc::new(graph)
+    }
+
+    fn saved_names(file: &std::path::Path) -> Option<Vec<String>> {
+        let mut names: Vec<_> = saved_layout::read(file)
+            .unwrap()?
+            .places()
+            .into_keys()
+            .collect();
+        names.sort();
+        Some(names)
+    }
+
+    #[actix::test]
+    async fn a_running_layout_is_saved_on_a_timer_and_as_the_engine_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let keeping = || {
+            let mut actor = moving();
+            actor.layout_file = Some(file.clone());
+            actor.semantic_graph = Some(named(&["a", "b", "c"]));
+            actor
+        };
+        let running = keeping().start();
+        assert_eq!(saved_names(&file), None);
+        actix::clock::sleep(3 * LAYOUT_SAVE_INTERVAL).await;
+        let all = Some(["a", "b", "c"].map(String::from).to_vec());
+        assert_eq!(saved_names(&file), all, "on the timer");
+
+        saved_layout::remove(&file).unwrap();
+        let mut stopping = keeping();
+        stopping.stopped(&mut Context::new());
+        assert_eq!(saved_names(&file), all, "as it stops");
+        drop(running);
+    }
+
+    /// Start a step, let it finish on the device, and replace the graph before the actor hears of it.
+    #[derive(actix::Message)]
+    #[rtype(result = "()")]
+    struct ReplaceDuringStep(Arc<visionclaw_domain::models::graph::GraphData>);
+
+    impl Handler<ReplaceDuringStep> for ForceComputeActor {
+        type Result = ();
+        fn handle(&mut self, msg: ReplaceDuringStep, ctx: &mut Self::Context) {
+            let mut step = Handler::<ComputeForces>::handle(
+                self,
+                ComputeForces {
+                    correlation_id: None,
+                },
+                ctx,
+            );
+            let mut idle = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(step.as_mut().poll(self, ctx, &mut idle).is_pending());
+            assert!(self.is_computing, "the step runs");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            self.pending_graph_data = Some(msg.0);
+            self.try_upload_pending_graph_data();
+            assert!(self.pending_graph_data.is_none(), "uploaded");
+            ctx.spawn(step.map(|result, _, _| result.unwrap()));
+        }
+    }
+
+    /// The positions a step read belong to the graph it ran on. Under the names of the next one
+    /// they would be shown and saved in the wrong places.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_step_from_before_a_graph_change_moves_nothing_after_it() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let names = ["a", "b", "c", "d"];
+        let place = |i: usize| Vec3::new(400.0 * i as f32 - 600.0, 0.0, 0.0);
+        let places: Vec<Vec3> = (0..names.len()).map(place).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let saved = SavedLayout::capture(&named(&names).nodes, &places, false).unwrap();
+        saved_layout::write(&file, &saved).unwrap();
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file);
+        actor.initialize_own_gpu_context();
+        actor.pending_graph_data = Some(named(&names));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "uploaded");
+
+        let actor = actor.start();
+        actor
+            .send(ReplaceDuringStep(named(&["d", "c"])))
+            .await
+            .unwrap();
+        actix::clock::sleep(std::time::Duration::from_millis(200)).await;
+        let (shown, ..) = actor.send(ProbeFrame).await.unwrap().unwrap();
+        for (id, at, _) in shown {
+            let home = places[3 - id as usize];
+            assert!(
+                at.distance(home) < 100.0,
+                "node {id} is at {at}, not near {home}"
+            );
+        }
+    }
+
+    /// Erasure: once every page is gone, none stays named on disk. An empty graph before the first
+    /// real one is only a server that has not loaded yet.
+    #[test]
+    fn an_emptied_graph_takes_the_saved_layout_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let mut actor = moving();
+        actor.layout_file = Some(file.clone());
+        actor.semantic_graph = Some(named(&["a", "b", "c"]));
+        actor.save_layout();
+
+        let mut starting = ForceComputeActor::headless();
+        starting.layout_file = Some(file.clone());
+        starting.pending_graph_data = Some(named(&[]));
+        starting.try_upload_pending_graph_data();
+        assert!(saved_names(&file).is_some(), "still loading");
+
+        actor.pending_graph_data = Some(named(&[]));
+        actor.try_upload_pending_graph_data();
+        actor.save_layout();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     /// A boot as the server does it, with physics stored off: the actors start first, the stored
@@ -6986,6 +7500,19 @@ mod freeze_tests {
             orchestrator.send(GetPhysicsStatus).await.unwrap().is_paused,
             "off after on"
         );
+    }
+
+    /// Clients stop asking for positions once the layout reports rest.
+    #[test]
+    fn a_frozen_layout_reports_rest_whatever_the_latch_says() {
+        let mut actor = moving();
+        actor.gpu_state.is_initialized = true;
+        actor.laid_out = true;
+        actor.set_settlement_paused(false);
+        assert!(actor.settlement_snapshot().physics_running);
+        actor.simulation_params.enabled = false;
+        let shown = actor.settlement_snapshot();
+        assert!(shown.is_settled && !shown.physics_running);
     }
 
     /// A breaker tripped by the previous positions would skip every step of the new ones.

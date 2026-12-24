@@ -254,6 +254,12 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
 
+## Re-verified 2026-12-24 (`c954fd445`, client fixes)
+
+`layoutApi.ts` gained the test for modes the server places once. The cycle analysis calls are untouched.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
 
 The headset's server panel and certificate checks (ADR-2246) meet main, where `layoutApi.ts` goes through the one HTTP client. The cycles control, its request and the server's analysis are untouched.
@@ -265,3 +271,9 @@ The headset's server panel and certificate checks (ADR-2246) meet main, where `l
 `hud.gd`: the Room row of the Session page also names the people at desks. The Shapes tab is untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+
+## Re-verified 2026-12-24 (`1cf321348`, merged with #101 and #103)
+
+The client fixes meet main. The governed statements of this record are untouched by the merge; the client suite passes on the merged tree (2,689 tests).
+
+**The decision holds.**

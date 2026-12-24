@@ -33,7 +33,8 @@ pub struct PageRankRequest {
     /// Whether to normalize results so that sum = 1.0 (default: true)
     pub normalize: Option<bool>,
 
-    /// Use optimized kernel with shared memory (default: true)
+    /// Accepted for compatibility and ignored: there is one iteration kernel, and it gives the
+    /// values both settings used to give.
     pub use_optimized: Option<bool>,
 }
 
@@ -119,10 +120,10 @@ pub enum PageRankPayload {
 ///   "dampingFactor": 0.85,
 ///   "maxIterations": 100,
 ///   "epsilon": 1e-6,
-///   "normalize": true,
-///   "useOptimized": true
+///   "normalize": true
 /// }
 /// ```
+/// `useOptimized` is still accepted and has no effect.
 pub async fn compute_pagerank(
     data: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,

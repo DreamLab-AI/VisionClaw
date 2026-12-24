@@ -102,7 +102,7 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 | Landmark choice, Barnes-Hut stress layout, approximate all-pairs paths | `cuda/gpu_landmark_apsp.cu` | stress layout is withdrawn too (below); all-pairs paths are refused (ADR-2054) |
 | Shortest-path frontier compaction, atomic and scan | `cuda/sssp_compact.cu` | `compact_frontier_kernel` in `cuda/visionclaw_unified.cu` |
 | Shortest paths by edge relaxation, with a negative-cycle check | `sssp_*_kernel` in `cuda/gpu_clustering_kernels.cu` | `relaxation_step_kernel` and `sssp.rs`; negative weights are refused |
-| Bounding box in one kernel | `cuda/gpu_aabb_reduction.cu` | the two bounding-box kernels in `cuda/visionclaw_unified.cu` |
+| Bounding box in one kernel | `cuda/gpu_aabb_reduction.cu` | `compute_aabb_reduction_kernel` in `cuda/visionclaw_unified.cu` |
 | Grid helpers and automatic block size | `cuda/dynamic_grid.cu` | `build_grid_kernel`; `VISIONCLAW_BLOCK_SIZE` |
 | Second copies of K-means, LOF and z-score, and feature statistics | `cuda/visionclaw_unified.cu` | `cuda/gpu_clustering_kernels.cu` |
 | LOF through a spatial grid | `compute_lof_kernel` in `cuda/gpu_clustering_kernels.cu` | `lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel` |
@@ -115,6 +115,35 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 
 `crates/visionclaw-gpu/tests/kernel_inventory.rs` fails when a kernel has two definitions or no
 caller.
+
+### GPU single copy, 2026-12-24 (all at `82e88b6c4`)
+
+`cuda/` is `crates/visionclaw-gpu/src/cuda_sources/`; `ugc/` is `src/utils/unified_gpu_compute/`.
+
+| What it was | Where | Now |
+|---|---|---|
+| Host wrappers for the semantic kernels and relationship table (`set_semantic_config`, `set_dynamic_relationship_buffer` and its four companions, `visionclaw_ffi_stubbed`, two unread device globals) and the native build of the file | `cuda/semantic_forces.cu`, `src/utils/cuda_ffi_stubs.c` | `ugc/semantic.rs` writes the constants and launches from PTX |
+| Second, native build of every unified kernel, linked for one host function | `build.rs` link of `cuda/visionclaw_unified.cu` | `cuda/thrust_sort.cu` |
+| Exclusive-scan wrapper, RAII buffer template, `vec3_dot`, `vec3_normalize`, `clamp_float` | `cuda/visionclaw_unified.cu` | nothing needed them |
+| `DAMPING_FACTOR` and `EPSILON` constants | `cuda/pagerank.cu` | damping is a kernel argument |
+| Connected-components PTX and `PTXModule::GpuConnectedComponents` | `build.rs`, `crates/visionclaw-gpu/src/ptx_loader.rs` | the linked function in the same `.cu` |
+| Shared-memory PageRank iteration (`pagerank_iteration_optimized_kernel`, `pagerank_iterate_optimized`) | `cuda/pagerank.cu` | `pagerank_iteration_kernel`, which gave the same bits in less time; `useOptimized` is accepted and ignored |
+| Second bounding-box kernel (`compute_connected_aabb_reduction_kernel`) | `cuda/visionclaw_unified.cu` | `compute_aabb_reduction_kernel` with a degree-weight buffer |
+| PTX smoke test, diagnostic report, metrics report, environment fix-up | `src/utils/gpu_diagnostics.rs` | PTX validation and launch checks in the same file |
+| Kernel-timing store and its statistics, memory-usage fields, `GPUPerformanceMetrics`, `update_memory_usage`, `log_gpu_error` method | `ugc/metrics.rs`, `ugc/types.rs` | the PageRank log line, unchanged |
+| `execute_physics_step`, `download_csr`, `set_mode`, `build_relationship_gpu_buffer` | `ugc/execution.rs`, `ugc/memory.rs`, `src/gpu/semantic_forces.rs` | `execute_physics_step_with_bypass` |
+| `load_all_ptx_modules_sync`, `load_ptx`, `compile_ptx_fallback_sync`, `get_compiled_ptx_path_legacy`, `COMPILED_PTX_PATH` | `crates/visionclaw-gpu/src/ptx_loader.rs` | `load_ptx_module_sync` |
+| `SafetyStatus`, `HealthLevel`, the `legacy` type aliases | `src/gpu/visual_analytics.rs`, `src/gpu/types.rs` | nothing used them |
+
+Kept although the server does not launch or call it: `init_communities_kernel` and
+`louvain_relabel_nodes_kernel` (the Louvain conformance test drives them);
+`build_compute_mask_kernel`, `set_compute_mask` and `clear_compute_mask` (ADR-2191);
+`enable_sssp_spring_adjust` and `is_sssp_spring_adjust_enabled` (the runtime input ADR-2029 names);
+`gpu_safety.rs` and `memory_bounds.rs` (tested host-side checks). The PageRank PTX is loaded
+only by its conformance test, while the server launches the linked build of the same source.
+
+`crates/visionclaw-gpu/tests/kernel_names.rs` fails when a looked-up kernel name is absent from
+the PTX module it is looked up in.
 
 ### Withdrawn by the owner on 2026-12-23 (ADR-2247), at `64dee47ed` unless a row says otherwise
 

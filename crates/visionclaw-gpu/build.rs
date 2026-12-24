@@ -34,13 +34,15 @@ fn main() {
         "src/cuda_sources/gpu_clustering_kernels.cu",
         "src/cuda_sources/semantic_forces.cu",
         "src/cuda_sources/pagerank.cu",
-        "src/cuda_sources/gpu_connected_components.cu",
     ];
 
     // Rebuild triggers
     for cuda_file in &cuda_files {
         println!("cargo:rerun-if-changed={}", cuda_file);
     }
+    // Linked only, never loaded as PTX, so not in the list above.
+    println!("cargo:rerun-if-changed=src/cuda_sources/thrust_sort.cu");
+    println!("cargo:rerun-if-changed=src/cuda_sources/gpu_connected_components.cu");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CUDA_ARCH");
     println!("cargo:rerun-if-env-changed=CUDA_PATH");
@@ -295,11 +297,10 @@ fn main() {
     );
 
     // ── Phase 2: Native linking (FFI symbols) ─────────────────────────────────
-    // These four .cu files export host-callable FFI symbols and must be linked
+    // These three .cu files export host-callable FFI symbols and must be linked
     // as a static library so the webxr binary can call them.
     let link_sources = [
-        ("src/cuda_sources/visionclaw_unified.cu", "thrust_wrapper"),
-        ("src/cuda_sources/semantic_forces.cu", "semantic_forces"),
+        ("src/cuda_sources/thrust_sort.cu", "thrust_wrapper"),
         ("src/cuda_sources/pagerank.cu", "pagerank"),
         (
             "src/cuda_sources/gpu_connected_components.cu",
@@ -356,6 +357,10 @@ fn main() {
         }
         obj_files.push(obj_output);
     }
+
+    // `ar r` keeps members it is not given, so an incremental build would carry objects
+    // this script no longer compiles, or link old kernels beside the stubs below.
+    let _ = std::fs::remove_file(PathBuf::from(&out_dir).join("libthrust_wrapper.a"));
 
     if !obj_files.is_empty() {
         let dlink_output = PathBuf::from(&out_dir).join("cuda_dlink.o");
