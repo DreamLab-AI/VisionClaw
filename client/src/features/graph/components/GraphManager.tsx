@@ -17,6 +17,7 @@ import { pathNodeIds, usePathStore } from '../paths/pathStore'
 import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
+import { RoomMarks } from '../../room-presence/RoomMarks'
 import { agentMarkers, agentMarkerPosition, liveMarkerDeps } from '../../bots/agentMarkerPass'
 import { resolveNodeWorldPosition } from '../../visualisation/cameraFocus'
 import { drawnPositions, fillLabelPositions } from '../utils/drawnPositions'
@@ -737,6 +738,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
           by action type, opacity fades in → holds → out over duration_ms.
           Radius/opacity are control-centre Agents → Behaviour knobs. */}
       <VirtualAgentMarkers />
+      <RoomMarks nodeIdToIndexMap={nodeIdToIndexMap} nodePositionsRef={nodePositionsRef} renderedNodeIds={renderedNodeIds} />
 
       <TransientBeamsLayer
         resolveAgentPosition={resolveAgentPosition}

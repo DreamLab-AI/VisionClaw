@@ -1,0 +1,50 @@
+---
+id: ADR-2260
+title: People at a desk and people in headsets share a room
+date: 2026-12-24
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 72e9c457899e4630f0388ab4efca90823af6820b
+verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
+repo: visionclaw
+relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
+---
+
+# ADR-2260 — People at a desk and people in headsets share a room
+
+## Context
+- Presence rooms held headsets only. Somebody at a desk could not tell who was in the room, or be seen by them.
+- `/ws/presence` signs a raw digest. A browser extension (NIP-07) signs events only, so a desk cannot sign in there without a new sign-in, and whether to change that sign-in is an open owner decision (ADR-2246, Consequences).
+- `/wss` already knows a desk's key: it is proved at the upgrade by a signed subprotocol.
+- A selected node may be hidden from others in the room, and its id alone says that it exists.
+
+## Decision
+1. **A desk joins over its `/wss`**, with the key proved at the upgrade, so there is no signature, no prompt and no change to a sign-in. A key that was only asserted (development bypass) has not been proved and cannot join.
+2. **The same door.** `RoomAdmission` is asked before the room is touched, and again every second. The member cap counts people, at desks and in headsets together. A refusal says only why: no count, no names.
+3. **Joining is a press of Join.** Nothing about a selection is sent before it, and it is not remembered across a reload. Leave, a sign-out (also in another tab of the same browser) or a lost role ends it, and so does a refused join, which leaves no earlier seat behind. A closed connection ends the seat; the page takes it again when its socket returns, until Leave. A join that is not answered within 15 s is given up. A key has one desk seat, and the newest has it; it may be in a headset at the same time.
+4. **A node is named only to those who may see it**, decided by the server for each receiver when it sends (`NodeVisibility::is_visible_to`), and only if the holder may see it too, so that nobody can name a node by guessing its id. If visibility cannot be read, no node is named. Agents are never named. Only ids are sent; each client uses the label it already has.
+5. **Frames are additive**: `room*` on `/wss`, `participants` and `participant_state` on `/ws/presence`. A headset says what its user points at only after it has been sent `participants`, because an older server closes on any text. An older headset is sent one `participants` and no more.
+6. **What is drawn.** A ring (desk) or a shell clear in the middle (headset) round the node in the person's avatar colour with a pale edge, and their name; stronger when held. A node this view does not draw is not marked, and the desk panel says so and offers no flight. A visor where a headset user's head is, at desks only. There are only eight colours, so a person is never told apart by colour alone: a mark has a name, two people of one name have the end of their key added, and the chip that opens the panel shows initials and a count. A name that draws nothing is no name, and characters that reorder or hide text are removed. Marks do not pulse, and the camera jumps rather than flies under Reduce motion.
+7. **A head's place is sent in the graph's coordinates**, since each headset sizes and places its own volumes. The room's metric poses (ADR-2237) are not sent to desks.
+
+## Consequences
+- People at desks take places in a room: `PRESENCE_MAX_MEMBERS_PER_ROOM` may need raising.
+- An older headset works as before, but its user is not told about people at desks, and desks see that person without a selection or a head.
+- A selection arrives within about a quarter of a second. A desk's state is passed to the room at most ten times a second, the newest winning. A node made private stays named for up to about three seconds.
+- A name is the person's own choice, so the end of the key is always shown with it at the desk.
+- The sign-in of `/ws/presence` can still be relayed (ADR-2246). A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
+
+## Verification
+Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
+
+- `tests/desk_presence.rs` (18): a real room, desks and headsets. A selection named per receiver, also when a node turns private or changes owner; a guessed id; a graph that stops answering; a refused joiner, also one seated elsewhere; a role taken away; an unreadable private list; before Join and after Leave; a dropped connection; late words from a replaced session; an older headset; the cap; a flood. `tests/speech_socket_auth.rs` seats a desk over the real `/wss`, and refuses one that has switched to an asserted identity. `tests/xr_room_admission.rs` (14) and the server's library tests (2,294 passed, 43 ignored) pass.
+- Faults were planted one at a time. Server, 25: all but one are caught by the tests above; the one left, a closing socket that does not give up its seat, changes nothing, since the room drops a seat whose holder has stopped. Client, 19, and headset, 5: all caught.
+- `xr-client/rust/tests/desk_participants.rs`: the headset says nothing to a server that does not ask, and its sign-in has the same fields as before. `tests/unit/test_room_marks.gd`; both clients read `tests/fixtures/person_looks.json`, so a key has one colour. Rust 804 passed (3 ignored), GUT headless 876 of 879 (3 pending), client vitest 2,703 passed.
+- Images of both clients with synthetic people, in software rendering, were looked at.
+
+**Partial**: no headset and no deployed server has run this, and no real desk and headset have met in one room. The marks were looked at over 4,000 nodes, not 10,000.

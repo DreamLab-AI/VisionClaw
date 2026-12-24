@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -375,3 +375,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). It fails closed: a room asks for a role the key was given, not the default role, and a role that cannot be read admits nobody.
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+`main.rs` gives the presence rooms a way to ask who may see a node: one more field where their state is built. No flag, default or role lookup changes, and the new part fails closed: a graph that cannot be read names no node.
+
+**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.43
+version: 0.1.44
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.44 (2026-12-24): people at desks (ADR-2260, proposed): what the others hold or have selected is marked in the graph, the Session page names who is at a desk, and the headset tells the room what its user points at. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.43 (2026-12-23, amended after review): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
@@ -418,6 +419,14 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
   put out; every other loss is retried.
+
+### People at desks (ADR-2260, proposed)
+- **Seeing.** `participants_changed` carries everybody else in the room. `room_marks.gd` draws a shell round each node somebody
+  holds or has selected, clear in the middle and edged in their colour and a pale line, with their name over it. It is a little wider than
+  its node and drawn over whatever is in front of it. A node this headset does not draw, or of a type switched off on the HUD, has no mark. The Session page's Room row names the people at desks.
+- **Telling.** `_share_state` offers the selection, the held nodes and the head five times a second, and only a change is sent. Only nodes
+  of the VisionClaw graph count, since another backend's ids would name other nodes. The head is placed in the nearest graph volume's content space.
+- **Older servers.** Nothing is sent until the server has sent a `participants`, because an older one closes on any text.
 
 ### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)
 - **One path.** `hand_input.gd` feeds the joints of each `XRHandTracker` to `HandGesture` (`rust/src/hand_gesture.rs`) and writes the result to a virtual `XRControllerTracker`, which the controller node listens to while that hand is bare. Presses, claims, picks, grabs, the two-hand gesture, the panel and the radial menu are the controller's code, unchanged.

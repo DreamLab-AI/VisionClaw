@@ -1398,6 +1398,8 @@ func _ready() -> void:
 		if _presence_client.has_signal("roster_complete"):
 			_presence_client.connect("roster_complete", Callable(self, "_on_roster_complete"))
 		_presence_client.connect("avatar_pose_updated", Callable(self, "_on_avatar_pose_updated"))
+		if _presence_client.has_signal("participants_changed"):
+			_presence_client.connect("participants_changed", _on_participants_changed)
 		if _presence_client.has_signal("connection_changed"):
 			_presence_client.connect("connection_changed", Callable(self, "_on_presence_connection_changed"))
 		if _presence_client.has_signal("connection_failed"):
@@ -2762,6 +2764,7 @@ func _apply_type_toggle(spec: String) -> void:
 		return
 	var visible: bool = parts[1] == "1"
 	_binary_client.set_type_visible(class_code, visible)
+	_hidden_types[class_code] = not visible
 	# Agent type (2): also toggle the embodiments and their work-cue effects so
 	# they hide alongside the Rust render store's MultiMesh spheres. Visual only:
 	# the choreography, registry and selection handles keep running untouched.
@@ -3326,6 +3329,7 @@ func _connect_presence() -> void:
 		return
 	# Another session, perhaps of another room: nobody from the last one is known to be here.
 	_clear_avatars()
+	_show_participants([])
 	_start.interrupted()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
@@ -3348,6 +3352,7 @@ func _physics_process(delta: float) -> void:
 	_update_hands(delta)
 	_update_start(delta)
 	_send_own_pose()
+	_share_state(delta)
 	_update_lod()
 	_update_presses()
 	_update_locomotion(delta)
@@ -3412,6 +3417,8 @@ func _physics_process(delta: float) -> void:
 	_update_px_per_rad(delta)
 	if _hl_count > 0:
 		_update_highlight_marks()
+	if _room_marks != null:
+		_room_marks.follow(_mark_place)
 	_update_selection(delta)
 	_update_voice_listener()
 	_tick_reconnect(delta)
@@ -5367,6 +5374,7 @@ func _on_presence_connection_changed(connected: bool) -> void:
 	else:
 		# Who is in the room is not known while it cannot be heard.
 		_clear_avatars()
+		_show_participants([])
 		_start.interrupted()
 		if not _presence_replaced and not _room_waits:
 			_schedule_presence_reconnect()
@@ -5466,6 +5474,83 @@ func _send_own_pose() -> void:
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
 			left_controller.get_is_active(), right_controller.get_is_active())
+
+
+# --- people at desks, and what everybody points at (ADR-2260) ---
+
+const RoomMarks := preload("res://scripts/room_marks.gd")
+const STATE_SEC: float = 0.2
+
+var _room_marks: Node3D = null
+# Node classes switched off on the HUD: their nodes keep a position but are not drawn.
+var _hidden_types: Dictionary = {}
+var _state_wait: float = 0.0
+
+
+func _on_participants_changed(json: String) -> void:
+	var people: Variant = JSON.parse_string(json)
+	_show_participants(people if people is Array else [])
+
+
+func _show_participants(people: Array) -> void:
+	if _room_marks == null:
+		_room_marks = RoomMarks.new()
+		_room_marks.name = "RoomMarks"
+		add_child(_room_marks)
+	_room_marks.show_people(people)
+	if hud != null and hud.has_method("set_people_at_desks"):
+		var own: String = "did:nostr:%s" % str(_nostr_auth.pubkey_hex()) if _nostr_auth != null else ""
+		hud.set_people_at_desks(RoomMarks.desk_names(people, own))
+
+
+# Where a mark on node `id` of the knowledge graph goes, or empty while it is not drawn.
+func _mark_place(id: int) -> Array:
+	var cls: int = _vc_conn.class_of(id) if _vc_conn != null else -1
+	if cls < 0 or _hidden_types.get(cls, false):
+		return []
+	var vid: StringName = _volume_of_node(id)
+	var v: Node3D = _volumes.get(vid, null)
+	var src = _sources.get(vid, null)
+	if v == null or src == null or not v.visible_state:
+		return []
+	return [v.world_from_content(_vc_conn.node_position(id)), src.drawn_radius_of(id)]
+
+
+# Tell the room what this user has selected and holds. A volume of another backend has ids of its
+# own, which would name some other node here.
+func _share_state(delta: float) -> void:
+	_state_wait -= delta
+	if _state_wait > 0.0 or _presence_client == null or not _presence_client.has_method("set_participant_state"):
+		return
+	_state_wait = STATE_SEC
+	var held := PackedInt32Array()
+	for hand: int in 2:
+		if _grab_id[hand] != -1 and _shares_ids(_grab_vol[hand]):
+			held.append(_grab_id[hand])
+	var head: Variant = _head_in_graph()
+	_presence_client.set_participant_state(
+			_sel_node if _sel_conn == &"visionclaw" else -1, held,
+			head if head != null else Vector3.ZERO, head != null)
+
+
+func _shares_ids(vid: StringName) -> bool:
+	return VOLUME_BINDINGS.get(vid, {}).get("conn", &"") == &"visionclaw"
+
+
+# Each user sets the size and place of the volumes for themself, so a place in the room means nothing
+# to a desk. Its place in the nearest graph volume does.
+func _head_in_graph() -> Variant:
+	var cam: Node3D = _find_xr_camera()
+	if cam == null:
+		return null
+	var best: StringName = &""
+	var nearest: float = INF
+	for vid: StringName in _volumes:
+		var d: float = _volumes[vid].global_position.distance_to(cam.global_position)
+		if _shares_ids(vid) and _volumes[vid].visible_state and d < nearest:
+			best = vid
+			nearest = d
+	return _content_xf(best).affine_inverse() * cam.global_position if best != &"" else null
 
 
 func _presence_pose(hand: int) -> Transform3D:

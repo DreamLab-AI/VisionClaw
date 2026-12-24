@@ -581,6 +581,7 @@ fn presence_is_held_to_the_same_rule() {
         "tester".to_owned(),
         String::new(),
         inbox.clone(),
+        tokio::sync::watch::channel(Default::default()).1,
     );
     let t0 = Instant::now();
     let mut kinds = Vec::new();

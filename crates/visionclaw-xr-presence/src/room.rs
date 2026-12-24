@@ -56,6 +56,10 @@ impl PresenceRoom {
         &self.id
     }
 
+    pub fn max_members(&self) -> usize {
+        self.max_members
+    }
+
     pub fn join(&mut self, did: Did, metadata: AvatarMetadata) -> Result<AvatarId, RoomError> {
         if let Some(existing) = self.did_index.get(&did) {
             warn!(did = %did, existing = %existing, "duplicate join attempted");

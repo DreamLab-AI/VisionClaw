@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 631985936fab7dd43e4e3e7a5afa71f7ba22a533
+verified_commit: ec0f1129d45a62e6a115c6d5160c85cef8f1bba9
 verified_paths: [src/services/room_admission.rs, src/handlers/presence_handler.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
@@ -46,3 +46,9 @@ acceptance_boundary: Library tests and tests over a real presence socket with re
 
 ## Verification
 `tests/xr_room_admission.rs`: `the_default_room_admits_only_keys_with_a_role`, `a_member_who_loses_their_role_is_put_out_of_the_default_room`, `without_a_role_store_the_default_room_is_shut`, `a_demonstration_can_open_the_rooms_to_any_key`. `src/services/room_admission.rs`: `the_default_role_of_an_unknown_signer_opens_no_room`, `only_a_plain_yes_opens_the_rooms_and_never_a_private_one`. Run at the verified commit.
+
+## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+
+The admission rule is untouched, and is now also asked for a person at a desk, before they enter and every second (ADR-2260). `presence_handler.rs`: getting or making a room became a function, and a joined headset may send one kind of text. `xr_room_admission.rs`: its client moved to a file that `desk_presence.rs` shares; its checks are the same.
+
+**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.

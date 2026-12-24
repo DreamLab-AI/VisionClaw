@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
 use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -36,7 +36,7 @@ fn ws_config() -> WebSocketConfig {
 }
 use tracing::{error, warn};
 
-use visionclaw_xr_presence::{PoseFrame, RoomId};
+use visionclaw_xr_presence::{ParticipantState, PoseFrame, RoomId};
 
 use crate::binary_protocol::GraphInbound;
 use crate::liveness::{Liveness, LivenessAction, LivenessConfig, ReadClock, ReadProgress};
@@ -419,6 +419,7 @@ pub fn spawn_presence(
     display_name: String,
     secret_hex: String,
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
+    state: watch::Receiver<ParticipantState>,
 ) -> (ConnHandle, mpsc::UnboundedSender<PoseFrame>) {
     spawn_presence_via(
         Dialler::shared().clone(),
@@ -427,6 +428,7 @@ pub fn spawn_presence(
         display_name,
         secret_hex,
         inbox,
+        state,
     )
 }
 
@@ -438,14 +440,26 @@ pub fn spawn_presence_via(
     display_name: String,
     secret_hex: String,
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
+    state: watch::Receiver<ParticipantState>,
 ) -> (ConnHandle, mpsc::UnboundedSender<PoseFrame>) {
     let (tx, rx) = mpsc::unbounded_channel::<PoseFrame>();
     let handle = runtime().spawn(async move {
-        presence_pump(dialler, url, room_urn, display_name, secret_hex, inbox, rx).await;
+        presence_pump(
+            dialler,
+            url,
+            room_urn,
+            display_name,
+            secret_hex,
+            inbox,
+            rx,
+            state,
+        )
+        .await;
     });
     (ConnHandle { handle }, tx)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn presence_pump(
     dialler: Dialler,
     url: String,
@@ -454,6 +468,7 @@ async fn presence_pump(
     secret_hex: String,
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
     mut outbound: mpsc::UnboundedReceiver<PoseFrame>,
+    mut state: watch::Receiver<ParticipantState>,
 ) {
     let room = match RoomId::parse(room_urn.clone()) {
         Ok(r) => r,
@@ -498,7 +513,8 @@ async fn presence_pump(
                             members: joined.members,
                         },
                     );
-                    presence_event_loop(&transport, &client, &inbox, &mut outbound).await;
+                    presence_event_loop(&transport, &client, &inbox, &mut outbound, &mut state)
+                        .await;
                 }
                 Err(e) => {
                     error!(err = %e, "presence handshake failed");
@@ -521,7 +537,10 @@ async fn presence_event_loop(
     client: &PresenceClient<TungsteniteWsTransport, NostrSigner>,
     inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>,
     outbound: &mut mpsc::UnboundedReceiver<PoseFrame>,
+    state: &mut watch::Receiver<ParticipantState>,
 ) {
+    // Whether this room has shown that it takes a participant state (see `send_state`).
+    let mut asked = false;
     loop {
         tokio::select! {
             incoming = transport.recv() => {
@@ -530,7 +549,14 @@ async fn presence_event_loop(
                         Ok(batch) => push_presence(inbox, PresenceInbound::Pose(batch)),
                         Err(e) => warn!(err = %e, "presence sibling decode failed"),
                     },
-                    Ok(WsMessage::Text(t)) => handle_room_event(&t, inbox),
+                    Ok(WsMessage::Text(t)) => {
+                        let listens = handle_room_event(&t, inbox);
+                        if listens && !asked {
+                            asked = true;
+                            // Said even if it is empty: the answer is what the room waits for.
+                            state.mark_changed();
+                        }
+                    }
                     Ok(WsMessage::Close(reason)) => {
                         if let Some(reason) = reason {
                             warn!(code = reason.code, reason = %reason.text, "presence closed");
@@ -542,6 +568,16 @@ async fn presence_event_loop(
                         warn!(err = %e, "presence recv error");
                         break;
                     }
+                }
+            }
+            changed = state.changed(), if asked => {
+                if changed.is_err() {
+                    asked = false;
+                    continue;
+                }
+                let now = state.borrow_and_update().clone();
+                if let Err(e) = client.send_state(&now).await {
+                    warn!(err = %e, "presence send_state failed");
                 }
             }
             pose = outbound.recv() => {
@@ -562,7 +598,8 @@ async fn presence_event_loop(
     }
 }
 
-fn handle_room_event(text: &str, inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>) {
+/// Pass a room's text on. True if it shows that the room takes a participant state.
+fn handle_room_event(text: &str, inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>) -> bool {
     match serde_json::from_str::<ServerMessage>(text) {
         Ok(ServerMessage::AvatarJoined {
             avatar_id,
@@ -581,9 +618,14 @@ fn handle_room_event(text: &str, inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>) 
         Ok(ServerMessage::AvatarLeft { avatar_id, .. }) => {
             push_presence(inbox, PresenceInbound::AvatarLeft { avatar_id })
         }
+        Ok(ServerMessage::Participants { participants }) => {
+            push_presence(inbox, PresenceInbound::Participants(participants));
+            return true;
+        }
         Ok(_) => {} // stray challenge/joined after handshake — ignore
         Err(e) => warn!(err = %e, "presence room event decode failed"),
     }
+    false
 }
 
 fn build_signer(secret_hex: &str) -> Result<NostrSigner, String> {

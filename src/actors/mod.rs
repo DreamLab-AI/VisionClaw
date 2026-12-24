@@ -46,6 +46,7 @@ pub mod ontology_actor;
 pub mod task_orchestrator_actor;
 // PRD-008 §5.3 — per-room XR presence broadcast actor
 pub mod presence_actor;
+mod room_roster;
 
 pub use agent_beam_actor::AgentBeamActor;
 pub use agent_demo_director::AgentDemoDirector;

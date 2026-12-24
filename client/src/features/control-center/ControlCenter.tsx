@@ -183,12 +183,19 @@ const MoreMenu: React.FC = () => {
 const LegendSlot: React.FC = () => {
   // Beside the right-hand drawer while it is open, never under it.
   const drawerOpen = useControlCenterUI((s) => s.drawerTab !== null);
+  // And beside the shared-room panel, which opens at the same edge (`w-64`).
+  const roomOpen = useControlCenterUI((s) => s.roomPanelOpen);
+  const beside = [
+    'var(--cc-edge, 1rem)',
+    drawerOpen ? 'var(--cc-drawer-width, min(380px, 100vw - 2rem)) + 0.5rem' : null,
+    roomOpen ? '16rem + 0.5rem' : null,
+  ].filter(Boolean).join(' + ');
   return (
   <div
     data-testid="legend-slot"
     className="fixed"
     style={{
-      right: drawerOpen ? 'calc(var(--cc-edge, 1rem) + var(--cc-drawer-width, min(380px, 100vw - 2rem)) + 0.5rem)' : 'var(--cc-edge, 1rem)',
+      right: `calc(${beside})`,
       bottom: 'var(--cc-dock-clearance, 9rem)',
       maxWidth: 'min(280px, 40vw)',
       zIndex: 'var(--cc-z-chrome, 40)' as unknown as number,

@@ -1,0 +1,34 @@
+[
+  {
+    "did": "did:nostr:9fecd2cca0bcff67475891c5acd22dd832d9196193b80f85ae83974562d0b211",
+    "colour": "#c7feab"
+  },
+  {
+    "did": "did:nostr:36e01b79df5857f68f5b4baa6e8f72fc1133d536fa2024be67a07a7409bf7a70",
+    "colour": "#890659"
+  },
+  {
+    "did": "did:nostr:848d16ff13b76dcd98ab364c00037e0a987882a920ec0face01ca0dc0520de9c",
+    "colour": "#b47a99"
+  },
+  {
+    "did": "did:nostr:a0b8a205b15d58c650a60008d4bb0d14ab8fbd66c7d2cc0fca270ecd6ba7ab3f",
+    "colour": "#c9130a"
+  },
+  {
+    "did": "did:nostr:27a9cc1eff8113580dd7729807eef1f9cdfaaef105e3c5ff2bdd38faba17bfab",
+    "colour": "#5223b8"
+  },
+  {
+    "did": "did:nostr:6ddd77be25af71b6a2fb616805689e7834d0d1917d3698f7d8a830814bb23067",
+    "colour": "#5d6ffb"
+  },
+  {
+    "did": "did:nostr:aae6b375908d42c6a8fb99778fbe5ffd7c47ff655d4b90b6787eea55d1a524bc",
+    "colour": "#f5b0f0"
+  },
+  {
+    "did": "did:nostr:d12c23de0f8f943eea68476d56782296f03538417b28785d5edabb7135a323f2",
+    "colour": "#2cd308"
+  }
+]
