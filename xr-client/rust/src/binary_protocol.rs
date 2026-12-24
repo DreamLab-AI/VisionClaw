@@ -1450,6 +1450,7 @@ impl BinaryProtocolClient {
                     self.code_refs = code_refs_from_metas(&metas);
                     // Feed node label metadata + file_size into the render store for
                     // the proximity-label overlay and the metadata size formula.
+                    self.store.keep_meta(&metas.iter().map(|m| m.id).collect());
                     for m in metas {
                         // set_meta replaces the whole entry, so set_file_size AFTER
                         // it (merges into the just-inserted entry).

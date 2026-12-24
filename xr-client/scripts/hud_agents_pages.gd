@@ -5,6 +5,7 @@ extends RefCounted
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
+const BackendCaps := preload("res://scripts/backend_caps.gd")
 const ROW_FONT := 24
 const ROW_H := 80
 const BLOCKED := 2
@@ -17,6 +18,8 @@ var summary: Label = null
 var list: VBoxContainer = null
 var demo: StateButton = null
 var glide: StateButton = null
+## Who else is in the room, as the Room place names them.
+var people: Array = []
 
 var _w: Widgets = null
 var _open_case: Callable
@@ -48,10 +51,17 @@ func _options() -> Control:
 			"On, an agent glides to the node it works on. Off, it stays where the server puts it")
 	glide.show_on(true)
 	p.add_child(glide)
-	demo = _w.state("Demonstration", "toggle_demo", "Six pretend agents work through the graph, for everyone connected")
+	demo = _w.state("Demonstration", _press_demo, "Six pretend agents work through the graph, for everyone connected")
+	_w.gate(demo, BackendCaps.DEMO)
 	demo.show_on(false)
 	p.add_child(demo)
 	return p
+
+
+# It is seen by all, so with somebody else in the room it takes a second press.
+func _press_demo() -> void:
+	if people.is_empty() or bool(_w.second_press.call(demo, "Press again, for everyone")):
+		_w.emit.call("toggle_demo")
 
 
 ## How many surely wait for somebody: decisions asked for, and agents that are blocked.

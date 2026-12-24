@@ -345,6 +345,74 @@ func test_rooms_are_joined_by_name_and_an_id_is_the_way_in_for_those_who_have_on
 	await get_tree().process_frame
 
 
+func test_the_main_room_and_ones_own_stay_whatever_else_is_visited() -> void:
+	var hud: Node3D = await _make_hud()
+	var rooms: RefCounted = hud.room_pages
+	var id := func(i: int) -> String: return rooms.PREFIX + "%012d" % i
+	for i: int in range(1, 21):
+		hud.set_room(id.call(i))
+	assert_eq(rooms._rooms.size(), rooms.MOST_ROOMS)
+	assert_eq(rooms._rooms.slice(0, 4), [rooms.MAIN_ROOM, id.call(1), id.call(20), id.call(19)] as Array[String], "then the last visited")
+	hud.set_room(id.call(15))
+	assert_eq(rooms._rooms[2], id.call(15))
+	assert_eq(rooms.room_list.get_child_count(), rooms.MOST_ROOMS, "the list scrolls")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_demonstration_asks_twice_only_with_somebody_else_here() -> void:
+	var hud: Node3D = await _make_hud()
+	var said: Array = []
+	hud.control_pressed.connect(func(a: String) -> void: said.append(a))
+	var demo: Button = hud.agents_pages.demo
+	demo.pressed.emit()
+	assert_eq(said, ["toggle_demo"])
+	hud.set_people(["Ada, at a desk"])
+	demo.pressed.emit()
+	assert_eq(said.size(), 1)
+	assert_string_contains(demo.text, "again")
+	hud._shared_armed_ms -= 1000
+	demo.pressed.emit()
+	assert_eq(said, ["toggle_demo", "toggle_demo"])
+	assert_eq(demo.text, "Demonstration")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_every_hint_can_be_read_whole() -> void:
+	var hud: Node3D = await _make_hud()
+	await get_tree().process_frame
+	var hints: Array[String] = [hud.MIC_BEAT_HINT, hud.MIC_VOICE_HINT, hud.MIC_SENDING_HINT, hud.MIC_MUTED_HINT, hud.MIC_IDLE_HINT]
+	for c: Node in hud._root.find_children("*", "Control", true, false):
+		if c.has_meta("hint"):
+			hints.append(str(c.get_meta("hint")))
+	assert_gt(hints.size(), 100)
+	for h: String in hints:
+		assert_true(hud._fits(h, hud.HINT_FONTS[-1]), "%d: %s" % [h.length(), h])
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_a_long_notice_is_whole_and_clear_of_the_actions() -> void:
+	var hud: Node3D = await _make_hud()
+	await get_tree().process_frame
+	var said: String = hud.decisions.pairing_code_notice(200, '{"device_code": "ABCD2345", "expires_in_secs": 300}').replace("key ,", "key %s," % "a1".repeat(32))
+	hud.flash_notice(said, 30.0)
+	hud._process(0.0)
+	await get_tree().process_frame
+	assert_true(hud._long.visible)
+	assert_eq(hud._long_text.text, "⚠ " + said)
+	assert_eq(hud._long_text.get_line_count(), hud._long_text.get_visible_line_count())
+	var box: Rect2 = hud._long.get_global_rect()
+	assert_lte(box.end.y, hud._mute.get_global_rect().position.y)
+	assert_gte(box.position.x, 0.0)
+	hud.flash_notice("Short", 4.0)
+	hud._process(0.0)
+	assert_false(hud._long.visible)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
 func test_the_main_room_is_the_one_the_client_opens() -> void:
 	assert_eq(preload("res://scripts/hud_room_pages.gd").MAIN_ROOM, preload("res://scripts/graph_scene.gd").DEFAULT_ROOM_URN)
 

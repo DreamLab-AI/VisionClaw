@@ -281,6 +281,23 @@ fn a_cancel_on_a_slow_line_drops_what_still_waits() {
     assert!(!got.said.iter().any(|s| s.starts_with("end")));
 }
 
+/// The client then closes the connection (`voice_control.gd` CANCEL_MAX_SEC). Until it does,
+/// what the socket holds may still be going out.
+#[test]
+fn a_cancel_that_is_never_answered_counts_as_sending_until_the_connection_closes() {
+    let (url, _, _flows) = slow_server("", false);
+    let mut link = dial(&url);
+    say(&mut link, 1);
+    link.finish();
+    link.cancel();
+    std::thread::sleep(Duration::from_millis(300));
+    link.events();
+    assert!(link.sending());
+    let next = Link::open(Dialler::shared().clone(), url, KEY.into());
+    drop(std::mem::replace(&mut link, next));
+    assert!(!link.sending());
+}
+
 #[test]
 fn a_lost_connection_is_not_sending() {
     let (url, _) = server("end 1");

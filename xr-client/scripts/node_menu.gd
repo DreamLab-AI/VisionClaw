@@ -11,7 +11,7 @@ const BackendCaps := preload("res://scripts/backend_caps.gd")
 const AGENT_CLASS := 2
 const ANSWER_MS := 8000
 
-## node id → true: pins of this session the server has acknowledged.
+## node id → its name: pins of this session the server has acknowledged.
 var pinned: Dictionary = {}
 
 var _scene: Node3D = null
@@ -52,7 +52,8 @@ func items(id: int, relations: Variant) -> Array:
 		elif _refused != "":
 			pin["why"] = "not your role"
 		out.append(pin)
-		out.append({"slot": "upper_left", "label": "Arrange\nround it, for all", "action": "radial_ego"})
+		out.append({"slot": "upper_left", "label": "Arrange\nround it, for all", "action": "radial_ego",
+				"again": "Press again:\nfor everyone" if _scene.others_here() else ""})
 	return out
 
 
@@ -71,11 +72,11 @@ func ask(id: int, pin: bool) -> void:
 func answered(id: int, pin: bool) -> void:
 	var here: bool = _asked.erase(id)
 	if pin:
-		pinned[id] = true
+		pinned[id] = str(_scene._binary_client.label_of(id))
 	else:
 		pinned.erase(id)
 	if here:
-		_scene.hud.flash_notice("%s is %s, for everyone." % [_called(id), "pinned where it is" if pin else "no longer pinned"], 4.0)
+		_scene._say_of_node("%s is %s, for everyone." % [_called(id), "pinned where it is" if pin else "no longer pinned"], 4.0)
 
 
 ## `layoutWriteRefused`: the wearer's role does not allow it. The server says this once only.
@@ -91,8 +92,16 @@ func step() -> void:
 	for id: int in _asked.keys():
 		if Time.get_ticks_msec() > int(_asked[id]):
 			_asked.erase(id)
-			_scene.hud.flash_notice(_refused if _refused != "" else \
+			_scene._say_of_node(_refused if _refused != "" else \
 					"The server did not answer, so %s may not be pinned or unpinned. Try again." % _called(id))
+
+
+## A new topology: a number that now means another node was not pinned.
+func keep_known() -> void:
+	_asked.clear()
+	for id: int in pinned.keys():
+		if str(_scene._binary_client.label_of(id)) != pinned[id]:
+			pinned.erase(id)
 
 
 ## A new connection: another server's ids, or another role, perhaps.

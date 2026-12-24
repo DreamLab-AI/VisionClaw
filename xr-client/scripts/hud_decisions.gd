@@ -149,6 +149,12 @@ func forget_case(case_id: String) -> void:
 		_hud.cases_changed()
 
 
+## Another server: its cases are not the last one's.
+func forget_all() -> void:
+	cases.clear()
+	put_off()
+
+
 ## The card came out from under another screen: a press meant for that one must not decide.
 func settle() -> void:
 	_card_shown_ms = Time.get_ticks_msec()

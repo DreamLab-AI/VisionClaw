@@ -97,10 +97,70 @@ func test_another_server_has_no_way_back() -> void:
 
 func test_a_place_inside_a_box_that_was_left_is_no_way_back() -> void:
 	var h := BackHistory.new()
-	h.push("out", Transform3D.IDENTITY, {}, false, &"")
-	h.push("in", Transform3D.IDENTITY, {}, false, &"ontology")
+	var undo := func() -> void: pass
+	h.push("out", &"", undo)
+	h.push("in", &"ontology", undo)
 	assert_eq(h.last(&"ontology")["what"], "in")
 	assert_eq(h.last(&"")["what"], "out")
+	h.push("entering", &"")
+	assert_eq(h.last(&"ontology")["what"], "entering")
+	assert_eq(h.last(&"")["what"], "out", "left already, so there is nothing to undo")
 	for i: int in 40:
-		h.push("x", Transform3D.IDENTITY, {}, false, &"")
+		h.push("x", &"", undo)
 	assert_eq(h.size(), BackHistory.MOST)
+
+
+# What was moved, sized, turned or scaled by hand since a step is not Back's to undo.
+func test_back_from_a_move_leaves_the_boxes_as_they_are_now() -> void:
+	var home: Transform3D = _rig.transform
+	_scene._travel_to(_rig.global_position + Vector3(2.0, 0.0, 1.0))
+	_settle()
+	var ring: Node3D = _scene._arrangement
+	var there := Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.5, 1.6, -1.0))
+	ring.move_volume(&"ontology", there)
+	ring.volume(&"knowledge").set_runtime_bounds(Vector3.ONE * 1.5, 0)
+	var turned := Transform3D(Basis(Vector3.UP, 0.7).scaled(Vector3.ONE * 1.3), Vector3(0.2, 0.0, 0.0))
+	ring.transform = turned
+	_scene._manual_transform = true
+	_back_in_the_dark(home)
+	assert_true(ring.volume(&"ontology").transform.is_equal_approx(there))
+	assert_true(ring.is_moved(&"ontology"))
+	assert_eq(ring.volume(&"knowledge").bounds, Vector3.ONE * 1.5)
+	assert_true(ring.transform.is_equal_approx(turned))
+	assert_true(_scene._manual_transform)
+
+
+func test_back_from_fit_view_moves_neither_the_wearer_nor_a_box() -> void:
+	_scene._arrangement.transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO)
+	_scene._on_hud_control("fit_view")
+	var there := Transform3D(Basis.IDENTITY, Vector3(0.5, 1.6, -1.0))
+	_scene._arrangement.move_volume(&"ontology", there)
+	_rig.position += Vector3(0.0, 0.0, 1.0)
+	var here: Transform3D = _rig.transform
+	assert_eq(_scene.go_back(), "")
+	_settle()
+	assert_almost_eq(_scene._arrangement.rotation.y, 0.7, 0.001, "the fit is undone")
+	assert_eq(_rig.transform, here)
+	assert_true(_scene._arrangement.volume(&"ontology").transform.is_equal_approx(there))
+
+
+func test_a_fit_that_was_turned_away_by_hand_since_is_not_undone() -> void:
+	_scene._on_hud_control("fit_view")
+	var turned := Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO)
+	_scene._arrangement.transform = turned
+	assert_ne(_scene.go_back(), "")
+	assert_eq(_scene._arrangement.transform, turned)
+
+
+func test_back_from_bringing_a_box_to_the_front() -> void:
+	var ring: Node3D = _scene._arrangement
+	var was: Dictionary = ring.snapshot()
+	_scene._on_hud_control("volume_front:ontology")
+	assert_eq(ring.slot_yaw(&"ontology"), 0.0, "precondition")
+	var there := Transform3D(Basis.IDENTITY, Vector3(0.5, 1.6, -1.0))
+	ring.move_volume(&"codescape", there)
+	assert_eq(_scene.go_back(), "")
+	_settle()
+	assert_true(ring.volume(&"ontology").transform.is_equal_approx(was["xf"][&"ontology"]))
+	assert_eq(ring.slot_yaw(&"ontology"), 60.0)
+	assert_true(ring.volume(&"codescape").transform.is_equal_approx(there), "moved by hand since")

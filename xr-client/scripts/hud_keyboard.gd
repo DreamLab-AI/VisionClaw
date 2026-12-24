@@ -9,7 +9,7 @@ signal cancelled()
 const Model := preload("res://scripts/onscreen_keyboard.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const HINT_META: StringName = &"hint"
-const KEY_H := 60
+const KEY_H := 64
 const GAP := 8
 
 var model := Model.new()

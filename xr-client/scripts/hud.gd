@@ -40,7 +40,7 @@ const DEFAULT_PAGE := "view"
 
 const HINT_META: StringName = &"hint"
 ## The hint line's letters, smaller for a text its height does not hold (scene credits, a notice).
-const HINT_FONTS: Array[int] = [22, 20, 18, 17]
+const HINT_FONTS: Array[int] = [22, 20, 18]
 const NOTICE_SEC: float = 8.0
 ## The figures on Settings › About are read this often, and only while that page is open.
 const STATS_MS := 2000
@@ -105,6 +105,8 @@ var _remedy: Button = null
 var _room_line: Label = null
 var _mic_badge: Label = null
 var _edges: Label = null
+var _long_text: Label = null
+var _long: Panel = null   # a notice too long for the hint line, whole
 var _hint: Label = null
 var _back: StateButton = null
 var _mute: StateButton = null
@@ -179,6 +181,7 @@ func _build() -> void:
 	_build_tabs()
 	_build_pages()
 	_build_actions()
+	_build_long_notice()
 
 
 func _build_header() -> void:
@@ -461,12 +464,19 @@ func _process(_delta: float) -> void:
 	var notice: String = _notice_text if _notice_active() else ""
 	if decisions.is_open():
 		decisions.show_notice(notice)
+		_show_long("")
 		return
 	if not _root.visible:
+		_show_long("")
 		return
 	var hint: String = "⚠ " + notice if notice != "" else _resolve_hint()
 	if hint == "":
 		hint = _credits if _credits != "" else _resting_hint()
+	var too_long: bool = notice != "" and not _fits(hint, HINT_FONTS[0])
+	if _long.visible != too_long or (too_long and _long_text.text != hint):
+		_show_long(hint if too_long else "")
+	if too_long:
+		hint = "⚠ See above"
 	if _hint.text != hint:
 		_hint.text = hint
 		_hint.add_theme_font_size_override("font_size", _hint_font(hint))
@@ -477,11 +487,45 @@ func _process(_delta: float) -> void:
 
 
 func _hint_font(text: String) -> int:
-	var f: Font = _hint.get_theme_font("font")
 	for px: int in HINT_FONTS:
-		if f.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, _hint.size.x, px).y <= ACTIONS_H:
+		if _fits(text, px):
 			return px
 	return HINT_FONTS[-1]
+
+
+func _fits(text: String, px: int) -> bool:
+	return _hint.get_theme_font("font").get_multiline_string_size(
+			text, HORIZONTAL_ALIGNMENT_LEFT, _hint.size.x, px).y <= ACTIONS_H
+
+
+# Over the lower part of the page, as tall as it needs: a pairing code is of no use cut short.
+func _build_long_notice() -> void:
+	_long = Panel.new()
+	_long.name = "LongNotice"
+	_long.z_index = 10
+	_long.visible = false
+	_long_text = widgets.label("", "", HINT_FONTS[0])
+	_long_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_long_text.add_theme_color_override("font_color", XRTheme.AMBER)
+	_long.add_child(_long_text)
+	hud_control.add_child(_long)
+
+
+func _show_long(text: String) -> void:
+	if text == "" and not _long.visible:
+		return
+	_long.visible = text != ""
+	_long_text.text = text
+	if text == "":
+		return
+	var wide: float = hud_control.size.x - 2.0 * MARGIN
+	var inner: float = wide - 2.0 * GAP
+	var tall: float = _long_text.get_theme_font("font").get_multiline_string_size(
+			text, HORIZONTAL_ALIGNMENT_LEFT, inner, HINT_FONTS[0]).y + 2.0 * GAP
+	_long_text.position = Vector2(GAP, GAP)
+	_long_text.size = Vector2(inner, tall - 2.0 * GAP)
+	_long.size = Vector2(wide, tall)
+	_long.position = Vector2(MARGIN, hud_control.size.y - MARGIN - ACTIONS_H - GAP - tall)
 
 
 # What the control under the ray does: the nearest "hint" from it upwards.
@@ -563,6 +607,7 @@ func set_room(urn: String) -> void:
 func set_people(names: Array) -> void:
 	_people = names
 	room_pages.set_people(names)
+	agents_pages.people = names
 	_refresh_room_line()
 
 
@@ -710,6 +755,13 @@ func set_selection_info(volume_name: String, label: String) -> void:
 
 func selection_line() -> String:
 	return _selection_line
+
+
+## Another server: what the last one said is not to be read any more.
+func forget_server() -> void:
+	document.close()
+	decisions.forget_all()
+	flash_notice("", 0.0)
 
 
 func set_found_names(status: String, rows: Array) -> void:

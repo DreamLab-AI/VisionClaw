@@ -26,6 +26,8 @@ const HOLD_MAX_SEC := 10.0
 const HOLD_MIN_SEC := 0.3
 ## The server gives up on its recogniser after ten seconds.
 const ANSWER_MAX_SEC := 14.0
+## So long it may take to answer that a request is given up, before the connection is.
+const CANCEL_MAX_SEC := 5.0
 ## A microphone that gives nothing for so long does not work.
 const MIC_MAX_SEC := 2.0
 const RETRY_MIN_SEC := 2.0
@@ -34,8 +36,9 @@ const STICK_CENTRE := 0.3
 const READ_SEC := 6.0
 const HELP_SEC := 20.0
 const WORKING_TITLE := "Working it out…"
-const SENDING_TITLE := preload("res://scripts/xr_theme.gd").MIC_SENDING
-const MUTED_TITLE := preload("res://scripts/xr_theme.gd").MIC_MUTED
+const XRTheme := preload("res://scripts/xr_theme.gd")
+const SENDING_TITLE := XRTheme.MIC_SENDING
+const MUTED_TITLE := XRTheme.MIC_MUTED
 const MUTED_HELP := "Press Unmute on the panel to be heard."
 const CHOICE_DISTANCE_M := 1.0
 const CHOICE_RAISE_M := 0.1
@@ -52,6 +55,11 @@ var _by_stick: bool = false     # the press that is being listened to
 var _held_sec: float = 0.0
 var _waited: float = 0.0
 var _utterance: int = 0        # 0 until the microphone has given its first samples
+var _hearing: bool = false     # the microphone gives sound in this press
+# The first moments of a press, not sent yet: a mere touch of the control is not one.
+var _early := PackedVector2Array()
+var _earlier: int = 0          # what was still being recognised when this press began
+var _late: Dictionary = {}     # its answer, come during the press
 var _retry: float = RETRY_MIN_SEC
 var _dial_in: float = 0.0      # seconds until the next dial, while CONNECTING
 var _dialled: bool = false
@@ -59,6 +67,7 @@ var _dialled: bool = false
 var _choices: Array[Dictionary] = []
 var _case_was: bool = false    # an approval case was open at the last step
 var _muted: bool = false
+var _given_up_for: float = 0.0  # seconds a request that was given up has gone unanswered
 var _sending: bool = false   # what was said is still going out, as the panel shows it
 
 
@@ -155,6 +164,7 @@ func server_changed() -> void:
 	if not _choices.is_empty():
 		_forget_choices()
 		card_away()
+	card_away()  # it may name a node of the graph that was
 	interrupt("The connection to the server was lost.")
 	link.close()
 	_begin_connecting()
@@ -225,7 +235,7 @@ func step(delta: float, held: bool) -> void:
 			_dial()
 	# A controller that drops out has not been let go by the wearer.
 	if state == State.LISTENING and _by_stick and not _scene.right_controller.get_is_active():
-		interrupt("The controller was lost.")
+		_cut_short("The controller was lost.")
 	# Only a fresh press starts anything: a control held through a prompt or an
 	# interruption must be let go first.
 	if held and not _was_held:
@@ -241,6 +251,12 @@ func step(delta: float, held: bool) -> void:
 			link.cancel()
 			state = State.READY
 			_say("No answer", "The server did not answer in time.", VoiceCard.AMBER)
+	_given_up_for = _given_up_for + delta if link.sending() and state < State.LISTENING else 0.0
+	if _given_up_for > CANCEL_MAX_SEC:
+		# Only without the connection is it certain that nothing goes out any more.
+		_given_up_for = 0.0
+		_connection_lost()
+		_say("No answer", "The server did not answer. Connecting to it again.", VoiceCard.AMBER)
 	_show_sending()
 	if not _choices.is_empty() and not _menu_open():
 		_choices.clear()
@@ -279,19 +295,20 @@ func _press() -> void:
 		State.CONNECTING:
 			_say("Not yet", "Voice is still connecting to the server.", VoiceCard.AMBER)
 			return
-	link.cancel()  # a request still being worked on gives way to this one
+	_earlier = _utterance if state == State.RECOGNISING else 0
+	_late = {}
+	_early.clear()
+	_hearing = false
 	_yield_beat(true)
-	if not mic.start():
-		mic.stop()
-		_yield_beat(false)
-		state = State.READY
-		_say("No microphone", "The microphone did not start.", VoiceCard.AMBER)
-		return
+	var works: bool = mic.start()
 	state = State.LISTENING
 	var c: XRController3D = _scene.right_controller
 	_by_stick = c != null and c.get_is_active() and c.is_button_pressed("primary_click")
 	_held_sec = 0.0
 	_utterance = 0
+	if not works:
+		_not_a_press("No microphone", "The microphone did not start.")
+		return
 	_say("Wait…", "", VoiceCard.AMBER, 0.0)
 	_show_live(true)
 
@@ -299,10 +316,9 @@ func _press() -> void:
 func _listen(delta: float) -> void:
 	_held_sec += delta
 	_take_samples()
-	if _utterance == 0:
+	if not _hearing:
 		if _held_sec > MIC_MAX_SEC:
-			_drop()
-			_say("No microphone", "The microphone gives no sound.", VoiceCard.AMBER)
+			_not_a_press("No microphone", "The microphone gives no sound.")
 	elif _held_sec > HOLD_MAX_SEC:
 		_drop()
 		_say("Too long", "Nothing was used. Let go, then hold and say one thing.", VoiceCard.AMBER)
@@ -310,30 +326,53 @@ func _listen(delta: float) -> void:
 
 func _take_samples() -> void:
 	var frames: PackedVector2Array = mic.read()
-	if frames.is_empty():
-		return
-	if _utterance == 0:
+	if not frames.is_empty() and not _hearing:
 		# Only now is anything heard, so only now is the wearer told to speak.
-		_utterance = link.start(mic.rate())
+		_hearing = true
 		_held_sec = 0.0
-		_say(preload("res://scripts/xr_theme.gd").MIC_ON, "Speak, then let go. For example: go to …", VoiceCard.RED, 0.0)
+		_say(XRTheme.MIC_ON, "Speak, then let go. For example: go to …", VoiceCard.RED, 0.0)
 		_scene._pulse(_scene.right_controller, 0.3, 0.04)
-	link.push(frames)
+	if _utterance != 0:
+		link.push(frames)
+		return
+	_early.append_array(frames)
+	if _hearing and _held_sec >= HOLD_MIN_SEC:
+		_utterance = link.start(mic.rate())  # takes the place of the one before
+		link.push(_early)
+		_early.clear()
+		if _earlier != 0:
+			_earlier = 0
+			_say(XRTheme.MIC_ON, "The last one was dropped. Speak, then let go.", VoiceCard.RED, 0.0)
 
 
 func _release() -> void:
 	_take_samples()
-	_stop_mic()
-	if _utterance == 0 or _held_sec < HOLD_MIN_SEC:
-		link.cancel()
-		state = State.READY
-		_say("Hold while you speak", "Keep it held until you have finished, then let go.", VoiceCard.AMBER)
+	if _utterance == 0:
+		_not_a_press("Hold while you speak", "Keep it held until you have finished, then let go.")
 		return
+	_stop_mic()
 	link.finish()
 	state = State.RECOGNISING
 	_waited = 0.0
 	_show_sending()
 	_say(SENDING_TITLE if _sending else WORKING_TITLE, "", VoiceCard.BLUE, 0.0)
+
+
+# The press ended before anything of it was sent. What was said before it goes on.
+func _not_a_press(title: String, body: String) -> void:
+	_stop_mic()
+	_early.clear()
+	state = State.READY
+	if _earlier == 0:
+		_say(title, body, VoiceCard.AMBER)
+		return
+	_utterance = _earlier
+	_earlier = 0
+	state = State.RECOGNISING
+	_waited += _held_sec
+	_say(title, "What you said before is still being worked out.", VoiceCard.AMBER)
+	if not _late.is_empty():
+		_on_event(_late)
 
 
 func _show_sending() -> void:
@@ -358,7 +397,14 @@ func interrupt(why: String) -> void:
 ## not as a release. What is already being recognised was released by the wearer.
 func input_changed() -> void:
 	if state == State.LISTENING:
-		interrupt("Hands and controllers changed over.")
+		_cut_short("Hands and controllers changed over.")
+
+
+func _cut_short(why: String) -> void:
+	if _utterance == 0 and _earlier != 0:
+		_not_a_press("Stopped", why)
+	else:
+		interrupt(why)
 
 
 # Ends a press or a recognition without using it.
@@ -368,6 +414,8 @@ func _drop() -> void:
 	if state == State.LISTENING or state == State.RECOGNISING:
 		link.cancel()
 		state = State.READY
+	_early.clear()
+	_earlier = 0
 
 
 func _stop_mic() -> void:
@@ -396,6 +444,8 @@ func _on_event(e: Dictionary) -> void:
 		"utterance":
 			# An answer to a press that was dropped, or came before this one.
 			if int(e["id"]) != _utterance:
+				if int(e["id"]) == _earlier and _earlier != 0 and str(e["state"]) in ["heard", "failed"]:
+					_late = e
 				return
 			if state == State.LISTENING and str(e["state"]) == "failed":
 				_drop()

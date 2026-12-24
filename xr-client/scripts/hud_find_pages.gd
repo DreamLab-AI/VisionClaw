@@ -9,7 +9,7 @@ const Keyboard := preload("res://scripts/hud_keyboard.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 const LIST_FONT := 24
-const NAMES_AT_ONCE := 6
+const NAMES_AT_ONCE := 5
 
 var name_status: Label = null
 var name_list: VBoxContainer = null
@@ -31,6 +31,7 @@ var query_edges: StateButton = null
 
 var _w: Widgets = null
 var _name_box: Control = null
+var _names_shown: Array = []
 var _memory_box: Control = null
 var _preset_grid: GridContainer = null
 var _hit_list: VBoxContainer = null
@@ -80,15 +81,17 @@ func open_name_keyboard() -> void:
 
 ## `rows` are [{id, label}]. Pressing one emits "find_go:<id>".
 func set_names(status: String, rows: Array) -> void:
+	if status == name_status.text and rows == _names_shown:
+		return  # a button must not go from under a press for nothing
+	_names_shown = rows.duplicate()
 	name_status.text = status
 	Widgets.clear(name_list)
 	for r: Dictionary in rows.slice(0, NAMES_AT_ONCE):
-		var b := _w.button(str(r["label"]), "find_go:%d" % int(r["id"]), "Go to %s" % r["label"])
+		var b := _w.button(str(r["label"]), "find_go:%d" % int(r["id"]), "Go to %s" % str(r["label"]).left(60))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.add_theme_font_size_override("font_size", LIST_FONT)
-		b.custom_minimum_size.y = 54
 		name_list.add_child(b)
 
 

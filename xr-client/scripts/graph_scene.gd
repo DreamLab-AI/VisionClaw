@@ -1245,6 +1245,15 @@ const NodeMenu := preload("res://scripts/node_menu.gd")
 var _node_menu := NodeMenu.new()
 const BackHistory := preload("res://scripts/back_history.gd")
 var _history := BackHistory.new()
+const FIND_ROWS := preload("res://scripts/hud_find_pages.gd").NAMES_AT_ONCE
+const NO_GRAPH := "No graph has arrived yet."
+var _graph_here: bool = false     # a topology has come over the present connection
+var _node_notice: String = ""     # the last notice that named a node
+var _find_last: String = ""       # what the Find place shows: "find_top" or "find_name:<text>"
+var _find_due: float = -1.0       # seconds until it is asked again of a graph still arriving
+var _found: Dictionary = {}       # node id → what same_node() needs, for each row there
+var _query_refs: Dictionary = {}  # likewise for the marked nodes
+var _document_node: Dictionary = {}  # likewise for the page that is open
 var _radial_ax_was_down: bool = false       # A/X edge-detect (open/close toggle)
 var _radial_pointer_controller: XRController3D = null  # controller aiming at the menu
 var _radial_trigger_was_down: bool = false  # menu-click edge-detect for a clean release
@@ -1591,7 +1600,7 @@ func _ready() -> void:
 	if XrPrefs.mute_is_a_guess():
 		# Written down, or the next setting saved would leave a sound file that says nothing of it.
 		XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
-		var why := "This headset's settings could not be read.\nThe microphone starts muted: System, Connection."
+		var why := "This headset's settings could not be read.\nThe microphone starts muted: press Unmute on the panel."
 		_say_in_view(why)
 		if hud != null:
 			hud.flash_notice(why.replace("\n", " "), HUD_CUE_SEC)
@@ -1815,10 +1824,11 @@ func enter_volume_space(vid: StringName) -> bool:
 	# The floor is the XR origin's height (locomotion can fly it off zero).
 	var origin: XROrigin3D = _find_xr_origin()
 	var floor_y := 0.0 if origin == null else origin.global_position.y
-	var before: Dictionary = _place_now()
+	var from: StringName = _space_now()
 	if not _portals.enter(vid, pos, heading, floor_y):
 		return false
-	_remember("entering %s" % str(VOLUME_BINDINGS.get(vid, {}).get("name", "the scanned scene")), before)
+	_history.push("entering %s" % str(VOLUME_BINDINGS.get(vid, {}).get("name", "the scanned scene")), from)
+	_sync_back()
 	return true
 
 
@@ -1845,49 +1855,112 @@ func toggle_merged_splat_space() -> bool:
 	var heading := Vector3(0.0, 0.0, -1.0) if cam == null else -cam.global_transform.basis.z
 	var origin: XROrigin3D = _find_xr_origin()
 	var floor_y := 0.0 if origin == null else origin.global_position.y
-	var before: Dictionary = _place_now()
 	if not _portals.enter_merged(SplatVolumeScript.VOLUME_ID, MERGED_GUEST, _splat.stage(),
 			XrPrefs.merged_splat_scale(), pos, heading, floor_y):
 		return false
-	_remember("entering the scanned scene", before)
+	_history.push("entering the scanned scene", &"")
+	_sync_back()
 	return true
 
 
 # --- Back ---------------------------------------------------------------------------
 
-func _place_now() -> Dictionary:
-	return {"origin": ($XROrigin3D as Node3D).transform, "ring": _arrangement.snapshot() if _arrangement != null else {},
-			"manual": _manual_transform, "entered": _portals.entered_id() if _portals != null else &""}
+func _space_now() -> StringName:
+	return _portals.entered_id() if _portals != null else &""
 
 
-# `what` was done to the wearer or the view, who stood as `before` says.
-func _remember(what: String, before: Dictionary) -> void:
-	_history.push(what, before["origin"], before["ring"], before["manual"], before["entered"])
+# The wearer was moved by `what`, from where the rig was at `from`.
+func _remember_move(what: String, from: Transform3D, node: Dictionary = {}) -> void:
+	_history.push(what, _space_now(), func() -> void:
+		_teleport_active = false  # a glide under way would put the rig elsewhere
+		($XROrigin3D as Node3D).transform = from, Callable(), node)
 	_sync_back()
+
+
+# --- names that must not outlive their node ------------------------------------------
+
+# A node as something that keeps it for later must know it: its number belongs to one topology.
+func _node_ref(id: int) -> Dictionary:
+	return {"id": id, "label": str(_binary_client.label_of(id)),
+			"meta": str(_binary_client.meta_id_of(id)) if _binary_client.has_method("meta_id_of") else ""}
+
+
+## Whether the graph now shown has the node that `ref` was made of, under the same number.
+func same_node(ref: Dictionary) -> bool:
+	return _graph_here and not ref.is_empty() and str(ref["label"]) != "" and _node_ref(int(ref["id"])) == ref
+
+
+# A notice that names a node; it goes with the graph.
+func _say_of_node(text: String, seconds: float = 4.0) -> void:
+	_node_notice = text
+	hud.flash_notice(text, seconds)
+
+
+# Numbers of the topology that was, which may mean other nodes now.
+func _drop_numbers() -> void:
+	if _radial != null and _radial.visible:
+		_radial.close()
+	_radial_node_id = -1
+	_relations_cache.clear()
+	if _relations_http != null:
+		_relations_http.cancel_request()
+	for hand: int in 2:
+		_dc_last_id[hand] = -1
+	if hud != null and _node_notice != "" and hud._notice_text == _node_notice:
+		hud.flash_notice("", 0.0)
+	_node_notice = ""
+
+
+# The graph has gone: nothing that names a node of it may be read or pressed.
+func _forget_node_names() -> void:
+	_graph_here = false
+	_drop_numbers()
+	_find_again()
+	_sync_back()
+	_refresh_query_hud()
+
+
+# A topology has come: what was kept of the one before stays only where the node is the same.
+func _keep_known_nodes() -> void:
+	_drop_numbers()
+	_graph_here = true
+	_node_menu.keep_known()
+	for ref: Dictionary in _query_refs.values():
+		if not same_node(ref):
+			_unmark_query_var(ref["id"])
+		elif _binary_client.has_method("set_query_var"):
+			_binary_client.set_query_var(ref["id"], _query.palette_index(ref["id"]))
+	if hud != null and not _document_node.is_empty() and not same_node(_document_node):
+		_document_node = {}
+		hud.hide_document()
+	_sync_back()
+	_refresh_query_hud()
+	_find_again()
 
 
 func _sync_back() -> void:
 	if hud != null and hud.has_method("set_back"):
-		var e: Dictionary = _history.last(_portals.entered_id() if _portals != null else &"")
-		hud.set_back(str(e.get("what", "")), _history.size())
+		var e: Dictionary = _history.last(_space_now())
+		var what: String = str(e.get("what", ""))
+		if same_node(e.get("node", {})):
+			what = "going to “%s”" % str(e["node"]["label"]).left(40)
+		hud.set_back(what, _history.size())
 
 
 ## Undoes the last jump, Enter or Fit view, always in the dark. "" when it is under way, else why
 ## it is not.
 func go_back() -> String:
-	var entered: StringName = _portals.entered_id() if _portals != null else &""
+	var entered: StringName = _space_now()
 	var e: Dictionary = _history.last(entered)
 	if e.is_empty():
+		_sync_back()
 		return "There is nothing to go back to."
 	if _any_grab_id() != -1:
 		return "Let go of the node first."
 	var put_back := func() -> void:
 		_release_grab()
-		_teleport_active = false  # a glide under way would put the rig elsewhere
-		($XROrigin3D as Node3D).transform = e["origin"]
-		if e["entered"] == &"" and _arrangement != null:
-			_arrangement.restore(e["ring"])
-			_manual_transform = e["manual"]
+		if (e["undo"] as Callable).is_valid():
+			e["undo"].call()
 	if _portals == null:
 		put_back.call()
 	elif not (_portals.leave(put_back) if entered != e["entered"] else _portals.change_in_dark(put_back)):
@@ -2390,13 +2463,19 @@ func _set_edge_share(share: float) -> void:
 ## content to its box. The physics layout is not touched. ADR-2180's fit scopes
 ## (focus body, both graphs, whole scene) are not built in XR.
 func fit_focused_volume() -> void:
-	_remember("fitting the view", _place_now())
 	_release_grab()  # the content rescales under the hand
+	var by_hand: bool = _manual_transform
 	_manual_transform = false
 	_two_hand_active = false
 	_manip_session_base_scale = -1.0
 	if _arrangement != null:
+		var turned: Transform3D = _arrangement.transform
 		_arrangement.transform = _arrangement_home
+		_history.push("fitting the view", _space_now(), func() -> void:
+			_arrangement.transform = turned
+			_manual_transform = by_hand,
+			func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
+		_sync_back()
 	var v: Node3D = _volumes.get(_focused_volume, null)
 	if v == null:
 		v = _volumes.get(OVERLAY_VOLUME, null)
@@ -2690,8 +2769,17 @@ func use_server() -> void:
 		conn.close()
 	_vc_conn.ws_base = _vc_base()
 	_cs_conn.ws_base = _cs_base()
+	# Another server, and perhaps another person: nothing of the last one stays to be read.
 	_history.clear()
-	_sync_back()
+	_clear_query()
+	if _find_last != "":
+		_find_last = "find_top"  # what was typed was the last person's
+	_document_node = {}
+	if hud != null:
+		hud.forget_server()
+	if _memory_search != null:
+		_memory_search.forget()
+	_clear_graph_mirror()
 	if _voice != null:
 		_voice.server_changed()
 	_start.start_over()
@@ -2734,8 +2822,13 @@ func _on_volume_action(action: String) -> void:
 		if _arrangement != null and _volumes.has(front) and _any_grab_id() == -1:
 			if _box_grab_vid == front:
 				_end_box_grip()
-			_remember("bringing %s to the front" % VOLUME_BINDINGS[front]["name"], _place_now())
+			var before: Dictionary = _arrangement.snapshot()
 			_bring_to_front(front)
+			var after: Dictionary = _arrangement.snapshot()
+			if _arrangement.still_as(before, after):
+				_history.push("bringing %s to the front" % VOLUME_BINDINGS[front]["name"], _space_now(),
+						_arrangement.take_back.bind(before, after), _arrangement.still_as.bind(before, after))
+				_sync_back()
 	_sync_hud_backend()
 	_refresh_controls_status()
 
@@ -3466,7 +3559,7 @@ func _clear_graph_mirror() -> void:
 	_selection_dirty = true
 	_topo_ids = {}
 	_node_menu.reset()
-	_relations_cache.clear()
+	_forget_node_names()
 	# Back to "draw everything up to the ceiling" until the next topology sets the
 	# real budget.
 	_node_budget = NODE_SAFETY_CEILING
@@ -3495,6 +3588,8 @@ func _physics_process(delta: float) -> void:
 	var known_now: int = _known_nodes()
 	if known_now != _last_known_nodes:
 		_last_known_nodes = known_now
+		if _find_last != "" and _find_due < 0.0:
+			_find_due = 0.5
 		_refresh_controls_status()
 	# Drain network inboxes on the scene-tree thread; both clients emit their
 	# signals from inside poll().
@@ -3518,6 +3613,10 @@ func _physics_process(delta: float) -> void:
 	_update_radial_menu(delta)
 	_update_hud_cue(delta)
 	_update_query_count(delta)
+	if _find_due >= 0.0:
+		_find_due -= delta
+		if _find_due < 0.0:
+			_find_again()
 	_update_teleport(delta)
 	# Two-hand pinch moves/turns/scales the volume arrangement; it runs before the
 	# volumes tick so GraphRoot follows the overlay volume in the same frame.
@@ -3721,12 +3820,12 @@ func _travel_to(floor_point: Vector3) -> void:
 		var step: Vector3 = floor_point - _find_xr_camera().global_position
 		_teleport_active = false  # a glide under way would put the rig back
 		origin.global_position += Vector3(step.x, 0.0, step.z)
-	var before: Dictionary = _place_now()
+	var from: Transform3D = ($XROrigin3D as Node3D).transform
 	if _portals == null:
 		move.call()
 	elif not _portals.change_in_dark(move):
 		return
-	_remember("moving across the floor", before)
+	_remember_move("moving across the floor", from)
 
 
 # Turns the user about their own head, `turns` steps to the right.
@@ -5633,6 +5732,7 @@ func _on_topology_updated(_edge_count: int) -> void:
 	_manual_transform = false
 	_two_hand_active = false
 	_manip_session_base_scale = -1.0
+	_keep_known_nodes()
 	# Endpoint-id set (built once here, not per frame); it only sizes _node_budget
 	# for the HUD readout. Node and edge selection are the Rust store's.
 	var pairs: PackedInt32Array = _binary_client.get_edges()
@@ -5743,6 +5843,11 @@ func _show_participants(people: Array) -> void:
 	_marks().show_people(people)
 	if hud != null and hud.has_method("set_people"):
 		hud.set_people(RoomMarks.names_here(people, _own_did()))
+
+
+## Whether anybody else is known to be in the room, at a desk or in a headset.
+func others_here() -> bool:
+	return hud != null and not hud._people.is_empty()
 
 
 func _own_did() -> String:
@@ -5963,6 +6068,7 @@ func _open_node_document(node_id: int) -> void:
 	if slug == "":
 		return
 	var title: String = label if label != "" else slug
+	_document_node = _node_ref(node_id)
 	hud.show_document(title, slug)
 	_cue_hud("Page opened: %s" % title.left(40))
 
@@ -6176,24 +6282,42 @@ func _on_find(action: String) -> void:
 	if _binary_client == null:
 		return
 	if action.begins_with("find_go:"):
-		var went: Array = _voice.go(int(action.substr(8)))
-		hud.flash_notice(went[0], 4.0)
-	elif action.begins_with("find_name:"):
-		var wanted: String = action.substr(10)
-		var found: Dictionary = _binary_client.find_named(wanted, _voice.searched_classes())
-		var rows: Array = []
-		for id: int in found["ids"]:
-			rows.append({"id": id, "label": str(_binary_client.label_of(id))})
-		var total: int = int(found["total"])
-		var status: String = "Nothing in the boxes shown is called “%s”. Try a part of the name." % wanted
-		if total > rows.size():
-			status = "“%s” is in %d names. These are the best; type more of the name for others." % [wanted, total]
-		elif total > 0:
-			status = "Found for “%s”. Press one to go to it." % wanted
-		hud.set_found_names(status, rows)
-	else:
-		var top: Array = _top_names(6)
-		hud.set_found_names("No graph has arrived yet." if top.is_empty() else "The best-connected nodes. Press one to go to it.", top)
+		var ref: Dictionary = _found.get(int(action.substr(8)), {})
+		if not same_node(ref) or not _binary_client.can_find(ref["id"], _voice.searched_classes()):
+			hud.flash_notice("That node is no longer there.", 4.0)
+			_find_again()
+			return
+		_say_of_node(_voice.go(ref["id"])[0])
+		return
+	_find_last = action
+	_find_again()
+
+
+# Shows the last search as the present graph answers it.
+func _find_again() -> void:
+	_find_due = -1.0
+	if _find_last == "" or hud == null:
+		return
+	_found.clear()
+	var status: String = NO_GRAPH
+	var ids: Array = []
+	if _graph_here and _known_nodes() > 0:
+		if _find_last.begins_with("find_name:"):
+			var wanted: String = _find_last.substr(10)
+			var found: Dictionary = _binary_client.find_named(wanted, _voice.searched_classes())
+			ids = Array(found["ids"]).slice(0, FIND_ROWS)
+			var total: int = int(found["total"])
+			status = "Nothing in the boxes shown is called “%s”. Try a part of the name." % wanted
+			if total > ids.size():
+				status = "“%s” is in %d names. These are the best; type more of the name for others." % [wanted, total]
+			elif total > 0:
+				status = "Found for “%s”. Press one to go to it." % wanted
+		else:
+			ids = _top_names(FIND_ROWS).map(func(n: Dictionary) -> int: return n["id"])
+			status = NO_GRAPH if ids.is_empty() else "The best-connected nodes. Press one to go to it."
+	for id: int in ids:
+		_found[id] = _node_ref(id)
+	hud.set_found_names(status, _found.values())
 
 
 # --- Feature 1: predicate expansion in the node radial ----------------------
@@ -6321,7 +6445,7 @@ func _teleport_to_node(node_id: int) -> void:
 	if _any_grab_id() != -1:
 		_say_in_view("Let go of the node before travelling")
 		return
-	var before: Dictionary = _place_now()
+	var from: Transform3D = origin.transform
 	if _reduced_motion and _portals != null:
 		if not _portals.change_in_dark(_teleport_cut.bind(node_id)):
 			return  # a room transition is under way
@@ -6330,7 +6454,7 @@ func _teleport_to_node(node_id: int) -> void:
 		_teleport_to = _teleport_target(origin, node_id)
 		_teleport_t = 0.0
 		_teleport_active = true
-	_remember("going to “%s”" % str(_binary_client.label_of(node_id)).left(40), before)
+	_remember_move("going to a node", from, _node_ref(node_id))
 	_start_teleport_pulse(node_id)
 
 
@@ -6470,6 +6594,7 @@ func _mark_query_var(node_id: int) -> void:
 	if _binary_client == null:
 		return
 	var assigned := _query.mark(node_id)
+	_query_refs[node_id] = _node_ref(node_id)
 	var has_fn: bool = _binary_client.has_method("set_query_var")
 	if QB_DEBUG:
 		print("[QB] mark node=%d -> %s (var_count=%d) set_query_var_bound=%s" % [
@@ -6482,6 +6607,7 @@ func _mark_query_var(node_id: int) -> void:
 
 
 func _unmark_query_var(node_id: int) -> void:
+	_query_refs.erase(node_id)
 	if not _query.unmark(node_id):
 		return
 	if _binary_client != null and _binary_client.has_method("clear_query_var"):
@@ -6492,6 +6618,7 @@ func _unmark_query_var(node_id: int) -> void:
 
 func _clear_query() -> void:
 	_query.clear()
+	_query_refs.clear()
 	if _binary_client != null and _binary_client.has_method("clear_query_vars"):
 		_binary_client.clear_query_vars()
 	if _planes != null:
@@ -6672,7 +6799,7 @@ func _refresh_query_hud() -> void:
 			var vname: String = _query.var_name(mid)
 			rows.append({
 				"var": vname.substr(1) if vname.begins_with("?") else vname,
-				"label": _binary_client.label_of(mid) if _binary_client != null else "",
+				"label": _query_refs[mid]["label"] if same_node(_query_refs.get(mid, {})) else "",
 			})
 		hud.set_marked_vars(rows)
 

@@ -12,7 +12,9 @@ const StateButton := preload("res://scripts/hud_state_button.gd")
 const MAIN_ROOM := "urn:visionclaw:room:sha256-12-deadbeefcafe"
 const PREFIX := "urn:visionclaw:room:sha256-12-"
 const ID_LENGTH := 12
-const MOST_ROOMS := 3
+## The list scrolls beyond as many as fit.
+const ROOMS_IN_VIEW := 3
+const MOST_ROOMS := 12
 ## As many names as leave the rooms their place.
 const MOST_NAMES := 6
 
@@ -26,6 +28,7 @@ var _w: Widgets = null
 var _join: Callable
 var _box: Control = null
 var _rooms: Array[String] = [MAIN_ROOM]
+var _own: String = ""            # the one set up here, which the first connection is to
 var _current: String = ""
 var _connected: bool = false
 var _people: Array = []
@@ -43,9 +46,10 @@ func build(w: Widgets, join: Callable) -> Dictionary:
 	people.name = "People"
 	_box.add_child(people)
 	_box.add_child(_w.header("Rooms"))
-	room_list = _w.page()
+	var rooms: Array = _w.scroll_list(ROOMS_IN_VIEW * Widgets.BTN_H + (ROOMS_IN_VIEW - 1) * 8)
+	room_list = rooms[1]
 	room_list.name = "Rooms"
-	_box.add_child(room_list)
+	_box.add_child(rooms[0])
 	_box.add_child(_w.button("Join a room by its id…", open_keyboard, "For a room somebody has given you the id of"))
 	p.add_child(_box)
 	keyboard = Keyboard.new()
@@ -93,9 +97,16 @@ static func room_name(urn: String) -> String:
 ## The room this headset is in, or is trying to join.
 func set_room(urn: String) -> void:
 	_current = urn.to_lower()
-	if _current != "" and not _rooms.has(_current):
+	if _own == "":
+		_own = _current
+	# The main room and this headset's own come first and stay; then the last visited.
+	if _current != "" and not _current in [MAIN_ROOM, _own]:
+		_rooms.erase(_current)
 		_rooms.insert(1, _current)
-		_rooms.resize(mini(_rooms.size(), MOST_ROOMS))
+	if _own != "" and _own != MAIN_ROOM:
+		_rooms.erase(_own)
+		_rooms.insert(1, _own)
+	_rooms.resize(mini(_rooms.size(), MOST_ROOMS))
 	_refresh()
 
 
@@ -114,6 +125,7 @@ func _refresh() -> void:
 		var in_it: bool = urn == _current
 		b.show_value(("You are here" if _connected else "Not connected") if in_it else "Join →", in_it and _connected)
 		room_list.add_child(b)
+	_w.update_arrows.call_deferred()
 
 
 ## `names` as "Ada, in a headset"; the wearer is not among them.

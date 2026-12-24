@@ -462,6 +462,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 
 - **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
+- **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
@@ -470,7 +471,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
   It is kept between sessions (`mic_muted` in `user://xr_prefs.cfg`), unlike Voice; when that file is there but cannot be read, the headset starts muted and says so.
 - **What the panel says about the microphone.** "● Mic on: voice" while the button is held, "▲ Sending" from the release until the server
   has answered that all has come, which on a slow line can be seconds, "● Mic on: beat" while the beat listens, of which no sound leaves
-  the headset, and otherwise "☐ Mic idle": closed, and nothing is sent. The card says Sending too. There is no other use: other people
+  the headset, and otherwise "☐ Mic idle": closed, and nothing is sent. The card says Sending too. A server that has not answered 14 s after the release has the request cancelled, and one that does not answer that within 5 s more has the connection closed and made anew; the card says that the server did not answer. There is no other use: other people
   are not sent any speech from here, and there is no wake word. Mute while sending drops what has not been written to the socket; what the socket
   already holds still arrives, and the server throws it away (`Link::sending`, `rust/tests/voice_link.rs`).
 - **On the wire.** Audio goes in 200 ms pieces: the server closes a socket that sends more than 200 frames in ten seconds.
@@ -1299,8 +1300,15 @@ of its own (`PLACES`), each page of which names the sections its controls belong
 
 - **On every page.** Connection and room at the top; **Back**, **Fit view**, **Mute** and **Legend** below. The line beside them
   says what the control pointed at does, or what has just gone wrong and what to do. The Agents tab counts who waits for the wearer.
-- **Back** (`back_history.gd`) undoes the last jump, Enter or Fit view, made by hand or voice, up to twelve of them, always in
-  the dark. It is refused while a node is held or the view changes, and forgets everything with another server.
+- **Back** (`back_history.gd`) undoes the last jump, Enter, Fit view or box brought to the front, made by hand or voice, up to twelve of them, always in
+  the dark. It undoes only what that step changed: boxes moved or sized and a turn or scale made since stay, and a step that has been
+  overtaken by hand is passed over (`tests/unit/test_back.gd`). It is refused while a node is held or the view changes.
+- **Names go with their node** (`same_node`, `tests/unit/test_stale_names.gd`). A node's number belongs to one topology, so whatever keeps a node for later keeps its
+  name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
+  pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
+  memory answers too.
+- **For everyone.** Reset layout always takes two presses. Demonstration and Arrange round it take two while somebody else is known to be in the
+  room, else one. Layout mode, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
   the physics layout.
 - **A state** always looks the same: name left, sign and word right (☑ On, ☐ Off, a value, or a dash and why not).
@@ -1323,8 +1331,8 @@ Designed for the panel 1.0 m away: 1 px is 1.09 mm, 0.063 degrees. At 0.46 m for
   | | Here | Guidance |
   |---|---|---|
   | Main text | 28 px, 1.75° | Meta: 14 px at least, 18 px and more is comfortable |
-  | Smallest text | 22 px, 1.4°; three long messages down to 17 px, 1.1° | the same |
-  | Control | 64 px high, 4.0°, 32 mm at the finger; keys 60 px, names in a list 54 px (3.4°, 27 mm) | Meta: 48 dp (22 mm), 2.5 to 3° for a hand's ray |
+  | Smallest text | 22 px, 1.4°; long hints down to 18 px, 1.1°. A longer notice is shown whole above the actions | the same |
+  | Control | 64 px high, 4.0°, 32 mm at the finger, keys and names in a list too; the keyboard of the server screen 56 px (3.5°, 28 mm), which holds more rows | Meta: 48 dp (22 mm), 2.5 to 3° for a hand's ray |
   | Distance | 1.0 m for a ray, 0.46 m for a finger | Meta: 1 m and more; 42 to 46 cm; not 0.5 to 0.8 m |
   | Contrast | 4.5:1 or more for all text, tested | Meta: 4.5:1, large text and signs 3:1 |
 

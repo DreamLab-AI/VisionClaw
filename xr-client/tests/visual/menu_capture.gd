@@ -75,6 +75,8 @@ func capture() -> void:
 	scene.hud._on_connection_status(false)
 	scene.hud.flash_notice("Your role does not allow this. Ask an administrator of the server for the editor role.")
 	await _shot("not-connected-and-a-notice")
+	scene.hud.flash_notice("Pair this headset in the web control centre: device key %s, code ABCD-2345 (valid 5 minutes)." % "a1b2".repeat(16))
+	await _shot("a-long-notice")
 	scene.hud._on_connection_status(true)
 	scene.hud.flash_notice("", 0.0)
 	voice.set_process(false)

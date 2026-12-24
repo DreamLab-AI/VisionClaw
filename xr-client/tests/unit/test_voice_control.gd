@@ -62,6 +62,7 @@ class Link:
 
 	func close() -> void:
 		log.append("close")
+		slow = false
 
 	func start(_rate: float) -> int:
 		id += 1
@@ -973,6 +974,61 @@ func test_on_a_slow_line_the_panel_says_sending_until_all_has_gone() -> void:
 	assert_eq(hud._mute.state_text(), "☐ Mic idle")
 	assert_string_contains(str(hud._mute.get_meta("hint")), "nothing is sent")
 	assert_string_contains(_card(), "Working it out")
+
+
+func test_sending_ends_with_a_word_when_the_server_never_answers() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_link.slow = true
+	_voice.step(DT, false)
+	_voice.step(_voice.ANSWER_MAX_SEC - 1.0, false)
+	assert_eq(_scene.hud._mute.state_text(), "▲ Sending")
+	_voice.step(1.0, false)
+	assert_eq(_link.log.back(), "cancel")
+	assert_string_contains(_card(), "did not answer")
+	assert_eq(_scene.hud._mute.state_text(), "▲ Sending", "nor is the cancel answered yet")
+	_voice.step(_voice.CANCEL_MAX_SEC, false)
+	assert_eq(_link.log.back(), "close", "the connection is given up")
+	assert_eq(_scene.hud._mute.state_text(), "☐ Mic idle")
+	assert_string_contains(_card(), "The server did not answer")
+	assert_eq(_voice.state, State.CONNECTING, "and made anew")
+
+
+func test_a_touch_of_the_control_leaves_the_last_sentence_alone() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	var last: int = _link.id
+	_link.log.clear()
+	_hold(2)
+	assert_eq(_link.log, [] as Array[String], "nothing is sent of a touch")
+	_link.events = [{"kind": "utterance", "id": last, "state": "heard", "text": "help"}] as Array[Dictionary]
+	_hold(1)
+	_voice.step(DT, false)
+	assert_eq(_link.log, [] as Array[String])
+	assert_false(_mic.running)
+	assert_eq(_voice.state, State.READY, "the answer that came meanwhile is followed")
+	assert_string_contains(_card(), "You can say")
+
+
+func test_a_touch_says_that_the_last_sentence_goes_on() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_hold(1)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_string_contains(_card(), "still being worked out")
+
+
+func test_a_real_press_replaces_the_last_sentence_and_says_so() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_voice.step(DT, false)
+	_hold(6)
+	assert_eq(_link.id, 2)
+	assert_eq(_link.frames, 6 * 4800, "with its first moments")
+	assert_string_contains(_card(), "The last one was dropped")
 
 
 func test_mute_while_sending_drops_the_rest_and_says_muted() -> void:

@@ -69,6 +69,12 @@ func test_each_action_has_a_place_of_its_own_and_words() -> void:
 		assert_eq(_item(3, slot), {}, "an agent has no page and is not laid out: %s stays empty" % slot)
 
 
+func test_arranging_for_all_asks_twice_only_with_somebody_else_here() -> void:
+	assert_eq(_item(3, "upper_left")["again"], "")
+	_scene.hud.set_people(["Ada, at a desk"])
+	assert_string_contains(_item(3, "upper_left")["again"], "everyone")
+
+
 func test_marking_offers_the_way_back() -> void:
 	assert_eq(_item(1, "lower_left")["action"], "qb_mark:1")
 	_scene._query.mark(1)

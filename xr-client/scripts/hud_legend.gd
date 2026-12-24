@@ -127,7 +127,7 @@ static func sections() -> Array:
 			[[SWARM_STATUS_COLORS[1]], "Working", "Embodied agent busy"],
 			[[KEY_AVATAR_AWAITING], "Awaiting input", "Embodied agent waiting on you"],
 			[[KEY_AVATAR_SPEAKING], "Speaking", "Embodied agent talking"],
-			[KEY_ROLE_COLORS, "Roles AR AN CO RE TE OP", "Architect cyan cage · Analyst amber ring · Coder blue chevrons · Reviewer magenta diamond · Tester green fins · Optimizer orange hoops"],
+			[KEY_ROLE_COLORS, "Roles AR AN CO RE TE OP", "In this order: cyan cage, amber ring, blue chevrons, magenta diamond, green fins, orange hoops"],
 		]},
 	]
 
@@ -136,7 +136,7 @@ static func sections() -> Array:
 static func _domain_key_rows() -> Array:
 	var rows: Array = []
 	for r: Array in KEY_DOMAIN_SWATCHES:
-		rows.append([[r[2]], String(r[1]), "Domain %s — highly connected nodes are a little lighter and more saturated" % String(r[0])])
+		rows.append([[r[2]], String(r[1]), "Domain %s. The better connected, the lighter" % String(r[0])])
 	rows.append([[KEY_DOMAIN_FALLBACK], "Other / none", "Nodes with no or an unrecognised domain"])
 	return rows
 

@@ -44,7 +44,7 @@ func _shared() -> Label:
 func _arrange() -> Control:
 	var p := _w.page()
 	p.add_child(_shared())
-	mode = _w.state("Layout mode", "layout_mode_cycle", "How the nodes are set out. Press for the next of six")
+	mode = _w.state("Layout mode, for everyone", "layout_mode_cycle", "How the nodes are set out. Press for the next of six")
 	p.add_child(mode)
 	var spread := _w.stepper("SpreadRow", "spread", "Spread", "How far apart the nodes stand")
 	spread_value = spread.get_node("Value")
@@ -78,7 +78,7 @@ func _shape() -> Control:
 	flat = _w.state("View", "flat_toggle", "The whole depth, or pressed flat")
 	p.add_child(flat)
 	var rings := _w.row("RingsRow")
-	rings.add_child(_w.line("Rings", "Sets the nodes on rings round the middle. Round one node: that node's own menu"))
+	rings.add_child(_w.line("Rings, for everyone", "Sets the nodes on rings round the middle. Round one node: that node's own menu"))
 	for spec: Array in [["By depth", "radial_dag", "Rings by depth in the hierarchy"],
 			["By kind", "radial_type", "A ring for each kind of node"], ["None", "radial_off", "Takes the rings away"]]:
 		rings.add_child(_w.button(spec[0], spec[1], spec[2]))
@@ -99,7 +99,7 @@ func _forces() -> Control:
 	sel.add_child(force_title)
 	sel.add_child(_w.button("→", "forces_next", "The next force"))
 	p.add_child(sel)
-	force = _w.state("This force", "forces_toggle", "Switches this force on or off")
+	force = _w.state("This force, for everyone", "forces_toggle", "Switches this force on or off")
 	p.add_child(force)
 	for i: int in FORCE_ROWS:
 		var r := _w.row()
@@ -148,7 +148,7 @@ func set_fold(level: int) -> void:
 
 ## `enabled` is null until the server's value is known. `rows` are [{label, value, hint}].
 func show_force(group: String, index: int, total: int, enabled: Variant, rows: Array) -> void:
-	force_title.text = "%s  (%d of %d)" % [group, index + 1, total]
+	force_title.text = "%s, for everyone  (%d of %d)" % [group, index + 1, total]
 	if enabled == null:
 		force.show_value("not read yet")
 	else:

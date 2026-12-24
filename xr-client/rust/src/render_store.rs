@@ -1623,6 +1623,13 @@ impl RenderStore {
 
     /// Primary label for a node (empty string if unknown). An agent with no graph node
     /// (every swarm agent, ADR-2142) answers with the name its state frames carry.
+    /// Forget the names of all nodes but `ids`: what a new topology leaves out is gone, or
+    /// no longer for this user.
+    pub fn keep_meta(&mut self, ids: &HashSet<u32>) {
+        self.touch();
+        self.meta.retain(|id, _| ids.contains(id));
+    }
+
     pub fn label_of(&self, node_id: u32) -> String {
         if let Some(m) = self.meta.get(&node_id) {
             return m.label.clone();

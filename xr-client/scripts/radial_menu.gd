@@ -43,12 +43,17 @@ const LINE_GAP := 12.0
 const LINE_FONT := 38
 const LINES := 6
 const EDGE := 24.0
+const Decisions := preload("res://scripts/hud_decisions.gd")
 
-var _items: Array = []               # [{label, action, slot?, why?}]
+var _items: Array = []               # [{label, action, slot?, why?, again?}]
 var _buttons: Array[Button] = []     # one per item on show, in their order
 var _page: int = 0
 var _title: String = ""
 var _click_was_down: bool = false
+## An item with "again" acts on a second press, within the time the panel gives one (ADR-2263).
+var _again_action: String = ""
+var _again_since: int = 0
+var _again_timer: Timer = null
 var _armed: bool = false             # the trigger has been seen up since the menu opened
 var _last_pointer_pos: Vector2 = Vector2.ZERO
 var _debug: bool = false
@@ -89,6 +94,10 @@ func _ready() -> void:
 	$MenuViewport/MenuControl.add_child(_name)
 	for under: Control in [_name, _plate]:
 		$MenuViewport/MenuControl.move_child(under, 0)
+	_again_timer = Timer.new()
+	_again_timer.one_shot = true
+	_again_timer.timeout.connect(_forget_first_press)
+	add_child(_again_timer)
 	visible = false
 
 
@@ -97,6 +106,7 @@ func open(items: Array, world_pos: Vector3, title: String = "") -> void:
 	_items = items
 	_title = title
 	_page = 0
+	_again_action = ""
 	global_position = world_pos
 	_click_was_down = false
 	# A trigger already held when the menu appears must not press what is under the ray.
@@ -251,14 +261,36 @@ func _add(item: Dictionary, r: Rect2, font: int) -> Button:
 
 func _dress(b: Button, item: Dictionary) -> void:
 	var why: String = str(item.get("why", ""))
-	b.text = str(item["label"]) if why == "" else "%s\n— %s" % [str(item["label"]).get_slice("\n", 0), why]
+	var label: String = str(item["again"] if _again_action != "" and _again_action == str(item["action"]) else item["label"])
+	b.text = label if why == "" else "%s\n— %s" % [label.get_slice("\n", 0), why]
 	b.disabled = why != ""
 
 
 func _on_button_pressed(at: int) -> void:
-	var action: String = str(_items[_page * LINES + at if not is_wheel() else at]["action"])
+	var item: Dictionary = _items[_page * LINES + at if not is_wheel() else at]
+	var action: String = str(item["action"])
 	if _debug:
 		print("[QB] RadialMenu button pressed action='%s'" % action)
+	if str(item.get("again", "")) != "" and not _second_press(action):
+		_dress(_buttons[at], item)
+		return
 	# Closed first: what is chosen may open another menu here.
 	close()
 	item_selected.emit(action)
+
+
+func _second_press(action: String) -> bool:
+	var now: int = Time.get_ticks_msec()
+	if _again_action == action:
+		if now - _again_since >= Decisions.CONFIRM_MIN_GAP_MS:
+			return true
+	_again_action = action
+	_again_since = now
+	_again_timer.start(Decisions.CONFIRM_SECONDS)
+	return false
+
+
+func _forget_first_press() -> void:
+	_again_action = ""
+	if visible and is_wheel():
+		refresh(_items)
