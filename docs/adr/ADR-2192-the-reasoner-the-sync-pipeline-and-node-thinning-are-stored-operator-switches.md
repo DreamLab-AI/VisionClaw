@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: eec9d829148250bbcb01dc0b9743a3277edd5491
+verified_commit: 3214e6fa4e045b8e7bc119c63601abfa77617a26
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -352,5 +352,11 @@ Main with #120 and #121 is in. What this record describes has not changed.
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3214e6fa4`, re-verified after #121 and #123)
+
+Main taken in after #121 and #123; the code this record cites was read again.
 
 **The decision holds.**
