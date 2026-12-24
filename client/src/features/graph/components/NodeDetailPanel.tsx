@@ -28,6 +28,8 @@ export interface NodeAttribution {
 
 export interface NodeSelectionDetail {
   nodeId: string;
+  /** On an update: the number this same page had before the graph was loaded again. */
+  previousNodeId?: string;
   label: string;
   /** The page slug, when the server sent one. */
   metadataId?: string;
@@ -82,7 +84,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   const handleNodeUpdated = useCallback((event: Event) => {
     const payload = (event as CustomEvent<NodeSelectionDetail | null>).detail;
     if (!payload) return;
-    setDetail(cur => (cur && cur.nodeId === payload.nodeId ? { ...payload, connections: payload.connections ?? [] } : cur));
+    setDetail(cur => (cur && cur.nodeId === (payload.previousNodeId ?? payload.nodeId) ? { ...payload, connections: payload.connections ?? [] } : cur));
   }, []);
 
   useEffect(() => {

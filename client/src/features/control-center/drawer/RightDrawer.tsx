@@ -54,7 +54,7 @@ function isIncidentalFocus(el: Element | null): boolean {
   return !el || el === document.body || el.tagName === 'CANVAS';
 }
 
-interface NodeSelected { label?: string; nodeId?: string | number }
+interface NodeSelected { label?: string; nodeId?: string | number; previousNodeId?: string }
 
 /**
  * One panel failing must not take the dock and settings down with it: the
@@ -128,7 +128,8 @@ export const RightDrawer: React.FC = () => {
     };
     const onUpdated = (e: Event) => {
       const detail = (e as CustomEvent<NodeSelected | null>).detail;
-      if (detail?.label && nodeIdRef.current !== null && String(detail.nodeId) === nodeIdRef.current) {
+      if (detail?.label && nodeIdRef.current !== null && String(detail.previousNodeId ?? detail.nodeId) === nodeIdRef.current) {
+        nodeIdRef.current = String(detail.nodeId);
         setNodeLabel(String(detail.label));
       }
     };

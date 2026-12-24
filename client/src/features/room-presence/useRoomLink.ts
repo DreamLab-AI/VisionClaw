@@ -49,7 +49,13 @@ export function useRoomLink(): void {
       useRoomStore.getState().setSelected(node ?? null);
     };
     window.addEventListener('visionclaw:node-selected', onSelected);
+    // The page selected has another number now: the others in the room follow the number.
+    const onUpdated = (event: Event): void => {
+      if ((event as CustomEvent<{ previousNodeId?: string } | null>).detail?.previousNodeId !== undefined) onSelected(event);
+    };
+    window.addEventListener('visionclaw:node-updated', onUpdated);
     offs.push(() => window.removeEventListener('visionclaw:node-selected', onSelected));
+    offs.push(() => window.removeEventListener('visionclaw:node-updated', onUpdated));
 
     return () => {
       useRoomStore.getState().leave();
