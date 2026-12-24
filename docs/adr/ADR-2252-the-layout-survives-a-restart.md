@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 0ab0f13a19f42d8383db70609d9b92e413d2b390
+verified_commit: 140610a7f14f2116beaed83d0a625d6c348fd953
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
@@ -120,5 +120,11 @@ A graph reloaded from the store now gives each node that was already there the p
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`140610a7f`, with main)
+
+Main's removal of the flush and this branch's reload touch different code; both notes above stand.
 
 **The decision holds.**
