@@ -43,6 +43,7 @@
 //! * A declared profile does not match the observed flags (ADR-2027 drift).
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt;
 
 /// Environment variable naming the deployment profile the operator intends.
@@ -189,10 +190,16 @@ pub struct EnvSnapshot {
 impl EnvSnapshot {
     /// Capture the real process environment and argv.
     pub fn from_process() -> Self {
-        Self {
-            vars: std::env::vars().collect(),
-            argv: std::env::args().collect(),
-        }
+        Self::from_os(std::env::vars_os()).with_argv(std::env::args())
+    }
+
+    /// A value that is not UTF-8 is kept as far as it can be read. `std::env::vars` panics on one
+    /// and prints it, whichever variable it is, a secret too.
+    fn from_os(vars: impl Iterator<Item = (OsString, OsString)>) -> Self {
+        Self::from_pairs(vars.map(|(name, value)| {
+            let text = |s: OsString| s.to_string_lossy().into_owned();
+            (text(name), text(value))
+        }))
     }
 
     /// Build a snapshot from explicit pairs — the constructor the acceptance
@@ -222,7 +229,7 @@ impl EnvSnapshot {
         self
     }
 
-    /// The raw value of `name`, if the variable is present at all.
+    /// The value of `name`, if the variable is present at all.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.vars.get(name).map(String::as_str)
     }
@@ -823,6 +830,16 @@ mod tests {
     }
 
     // ---- baseline -----------------------------------------------------------
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_that_is_not_utf8_is_kept_and_its_variable_is_present() {
+        use std::os::unix::ffi::OsStringExt;
+        let broken = OsString::from_vec(b"1\xff".to_vec());
+        let env = EnvSnapshot::from_os([("SETTINGS_AUTH_BYPASS".into(), broken)].into_iter());
+        assert!(env.is_present("SETTINGS_AUTH_BYPASS"));
+        assert_eq!(env.get("SETTINGS_AUTH_BYPASS"), Some("1\u{fffd}"));
+    }
 
     #[test]
     fn clean_single_tenant_profile_is_accepted() {

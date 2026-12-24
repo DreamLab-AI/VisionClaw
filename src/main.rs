@@ -26,7 +26,6 @@ use actix_web::{middleware, web, App, HttpServer};
 // DEPRECATED: Actix dev imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: LocalBoxFuture import removed (was for ErrorRecoveryMiddleware)
 // use actix_files::Files;
-use dotenvy::dotenv;
 use log::{debug, error, info, warn};
 use std::sync::Arc;
 use std::time::Instant;
@@ -117,7 +116,7 @@ fn enforce_release_env_hygiene() {
     use visionclaw_server::config::security_profile::FORBIDDEN_DEV_VARS;
     let mut offending: Vec<&str> = Vec::new();
     for var in FORBIDDEN_DEV_VARS {
-        if std::env::var(var).is_ok() {
+        if std::env::var_os(var).is_some() {
             offending.push(var);
         }
     }
@@ -125,7 +124,7 @@ fn enforce_release_env_hygiene() {
     let node_env_dev = std::env::var("NODE_ENV")
         .map(|v| v.eq_ignore_ascii_case("development"))
         .unwrap_or(false);
-    let docker_env_set = std::env::var("DOCKER_ENV").is_ok();
+    let docker_env_set = std::env::var_os("DOCKER_ENV").is_some();
     if node_env_dev && docker_env_set {
         offending.push("NODE_ENV=development+DOCKER_ENV");
     }
@@ -189,7 +188,9 @@ async fn main() -> std::io::Result<()> {
         std::process::exit(code);
     }
 
-    dotenv().ok();
+    if let Some(warning) = visionclaw_server::config::env_file::load() {
+        eprintln!("WARN: {warning}");
+    }
 
     // One-shot `visionclaw-server <command> [--apply]`, on the directories the
     // server would use; an unknown word is refused (services::one_shot).
@@ -245,6 +246,7 @@ async fn main() -> std::io::Result<()> {
     // does nothing else, and `tests/startup_refusals.rs` can run the binary
     // up to this point on a machine without a GPU.
     visionclaw_server::services::signed_decision::startup_check_or_exit();
+    visionclaw_server::services::proposal_spine::log_signature_setting();
 
     // One server per data directory and per pod store, held until this process
     // ends: what makes a signature single-use is in memory. Before any store is
@@ -381,7 +383,6 @@ async fn main() -> std::io::Result<()> {
     debug!("Successfully loaded AppFullSettings");
 
     info!("Starting WebXR application...");
-    visionclaw_server::services::proposal_spine::log_signature_setting();
     debug!("main: Beginning application startup sequence.");
 
     // SQLite settings repository for routes (ADR-11 §D5).
