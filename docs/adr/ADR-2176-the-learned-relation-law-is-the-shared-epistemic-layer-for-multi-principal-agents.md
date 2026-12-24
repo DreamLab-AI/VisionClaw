@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -180,5 +180,11 @@ The decision, still proposed, does not depend on either. Checked by reading the 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 The data document gained the saved layout file. The relation law is untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+The data document now says when a removed page can stay named in the saved layout file. The relation law is untouched.
 
 **The decision holds.**

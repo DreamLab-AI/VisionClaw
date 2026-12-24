@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -99,5 +99,11 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 ADR-2252 amends two items and is what this record's review trigger named. Item 2: a restarted actor takes up the saved layout, and lays the graph out only if there is none. Item 6: a graph that is mostly new is laid out, where before any kept page prevented it. The rest stands: a frozen layout does not move.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). A stored "physics off" that arrives after the graph no longer lays a restored, finished layout out again. A frozen layout does not move.
 
 **The decision holds.**

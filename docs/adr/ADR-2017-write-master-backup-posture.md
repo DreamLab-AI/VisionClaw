@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -352,5 +352,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 The `:assert` rebuild also runs in an ordinary sync while the store holds no class, so a new install gets its ontology; there is nothing to lose then. Once there are classes only a forced sync rebuilds. The store is flushed after each sync. `saved-layout.json` is a cache and is not backed up (ADR-2252).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
 
 **The decision holds.**

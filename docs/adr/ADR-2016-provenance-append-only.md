@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -337,5 +337,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 A reasoner run whose closure is already stored writes nothing, so it also adds no `infer` activity: the axioms keep the run that produced them. A run that changes the closure is recorded as before. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+The new store methods write to `:assert` and to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`. A first ordinary sync appends no corpus history, because it is not a full replace.
 
 **The decision holds.**

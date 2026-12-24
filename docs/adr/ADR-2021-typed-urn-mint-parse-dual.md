@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf23e99806042e0083b46a838540a89ea8eca949
+verified_commit: 06efac026e7f99a864dcc51fdf7e33b373dcd503
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -203,5 +203,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 `is_empty` in the graph repository and the sync changes mint and parse no identifier.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). No identifier is minted or parsed differently.
 
 **The decision holds.**
