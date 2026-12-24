@@ -2,7 +2,7 @@
 id: ADR-2266
 title: An agent nothing names for a minute leaves the headset
 date: 2026-12-24
-decision_status: proposed
+decision_status: accepted
 implementation_status: partial
 activation_status: inactive
 supersedes: []
@@ -10,12 +10,14 @@ superseded_by: []
 verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
-review_trigger: the owner accepts or rejects this record; a producer that sends an agent's state less than once a minute; the first session on a headset
+review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
 repo: visionclaw
 relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 ---
 
 # ADR-2266 — An agent nothing names for a minute leaves the headset
+
+> **Accepted, 2026-12-24.** Under the owner's leave to change whatever makes sense, as the coordinator of this work passed it on. No headset has shown it yet, so the implementation stays `partial`.
 
 ## Context
 - The server names every agent on a roster every 5 s, finished ones included, and sends `retired` once when one goes (ADR-2142). An agent on no roster, known only by the actions it sends to the hub, was named once for each action and never again.

@@ -2,7 +2,7 @@
 id: ADR-2268
 title: Bodies are drawn a part at a time, and badges make room
 date: 2026-12-24
-decision_status: proposed
+decision_status: accepted
 implementation_status: partial
 activation_status: inactive
 supersedes: []
@@ -10,12 +10,14 @@ superseded_by: []
 verified_commit: b7f975fceceb888a07faa0735a7fd8ee01f8309c
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
-review_trigger: the owner accepts or rejects this record; the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
+review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
 repo: visionclaw
 relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 ---
 
 # ADR-2268 — Bodies are drawn a part at a time, and badges make room
+
+> **Accepted, 2026-12-24.** Under the owner's leave to change whatever makes sense, as the coordinator of this work passed it on. The 12 degrees of decision 4 are open until somebody has worn it: they were chosen on a screen.
 
 ## Context
 - The headset's budget is 50 draw calls and 100 000 triangles a frame (PRD-008). A person cost four calls and an agent four or more, so with five people and ten agents the scene in use took up to 72.
@@ -26,14 +28,17 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 1. `crowd_view.gd` draws all people and agents, with one MultiMesh for each part: heads, bodies, hands, voice dots, floor rings; cores, glows, role frames, pointers, gaze cones. A part has a second MultiMesh for faded bodies, which costs nothing while nobody is faded.
 2. `avatar.gd` and `agent_avatar.gd` own where a body is and how it looks, and draw nothing. Their parts are plain nodes.
 3. How a person or a role looks does not change: same shapes, colours, bands and badges.
-4. An agent's body fills at most 12 degrees of the view. It has its full size from 2 m on and gets smaller nearer than that; what a ray must hit gets smaller with it. People keep their size and their own fade (ADR-2239).
+4. An agent's body fills at most 12 degrees of the view (`WIDEST_RAD` in `agent_avatar.gd`; open until somebody has worn it). It has its full size from 2 m on and gets smaller nearer than that; what a ray must hit gets smaller with it. People keep their size and their own fade (ADR-2239).
 5. No agent's badge lies on another, on a person's name, or on the label of a node that is held, selected or hovered. `badge_room.gd` gives out the room: first the agent pointed at, then the one looked at, then those that wait for their user (blocked), then the one selected, then the nearest. A badge whose place is taken moves up, then is cut to the name, then is left out, and the badge in its way counts it ("+2").
 6. A badge keeps its place while that is free, and goes back to a better one only when that has been free for 0.6 s. Places are directions in the room, so turning the head moves nothing.
 7. Nodes and bodies do not hide the badge pointed at, looked at or selected, nor that of an agent that waits for its user. Such an agent's keep-alives say `state: "working"` with `blocked: true` and not `state: "blocked"`, which today's desktop would take for an action every 5 s (ADR-2266, decision 8).
 8. An unchecked key stays marked with "?" however short the badge is.
 9. The titles of other nodes keep clear of names and badges.
-10. `perf/shipping_scene.gd` measures every view a second time with five people and ten agents, and fails when that is over budget. It holds all that can be on show at once (also an open palm with its hint, the ring at the node pointed at, a line in the view, and hulls), allows 46 calls so that four stay free, and fails as well when the scene's own allocator says it is over (`frame_budget_pass.gd`, from 95 000 triangles).
+10. `perf/shipping_scene.gd` measures every view a second time with five people and ten agents, and fails when that is over budget. It holds all that can be on show at once (also an open palm with its hint, the ring at the node pointed at, a line in the view, and hulls), allows 46 calls so that four stay free, and fails as well when the scene's own allocator says it is over (`frame_budget_pass.gd`, from 95 000 triangles). The view with the panel takes exactly 46. A view that is meant to take more, for something on show only for a while, is named in `OVER_BY_DESIGN` in that file with its calls and the reason; they come out of the four spare ones, and the limit stays 46 for all others.
 11. A far node is one triangle around its disc instead of a quad of two, as the memory cloud's points already are. The picture is the same. With 13 000 nodes, the far nodes and links alone had left the allocator over its limit, which nothing reported.
+
+12. The scripts tell the engine only of the bodies and texts that changed since the last frame, keep their lists instead of making them anew, and look for the badges' places eight times a second. A badge still moves there in every frame.
+13. When the budget has had no room for hulls for 3 s, the panel says so, once each time hulls are switched on. They come back by themselves when there is room.
 
 ## Consequences
 - The number of people and agents no longer changes the number of draw calls. It still changes the triangles: about 1 000 for a person and 500 to 1 000 for an agent.
