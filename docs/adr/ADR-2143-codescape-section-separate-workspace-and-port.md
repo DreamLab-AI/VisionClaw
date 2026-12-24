@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: fcded15e15463a40bc10ff20715b9b401b688237
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -493,3 +493,9 @@ Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who ma
 `docs/PROTOCOL-registry.md` carries the initial-layout entry as 0.1.32 and presence as 0.1.33. The Codescape rows and the frozen wire are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-24 (`fcded15e1`, the Codescape pin)
+
+The `codescape` submodule moved from `e3b76f63e` to `631d2aace` (Codescape pull requests 1 to 7): the desktop map of all repositories, live edits, who is here, agents reported by a hook, and configuration files counted instead of named unless `CODESCAPE_SHOW_CONFIG_FILES` is set. `codescape-hook` is a new crate that depends on no other member. The cache format went up, so a data directory is read once more on the first start.
+
+**The decision holds.** Checked by running the pinned `codescape-server` (CPU engine) over this repository and passing the frames it sent to the headset's reader: the four captures (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
