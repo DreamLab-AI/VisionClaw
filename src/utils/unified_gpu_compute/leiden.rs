@@ -495,3 +495,24 @@ impl UnifiedGPUCompute {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Node 0 is tied to nodes 1 and 2 by the same gain. It joins the lower id, every time.
+    #[test]
+    fn equal_gains_go_to_the_lowest_id() {
+        let graph = CsrView {
+            off: &[0, 2, 3, 4],
+            idx: &[2, 1, 0, 0],
+            wt: &[1.0; 4],
+        };
+        // The map's order is new for every map, so repeat: a rule that leans on it fails.
+        for _ in 0..64 {
+            let (refined, count, _) =
+                leiden_refine(graph, &[2.0, 1.0, 1.0], &[0, 0, 0], 1, 2.0, 1.5);
+            assert_eq!((refined, count), (vec![0, 0, 1], 2));
+        }
+    }
+}

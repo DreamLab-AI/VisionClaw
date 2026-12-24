@@ -5015,7 +5015,7 @@ mod adr_2204_repulsion_gpu_tests {
         let mut g = engine_on(&ptx, everyone_linked).expect("engine");
         let mut p = params();
         p.cluster_strength = 0.02;
-        let mut detected_at = |g: &mut UnifiedGPUCompute| {
+        let detected_at = |g: &mut UnifiedGPUCompute| {
             g.execute_physics_step_with_bypass(&p, true).expect("step");
             assert_eq!(g.community_count_active, 0, "one community is no cohesion");
             g.last_cohesion_refresh_iter.expect("detected")
@@ -5028,6 +5028,141 @@ mod adr_2204_repulsion_gpu_tests {
         let after_change = detected_at(&mut g);
         assert!(after_change > first);
         assert_eq!(detected_at(&mut g), after_change);
+    }
+
+    /// The generator behind the graphs of the tests below.
+    struct Random(u64);
+    impl Random {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (self.0 >> 33) as usize % n
+        }
+    }
+
+    fn link(rows: &mut [Vec<i32>], a: usize, b: usize) {
+        if a != b {
+            rows[a].push(b as i32);
+            rows[b].push(a as i32);
+        }
+    }
+
+    fn engine_of(
+        ptx: &str,
+        rows: &[Vec<i32>],
+        weight: fn(usize, usize) -> f32,
+    ) -> UnifiedGPUCompute {
+        let clustering = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+            visionclaw_gpu::ptx_loader::PTXModule::GpuClusteringKernels,
+        )
+        .expect("clustering PTX");
+        let mut offsets = vec![0i32];
+        let mut links = Vec::new();
+        let mut weights = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            links.extend_from_slice(row);
+            weights.extend(row.iter().map(|&j| weight(i, j as usize)));
+            offsets.push(links.len() as i32);
+        }
+        let mut g =
+            UnifiedGPUCompute::new_with_modules(rows.len(), links.len(), ptx, Some(&clustering))
+                .expect("engine");
+        g.upload_edges_csr(&offsets, &links, &weights).expect("csr");
+        g
+    }
+
+    /// The order in which threads run must not decide anything. Sums of weights that a float cannot
+    /// hold exactly depend on the order of the addends, and equal gains then go either way.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_weighted_graph_has_the_same_communities_every_time() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let n = 3000;
+        let mut random = Random(990);
+        let mut rows = vec![Vec::new(); n];
+        for i in 0..n {
+            for _ in 0..4 {
+                let j = random.below(n);
+                link(&mut rows, i, j);
+            }
+        }
+        let equal = |_: usize, _: usize| 0.7f32;
+        let uneven = |i: usize, j: usize| 0.1 + ((i * j + i + j) % 7) as f32 * 0.1;
+        let mut changed = Vec::new();
+        for (weights, weight) in [
+            ("equal", equal as fn(usize, usize) -> f32),
+            ("uneven", uneven),
+        ] {
+            let mut g = engine_of(&ptx, &rows, weight);
+            for leiden in [false, true] {
+                let mut detect = || {
+                    if leiden {
+                        g.run_leiden_community_detection(100, 1.0, 0)
+                    } else {
+                        g.run_louvain_community_detection(100, 1.0, 0)
+                    }
+                    .expect("detect")
+                    .0
+                };
+                let first = detect();
+                let moved = (1..20)
+                    .map(|_| detect().iter().zip(&first).filter(|(a, b)| a != b).count())
+                    .max();
+                if moved != Some(0) {
+                    changed.push(format!(
+                        "{weights} weights, leiden {leiden}: {moved:?} of {n}"
+                    ));
+                }
+            }
+        }
+        assert!(changed.is_empty(), "relabelled nodes: {changed:?}");
+    }
+
+    /// 15 planted groups. Stale community weights after a pass give 28 communities, Q 0.65.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn louvain_carries_the_community_weights_from_pass_to_pass() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let n = 600;
+        let mut random = Random(13);
+        let mut rows = vec![Vec::new(); n];
+        for i in 0..n {
+            for _ in 0..4 {
+                let j = (random.below(40) * 15 + i % 15).min(n - 1);
+                link(&mut rows, i, j);
+            }
+            let j = random.below(n);
+            link(&mut rows, i, j);
+        }
+        let mut g = engine_of(&ptx, &rows, |_, _| 1.0);
+        let q = g
+            .run_louvain_community_detection(100, 1.0, 0)
+            .expect("louvain")
+            .2;
+        assert!(q > 0.70, "Q = {q}");
+    }
+
+    /// A random graph of one link per node. Stale community weights after a pass leave Leiden
+    /// with 52 communities where it finds 30.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn leiden_carries_the_community_weights_from_pass_to_pass() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let n = 1000;
+        let mut random = Random(13);
+        let mut rows = vec![Vec::new(); n];
+        for i in 0..n {
+            let j = random.below(n);
+            link(&mut rows, i, j);
+        }
+        let mut g = engine_of(&ptx, &rows, |_, _| 1.0);
+        let count = g
+            .run_leiden_community_detection(100, 1.0, 0)
+            .expect("leiden")
+            .1;
+        assert!(count <= 40, "{count} communities");
     }
 
     /// Links without weights give many equal gains. The same graph has the same communities every

@@ -730,6 +730,28 @@ fn louvain_pass(
     total_weight: f32,
     iteration: i32,
 ) -> (Vec<i32>, Vec<f32>, bool) {
+    let (after, next, moved, _) = louvain_pass_at(
+        gpu,
+        lg,
+        communities,
+        community_weights,
+        total_weight,
+        iteration,
+        1.0,
+    );
+    (after, next, moved)
+}
+
+/// [`louvain_pass`] at a resolution, with the community half of the scratch as the pass left it.
+fn louvain_pass_at(
+    gpu: &Gpu,
+    lg: &LevelGraph,
+    communities: &[i32],
+    community_weights: &[f32],
+    total_weight: f32,
+    iteration: i32,
+    resolution: f32,
+) -> (Vec<i32>, Vec<f32>, bool, Vec<i32>) {
     let n = lg.n;
     let block = 256u32;
     let grid = grid_for(n, block);
@@ -771,7 +793,7 @@ fn louvain_pass(
             d_slot_weight.as_device_ptr(),
             n as i32,
             total_weight,
-            1.0f32,
+            resolution,
             iteration
         ))
         .unwrap();
@@ -781,6 +803,7 @@ fn louvain_pass(
         download(&d_out, n),
         download(&d_next, n),
         download(&d_flag, 1)[0] != 0,
+        download(&d_slot_community, 2 * lg.indices.len()),
     )
 }
 
@@ -1173,4 +1196,117 @@ fn adr_2061_louvain_matches_oracle() {
         "Louvain conformance:\n  {}",
         failures.join("\n  ")
     );
+}
+
+/// A graph from its rows of `(neighbour, weight)`, with `m` as half the sum of the node weights.
+fn level_graph(rows: &[Vec<(i32, f32)>]) -> (LevelGraph, f32) {
+    let mut offsets = vec![0i32];
+    let (mut indices, mut weights) = (Vec::new(), Vec::new());
+    for row in rows {
+        indices.extend(row.iter().map(|e| e.0));
+        weights.extend(row.iter().map(|e| e.1));
+        offsets.push(indices.len() as i32);
+    }
+    let node_weights: Vec<f32> = rows
+        .iter()
+        .map(|row| row.iter().map(|e| e.1).sum())
+        .collect();
+    let total = node_weights.iter().sum::<f32>() / 2.0;
+    let graph = LevelGraph {
+        n: rows.len(),
+        offsets,
+        indices,
+        weights,
+        node_weights,
+    };
+    (graph, total)
+}
+
+/// One pass from single nodes, moving to lower ids.
+fn first_pass(gpu: &Gpu, rows: &[Vec<(i32, f32)>], resolution: f32) -> Vec<i32> {
+    let (graph, total) = level_graph(rows);
+    let single: Vec<i32> = (0..graph.n as i32).collect();
+    louvain_pass_at(
+        gpu,
+        &graph,
+        &single,
+        &graph.node_weights,
+        total,
+        0,
+        resolution,
+    )
+    .0
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_leaves_a_node_whose_gain_is_below_the_threshold() {
+    const TEST: &str = "adr_2061_louvain_leaves_a_node_whose_gain_is_below_the_threshold";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    // The heavy link makes m so large that joining 0 is worth 2.5e-7 to node 1.
+    let rows = [
+        vec![(1, 1.0)],
+        vec![(0, 1.0)],
+        vec![(3, 4.0e6)],
+        vec![(2, 4.0e6)],
+    ];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 1, 2, 2]);
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_gives_equal_gains_to_the_first_link() {
+    const TEST: &str = "adr_2061_louvain_gives_equal_gains_to_the_first_link";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let rows = [vec![(2, 1.0)], vec![(2, 1.0)], vec![(1, 1.0), (0, 1.0)]];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 1, 1]);
+}
+
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_pass_uses_the_resolution() {
+    const TEST: &str = "adr_2061_louvain_pass_uses_the_resolution";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let rows = [vec![(1, 1.0)], vec![(0, 1.0)]];
+    assert_eq!(first_pass(&gpu, &rows, 1.0), [0, 0]);
+    assert_eq!(first_pass(&gpu, &rows, 4.0), [0, 1]);
+}
+
+/// The kernel's stated layout: a node's table is `[2 * offset, 2 * next offset)` and holds each
+/// neighbouring community once. Threads that shared entries would race.
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_louvain_every_node_writes_only_its_own_table() {
+    const TEST: &str = "adr_2061_louvain_every_node_writes_only_its_own_table";
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+    let (graph, before, weights, total) = hubs_in_communities();
+    let slots = louvain_pass_at(&gpu, &graph, &before, &weights, total, 0, 1.0).3;
+    for node in 0..graph.n {
+        let (start, end) = (
+            graph.offsets[node] as usize,
+            graph.offsets[node + 1] as usize,
+        );
+        let mut held: Vec<i32> = slots[2 * start..2 * end]
+            .iter()
+            .copied()
+            .filter(|&c| c != -1)
+            .collect();
+        held.sort_unstable();
+        let mut wanted: Vec<i32> = graph.indices[start..end]
+            .iter()
+            .filter(|&&j| j as usize != node)
+            .map(|&j| before[j as usize])
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        assert_eq!(held, wanted, "table of node {node}");
+    }
 }
