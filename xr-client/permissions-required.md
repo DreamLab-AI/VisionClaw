@@ -41,6 +41,6 @@ Not asked for either: camera (passthrough, ADR-2246, is drawn by the system and 
 ## Microphone for hold to talk (ADR-2262)
 
 - Voice is off at every start. Turning it on (System › Headset) asks for the permission. A denial leaves it off and says so.
-- The microphone runs only while the wearer holds the control, for ten seconds at most, with the `● MIC` badge and a card showing. It stops at release, when the app loses focus, when the headset is taken off and when the connection is lost.
+- The microphone runs only while the wearer holds the control, for ten seconds at most, with the `● MIC` badge and a card showing. It stops at release, when the app loses focus, when the headset is taken off, when a controller is lost or hands and controllers change over, and when the connection is lost.
 - The audio goes to the VisionClaw server the graph comes from, over an encrypted connection (or to the same device), and from there to the recogniser its operator set up. Neither the app nor the server stores or logs the audio or the words.
 - Beat sync pauses while the control is held.

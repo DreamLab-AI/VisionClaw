@@ -275,7 +275,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
 `too_many`, `too_long`, `bad_format`. The words are only returned: no command, agent or graph is reached by them.
-After its first `utterance_start` a socket's binary frames outside an utterance are dropped.
+After its first `utterance_start`, `utterance_end` or `utterance_cancel`, readable or not, a socket's binary frames outside an utterance are dropped. The socket's frame allowance (200 frames or 4 MiB in 10 s) covers this audio too, so a client sends it in pieces of 100 ms or more.
 
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)
 
