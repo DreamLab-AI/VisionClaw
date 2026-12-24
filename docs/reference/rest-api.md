@@ -1164,7 +1164,7 @@ Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 | POST | `/api/admin/sync` | Sync files whose SHA1 changed, then reload the graph |
 | POST | `/api/admin/sync?force_full=true` | Sync every file, then reload the graph |
 
-Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists different pages that got one node id (names that differ only in case or punctuation, as `C` and `C++`, or a hash collision). Only one page of each group can be in the graph; rename the others.
+Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists the paths of files that come out at one node: two files of one identity (`Ns/Page.md` and `Ns___Page.md`), names that differ only in case or punctuation (`C` and `C++`), or a hash collision. A `knowledge/` page and its `working/` twin are not listed. Only one file of each group is in the graph, a `knowledge/` page before others and then the first public one by path; rename the others.
 
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 

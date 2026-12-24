@@ -145,9 +145,11 @@ the graph store, not the reverse.
 
 **Stored node id.** The store knows a page by a 31-bit hash of its slug (`NodeIdHasher::derive_id`), and each load gives
 it a wire number (ADR-2252, point 15). Two different pages can have one stored id: names that differ only in case,
-accents or punctuation, or a hash collision (about 2 % likely for one pair among 10,000 pages). Only one of them is in
-the graph then. Every sync looks for this over the whole corpus, logs it and names the pages in its answer
-(`pages_sharing_a_node`); renaming a page cures it. Ids are not changed to avoid it, since pins, positions and links use them.
+accents or punctuation, or a hash collision (about 2 % likely for one pair among 10,000 pages). So do two files of
+one identity, such as `Ns/Page.md` and the older `Ns___Page.md`. Only one of them is in the graph then: a `knowledge/`
+page before others, and otherwise the first public one by path (`services/page_claims.rs`). Every sync looks for this
+over the whole corpus, logs it and names the files in its answer (`pages_sharing_a_node`), except a page and its
+`working/` twin; renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 

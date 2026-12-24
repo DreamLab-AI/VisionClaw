@@ -853,35 +853,104 @@ async fn frontmatter_relations_are_typed_edges_and_a_class_wins_its_working_twin
     );
 }
 
-/// Two pages can get one node id: by the same slug, or by different slugs with the same hash. Then
-/// only one of them is in the graph, and every sync says so, also one that reads no page again.
+/// Several files can come out at one node: by the same identity, the same slug, or different slugs
+/// with the same hash. The first public one by path holds it, and every sync names them all, also one
+/// that reads no page again.
 #[actix_rt::test]
-async fn pages_that_share_a_node_are_reported() {
+async fn files_that_share_a_node_are_reported_and_the_first_public_one_holds_it() {
     let h = harness().await;
     let first = h.service.sync_graphs().await.expect("first sync");
     assert!(first.pages_sharing_a_node.is_empty(), "twins are one page");
 
-    for name in ["C", "C++", "Page 16092", "Page 44560"] {
-        std::fs::write(
-            h.vault.path().join(format!("knowledge/{name}.md")),
-            format!("---\npublic: true\n---\n\n# {name}\n"),
-        )
-        .unwrap();
-    }
+    let write = |path: &str, public: bool, text: &str| {
+        let path = h.vault.path().join("knowledge").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let page = format!("---\npublic: {public}\n---\n\n# {text}\n\nAbout {text}.\n");
+        std::fs::write(path, page).unwrap();
+    };
+    // What stands at each node, by the title of the page.
+    let holds = |names: [&'static str; 2]| {
+        let kg_repo = h.kg_repo.clone();
+        async move {
+            let graph = kg_repo.load_graph().await.expect("graph");
+            let of = |name: &str| graph.nodes.iter().filter(|n| n.label == name).count();
+            names.map(of)
+        }
+    };
+    // The later one by path comes first, and holds the node while it is alone.
+    write("C.md", true, "C plain");
+    write("Ns___Page.md", true, "Old file");
+    write("Page 44560.md", true, "Second hash");
+    let alone = h.service.sync_graphs().await.expect("alone");
+    assert!(alone.pages_sharing_a_node.is_empty());
+    assert_eq!(holds(["Old file", "New file"]).await, [1, 0]);
+
+    write("C++.md", true, "C plus");
+    write("Ns/Page.md", true, "New file");
+    write("Page 16092.md", true, "First hash");
     for sync in ["with them", "without a change"] {
         let stats = h.service.sync_graphs().await.expect(sync);
+        assert_no_stage_failed(&stats);
         let mut groups = stats.pages_sharing_a_node;
         groups.sort();
         assert_eq!(
             groups,
-            [["C", "C++"], ["Page 16092", "Page 44560"]],
+            [
+                ["knowledge/C++.md", "knowledge/C.md"],
+                ["knowledge/Ns/Page.md", "knowledge/Ns___Page.md"],
+                ["knowledge/Page 16092.md", "knowledge/Page 44560.md"],
+            ],
             "{sync}"
         );
+        assert_eq!(holds(["C plus", "C plain"]).await, [1, 0], "{sync}");
+        assert_eq!(holds(["New file", "Old file"]).await, [1, 0], "{sync}");
+        assert_eq!(holds(["First hash", "Second hash"]).await, [1, 0], "{sync}");
     }
+
+    // Held back, renamed or deleted, it leaves the node to the other one.
+    write("C++.md", false, "C plus");
+    std::fs::remove_file(h.vault.path().join("knowledge/Ns/Page.md")).unwrap();
+    let left = h.service.sync_graphs().await.expect("left");
+    assert_no_stage_failed(&left);
+    assert_eq!(holds(["C plus", "C plain"]).await, [0, 1]);
+    assert_eq!(holds(["New file", "Old file"]).await, [0, 1]);
+
+    // The one that has it now is read when it changes.
+    write("C.md", true, "C changed");
+    h.service.sync_graphs().await.expect("changed");
+    assert_eq!(holds(["C plain", "C changed"]).await, [0, 1]);
+
+    // The same files give the same graph when all are read again.
+    h.service.sync_graphs_with(true).await.expect("full");
+    assert_eq!(holds(["C plus", "C changed"]).await, [0, 1]);
+    assert_eq!(holds(["First hash", "Second hash"]).await, [1, 0]);
+}
+
+/// A public note stands in for its class page while that one is held back, and is read when it
+/// changes.
+#[actix_rt::test]
+async fn a_note_whose_knowledge_page_is_held_back_goes_on_being_read() {
+    let h = harness().await;
+    let write = |path: &str, text: String| std::fs::write(h.vault.path().join(path), text).unwrap();
+    let note = |title: &str| {
+        format!("---\ntype: Note\npublic: true\nvisibility: public\n---\n\n# {title}\n")
+    };
+    write(
+        "knowledge/Twin.md",
+        "---\npublic: false\n---\n\n# Hidden\n".into(),
+    );
+    write("working/Twin.md", note("Before"));
+    h.service.sync_graphs().await.expect("first");
+    write("working/Twin.md", note("Afterwards"));
+    h.service.sync_graphs().await.expect("second");
     let graph = h.kg_repo.load_graph().await.expect("graph");
-    let stored = |name: &str| graph.nodes.iter().any(|n| n.metadata_id == name);
-    assert!(stored("C") != stored("C++"));
-    assert!(stored("Page 16092") != stored("Page 44560"));
+    let labels: Vec<&str> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.metadata_id == "Twin")
+        .map(|n| n.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Afterwards"]);
 }
 
 #[actix_rt::test]
