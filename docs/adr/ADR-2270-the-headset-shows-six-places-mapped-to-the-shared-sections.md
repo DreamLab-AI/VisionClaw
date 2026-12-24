@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 81837b13b22bd58d244ba98acfa704e9cd07f992
+verified_commit: 3cb22ee7eeac5c2f70c7f087663ca00b679d67dc
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 81837b13b22bd58d244ba98acfa704e9cd07f992
+verified_commit: 3cb22ee7eeac5c2f70c7f087663ca00b679d67dc
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -430,7 +430,7 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`81837b13b`, the headset's menus)
+## Re-verified 2026-12-24 (`3cb22ee7e`, the headset's menus)
 
 `binary_protocol.rs` and `render_store.rs`: the pin message, comments that name the Agents place, and a new topology drops the names of nodes that it leaves out. `graph_scene.gd`: how the panel, the node menu, Back and the voice card are wired. No pose writer, avatar root or way in for the demo changes; the demo is started under Agents › Options.
 
