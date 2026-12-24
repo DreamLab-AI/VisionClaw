@@ -451,4 +451,8 @@ Main merged; the cited code holds.
 
 Main merged; the cited code holds.
 
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
+
 **The decision holds.**
