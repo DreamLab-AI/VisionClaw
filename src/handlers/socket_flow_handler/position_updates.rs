@@ -851,7 +851,8 @@ mod drag_tests {
     /// Pages "a" (public), "b" (another person's) and "c" (public), numbered 0 to 2.
     fn three_pages() -> GraphData {
         let node = |id: u32, page: &str, metadata: &[(&str, &str)]| {
-            let mut node = Node::new_with_id(page.into(), Some(id));
+            let mut node = Node::new_with_id(page.into(), None);
+            node.id = id;
             node.metadata = metadata
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
