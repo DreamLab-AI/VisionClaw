@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1de00147ba6a8105aa0979c3be28763880c13a8b
+verified_commit: e9925de04433334738f6d725e966e73ad4416ab2
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -760,3 +760,9 @@ A graph reloaded from the store now gives each node that was already there the p
 Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`e9925de04`, merge of ADR-2262 with main)
+
+Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this branch changed the speech files. No file outside the records was changed by both, and neither moves code between crates.
+
+**The decision holds.** Checked by comparing the files each side changed.
