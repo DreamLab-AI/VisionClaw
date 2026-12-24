@@ -49,7 +49,7 @@ ontology-aware semantic forces, and the GPU-resident analytics suite.
 
 | File | Kernels | LOC | Role | Owning actor(s) |
 |------|--------:|----:|------|-----------------|
-| `visionclaw_unified.cu` | 22 | 2,008 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
+| `visionclaw_unified.cu` | 22 | 2,008 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, label propagation and shortest paths | `ForceComputeActor` |
 | `gpu_clustering_kernels.cu` | 16 | 737 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly | `ClusteringActor`, `AnomalyDetectionActor` |
 | `semantic_forces.cu` | 15 | 763 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
 | `pagerank.cu` | 5 | 341 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
