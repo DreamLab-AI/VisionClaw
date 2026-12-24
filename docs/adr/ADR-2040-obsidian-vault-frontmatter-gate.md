@@ -441,3 +441,9 @@ The merge joins two sides that were each verified above. In `src/services/github
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
 
 **The gate holds.** Checked by comparing the changes of each side.
+
+## Amended 2026-12-24 (`b29d9c6ac`, a full sync that was stopped)
+
+A full sync empties the graph but keeps the recorded page markers. If the server stopped before the end, the next sync took the pages as unchanged and left the graph empty or with holes until another full sync. Now the sync records `corpus_full_sync_unfinished` before it empties the store, and does not empty it if that fails. The note goes when the outcome of a sync is recorded; as long as it stands, every sync is a full one.
+
+Test: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`.
