@@ -3,11 +3,14 @@
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  /* The colour of the empty scene, so the graph appears in place of a flash. */
+  background: #000022;
 }
 
 .loading-container {
   text-align: center;
+  max-width: 32rem;
+  padding: 24px;
 }
 
 .loading-spinner {
@@ -29,4 +32,31 @@
   font-size: 18px;
   font-weight: 500;
   margin: 0;
+}
+
+.loading-detail {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 14px;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.loading-action {
+  margin-top: 20px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.loading-action:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation-duration: 4s;
+  }
 }

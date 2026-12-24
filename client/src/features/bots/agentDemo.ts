@@ -43,7 +43,7 @@ export function useAgentDemo(pollMs = 4000): AgentDemo {
 
   const adopt = useCallback((s: DemoStatus) => {
     // The demo just stopped (here or from the other client): its agents leave the screen now
-    // rather than fading out over the 30 s presence window.
+    // rather than fading out over the presence window.
     if (wasRunning.current && !s.running) useAgentTargetStore.getState().clearVirtual();
     wasRunning.current = s.running;
     setRunning(s.running);

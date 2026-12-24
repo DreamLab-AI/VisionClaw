@@ -28,7 +28,7 @@ acceptance_boundary: "Fit composition read from client/src/features/graph/utils/
 
 ## Decision
 1. **The fit target.** The default fit target is the *focus body*: the knowledge graph, unless the user has chosen another. The fit uses that body's robust bounds placed at its vertex, as in `sceneFitBounds` today but for one sphere.
-2. **Three fit scopes.** **Fit view** offers *Focus body* (the default), *Both graphs* and *Whole scene*. *Whole scene* is today's ADR-2135 behaviour, including the cloud when it is on. The chosen scope persists per client.
+2. **Three fit scopes.** **Fit view** offers *Focus body* (the default), *Both graphs* and *Whole scene*. *Whole scene* is today's ADR-2135 behaviour, including the cloud when it is on. The chosen scope persists per client. *(2026-12-24: the dock names them "Fit knowledge", "Fit both graphs" and "Fit everything", and shows the chosen one in words, because the default leaves the other bodies cut off.)*
 3. **When the camera refits.** Enabling the memory cloud no longer refits the camera unless the scope is *Whole scene*. The cloud-settle refit (`createSettleTrigger` on `cloudFitKey`) applies only to that scope.
 4. **The other bodies stay where they are.** The separated layout, vertex placement, cloud placement and XR are unchanged. Only the desktop camera target changes.
 5. **Amending ADR-2135.** On acceptance, ADR-2135's Camera clause is amended in the same change. It then reads: "the *Whole scene* fit scope frames the sphere enclosing all three bodies". This record does not supersede ADR-2135. The rest of ADR-2135, the separation itself, stands.

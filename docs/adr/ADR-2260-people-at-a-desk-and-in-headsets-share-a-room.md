@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
+verified_commit: 1e06fe6f22ac4caa6784f3be1928dca9a388b228
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -78,3 +78,13 @@ The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/
 `room_marks.gd`: the names over its marks are drawn by the text batch, still over everything. Only a comment changed in this file. What a mark says and who sees it are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`e48fe44e3`)
+
+`RoomStrip.tsx`: the open room panel is marked as covering the canvas, so labels and a framed selection stay clear of it. Joining, leaving and what is sent are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests). No server or headset test was run again, as neither changed.
+
+## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
+
+Only what the notes above describe: `RoomStrip.tsx` marks the open panel as covering the canvas, and the server and headset files are main's. **The decision holds.** Checked by reading the diff; the client suite passed.
