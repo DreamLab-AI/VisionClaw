@@ -16,7 +16,7 @@ const ANSWER_MS := 8000
 var pinned: Dictionary = {}
 
 var _scene: Node3D = null
-# The number a request was sent with, which the answer repeats → {page, name, due}: `due` is
+# The number a request was sent with, which the answer repeats → {page, due}: `due` is
 # when the answer is overdue (msec), INF once that has been said. A late answer still counts.
 var _asked: Dictionary = {}
 var _refused: String = ""          # the server told this wearer once that pins are not theirs to set
@@ -80,7 +80,7 @@ func ask(id: int, pin: bool) -> void:
 	if not _scene._binary_client.send_node_pin(id, pin):
 		_scene.hud.flash_notice("Not connected, so nothing was %s." % ("pinned" if pin else "unpinned"))
 		return
-	_asked[id] = {"page": _page(id), "name": _called(id), "due": Time.get_ticks_msec() + ANSWER_MS}
+	_asked[id] = {"page": _page(id), "due": Time.get_ticks_msec() + ANSWER_MS}
 
 
 ## `nodePinAck` or `nodeUnpinAck`.
@@ -95,7 +95,7 @@ func answered(id: int, pin: bool) -> void:
 	else:
 		pinned.erase(about["page"])
 	if now != -1:
-		_scene._say_of_node("%s is %s, for everyone." % [about["name"], "pinned where it is" if pin else "no longer pinned"], 4.0)
+		_scene._say_of_node("%s is %s, for everyone." % [_called(now), "pinned where it is" if pin else "no longer pinned"], 4.0)
 
 
 ## `layoutWriteRefused` for a pin: the wearer's role does not allow any, which the server says once
@@ -119,7 +119,7 @@ func step() -> void:
 		if Time.get_ticks_msec() > _asked[id]["due"]:
 			_asked[id]["due"] = INF
 			_scene._say_of_node(_refused if _refused != "" else \
-					"The server did not answer, so %s may not be pinned or unpinned. Try again." % _asked[id]["name"])
+					"The server did not answer, so %s may not be pinned or unpinned. Try again." % _called(_number_of(_asked[id]["page"], id)))
 
 
 ## A new topology: a pinned page may have another number, or be gone, which ends its pin.
@@ -128,6 +128,9 @@ func keep_known() -> void:
 		pinned[page] = _number_of(page, pinned[page])
 		if pinned[page] == -1:
 			pinned.erase(page)
+	for id: int in _asked.keys():
+		if _number_of(_asked[id]["page"], id) == -1:
+			_asked.erase(id)  # and nothing names it any more
 
 
 ## A new connection: another server's ids, or another role, perhaps.

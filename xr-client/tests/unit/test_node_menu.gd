@@ -169,6 +169,17 @@ func test_a_pin_stays_with_its_page_when_the_numbers_change() -> void:
 	assert_eq(_scene._node_menu.pinned, {"Wall": 1}, "a page that leaves the graph loses its pin")
 
 
+func test_a_page_that_left_the_graph_before_the_answer_is_not_named() -> void:
+	_fake.pages = {1: "Gate"}
+	_scene._on_radial_item_selected("pin:1")
+	_fake.pages = {}
+	_scene._node_menu.keep_known()
+	assert_eq(_scene._node_menu._asked, {})
+	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
+	assert_eq(_scene._node_menu.pinned, {})
+	assert_eq(_scene.hud._notice_text, "")
+
+
 func test_a_page_that_is_not_there_says_nothing_about_the_wearers_role() -> void:
 	_scene._on_radial_item_selected("pin:1")
 	_scene._on_graph_text(JSON.stringify({"type": "layoutWriteRefused", "data": {"action": "nodePin", "nodeId": 1,
