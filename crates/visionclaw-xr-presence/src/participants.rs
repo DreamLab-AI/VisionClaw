@@ -113,22 +113,38 @@ pub enum HeadsetSays {
     ParticipantState(ParticipantState),
 }
 
+/// Characters that draw nothing, or reorder or hide what is around them. The two joiners and the
+/// variation selectors are not here: emoji are spelt with them.
+fn unseen(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+        | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// Whether `c` puts no mark of its own on the screen, so a name made only of such is no name.
+fn blank(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}')
+}
+
 /// A self-declared name made fit to show beside others: one line, no characters that reorder or
-/// hide text, at most [`MAX_NAME_CHARS`] long. Empty if nothing is left.
+/// hide text, at most [`MAX_NAME_CHARS`] long. Empty if nothing that can be seen is left.
 pub fn clean_name(raw: &str) -> String {
     let text: String = raw
         .chars()
-        .filter(|c| {
-            !matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{FEFF}'
-                | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}')
-        })
+        .filter(|c| !unseen(*c))
         .map(|c| match c {
-            '\u{2028}' | '\u{2029}' => ' ',
+            // The blank Braille cell looks like a space and is not one.
+            '\u{2028}' | '\u{2029}' | '\u{2800}' => ' ',
             c if c.is_control() => ' ',
             c => c,
         })
         .collect();
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().all(blank) {
+        return String::new();
+    }
     if text.chars().count() <= MAX_NAME_CHARS {
         return text;
     }
@@ -177,6 +193,25 @@ mod tests {
         let long = clean_name(&"x".repeat(200));
         assert_eq!(long.chars().count(), MAX_NAME_CHARS);
         assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn a_name_cannot_be_invisible_or_carry_what_cannot_be_seen() {
+        // Fillers, a soft hyphen, tag characters and a blank braille cell draw nothing.
+        for unseen in [
+            "\u{3164}",
+            "\u{2800}\u{2800}",
+            "\u{200D}\u{200C}",
+            "\u{115F}\u{FFA0}",
+            "\u{FE0F}\u{034F}",
+            "\u{E0041}\u{E0042}",
+        ] {
+            assert_eq!(clean_name(unseen), "", "{unseen:?}");
+        }
+        assert_eq!(clean_name("A\u{00AD}d\u{E0061}a\u{206E}\u{180E}"), "Ada");
+        // What joins one emoji to another, or picks its colour form, stays.
+        let family = "\u{1F469}\u{200D}\u{1F4BB} \u{2764}\u{FE0F}";
+        assert_eq!(clean_name(family), family);
     }
 
     #[test]
