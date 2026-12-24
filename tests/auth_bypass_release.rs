@@ -60,9 +60,7 @@ fn a_release_build_refuses_to_start_with_a_development_setting() {
     for part in [
         "--allow-skip-auth is not available in release builds",
         "std::process::exit(1)",
-        "\"SETTINGS_AUTH_BYPASS\"",
-        "\"ALLOW_INSECURE_DEFAULTS\"",
-        "\"VISIONCLAW_DEV_MODE\"",
+        "for var in FORBIDDEN_DEV_VARS {",
         "std::process::exit(2)",
     ] {
         assert!(check.contains(part), "{part}");
@@ -71,6 +69,15 @@ fn a_release_build_refuses_to_start_with_a_development_setting() {
         source.contains("\n    enforce_release_env_hygiene();\n"),
         "main calls it"
     );
+    let refused = visionclaw_server::config::security_profile::FORBIDDEN_DEV_VARS;
+    for variable in [
+        "SETTINGS_AUTH_BYPASS",
+        "ALLOW_INSECURE_DEFAULTS",
+        "VISIONCLAW_DEV_MODE",
+        "DEV_AUTH_LOOPBACK",
+    ] {
+        assert!(refused.contains(&variable), "{variable}");
+    }
 }
 
 // =====================================================================
@@ -163,11 +170,11 @@ fn v4_no_runtime_env_reads_of_bypass_vars() {
                             // Detect this via the `enforce_release_env_hygiene`
                             // marker appearing earlier in the file.
                             // Simpler heuristic: also permit if path is main.rs
-                            // AND line is part of the SUSPECT_ENVS scan loop.
+                            // AND line is part of the FORBIDDEN_DEV_VARS scan loop.
                             let path_str = path.to_string_lossy().to_string();
                             if path_str.ends_with("src/main.rs") {
                                 // The D11 scan loop reads via `std::env::var(var)`
-                                // where `var` is a `&str` from `SUSPECT_ENVS`, NOT
+                                // where `var` is a `&str` from `FORBIDDEN_DEV_VARS`, NOT
                                 // a literal. So a literal hit here is a regression.
                                 hits.push(format!("{}:{}: {}", path_str, lineno + 1, line.trim()));
                             } else {
