@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
+verified_commit: 409ab3248f64d34e36c1a3ad48c08034c130e9fe
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -762,5 +762,11 @@ A graph reloaded from the store now gives each node that was already there the p
 ## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
 
 Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
+
+The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
 
 **The decision holds.**

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
+verified_commit: 409ab3248f64d34e36c1a3ad48c08034c130e9fe
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -138,5 +138,11 @@ Main's removal of the flush and this branch's reload touch different code; both 
 ## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
 
 Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
+
+The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
 
 **The decision holds.**
