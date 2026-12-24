@@ -10,6 +10,8 @@ readme = "README.md"
 keywords = ["visionclaw", "wire-format", "protocol", "binary", "graph"]
 categories = ["encoding", "network-programming", "no-std"]
 publish = true
+# They read and write files of the VisionClaw repository, which the published crate lacks.
+exclude = ["examples/desktop_fixtures.rs", "tests/desktop_fixtures.rs"]
 
 # Deliberately dependency-free: the VisionClaw server, the Godot XR client and
 # Codescape all depend on this crate, and none may inherit another's tree.

@@ -9,6 +9,7 @@ extends Node3D
 
 const PersonLook := preload("res://scripts/person_look.gd")
 const AvatarScript := preload("res://scripts/avatar.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 
 const MAX_MARKS: int = 32
 ## The ball's radius, as a share of its node's, and the least it is drawn at.
@@ -177,5 +178,6 @@ func _name_label() -> Label3D:
 	label.outline_size = 12
 	label.no_depth_test = true
 	label.visible = false
+	label.add_to_group(TextBatch.GROUP)
 	add_child(label)
 	return label

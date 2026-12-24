@@ -1,0 +1,353 @@
+extends SceneTree
+## Draw calls and triangles of the scene that ships (PRD-008: 50 calls, 100 000 triangles).
+##
+## benchmark_scene.tscn builds its own small scene; this loads the real GraphScene and fills
+## it: three volumes, the panel, the memory cloud, people, agents, labels, edges and the voice
+## card, and what somebody at work in it adds: both bare hands with their rays, a selected node
+## with its marks, the marks of two people at desks, and the open menu. Data goes in through the doors the network uses. Nothing connects anywhere.
+##
+##   godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
+##     --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
+##
+## It needs a window (any GL, software too: Xvfb and llvmpipe will do); --headless draws nothing
+## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
+## when any view is over budget. The counts are the renderer's and hold for the headset, where
+## multiview draws both eyes in one call; the frame time printed is this machine's and says
+## nothing about a headset.
+##
+## key=value after `--`: knowledge, ontology, codescape (nodes), memory_rows, avatars, agents,
+## desks, in_use=0 (without hands, selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of each view).
+
+const Benchmark := preload("res://perf/benchmark.gd")
+const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
+const RESULT_MARKER := "[XR_SHIPPING_RESULT]"
+const DT := 1.0 / 90.0
+## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
+const FOV_DEG := 96.0
+## Drawn frames before counting, and scene steps to each: the budget pass holds its peaks for
+## 2 s of steps, and a software renderer draws few frames.
+const SETTLE_FRAMES := 80
+const SETTLE_STEPS := 4
+const MEASURE_FRAMES := 20
+const KNOWLEDGE_FLAG := 0x40000000
+const ONTOLOGY_FLAG := 0x04000000
+const AGENT_FLAG := 0x80000000
+const TITLES: Array[String] = ["Violet Gate", "Distributed Ledger Settlement", "Harbour Wall", "Whelk Reasoner",
+	"Spatial Anchors", "Provenance", "Federated Learning of Edge Models", "Agent"]
+
+var opts := {"knowledge": 1500, "ontology": 6000, "codescape": 5600, "memory_rows": 6000,
+	"avatars": 2, "agents": 4, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
+var scene: Node3D = null
+var eye: XRCamera3D = null
+var _tick_ms := PackedFloat32Array()
+var _frame: int = 0
+var _hands: Array[FakeHand] = []
+
+
+func _initialize() -> void:
+	for arg: String in OS.get_cmdline_user_args():
+		var kv := arg.trim_prefix("--").split("=", true, 1)
+		if kv.size() == 2 and opts.has(kv[0]):
+			opts[kv[0]] = kv[1] if opts[kv[0]] is String else int(kv[1])
+	run.call_deferred()
+
+
+func run() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("shipping_scene: --headless draws nothing to count; give it a window")
+		quit(2)
+		return
+	if not ClassDB.class_exists("BinaryProtocolClient"):
+		push_error("shipping_scene: the gdext library is not loaded")
+		quit(2)
+		return
+	# The discard port of this machine: the scene must not find a real server.
+	OS.set_environment("XR_BACKEND_WS", "ws://127.0.0.1:9")
+	scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	root.add_child(scene)
+	current_scene = scene
+	await process_frame
+	scene.set_physics_process(false)     # stepped here, so a slow renderer skips nothing
+	scene._start.settle()
+	for conn: Node in scene._conns.values():
+		conn.close()
+	# A lost room connection empties the room, so there is none to lose.
+	scene._presence_client.close()
+	scene._presence_client = null
+	_fill_graphs()
+	_fill_memory()
+	_fill_people()
+	eye = scene.get_node("XROrigin3D/XRCamera3D")
+	eye.current = true
+	eye.fov = FOV_DEG
+	var views := {}
+	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
+		_stand(view)
+		await _step(1)                   # a selection needs the volumes where they now are
+		_use(view)
+		await _step(SETTLE_FRAMES, SETTLE_STEPS)
+		views[view] = await _measure()
+		if String(opts["shots"]) != "":
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % view))
+		print("SHIPPING %s %s" % [view, JSON.stringify(views[view])])
+	var report := verdict(views)
+	report["opts"] = opts
+	report["parts"] = await _parts()
+	_tick_ms.sort()
+	report["scene_tick_ms_p50_this_machine"] = Benchmark._percentile(_tick_ms, 0.5)
+	print("%s=%s" % [RESULT_MARKER, JSON.stringify(report)])
+	var code: int = 0 if report["pass"] else 1
+	for h: FakeHand in _hands:
+		h.remove()
+	scene.queue_free()
+	await process_frame
+	quit(code)
+
+
+## The worst view against the budget. `complete` guards against passing an empty scene.
+static func verdict(views: Dictionary) -> Dictionary:
+	var calls: int = 0
+	var tris: int = 0
+	var complete: bool = not views.is_empty()
+	for v: Dictionary in views.values():
+		calls = maxi(calls, int(v["draw_calls"]))
+		tris = maxi(tris, int(v["triangles"]))
+		complete = complete and bool(v["complete"])
+	return {
+		"draw_calls_max": calls, "triangles_max": tris,
+		"max_draw_calls": Benchmark.MAX_DRAW_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
+		"complete": complete, "views": views,
+		"pass": complete and calls <= Benchmark.MAX_DRAW_CALLS and tris <= Benchmark.MAX_TRIANGLES,
+	}
+
+
+func _stand(view: String) -> void:
+	var middle: Vector3 = scene._volumes[&"codescape"].global_position
+	eye.global_position = Vector3(0.0, 1.6, 0.0)
+	eye.look_at(middle)
+	scene.hud.global_position = Vector3(0.0, 1.0, 40.0)      # behind, as when it is put away
+	# Edges fade almost out every 36 s. Held at their brightest, two runs give like pictures;
+	# they are drawn, and counted, the same at any brightness.
+	for m: ShaderMaterial in scene._beat.pulse_materials():
+		m.set_shader_parameter("breathe_depth", 0.0)
+	if view == "panel":
+		scene.summon_hud()
+	elif scene._volumes.has(StringName(view)):
+		var at: Vector3 = scene._volumes[StringName(view)].global_position
+		eye.global_position = at + (eye.global_position - at).normalized() * 0.75
+		eye.look_at(at)
+
+
+# The wearer at work: a node selected with its neighbours marked, two people at desks with a node
+# each, both hands pointing and the menu open.
+func _use(view: String) -> void:
+	var people: Array = []
+	for i: int in int(opts["desks"]):
+		people.append({"did": "did:nostr:%064x" % (100 + i), "name": "Desk %d" % (i + 1), "surface": "desk",
+			"held": [3 + i], "selected": 5 + i})
+	scene._show_participants(people)
+	if int(opts["in_use"]) == 0:
+		return
+	var vid: StringName = StringName(view) if scene._volumes.has(StringName(view)) else &"knowledge"
+	var conn: StringName = scene.VOLUME_BINDINGS[vid]["conn"]
+	var first: int = int(opts["knowledge"]) + 1 if vid == &"ontology" else 1
+	var extra: Array = []
+	for i: int in 4:
+		extra.append({"volume": vid, "conn": conn, "node_id": first + 1 + i})
+	scene.select_volume_node(vid, conn, first, extra)
+	# Work in Codescape puts the memory cloud away, and leaving it does not bring it back.
+	if vid != &"codescape":
+		scene._memory_cloud.set_enabled(true)
+	var ahead: Vector3 = -eye.global_transform.basis.z
+	if _hands.is_empty():
+		_hands = [FakeHand.new(0), FakeHand.new(1)]
+	for h: FakeHand in _hands:
+		h.point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	if not scene._radial.visible:
+		scene._open_top_labels_radial(scene.right_controller)
+	scene._radial.global_position = eye.global_position + ahead * 1.2
+	scene._radial.look_at(eye.global_position, Vector3.UP)
+	scene._radial.rotate_object_local(Vector3.UP, PI)
+
+
+func _in_use() -> bool:
+	return int(opts["in_use"]) == 0 or (scene._radial.visible and scene._hands.any_hand() \
+		and [0, 1].all(func(h: int) -> bool: return scene._hands.hand_shown(h) and scene._hands.ray_shown(h)) \
+		and scene._selection_label.visible and scene._highlight_marks.multimesh.visible_instance_count > 1)
+
+
+func _desks_marked() -> bool:
+	return int(opts["desks"]) == 0 or scene._room_marks._names.any(func(l: Label3D) -> bool: return l.visible)
+
+
+func _step(frames: int, steps: int = 1) -> void:
+	for i: int in frames:
+		for conn: Node in scene._conns.values():
+			conn._connected = true
+		for k: int in steps:
+			if _frame % 90 == 0:
+				_feed_agents()
+			_frame += 1
+			var t0 := Time.get_ticks_usec()
+			scene._physics_process(DT)
+			_tick_ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+		for l: Node3D in scene._offline_labels.values():
+			l.visible = false
+		if scene._voice.card == null or not scene._voice.card.visible:
+			scene._voice._say("Heard: \"Go to violet gate.\"", "Going to Violet Gate, in Knowledge.", Color(0.55, 0.80, 1.0), 0.0)
+		scene.hud.get_node("HudRenderOnDemand").request_render()
+		await process_frame
+
+
+func _measure() -> Dictionary:
+	var calls: int = 0
+	var tris: int = 0
+	for i: int in MEASURE_FRAMES:
+		await _step(1)
+		calls = maxi(calls, _info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		tris = maxi(tris, _info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	var labels: int = scene._label_pool.filter(func(a: Node3D) -> bool: return a.visible).size()
+	var drawn := {}
+	var filled: bool = true
+	for vid: StringName in scene._sources:
+		drawn[vid] = scene._sources[vid].demand()
+		filled = filled and int(drawn[vid]["nodes"]) > 0 and int(drawn[vid]["edges"]) > 0
+	return {
+		"draw_calls": calls, "triangles": tris, "labels": labels, "volumes": drawn,
+		"avatars": scene._avatars.size(), "agents": scene._agents.size(),
+		"memory_rows": int(scene._memory_cloud.frame_demand()["cloud_rows"]),
+		"complete": filled and scene._avatars.size() == int(opts["avatars"]) \
+			and scene._agents.size() == int(opts["agents"]) and scene._voice.card.visible \
+			and (scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
+				and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)) \
+			and _in_use() and _desks_marked(),
+		"caps": {"gems": int(scene._budget.caps["gem_nodes"]), "cylinders": int(scene._budget.caps["cylinder_edges"]),
+			"hulls": int(scene._budget.caps["max_hulls"]), "over_budget": bool(scene._budget.caps["over_budget"])},
+	}
+
+
+func _info(what: RenderingServer.RenderingInfo) -> int:
+	return int(RenderingServer.get_rendering_info(what))
+
+
+# What each part costs in the panel view: the frame with it less the frame without it.
+func _parts() -> Dictionary:
+	_stand("panel")
+	await _step(1)
+	_use("panel")
+	await _step(SETTLE_FRAMES, SETTLE_STEPS)
+	var parts := {
+		"avatars": scene._avatars.values(), "agents": scene._agents.values(),
+		"agent_effects": [scene.get_node("AgentEffectsRoot"), scene.agent_multi],
+		"text": [scene.get("_text_batch")], "voice_card": [scene._voice.card],
+		"panel": [scene.hud], "memory_cloud": [scene._memory_cloud],
+		"surroundings": [scene.get_node("SpatialEnvironment")],
+		"hands_and_rays": [scene._hands], "menu": [scene._radial],
+		"selection": [scene._highlight_marks, scene._selection_label], "desk_marks": [scene._room_marks],
+	}
+	for vid: StringName in scene._volumes:
+		parts[String(vid)] = [scene._volumes[vid]]
+	var all: Vector2i = await _still()
+	var out := {"all": [all.x, all.y]}
+	for part: String in parts:
+		var hidden: Array = parts[part].filter(func(n: Node3D) -> bool: return n != null and n.visible)
+		for n: Node3D in hidden:
+			n.visible = false
+		var rest: Vector2i = await _still()
+		for n: Node3D in hidden:
+			n.visible = true
+		out[part] = [all.x - rest.x, all.y - rest.y]
+	return out
+
+
+# The counters with nothing moving. The least of a few frames: the panel redraws itself in some.
+func _still() -> Vector2i:
+	var least := Vector2i.MAX
+	for i: int in 6:
+		await process_frame
+		if i >= 2:
+			least = least.min(Vector2i(_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+				_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+	return least
+
+
+func _fill_graphs() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var vc: Array = [[int(opts["knowledge"]), KNOWLEDGE_FLAG, "page", 14], [int(opts["ontology"]), ONTOLOGY_FLAG, "owl_class", 28]]
+	_fill(scene._vc_conn.client, vc, rng)
+	_fill(scene._cs_conn.client, [[int(opts["codescape"]), 0, "file", 20]], rng)
+
+
+# Clustered nodes with a hub to each cluster, and two edges a node, as graphs come.
+func _fill(client: RefCounted, populations: Array, rng: RandomNumberGenerator) -> void:
+	var nodes: Array = []
+	var edges: Array = []
+	var frame := StreamPeerBuffer.new()
+	frame.put_u8(3)
+	var id: int = 0
+	for pop: Array in populations:
+		var first: int = id + 1
+		var centres: Array[Vector3] = []
+		for k: int in int(pop[3]):
+			centres.append(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized() * rng.randf_range(80.0, 320.0))
+		for i: int in int(pop[0]):
+			id += 1
+			var hub: bool = i < centres.size()
+			var k: int = i if hub else int(pow(rng.randf(), 1.6) * centres.size())
+			var p: Vector3 = centres[k] + (Vector3.ZERO if hub else Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 32.0)
+			nodes.append({"id": id, "label": "%s %d" % [TITLES[id % TITLES.size()], id], "node_type": pop[2],
+				"metadata": {"type": pop[2], "quality_score": "0.8"}})
+			frame.put_u32(id | int(pop[1]))
+			for v: float in [p.x, p.y, p.z, 0.0, 0.0, 0.0, 0.0]:
+				frame.put_float(v)
+			frame.put_32(-1)
+			frame.put_u32(k + 1)
+			frame.put_float(0.0)
+			frame.put_u32(k + 1)
+			frame.put_float(1.0 if hub else rng.randf() * 0.2)
+			if not hub:
+				edges.append({"id": "e%d" % id, "source_id": id, "target_id": first + k, "weight": 1.0, "edge_type": "hierarchical"})
+				edges.append({"id": "f%d" % id, "source_id": id, "target_id": rng.randi_range(first, id - 1), "weight": 0.4, "edge_type": "explicit_link"})
+	client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": nodes, "edges": edges}))
+	client.ingest(frame.data_array)
+
+
+func _fill_memory() -> void:
+	var rows: int = int(opts["memory_rows"])
+	var cloud: Node3D = scene._memory_cloud
+	cloud.ingest_snapshot(Benchmark.synthetic_snapshot("shipping", rows).to_utf8_buffer())
+	cloud.set_enabled(true)
+	if int(opts["route"]) != 0:
+		cloud.apply_query_response(Benchmark.synthetic_query_response("shipping", rows, 12))
+
+
+# People at conversational distance with both hands up, either side of the middle volume.
+func _fill_people() -> void:
+	for i: int in int(opts["avatars"]):
+		var id: String = "peer-%d" % i
+		scene._on_avatar_joined("did:nostr:%064x" % (i + 1), "Person %d" % (i + 1), id)
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		var head := Vector3((0.45 + 0.4 * float(i / 2)) * side, 1.6, -1.1)
+		scene._on_avatar_pose_updated(id, head, Quaternion(Vector3.UP, PI), true, true,
+			head + Vector3(-0.2, -0.35, 0.2), Quaternion.IDENTITY, head + Vector3(0.2, -0.35, 0.2), Quaternion.IDENTITY)
+
+
+# One 0x23 frame naming every agent at work on a node, as the server's keep-alives do.
+func _feed_agents() -> void:
+	var n: int = int(opts["agents"])
+	var frame := StreamPeerBuffer.new()
+	frame.put_u8(0x23)
+	frame.put_u16(n)
+	for i: int in n:
+		var name: String = "%s %d" % [["coder", "reviewer", "tester", "researcher"][i % 4], i + 1]
+		var payload := JSON.stringify({"state": "working", "name": name, "intent": "Reading the graph"}).to_utf8_buffer()
+		frame.put_u16(15 + payload.size())
+		frame.put_u32(AGENT_FLAG | (900_000 + i))
+		frame.put_u32(1 + i * 7)
+		frame.put_u8(1)
+		frame.put_u32(1_000 + Time.get_ticks_msec())
+		frame.put_u16(0)
+		frame.put_data(payload)
+	scene._vc_conn.client.ingest(frame.data_array)

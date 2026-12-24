@@ -57,4 +57,4 @@ func test_the_room_replaces_sky_and_floor_and_they_come_back() -> void:
 	assert_eq(get_viewport().transparent_bg, clear)
 	assert_true(drawn_floor.visible)
 	assert_almost_eq(float(link.get_shader_parameter("base_alpha")), 0.16, 1e-6)
-	assert_almost_eq(float(link.get_shader_parameter("breathe_depth")), 0.8, 1e-6)
+	assert_almost_eq(float(link.get_shader_parameter("breathe_depth")), 0.0, 1e-6)

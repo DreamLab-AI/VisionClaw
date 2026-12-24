@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.36
+version: 0.1.37
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.37 (2026-12-24): the `0x43` room frame has one encoder and decoder, `room_frame.rs`; the web decoders are held to frames the wire crate wrote; the open item on web wire parity is closed. No byte on the wire changes."
   - "0.1.36 (2026-12-24): **breaking** for `/ws/presence` (ADR-2264, proposed): `auth` carries a signed NIP-98 event in `event` in place of `did` and `signature`, and `challenge` gains `sign_in`. Neither side accepts the old sign-in. Every frame after `joined` is unchanged."
   - "0.1.35 (2026-12-24): held speech on `/ws/speech` (ADR-2262, proposed): `utterance_*` frames, additive. Service notices on that socket have their own type, `speech_notice`, and no longer arrive as `transcription`. Signing in is unchanged."
   - "0.1.34 (2026-12-24): people at desks in presence rooms (ADR-2260, proposed): `room*` text frames on `/wss`, `participants` and `participant_state` on `/ws/presence`, all additive. No existing frame and no sign-in changes."
@@ -84,7 +85,7 @@ is safe. The registry below is the source of truth for tag allocation.
 | `0x05` | Graph position frame **V5 envelope** (wraps V3) | `/wss` | server→client | `src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data` (`PROTOCOL_V5` branch); `xr-client/rust/src/binary_protocol.rs:29` |
 | `0x34` | `BROADCAST_ACK` position acknowledgement (ADR-2141) | `/wss` | client→server | `src/utils/binary_protocol.rs` `decode_broadcast_ack`; fixture `wire_fixtures::broadcast_ack_frame` | `[0x34][u64 sequence][u32 nodes][u64 timestamp_ms]` LE, 21 bytes, **no generic header**; sent after a chunk is applied; asserted against one golden frame by the server, web and XR tests |
 | `0x23` | `AGENT_ACTION` beam event | `/wss` (fanned by ClientCoordinator) | server→client | `src/utils/binary_protocol.rs` (`MessageType::AgentAction`) |
-| `0x43` | Avatar pose (`OPCODE_AVATAR_POSE`) | `/ws/presence` | bidirectional | `crates/visionclaw-xr-presence/src/wire.rs:9` |
+| `0x43` | Avatar pose (`OPCODE_AVATAR_POSE`) | `/ws/presence` | bidirectional | `crates/visionclaw-xr-presence/src/wire.rs` (one pose, headset to server), `room_frame.rs` (the room, server to headset) |
 | `0x44` | Agent co-presence (`OPCODE_AGENT_PRESENCE`) | `/ws/presence` (sibling channel) | **staged, not accepted by the handler** | `crates/visionclaw-xr-presence/src/agent_presence.rs:40` (codec); fan-out in `presence_actor.rs` |
 | `0x05` | Settings-protocol batch message | settings binary socket (distinct) | bidirectional | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:255,383` |
 
@@ -156,10 +157,9 @@ offset 9, and surfaces the sequence as the broadcast-ack sequence at
 any unrecognised version instead of decoding them: it previously parsed 36-byte V2 records and,
 in its `default` arm, re-read an unknown frame from offset 0 as 36-byte records whenever the
 length divided by 36 — **fabricating nodes at arbitrary positions from arbitrary payloads. That
-hazard is closed.** The decoder is now pinned against
-`crates/visionclaw-protocol/src/wire_fixtures.rs` by
-`client/src/types/__tests__/wireFixtures.test.ts`, closing the gap that let it drift: it was the
-only one of the three decoders with no fixture-backed cross-check.
+hazard is closed.** `client/src/types/__tests__/wireFixtures.test.ts` reads V3, V5, `0x34` and `0x23`
+frames from `client/src/types/__tests__/fixtures/`. The example `desktop_fixtures` in
+`crates/visionclaw-wire` writes those files, and a test there fails when they and the encoder differ.
 
 ### `0x23` — AGENT_ACTION beam event
 
@@ -176,14 +176,16 @@ only.
 
 ### `0x43` — Avatar pose
 
-`OPCODE_AVATAR_POSE = 0x43` (`crates/visionclaw-xr-presence/src/wire.rs:9`). Per-pose layout
-(`wire.rs:22-34`): `[0x43][u16 frame_len LE][u8;16 room_id_hash][u8 avatar_id_len][avatar_id
+`OPCODE_AVATAR_POSE = 0x43` (`crates/visionclaw-xr-presence/src/wire.rs`). Per-pose layout
+(`encode_pose_frame`): `[0x43][u16 frame_len LE][u8;16 room_id_hash][u8 avatar_id_len][avatar_id
 utf8][u64 timestamp_us LE][u8 transform_mask]` then present transforms (28 bytes each) in
-head/left/right order. `transform_mask` bits: `head 0b001`, `left 0b010`, `right 0b100`
-(`wire.rs:18-20`) — a presence bitmask, not a count, so asymmetric hand presence round-trips.
-Server broadcast sibling-envelope for fan-out: `[0x43][u64 broadcast_seq LE][u32 room_id LE][u16
-user_count LE]` (`PresenceActor::poses_for` in `src/actors/presence_actor.rs`, client parse
-`decode_sibling_frame` in `xr-client/rust/src/presence.rs`). It holds the poses of members other than
+head/left/right order. `transform_mask` bits: `head 0b001`, `left 0b010`, `right 0b100` — a presence bitmask, not a count, so asymmetric hand presence round-trips.
+Server to headset, the room frame: `[0x43][u64 broadcast_seq LE][u8;4 room tag][u16 count LE]`, then
+for each person `[u32 local_id LE][u64 timestamp_us LE][u8 transform_mask]` and the transforms as above
+(`crates/visionclaw-xr-presence/src/room_frame.rs`, written by `PresenceActor::poses_for` and read by the
+headset's `read_room_frame`). `crates/visionclaw-xr-presence/tests/golden/room_frame_0x43.bin` holds the
+bytes the server wrote before the codec was shared; another repository that reads this frame can copy
+that file and test against it. The frame holds the poses of members other than
 the receiver that are newer than the last it was sent. The server follows it with a WebSocket `Ping` whose
 payload is `broadcast_seq` (u64 LE); the standard `Pong` echoes it and is the only acknowledgement
 (ADR-2237).
@@ -448,12 +450,6 @@ already versions itself via the leading tag byte, and the decoder branches on it
 - **Settings binary protocol** (`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs`) is a separate framed
   protocol not yet fully enumerated here; fold it into this registry in a future revision.
   **Open** — unchanged by the 2026-09-05 remediation.
-- **TypeScript client wire parity.** The web client (`client/src/services/binaryProtocol/`) has no
-  `0x05`/V5 handling at all and still advertises `PROTOCOL_V2` in `SUPPORTED_PROTOCOLS`, which the
-  server rejects outright. The XR Rust client parses V5 correctly. Spec routed to the vc-clients
-  lead under ADR-2057; **open** until that lands. Root cause: the TS decoder is the only one of the
-  three with no fixture-backed cross-check against
-  `crates/visionclaw-protocol/src/wire_fixtures.rs`.
 
 ## Proposed (ADR-2157, ADR-2160; proposed, not implemented): presence text frames and Nostr kinds
 

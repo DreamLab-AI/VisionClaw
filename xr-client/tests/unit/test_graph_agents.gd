@@ -87,3 +87,42 @@ func test_selecting_an_agent_with_a_case_opens_the_panel():
 	assert_true(panel.visible, "selecting an agent with an open case opens the intervention panel")
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+func _say(scene: Node3D, at: int, payload: String) -> void:
+	var text: PackedByteArray = payload.to_utf8_buffer()
+	var b := PackedByteArray()
+	b.resize(20)
+	b.encode_u8(0, 0x23)
+	b.encode_u16(1, 1)
+	b.encode_u16(3, 15 + text.size())
+	b.encode_u32(5, 0x80000007)
+	b.encode_u32(9, 42)
+	b.encode_u32(14, at)
+	b.append_array(text)
+	scene._binary_client.ingest(b)
+	scene._reconcile_embodiment()
+	scene._update_agents(0.02)
+
+
+# ADR-2266: nobody knows that a silent agent works, so nothing about it may say so.
+func test_an_agent_not_heard_from_says_for_how_long_instead_of_its_task() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	_say(scene, 1000, '{"intent":"Which gate?","name":"coder 1","state":"working"}')
+	for i: int in 700:
+		scene._update_agents(0.02)
+	var agent: Node3D = scene._agents["agent_7"]
+	assert_eq(agent.activity(), 1)
+	_say(scene, 2000, '{"intent":"Which gate?","name":"coder 1","state":"working","quiet_s":725}')
+	assert_eq(agent.badge.text, "CO  coder 1\nno word for 12 min")
+	assert_eq(agent.activity(), 5)
+	assert_eq(scene._effects.ring_count(), 0, "no ring of work on its node")
+	assert_eq(agent.role(), "coder")
+	_say(scene, 3000, '{"intent":"Gate 3"}')
+	assert_eq(agent.activity(), 1, "at work at once")
+	assert_eq(scene._effects.ring_count(), 1)
+	assert_false(agent.badge.text.contains("no word"))
+	scene.queue_free()
+	await get_tree().process_frame

@@ -216,7 +216,6 @@ var _keyboard := OnscreenKeyboard.new()
 var _reasoning_keyboard := OnscreenKeyboard.new()
 var _reasoning_keyboard_box: VBoxContainer = null
 var _reasoning_keyboard_entry: Label = null
-var _reasoning_buttons: Dictionary = {}   # key id → Button
 var _reasoning_label: Label = null
 var _reasoning_type_button: Button = null
 var _reasoning_typing: bool = false
@@ -251,7 +250,6 @@ var _fold_plus_button: Button = null
 var _fold_minus_button: Button = null
 var _demo_button: Button = null
 var _agent_offsets_button: Button = null
-var _demo_active: bool = false
 # Query page.
 var _query_summary_label: Label = null
 var _query_count_label: Label = null
@@ -266,6 +264,7 @@ var _swarm_count_label: Label = null
 var _room_label: Label = null
 var _room_entry: LineEdit = null
 var _mute_toggle: CheckButton = null
+var _muted: bool = false
 var _debug_stats: Label = null
 var _people_label: Label = null
 var _conn_status_label: Label = null
@@ -298,6 +297,7 @@ const HINT_BASE_META: StringName = &"hint_base"
 var _backend_line: String = ""
 # Beat row (Session page) + header mic badge (WP5/WP8).
 const MIC_BADGE_COLOR: Color = Color(1.0, 0.32, 0.30)
+const MIC_HINT := "The microphone is on. For the beat, the sound is analysed here and never sent; for voice, it goes to your server while you hold the control. Neither is kept"
 var _beat_label: Label = null
 var _beat_tap_button: Button = null
 var _beat_mic_button: Button = null
@@ -338,12 +338,13 @@ const STATUS_WRAP_W: int = 900
 
 # Agent status → roster dot colour (ADR-140, Pillar 3). Mirrors
 # render_store::agent_status_color: idle slate / working green / blocked amber-red /
-# done cyan-white.
+# done cyan-white. No word = a greyer slate.
 const SWARM_STATUS_COLORS: Dictionary = {
 	0: Color(0.50, 0.58, 0.68),
 	1: Color(0.30, 0.90, 0.72),
 	2: Color(1.0, 0.35, 0.20),
 	3: Color(0.60, 0.85, 1.0),
+	4: Color(0.62, 0.60, 0.72),
 }
 
 # --- Colour key (Key tab) ----------------------------------------------------
@@ -530,7 +531,7 @@ func _build_header() -> void:
 	_fps_header = _mk_label("FPS --", "Render framerate")
 	header.add_child(_conn_dot)
 	# WP8: unmistakable while the microphone is listening (beat sync, opt-in).
-	_mic_badge = _mk_label("● MIC", "The microphone is on. For the beat, the sound is analysed here and never sent; for voice, it goes to your server while you hold the control. Neither is kept")
+	_mic_badge = _mk_label("● MIC", MIC_HINT)
 	_mic_badge.name = "MicBadge"
 	_mic_badge.add_theme_color_override("font_color", MIC_BADGE_COLOR)
 	_mic_badge.visible = false
@@ -885,8 +886,22 @@ func _build_voice_rows(page: VBoxContainer) -> void:
 	set_voice_state(false, false, "")
 
 
+# Names voice only while hold to talk can be used, so that the button promises nothing else.
+func _show_mute_covers(voice: bool) -> void:
+	if _mute_toggle != null:
+		_mute_toggle.text = "Mute microphone (%s)" % ("voice and beat" if voice else "beat only")
+
+
+## Shows Mute as it is, on its button and in the header of every page. Emits nothing.
+func set_muted(on: bool) -> void:
+	_muted = on
+	_mute_toggle.set_pressed_no_signal(on)
+	_refresh_mic_badge()
+
+
 func set_voice_state(on: bool, ready_to_hear: bool, line: String) -> void:
 	_voice_on = on
+	_show_mute_covers(ready_to_hear)
 	_style_toggle(_voice_toggle, "Voice", on)
 	_voice_hold.disabled = not ready_to_hear
 	_voice_line.text = line
@@ -906,10 +921,13 @@ func set_voice_live(live: bool) -> void:
 func _refresh_mic_badge() -> void:
 	if _mic_badge == null:
 		return
-	_mic_badge.visible = _beat_mic_on or _voice_live
-	var badge: String = "● MIC voice" if _voice_live else _beat_badge
+	_mic_badge.visible = _beat_mic_on or _voice_live or _muted
+	var badge: String = "MIC MUTED" if _muted else ("● MIC voice" if _voice_live else _beat_badge)
 	if _mic_badge.text != badge:
 		_mic_badge.text = badge
+		# Red is for a microphone that hears.
+		_mic_badge.add_theme_color_override("font_color", EDGE_BADGE_COLOR if _muted else MIC_BADGE_COLOR)
+		_mic_badge.set_meta(HINT_META, "Nothing in this headset can open the microphone. Turn Mute off on System › Connection" if _muted else MIC_HINT)
 
 
 # A "Name −  value  +" row: emits control_pressed "<action>_minus" / "<action>_plus".
@@ -1559,7 +1577,8 @@ func _mk_swarm_row(r: Dictionary) -> Control:
 	row.add_child(head)
 	var task_s: String = str(r.get("task", ""))
 	if task_s != "":
-		row.add_child(_mk_label("    ⚙ %s" % task_s, "Current task"))
+		var silent: bool = int(r.get("status", 0)) == 4
+		row.add_child(_mk_label(("    %s" if silent else "    ⚙ %s") % task_s, "Time since its last action" if silent else "Current task"))
 	return row
 
 
@@ -1614,7 +1633,7 @@ func _key_sections() -> Array:
 		{"title": "Nodes", "rows": [
 			[[community_swatch(1), community_swatch(2), community_swatch(3), community_swatch(4)],
 				"Community hue", "Colour: Community — each node takes a golden-ratio hue keyed by its community"],
-			[[KEY_NO_COMMUNITY], "Community 0 or none", "Colour: Community — grey is the first community found, or no community"],
+			[[KEY_NO_COMMUNITY], "No community", "Colour: Community — a grey node is in no community"],
 			[KEY_HULL_SWATCHES, "Cluster hulls", "Hulls: translucent shell around each server cluster (largest 32, at least 4 members)"],
 			[[KEY_ANOMALY], "Anomaly (blends to red)", "Anomalous nodes blend toward warning red; brighter rim = higher centrality"],
 			[[query_swatch(0), query_swatch(1), query_swatch(2), query_swatch(3)],
@@ -1625,6 +1644,7 @@ func _key_sections() -> Array:
 			[[SWARM_STATUS_COLORS[1]], "Working", "Agent acting on a node — a work beam links it to that node"],
 			[[SWARM_STATUS_COLORS[2]], "Blocked / error", "Agent blocked or errored — needs attention"],
 			[[SWARM_STATUS_COLORS[3]], "Done", "Agent finished or offline"],
+			[[SWARM_STATUS_COLORS[4]], "No word", "Agent not heard from for over a minute — it may wait for its user, or have gone"],
 		]},
 		{"title": "Work beam — action (desktop colours)", "rows": [
 			[[KEY_BEAM_ACTIONS[0]], "Query (thin probe)", "Agent reading a node"],
@@ -1643,7 +1663,7 @@ func _key_sections() -> Array:
 			[[KEY_BURST_ACCESS], "Other access", "Any other memory access; the namespace nudges the hue"],
 		]},
 		{"title": "Edges", "rows": [
-			[[KEY_EDGE_FLOW], "Link", "Ordinary graph edge (breathes slowly; flow pulses along it)"],
+			[[KEY_EDGE_FLOW], "Link", "Ordinary graph edge (brightens and dims a little; still under Reduced motion)"],
 			[[KEY_EDGE_SUBCLASS], "Subclass-of", "Ontology subclass / hierarchy edge"],
 			[[KEY_EDGE_INFERRED], "Inferred", "Edge inferred by the reasoner, not asserted"],
 		]},
@@ -1751,9 +1771,10 @@ func _build_session_page() -> VBoxContainer:
 	join.pressed.connect(_on_join_pressed)
 	page.add_child(join)
 	_mute_toggle = _press_fire(CheckButton.new()) as CheckButton
-	_mute_toggle.text = "Mute"
+	_mute_toggle.name = "MuteToggle"
 	_mute_toggle.custom_minimum_size = Vector2(0, BTN_H)
-	_mute_toggle.set_meta(HINT_META, "Mute / unmute your microphone")
+	_mute_toggle.set_meta(HINT_META, "While this is on, nothing in the headset opens the microphone, and what is being said is thrown away. Kept until you turn it off")
+	_show_mute_covers(false)
 	_mute_toggle.toggled.connect(_on_mute_toggled)
 	page.add_child(_mute_toggle)
 	# Reconnect sits beside the connection line it acts on, so the volume row below
@@ -3089,7 +3110,6 @@ func _reasoning_key(key: String, label: String, hint: String, stretch: float) ->
 	b.focus_mode = Control.FOCUS_NONE
 	b.set_meta(HINT_META, hint)
 	b.pressed.connect(_on_reasoning_key.bind(key))
-	_reasoning_buttons[key] = b
 	return b
 
 
@@ -3356,7 +3376,6 @@ func set_agent_offsets_state(on: bool) -> void:
 
 
 func set_demo_active(active: bool) -> void:
-	_demo_active = active
 	if _demo_button != null:
 		_demo_button.text = "Stop Agent Demo" if active else "Start Agent Demo"
 		_demo_button.add_theme_color_override("font_color", ACCENT if active else IDLE)
