@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1ea005d09e368405039f88969ea531fda161f7bf
+verified_commit: 31a4379bca8ae03b8dc62dc4cf73b3b16b0aa7c7
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -122,5 +122,33 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 ## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
 
 Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
+
+Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
+
+Main with #120 and #121, and #122, are in. What this record describes has not changed.
 
 **The decision holds.**

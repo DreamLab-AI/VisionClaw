@@ -201,6 +201,7 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
     const { unmount } = render(<GraphLegend />);
     const row = screen.getByRole('button', { name: /Hierarchical/ });
     expect(row).toHaveTextContent('1,200');
+    expect(row).toHaveAccessibleName('Hierarchical, 1,200 links');
     expect(screen.getByRole('button', { name: /Domain member/ })).toBeInTheDocument();
     const filters = exploreStore.activeCount();
     fireEvent.click(row);

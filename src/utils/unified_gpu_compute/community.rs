@@ -1,9 +1,9 @@
-//! Label propagation and DBSCAN on the GPU; Louvain and Leiden through `utils::communities`.
+//! Label propagation and DBSCAN on the GPU; the communities behind the cohesion force.
 
 use super::clustering::{safe_download, safe_upload};
 use super::construction::UnifiedGPUCompute;
 use super::types::GpuCommunityOutput;
-use crate::utils::communities::{self, Links};
+use crate::utils::communities::{self, Communities, OwnedLinks, Search};
 use anyhow::{anyhow, Result};
 use cust::context::Context;
 use cust::launch;
@@ -142,13 +142,8 @@ impl UnifiedGPUCompute {
         // relabeling; relabeling only compacts ids so Q is invariant under it.
         self.stream.synchronize()?;
         let labels_for_q = safe_download(&self.labels_current, self.num_nodes)?;
-        let (offsets, indices, weights) = self.links_on_host()?;
-        let links = Links {
-            offsets: &offsets,
-            indices: &indices,
-            weights: &weights,
-        };
-        let modularity = communities::modularity(links, &labels_for_q, 1.0) as f32;
+        let links = self.links()?;
+        let modularity = communities::modularity(links.view(), &labels_for_q, 1.0) as f32;
 
         let zero_communities = vec![0i32; max_labels];
         safe_upload(&mut self.community_sizes, &zero_communities)?;
@@ -227,69 +222,19 @@ impl UnifiedGPUCompute {
         self.run_community_detection(max_iterations, seed)
     }
 
-    /// Louvain on the host (`utils::communities`), at most `max_iterations` rounds.
-    pub fn run_louvain_community_detection(
-        &mut self,
-        max_iterations: u32,
-        resolution: f32,
-    ) -> Result<GpuCommunityOutput> {
-        self.search_communities("Louvain", false, max_iterations, resolution)
-    }
-
-    /// Leiden on the host (`utils::communities`), at most `max_iterations` rounds.
-    pub fn run_leiden_community_detection(
-        &mut self,
-        max_iterations: u32,
-        resolution: f32,
-    ) -> Result<GpuCommunityOutput> {
-        self.search_communities("Leiden", true, max_iterations, resolution)
-    }
-
-    fn search_communities(
-        &mut self,
-        name: &str,
-        leiden: bool,
-        max_iterations: u32,
-        resolution: f32,
-    ) -> Result<GpuCommunityOutput> {
-        if self.num_nodes == 0 {
-            return Ok((Vec::new(), 0, 0.0, 0, Vec::new(), true));
-        }
+    /// A copy of the live graph's links: CSR, both directions of every edge.
+    pub fn links(&self) -> Result<OwnedLinks> {
         let _ctx = Context::new(self.device)
-            .map_err(|e| anyhow!("Failed to set CUDA context for {name}: {e}"))?;
-        let (offsets, indices, weights) = self.links_on_host()?;
-        let started = std::time::Instant::now();
-        let links = Links {
-            offsets: &offsets,
-            indices: &indices,
-            weights: &weights,
-        };
-        let found = communities::detect(links, resolution, leiden, max_iterations);
-        info!(
-            "{name}: {} communities, modularity={:.4}, {} rounds, converged={}, {:?}",
-            found.sizes.len(),
-            found.modularity,
-            found.rounds,
-            found.converged,
-            started.elapsed()
-        );
-        Ok((
-            found.labels,
-            found.sizes.len(),
-            found.modularity,
-            found.rounds,
-            found.sizes,
-            found.converged,
-        ))
-    }
-
-    /// The links of the live graph as CSR.
-    fn links_on_host(&self) -> Result<(Vec<i32>, Vec<i32>, Vec<f32>)> {
+            .map_err(|e| anyhow!("Failed to set CUDA context for the links: {e}"))?;
         let offsets = safe_download(&self.edge_row_offsets, self.num_nodes + 1)?;
-        let links = offsets[self.num_nodes] as usize;
+        let links = offsets[self.num_nodes].max(0) as usize;
         let indices = safe_download(&self.edge_col_indices, links)?;
         let weights = safe_download(&self.edge_weights, links)?;
-        Ok((offsets, indices, weights))
+        Ok(OwnedLinks {
+            offsets,
+            indices,
+            weights,
+        })
     }
 
     pub fn run_dbscan_clustering(&mut self, eps: f32, min_pts: i32) -> Result<Vec<i32>> {
@@ -441,63 +386,80 @@ impl UnifiedGPUCompute {
         Ok(labels)
     }
 
-    /// Run Louvain community detection and write the resulting community labels
-    /// into `cluster_assignments`, so the force-loop `cluster_cohesion_kernel`
-    /// pulls each node toward its COMMUNITY's centroid (topology-driven cohesion)
-    /// rather than K-means' spatial centroids (which are tautological — they
-    /// re-derive structure from the layout they are meant to shape).
+    /// Keep the communities that the cohesion force pulls together up to date, without waiting for
+    /// them: take over what a finished search found, then start one if it is due (none yet for this
+    /// graph, its weights and these settings, or the last one failed a while ago). A layout at rest
+    /// on an unchanged graph searches nothing.
     ///
-    /// Sets `community_count_active` to the number of distinct communities, which
-    /// the per-frame centroid reduction and cohesion kernel use as `num_clusters`
-    /// (both guard `label < num_clusters`). Returns the community count.
-    ///
-    /// No-op (returns 0, count cleared) when the graph has no edges — Louvain over
-    /// an edgeless graph yields all-singleton communities, for which cohesion is
-    /// meaningless; the caller skips the cohesion pass in that case.
-    pub fn refresh_community_cohesion_labels(&mut self) -> Result<usize> {
+    /// One search runs at a time. If weights or settings change meanwhile its result is still used,
+    /// until the next search, which starts right after, brings a newer one: during a stream of
+    /// changes the groups lag but never go missing. Only when nodes may have other numbers is a
+    /// search given up (`invalidate_node_indexed_state`).
+    pub(super) fn follow_communities(&mut self, cohesion: bool) -> Result<()> {
+        if let Some(found) = self.community_search.done() {
+            self.take_over(found)?;
+        }
+        let due = self.last_cohesion_refresh_iter.is_none_or(|last| {
+            self.community_search_failed
+                && self.iteration - last >= self.cohesion_refresh_interval as i32
+        });
+        if !cohesion || !due || self.community_search.is_searching() {
+            return Ok(());
+        }
+        // Also when it fails: the next change or the next interval tries again, not every step.
+        self.last_cohesion_refresh_iter = Some(self.iteration);
+        self.community_search_failed = true;
         if self.num_nodes == 0 || self.num_edges == 0 {
             self.community_count_active = 0;
-            return Ok(0);
+            self.community_search_failed = false;
+            return Ok(());
         }
+        let leiden = !self.clustering_algorithm.eq_ignore_ascii_case("louvain");
+        let search = Search::start(
+            self.links()?,
+            self.clustering_resolution,
+            leiden,
+            self.clustering_iterations,
+            self.last_communities.clone(),
+        )?;
+        self.community_search.begin(search);
+        Ok(())
+    }
 
-        let iterations = self.clustering_iterations.max(1);
-        let resolution = self.clustering_resolution;
-        // Leiden is the default discrete detector (connected-community guarantee);
-        // "louvain" remains selectable as the un-refined variant. Both drive the
-        // same cohesion path — only the partition quality differs.
-        let (labels, num_communities, modularity, _iters, _sizes, _converged) =
-            if self.clustering_algorithm.eq_ignore_ascii_case("louvain") {
-                self.run_louvain_community_detection(iterations, resolution)?
-            } else {
-                self.run_leiden_community_detection(iterations, resolution)?
-            };
-
-        // Singleton-only or empty partition: no meaningful community structure to
-        // attract toward. Clear the active count so the force loop skips cohesion.
-        if num_communities <= 1 || labels.len() != self.num_nodes {
+    pub(super) fn take_over(&mut self, found: Option<Communities>) -> Result<()> {
+        let Some(found) = found else {
+            return Err(anyhow!(
+                "the community search panicked; the groups stay as they were"
+            ));
+        };
+        if found.labels.len() != self.num_nodes {
+            return Err(anyhow!("communities of another graph"));
+        }
+        self.last_communities.clone_from(&found.labels);
+        // A single community, or one per node, has nothing to pull together.
+        let count = found.sizes.len();
+        if count <= 1 || count == self.num_nodes {
             self.community_count_active = 0;
-            return Ok(0);
+            self.community_search_failed = false;
+            return Ok(());
         }
-
-        // Labels are dense contiguous in [0, num_communities); upload directly as
-        // the cohesion cluster_assignments (i32, one per node).
-        safe_upload(&mut self.cluster_assignments, &labels)?;
-        self.community_count_active = num_communities;
-
+        safe_upload(&mut self.cluster_assignments, &found.labels)?;
+        self.community_count_active = count;
+        self.community_search_failed = false;
         info!(
-            "[CohesionLouvain] {} communities drive cohesion (modularity={:.4})",
-            num_communities, modularity
+            "[Cohesion] {count} communities, modularity {:.4}, {} rounds",
+            found.modularity, found.rounds
         );
-        Ok(num_communities)
+        Ok(())
     }
 
     /// Set the live community-cohesion detector parameters at runtime.
     ///
     /// The cohesion force supports only the discrete community detectors
     /// (`leiden` default, `louvain` optional); any other value falls back to
-    /// `leiden`. Clearing `last_cohesion_refresh_iter` forces the next physics step
-    /// to re-run detection, so a resolution/algorithm change takes effect within
-    /// one frame instead of waiting out the refresh cadence.
+    /// `leiden`. Clearing `last_cohesion_refresh_iter` makes the next physics step
+    /// start a search, so a change takes effect as soon as it is done instead of waiting
+    /// out the refresh cadence.
     pub fn set_community_detector(&mut self, algorithm: &str, resolution: f32, iterations: u32) {
         let (algo, resolution, iterations) =
             crate::actors::gpu::physics_bounds::usable_detector(algorithm, resolution, iterations);
@@ -515,6 +477,7 @@ impl UnifiedGPUCompute {
         // Force re-detection on the next cohesion pass.
         self.community_count_active = 0;
         self.last_cohesion_refresh_iter = None;
+        self.last_communities.clear();
 
         info!(
             "[CohesionDetector] params updated: algorithm={}, resolution={:.3}, iterations={}",

@@ -131,7 +131,7 @@ describe('<ExplorePanel/> (ADR-2185)', () => {
 
   it('states that hierarchy-collapsed nodes are still counted', async () => {
     render(<ExplorePanel />);
-    expect(screen.getByText(/collapsed hierarchy groups are still counted/)).toBeInTheDocument();
+    expect(screen.getByText(/including those inside collapsed hierarchy groups/)).toBeInTheDocument();
   });
 
   it('"+N more" opens the rest of a long category list', async () => {

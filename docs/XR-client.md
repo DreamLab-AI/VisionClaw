@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.54
+version: 0.1.55
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.55 (2026-12-24): ADR-2266 and ADR-2268 are accepted; the 12 degrees of an agent's body are open until somebody has worn them. The scripts tell the engine only of the bodies and texts that changed. The panel says once when there is no room for hulls. Room marks have their person's own colour. Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.54 (2026-12-24): an agent that says it is blocked stays so until its next action, and its badge and row come first (ADR-2266, decision 8). A settings file that does not say whether the headset is muted starts it muted, and is written so that it cannot be cut short. Hands and rays have their old colour back. A text keeps its old letters until its new ones are ready; accents, Greek and Cyrillic are prepared. Hulls turned on after the first second show: the frame budget used to grant as many as were on show, so none. A far node is one triangle, and the shipping check judges the allocator's own verdict and keeps four calls free (ADR-2268). Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.53 (2026-12-24): people and agents are drawn a part at a time, so a crowd costs no more calls than a few; an agent near the wearer gets smaller, and agents' badges make room for one another (ADR-2268, proposed). Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.52 (2026-12-24): an agent known only by its actions and silent for a minute is shown as silent, with the time, and no longer as at work (ADR-2266). Invariants untouched. Rust and headless GUT evidence only, no headset."

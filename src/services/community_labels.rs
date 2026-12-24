@@ -318,6 +318,13 @@ pub fn build_labels(
         }
     }
 
+    let mut ranked: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+    for m in members.iter().filter(|m| m.is_content && !m.is_domain_root) {
+        if let Some(&d) = degree.get(&m.id) {
+            ranked.entry(m.community).or_default().push((m.id, d));
+        }
+    }
+
     let mut ids: Vec<u32> = size.keys().copied().collect();
     ids.sort_unstable();
     ids.into_iter()
@@ -387,11 +394,7 @@ pub fn build_labels(
                 .first()
                 .is_some_and(|d| d.share < p.cross_domain_below);
 
-            let mut ex: Vec<(u32, u32)> = members
-                .iter()
-                .filter(|m| m.community == c && m.is_content && !m.is_domain_root)
-                .filter_map(|m| degree.get(&m.id).map(|d| (m.id, *d)))
-                .collect();
+            let mut ex = ranked.remove(&c).unwrap_or_default();
             ex.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             let exemplars = ex
                 .into_iter()
@@ -424,6 +427,11 @@ pub fn build_labels(
 /// Minimum Jaccard overlap for a community to keep its predecessor's identity.
 const JACCARD_MIN: f64 = 0.5;
 
+/// Published runs an id stays unused after its community is gone, so that nobody takes the next
+/// holder for the old community. After that it is given again: ids stay small, and small ids get
+/// colours that differ.
+const ID_REST_RUNS: u64 = 10;
+
 /// What the latest community detection run was, for a reader who needs to know how the grouping
 /// on screen came about. The shape is fixed: a figure that does not apply is `null`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -444,7 +452,7 @@ pub struct CommunityRun {
     pub unassigned_count: Option<usize>,
     /// RFC 3339, UTC.
     pub computed_at: String,
-    /// `gpu`, or the CPU path that stood in for it.
+    /// `gpu` for label propagation, `cpu` for Leiden and Louvain, which run there by design.
     pub execution_path: crate::actors::gpu::analytics_telemetry::ExecutionPath,
 }
 
@@ -452,7 +460,8 @@ pub struct CommunityRun {
 #[derive(Debug, Default)]
 pub struct StableRegistry {
     generation: u64,
-    next_stable: u64,
+    /// Ids whose community is gone, with the generation that last had them.
+    resting: HashMap<u64, u64>,
     prev: Vec<(u64, HashSet<u32>)>,
     by_community: HashMap<u32, u64>,
     runs: u64,
@@ -466,33 +475,27 @@ pub fn registry() -> &'static std::sync::Mutex<StableRegistry> {
     R.get_or_init(|| std::sync::Mutex::new(StableRegistry::new()))
 }
 
+fn members_of(assignments: &[(u32, u32)]) -> HashMap<u32, HashSet<u32>> {
+    let mut members: HashMap<u32, HashSet<u32>> = HashMap::new();
+    for &(node, c) in assignments {
+        if c > 0 {
+            members.entry(c).or_default().insert(node);
+        }
+    }
+    members
+}
+
 impl StableRegistry {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Record a finished detection run (`(node id, community id)` after the
-    /// modularity gate; community 0 is ignored) and return its generation.
-    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
-        let mut now: HashMap<u32, HashSet<u32>> = HashMap::new();
-        for &(node, c) in assignments {
-            if c > 0 {
-                now.entry(c).or_default().insert(node);
-            }
-        }
+    /// The stable id of each community in `assignments` (`(node id, community id)`, community 0 is
+    /// ignored): that of the community of the last published run it matches, or the
+    /// lowest free one.
+    pub fn assign(&self, assignments: &[(u32, u32)]) -> HashMap<u32, u64> {
+        let now = members_of(assignments);
         // Every (old, new) pair with Jaccard >= 0.5, best first; each side is claimed once.
-        let mut pairs: Vec<(f64, usize, u32)> = Vec::new();
-        for (&c, members) in &now {
-            for (pi, (_, old)) in self.prev.iter().enumerate() {
-                let inter = members.intersection(old).count();
-                if inter == 0 {
-                    continue;
-                }
-                let j = inter as f64 / (members.len() + old.len() - inter) as f64;
-                if j >= JACCARD_MIN {
-                    pairs.push((j, pi, c));
-                }
-            }
-        }
+        let mut pairs = self.matches(&now);
         pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let mut by_community: HashMap<u32, u64> = HashMap::new();
         let mut used_old: HashSet<usize> = HashSet::new();
@@ -505,19 +508,66 @@ impl StableRegistry {
         }
         let mut ids: Vec<u32> = now.keys().copied().collect();
         ids.sort_unstable();
+        let taken: HashSet<u64> = self.prev.iter().map(|(id, _)| *id).collect();
+        let mut free = (1..).filter(|id| !taken.contains(id) && !self.resting.contains_key(id));
         for c in ids {
-            if !by_community.contains_key(&c) {
-                self.next_stable += 1;
-                by_community.insert(c, self.next_stable);
+            by_community
+                .entry(c)
+                .or_insert_with(|| free.next().expect("there is always a higher number"));
+        }
+        by_community
+    }
+    /// The communities in `now` that share enough with one of the last published run: overlap, place
+    /// in `prev`, community. Only pairs with a node in common are looked at, as every node without a
+    /// link is a community of its own and there can be as many as nodes.
+    fn matches(&self, now: &HashMap<u32, HashSet<u32>>) -> Vec<(f64, usize, u32)> {
+        let place: HashMap<u32, usize> = (0..)
+            .zip(&self.prev)
+            .flat_map(|(at, (_, members))| members.iter().map(move |&node| (node, at)))
+            .collect();
+        let mut pairs = Vec::new();
+        let mut shared: HashMap<usize, usize> = HashMap::new();
+        for (&c, members) in now {
+            shared.clear();
+            for at in members.iter().filter_map(|node| place.get(node)) {
+                *shared.entry(*at).or_default() += 1;
+            }
+            for (&at, &inter) in &shared {
+                let all = members.len() + self.prev[at].1.len() - inter;
+                let overlap = inter as f64 / all as f64;
+                if overlap >= JACCARD_MIN {
+                    pairs.push((overlap, at, c));
+                }
             }
         }
-        self.prev = now
+        pairs
+    }
+    /// Record a detection run that clients see now, with the ids they see and the stable id of
+    /// each, and return its generation.
+    pub fn publish(&mut self, assignments: &[(u32, u32)], by_community: HashMap<u32, u64>) -> u64 {
+        for (id, _) in self.prev.drain(..) {
+            self.resting.insert(id, self.generation);
+        }
+        self.prev = members_of(assignments)
             .into_iter()
-            .map(|(c, m)| (by_community[&c], m))
+            .filter_map(|(c, members)| Some((*by_community.get(&c)?, members)))
             .collect();
+        // Equal matches go to the first, so to the lowest id, not to whichever the map gave first.
+        self.prev.sort_unstable_by_key(|(id, _)| *id);
         self.by_community = by_community;
         self.generation += 1;
+        for (id, _) in &self.prev {
+            self.resting.remove(id);
+        }
+        let generation = self.generation;
+        self.resting
+            .retain(|_, last| generation - *last < ID_REST_RUNS);
         self.generation
+    }
+    #[cfg(test)]
+    pub fn observe(&mut self, assignments: &[(u32, u32)]) -> u64 {
+        let by_community = self.assign(assignments);
+        self.publish(assignments, by_community)
     }
     /// Remember what the latest detection run was. Kept beside the generation so a reader sees
     /// a run and the communities it left behind in one critical section.
@@ -800,6 +850,62 @@ mod tests {
         assert_eq!(public_only[0].size, 3, "size counts the view only");
     }
 
+    /// One community after the other is replaced by other nodes, over ten thousand runs.
+    #[test]
+    fn ids_rest_before_they_are_given_again_and_stay_small() {
+        const GROUPS: u32 = 12;
+        let mut r = StableRegistry::new();
+        let mut first: Vec<u32> = (0..GROUPS).map(|g| g * 3).collect();
+        let mut last_seen: HashMap<u64, u64> = HashMap::new();
+        let mut highest = 0;
+        for run in 0..10_000u64 {
+            let replaced = (run * 7 % u64::from(GROUPS)) as usize;
+            first[replaced] = (GROUPS + run as u32) * 3;
+            let nodes: Vec<(u32, u32)> = (1..)
+                .zip(&first)
+                .flat_map(|(c, &at)| (at..at + 3).map(move |id| (id, c)))
+                .collect();
+            r.observe(&nodes);
+            let ids: HashSet<u64> = r.stable_ids().into_values().collect();
+            assert_eq!(ids.len(), GROUPS as usize, "no id twice");
+            for id in ids {
+                if let Some(last) = last_seen.insert(id, run) {
+                    assert!(
+                        run - last == 1 || run - last > ID_REST_RUNS,
+                        "{id} at {run}"
+                    );
+                }
+                highest = highest.max(id);
+            }
+        }
+        assert!(highest <= u64::from(GROUPS) + ID_REST_RUNS + 1, "{highest}");
+    }
+
+    /// The numbers clients see are the stable ids: a community that is no longer the largest keeps
+    /// its number, and a run that is not published leaves no trace in the next one's.
+    #[test]
+    fn a_community_keeps_its_number_when_the_order_by_size_changes() {
+        let run = |sizes: [(u32, u32); 2]| -> Vec<(u32, u32)> {
+            let of = |(base, size): (u32, u32), c| (base..base + size).map(move |id| (id, c));
+            of(sizes[0], 1).chain(of(sizes[1], 2)).collect()
+        };
+        let mut r = StableRegistry::new();
+        let publish = |r: &mut StableRegistry, run: &[(u32, u32)]| {
+            let stable = r.assign(run);
+            let seen: Vec<_> = run.iter().map(|&(id, c)| (id, stable[&c] as u32)).collect();
+            r.publish(&seen, stable.values().map(|&s| (s as u32, s)).collect());
+            stable
+        };
+        let first = publish(&mut r, &run([(0, 10), (100, 8)]));
+        assert_eq!(first, HashMap::from([(1, 1), (2, 2)]));
+        r.assign(&run([(500, 10), (700, 8)]));
+        // Nodes from 100 are the larger community now, so the run numbers them 1.
+        let second = publish(&mut r, &run([(100, 12), (0, 9)]));
+        assert_eq!(second, HashMap::from([(1, 2), (2, 1)]));
+        assert_eq!(r.stable_ids(), HashMap::from([(1, 1), (2, 2)]));
+        assert_eq!(r.generation(), 2);
+    }
+
     #[test]
     fn stable_ids_survive_a_renumbered_run_and_split_gets_a_new_one() {
         let mut r = StableRegistry::new();
@@ -844,5 +950,85 @@ mod tests {
         r.observe(&run2);
         assert_eq!(r.stable_id(5), Some(a));
         assert_ne!(r.stable_id(6), Some(a));
+    }
+
+    /// Comparing every community with every old one gives the same pairs.
+    #[test]
+    fn matching_by_shared_nodes_finds_what_comparing_all_finds() {
+        let mut state = 7u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut matched = 0;
+        for _ in 0..300 {
+            let groups = 1 + random(40);
+            let mut run: Vec<(u32, u32)> = (0..120).map(|n| (n, random(groups) as u32)).collect();
+            let mut r = StableRegistry::new();
+            for _ in 0..4 {
+                let now = members_of(&run);
+                let mut all = Vec::new();
+                for (&c, members) in &now {
+                    for (at, (_, old)) in r.prev.iter().enumerate() {
+                        let inter = members.intersection(old).count();
+                        let j = inter as f64 / (members.len() + old.len() - inter) as f64;
+                        if j >= JACCARD_MIN {
+                            all.push((j, at, c));
+                        }
+                    }
+                }
+                let mut found = r.matches(&now);
+                for pairs in [&mut all, &mut found] {
+                    pairs.sort_by(|a, b| a.partial_cmp(b).expect("no NaN"));
+                }
+                assert_eq!(found, all);
+                matched += found.len();
+                r.observe(&run);
+                for _ in 0..random(60) {
+                    run[random(120) as usize].1 = random(groups) as u32;
+                }
+            }
+        }
+        assert!(matched > 1000, "{matched}");
+    }
+
+    /// Nodes without a link are a community each. Comparing all with all took minutes here.
+    #[test]
+    fn many_communities_of_one_node_are_matched_and_labelled_quickly() {
+        const NODES: u32 = 50_000;
+        let run: Vec<(u32, u32)> = (0..NODES).map(|n| (n, n + 1)).collect();
+        let mut r = StableRegistry::new();
+        let begun = std::time::Instant::now();
+        r.observe(&run);
+        let first = r.stable_ids();
+        r.observe(&run);
+        assert_eq!(r.stable_ids(), first);
+        assert_eq!(first.len(), NODES as usize);
+        let members: Vec<MemberInput> = run
+            .iter()
+            .map(|&(n, c)| content(n, c, "", "", "d"))
+            .collect();
+        assert_eq!(build_labels(&members, &[], &tiny()).len(), NODES as usize);
+        assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+    }
+
+    /// Two equal communities merge, or one parts into equal halves: the same history always gives
+    /// the same ids, the lowest first.
+    #[test]
+    fn equal_claims_on_an_id_are_settled_the_same_way_every_time() {
+        let halves: Vec<(u32, u32)> = (0..20).map(|n| (n, 1 + n / 10)).collect();
+        let whole: Vec<(u32, u32)> = (0..20).map(|n| (n, 1)).collect();
+        for _ in 0..100 {
+            let mut r = StableRegistry::new();
+            r.observe(&halves);
+            r.observe(&whole);
+            assert_eq!(r.stable_ids(), HashMap::from([(1, 1)]), "merged");
+            r.observe(&halves);
+            let split = r.stable_ids();
+            assert_eq!(split[&1], 1, "the first half keeps the id");
+            assert_eq!(split[&2], 3, "2 rests");
+        }
     }
 }

@@ -18,6 +18,10 @@ interface AgentActivityState {
   /** Wire id → the last name the agent was listed under, so its lines keep it after it leaves. */
   names: ReadonlyMap<number, string>;
   remember: (agents: ReadonlyArray<{ wireId?: number; name: string }>) => void;
+  /** Drop every line that names a page, and the words of the others. */
+  forgetWords: () => void;
+  /** Drop the lines whose target `gone` says has left the graph. */
+  forgetPages: (gone: (targetNodeId: number) => boolean) => void;
   clear: () => void;
 }
 
@@ -49,6 +53,13 @@ export const useAgentActivityStore = create<AgentActivityState>((set) => ({
     }
     const same = names.size === state.names.size && [...names].every(([id, name]) => state.names.get(id) === name);
     return same ? state : { names };
+  }),
+  forgetWords: () => set(({ entries }) => (entries.length === 0 ? {} : {
+    entries: entries.filter(e => e.targetNodeId === 0).map(e => ({ ...e, intent: undefined, verification: undefined })),
+  })),
+  forgetPages: (gone) => set(({ entries }) => {
+    const kept = entries.filter(e => e.targetNodeId === 0 || !gone(e.targetNodeId));
+    return kept.length === entries.length ? {} : { entries: kept };
   }),
   clear: () => set({ entries: [], names: new Map() }),
 }));

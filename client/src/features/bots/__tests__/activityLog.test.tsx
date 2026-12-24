@@ -13,6 +13,7 @@ vi.mock('../../graph/managers/graphDataManager', () => ({
 }));
 
 import { ActivityLogPanel } from '../components/ActivityLogPanel';
+import { clockTime } from '../../../utils/clockTime';
 import { useAgentActivityStore } from '../agentActivityStore';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { AgentActionType } from '../../../services/binaryProtocol/frameTypes';
@@ -88,5 +89,23 @@ describe('agent activity feed', () => {
     render(<ActivityLogPanel />);
     const name = screen.getByRole('button', { name: /Architect updated/ }).getAttribute('aria-label');
     for (const part of ['demo', 'tidying', at.toLocaleTimeString()]) expect(name).toContain(part);
+  });
+
+  it('counts a repeated action on one line instead of filling the list with it', () => {
+    const at = (s: number) => new Date(2026, 0, 2, 14, 5, s);
+    const { push: record } = useAgentActivityStore.getState();
+    for (const s of [1, 2, 3]) record([action(REAL)], at(s).getTime());
+    record([action(DEMO)], at(4).getTime());
+    render(<ActivityLogPanel />);
+    const rows = screen.getAllByTestId('activity-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent(`3 times since ${clockTime(at(1).getTime())}`);
+    expect(rows[1]).toHaveTextContent(at(3).toLocaleTimeString());
+    expect(rows[0]).not.toHaveTextContent('times since');
+  });
+
+  it('marks a demo agent also where the list is narrowed to it', () => {
+    render(<ActivityLogPanel filter={{ wireId: DEMO, name: 'Architect' }} />);
+    expect(screen.getByText(/^Only Architect/)).toHaveTextContent('Only Architect demo');
   });
 });
