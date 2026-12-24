@@ -315,4 +315,20 @@ Only comments, a profile description and tests changed. No server behaviour chan
 
 The cited tests hide the card unless the run asks for it; the cited code is unchanged.
 
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
+
+A drag under way is found by the number the client used for it.
+
 **The decision holds.**

@@ -48,6 +48,8 @@ use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, Prese
 use visionclaw_server::services::speech_service::SpeechService;
 use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
+mod small_graph;
+
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -328,6 +330,7 @@ impl World {
         )
         .await
         .expect("application state");
+        small_graph::load(&state).await;
 
         let roles = ROLES
             .get_or_init(|| async {
@@ -1478,11 +1481,13 @@ async fn the_graph_socket_seats_whom_the_room_admits() {
         .await
         .unwrap();
     assert_eq!(room_frames(&mut viewer, short).await[0].0, "roomJoined");
-    // The graph holds no such node, so nobody is told of it.
-    viewer
-        .send(ask("roomState", json!({"selected": 1})))
-        .await
-        .unwrap();
+    // Nobody is told of a page that is not in the graph, or that is hidden.
+    for page in [99, small_graph::HIDDEN] {
+        viewer
+            .send(ask("roomState", json!({"selected": page})))
+            .await
+            .unwrap();
+    }
 
     let mut stranger = graph(&Keys::generate()).await;
     stranger
@@ -1495,13 +1500,24 @@ async fn the_graph_socket_seats_whom_the_room_admits() {
     );
 
     let heard = room_frames(&mut editor, short).await;
-    assert_eq!(
-        heard.last().unwrap(),
-        &(
-            "roomParticipants".into(),
-            json!({"participants": [{"did": member, "name": "Ada", "surface": "desk"}]})
+    let ada = |selected: Option<u32>| {
+        let mut ada = json!({"did": member, "name": "Ada", "surface": "desk"});
+        if let Some(page) = selected {
+            ada["selected"] = page.into();
+        }
+        (
+            "roomParticipants".to_string(),
+            json!({"participants": [ada]}),
         )
-    );
+    };
+    assert_eq!(heard.last(), Some(&ada(None)));
+    assert!(!format!("{heard:?}").contains("selected"), "{heard:?}");
+    viewer
+        .send(ask("roomState", json!({"selected": 1})))
+        .await
+        .unwrap();
+    let heard = room_frames(&mut editor, short).await;
+    assert_eq!(heard.last(), Some(&ada(Some(1))));
     drop(viewer);
     let heard = room_frames(&mut editor, short).await;
     assert_eq!(

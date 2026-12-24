@@ -86,4 +86,14 @@ The speech handler and its tests are as main left them, apart from what ADR-2264
 
 The cited tests hide the card unless the run asks for it; the cited code is unchanged.
 
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`995512eea`, the room test)
+
+Only a test cited here changed: missing and hidden pages are not announced, visible ones are.
+
 **The decision holds.**
