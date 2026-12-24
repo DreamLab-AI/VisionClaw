@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
+verified_commit: 43bfc6b29f1c3eb080e114dc186eded51be3a990
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -267,8 +267,18 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`37953a886`, community detection once)
+
+Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
 ## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`43bfc6b29`, main with the store's log reuse off)
+
+Main with the patched Oxigraph (#113) taken in; it changes how the store reuses its logs, and nothing this record describes.
 
 **The decision holds.**

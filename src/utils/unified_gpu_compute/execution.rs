@@ -924,16 +924,16 @@ impl UnifiedGPUCompute {
             // centroids recompute every frame from live positions. K-means spatial
             // clustering is an analytics concern (coloring / hulls), not a cohesion force.
             {
-                let need_refresh = self.community_count_active == 0
-                    || (self.iteration - self.last_cohesion_refresh_iter)
-                        >= self.cohesion_refresh_interval as i32;
+                let need_refresh = self.last_cohesion_refresh_iter.is_none_or(|last| {
+                    self.iteration - last >= self.cohesion_refresh_interval as i32
+                });
                 if need_refresh {
                     if let Err(e) = self.refresh_community_cohesion_labels() {
                         log::warn!("[CohesionLouvain] label refresh failed: {}", e);
                     }
                     // Throttle to the cadence on both success and error so a
                     // persistent failure does not re-run Louvain every frame.
-                    self.last_cohesion_refresh_iter = self.iteration;
+                    self.last_cohesion_refresh_iter = Some(self.iteration);
                 }
 
                 // Only apply when a meaningful partition exists (>1 community).
@@ -4909,7 +4909,13 @@ mod adr_2204_repulsion_gpu_tests {
     /// An engine configured as the live one is: CSR and degree weights uploaded, then the
     /// repulsion buffer set up by its single producer.
     fn live_engine(ptx: &str) -> Option<UnifiedGPUCompute> {
-        let (ro, ci, w) = csr();
+        engine_on(ptx, csr())
+    }
+
+    fn engine_on(
+        ptx: &str,
+        (ro, ci, w): (Vec<i32>, Vec<i32>, Vec<f32>),
+    ) -> Option<UnifiedGPUCompute> {
         // Louvain and Leiden launch kernels from the clustering module, as the live engine has it.
         let clustering = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
             visionclaw_gpu::ptx_loader::PTXModule::GpuClusteringKernels,
@@ -4991,6 +4997,37 @@ mod adr_2204_repulsion_gpu_tests {
             };
             (ctx, ptx)
         }};
+    }
+
+    /// A graph that is one single community has nothing to pull apart. That is an answer: it is
+    /// not detected again on the next step, only when the settings or the graph change.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_single_community_is_detected_once() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let everyone_linked = (
+            (0..=N).map(|i| (i * (N - 1)) as i32).collect(),
+            (0..N)
+                .flat_map(|i| (0..N).filter(move |&j| j != i).map(|j| j as i32))
+                .collect(),
+            vec![1.0; N * (N - 1)],
+        );
+        let mut g = engine_on(&ptx, everyone_linked).expect("engine");
+        let mut p = params();
+        p.cluster_strength = 0.02;
+        let mut detected_at = |g: &mut UnifiedGPUCompute| {
+            g.execute_physics_step_with_bypass(&p, true).expect("step");
+            assert_eq!(g.community_count_active, 0, "one community is no cohesion");
+            g.last_cohesion_refresh_iter.expect("detected")
+        };
+        let first = detected_at(&mut g);
+        assert_eq!(detected_at(&mut g), first);
+        assert_eq!(detected_at(&mut g), first);
+
+        g.set_community_detector("louvain", 1.0, 50);
+        let after_change = detected_at(&mut g);
+        assert!(after_change > first);
+        assert_eq!(detected_at(&mut g), after_change);
     }
 
     /// Community cohesion pulls towards the mean position of each community, at the positions
