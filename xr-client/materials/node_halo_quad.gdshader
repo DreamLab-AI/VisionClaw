@@ -22,6 +22,9 @@ uniform float halo_width = 0.07;
 uniform float fresnel_power = 2.5;
 uniform float halo_energy = 0.65;
 uniform float cen_boost = 0.25;
+// Turned to the camera itself and not along its axis, as the agents' cores are
+// (agent_core_common.gdshaderinc). The nodes' impostors are not.
+uniform bool to_eye = false;
 uniform float badge_width = 0.04;
 uniform float badge_boost = 0.45;
 uniform float query_width = 0.06;
@@ -53,7 +56,13 @@ void vertex() {
 	halo_r = 0.5 + halo_width + extra;
 	// The 1×1 quad covers radius 0.5; grow it to the shell radius.
 	VERTEX.xy *= halo_r / 0.5;
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(MAIN_CAM_INV_VIEW_MATRIX[0], MAIN_CAM_INV_VIEW_MATRIX[1], MAIN_CAM_INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	mat4 turn = mat4(MAIN_CAM_INV_VIEW_MATRIX[0], MAIN_CAM_INV_VIEW_MATRIX[1], MAIN_CAM_INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	if (to_eye) {
+		vec3 ahead = normalize(MAIN_CAM_INV_VIEW_MATRIX[3].xyz - MODEL_MATRIX[3].xyz);
+		vec3 right = normalize(cross(MAIN_CAM_INV_VIEW_MATRIX[1].xyz, ahead));
+		turn = mat4(vec4(right, 0.0), vec4(cross(ahead, right), 0.0), vec4(ahead, 0.0), MODEL_MATRIX[3]);
+	}
+	MODELVIEW_MATRIX = VIEW_MATRIX * turn;
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
 		vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
 		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),

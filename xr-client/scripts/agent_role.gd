@@ -13,6 +13,7 @@ extends RefCounted
 const FRAME_HALF_WIDTH := 0.21      # overall width ≈ 0.42 m
 const STRUT := 0.018                # strut thickness (m)
 const RING_SEGMENTS := 28
+const FAR_SIDES := 12
 const HOOP_RADIUS := FRAME_HALF_WIDTH - 0.02
 
 const ROLES: Dictionary = {
@@ -36,6 +37,7 @@ const KEYWORDS: Array = [
 ]
 
 static var _struts: Dictionary = {}
+static var _far_hoops: Dictionary = {}
 
 
 static func role_keys() -> Array:
@@ -121,6 +123,19 @@ static func _build_frame(key: String) -> Array[Transform3D]:
 				_strut(out, dir * 0.15, dir * w)
 				_strut(out, dir * w - tangent * 0.05, dir * w + tangent * 0.05)
 	return out
+
+
+## The hoops of a role's frame as twelve straight struts each, for an agent that is far off.
+static func far_hoops(key: String) -> Array[Transform3D]:
+	if not _far_hoops.has(key):
+		var out: Array[Transform3D] = []
+		for hoop: Transform3D in hoops(key):
+			for i: int in FAR_SIDES:
+				var ends: Array = [i, i + 1].map(func(k: int) -> Vector3:
+					return hoop * (Vector3(cos(TAU * k / FAR_SIDES), 0.0, sin(TAU * k / FAR_SIDES)) * HOOP_RADIUS * 1.02))
+				_strut(out, ends[0], ends[1], STRUT * 0.8)
+		_far_hoops[key] = out
+	return _far_hoops[key]
 
 
 ## The hoops of a role's frame, each the transform of [method hoop_mesh] in the agent's own space.

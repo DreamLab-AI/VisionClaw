@@ -7,8 +7,11 @@ extends Node3D
 ## Solid unshaded geometry with vertex-colour alpha — reads without bloom and
 ## costs one draw call. Reduced motion freezes the pulse and shortens bursts.
 
+const NodeLod := preload("res://scripts/node_lod.gd")
+
 const RING_INNER := 0.052
 const RING_OUTER := 0.066
+const RING_SIDES := 24
 const PULSE_PERIOD := 1.75
 const PULSE_AMP := 0.10
 const BURST_SEC := 1.2
@@ -36,17 +39,13 @@ var _head: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
-	var mesh := TorusMesh.new()
-	mesh.inner_radius = RING_INNER
-	mesh.outer_radius = RING_OUTER
-	mesh.rings = 24
-	mesh.ring_segments = 8
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.material = mat
+	var mesh: ArrayMesh = _ring_mesh()
+	mesh.surface_set_material(0, mat)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -57,15 +56,10 @@ func _ready() -> void:
 	_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mmi)
 
-	var bead := SphereMesh.new()
-	bead.radius = BEAD_RADIUS
-	bead.height = BEAD_RADIUS * 2.0
-	bead.radial_segments = 8
-	bead.rings = 4
-	var bead_mat := StandardMaterial3D.new()
-	bead_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bead_mat.vertex_color_use_as_albedo = true
-	bead.material = bead_mat
+	var bead: ArrayMesh = NodeLod.disc_mesh()
+	var bead_mat := ShaderMaterial.new()
+	bead_mat.shader = preload("res://materials/agent_bead.gdshader")
+	bead.surface_set_material(0, bead_mat)
 	var bmm := MultiMesh.new()
 	bmm.transform_format = MultiMesh.TRANSFORM_3D
 	bmm.use_colors = true
@@ -75,6 +69,31 @@ func _ready() -> void:
 	_beads_mmi.multimesh = bmm
 	_beads_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beads_mmi)
+
+
+# A flat ring in the XZ plane. It is one colour and always faces the wearer, so a round one looks
+# the same and takes eight times the triangles, for every agent at work.
+static func _ring_mesh() -> ArrayMesh:
+	var points := PackedVector3Array()
+	var order := PackedInt32Array()
+	for i: int in RING_SIDES:
+		var a: float = TAU * i / RING_SIDES
+		var out := Vector3(cos(a), 0.0, sin(a))
+		points.append_array([out * RING_INNER, out * RING_OUTER])
+		var next: int = 2 * ((i + 1) % RING_SIDES)
+		order.append_array([2 * i, 2 * i + 1, next, next, 2 * i + 1, next + 1])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+# `ink` as thick as a round ring drew it, whose far side showed through its near one.
+static func _twice(ink: Color) -> Color:
+	return Color(ink, 1.0 - (1.0 - ink.a) * (1.0 - ink.a))
 
 
 func set_head(p: Vector3) -> void:
@@ -155,7 +174,7 @@ func _rebuild() -> void:
 	for key: String in _rings:
 		var r: Dictionary = _rings[key]
 		mm.set_instance_transform(i, _facing_transform(r["pos"], pulse))
-		mm.set_instance_color(i, r["color"])
+		mm.set_instance_color(i, _twice(r["color"]))
 		i += 1
 	for b: Dictionary in _bursts:
 		var u: float = clampf(float(b["t"]) / BURST_SEC, 0.0, 1.0)
@@ -163,7 +182,7 @@ func _rebuild() -> void:
 		var c: Color = b["color"]
 		c.a *= 1.0 - u
 		mm.set_instance_transform(i, _facing_transform(b["pos"], s))
-		mm.set_instance_color(i, c)
+		mm.set_instance_color(i, _twice(c))
 		i += 1
 
 
@@ -182,7 +201,7 @@ func _rebuild_beads() -> void:
 	for b: Dictionary in visible_beads:
 		var u: float = clampf((float(b["t"]) - float(b["delay"])) / maxf(float(b["dur"]), 0.001), 0.0, 1.0)
 		var p: Vector3 = (b["from"] as Vector3).lerp(b["to"], u)
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * BEAD_RADIUS * 2.0), p))
 		mm.set_instance_color(i, b["color"])
 		i += 1
 

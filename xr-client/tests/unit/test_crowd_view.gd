@@ -47,14 +47,76 @@ func test_a_crowd_costs_no_more_calls_than_a_few() -> void:
 	_agent(0, Vector3.ZERO)
 	view._process(0.0)
 	var few: int = view.draw_calls()
-	assert_eq(few, 8, "head, body, two hands; core, glow, frame, pointer")
+	assert_eq(few, 7, "head, body, hands; core, glow, frame, pointer")
 	for i: int in range(1, 20):
 		_person(i, Vector3(i, 1.6, 0))
 		_agent(i, Vector3(i, 1, 0))
 	view._process(0.0)
-	assert_eq(view.draw_calls(), few + 1, "and the hoops that some roles have")
-	assert_eq([view.count("Heads"), view.count("LeftHands"), view.count("RightHands"), view.count("Cores"), view.count("Pointers")],
-			[20, 20, 20, 20, 20])
+	assert_eq(view.draw_calls(), few + 5, "and the hoops that some roles have, far people, their hands, far cores and frames")
+	assert_eq([view.count("Heads"), view.count("Bodies"), view.count("Hands"), view.count("FarPeople"), view.count("FarHands")],
+			[5, 5, 10, 15, 30])
+	assert_eq([view.count("Cores"), view.count("FarCores"), view.count("Glows"), view.count("Pointers")], [10, 10, 20, 20])
+
+
+# What 64 agents and 20 people may take of the frame: with the graph and its panels it has 100,000.
+func test_a_large_crowd_fits_in_the_frame() -> void:
+	for i: int in 64:
+		_agent(i, Vector3(i % 8, 1, -i / 8))
+		if i < 20:
+			_person(i, Vector3(i, 1.6, 0))
+	view._process(0.0)
+	var triangles: int = 0
+	for part: CrowdView.Part in view._parts.values():
+		triangles += part.count * part.view.multimesh.mesh.get_faces().size() / 3
+	gut.p("triangles of 64 agents and 20 people: %d" % triangles)
+	assert_lt(triangles, 17000)
+	assert_lte(view.draw_calls(), 12)
+
+
+func test_the_nearest_have_their_full_shape_and_do_not_take_turns() -> void:
+	var people: Array[Node3D] = []
+	for i: int in 6:
+		people.append(_person(i, Vector3(0, 0, -1.0 - i)))
+	view._process(0.0)
+	assert_eq([_part("Heads").count, _part("FarPeople").count], [5, 1])
+	assert_eq(_part("FarPeople").ats[0].origin.z, -6.0)
+	people[5].apply_pose(Vector3(0, 0, -4.9), Quaternion.IDENTITY, true, true)
+	people[5]._ease(1.0)
+	view._process(1.0)
+	assert_eq(_part("FarPeople").ats[0].origin.z, people[5].head_position().z, "hardly nearer than the fifth")
+	people[5].apply_pose(Vector3(0, 0, -2.0), Quaternion.IDENTITY, true, true)
+	people[5]._ease(1.0)
+	view._process(1.0)
+	assert_eq(_part("FarPeople").ats[0].origin.z, people[4].head_position().z, "much nearer")
+
+
+# The shader hangs the body under a far head and turns it by what it is told here.
+func test_a_far_body_faces_as_the_near_one_would() -> void:
+	for i: int in 5:
+		_person(i, Vector3(0, 0, -1))
+	var far: Node3D = _person(7, Vector3(0, 0, -9))
+	far.apply_pose(Vector3(0, 0, -9), Quaternion(Vector3.UP, 1.0), true, true)
+	far._ease(1.0)
+	view._process(0.0)
+	var mark: Color = _part("FarPeople").marks[0]
+	var right := Vector3(mark.g, 0.0, mark.b)
+	assert_almost_eq(right, far.body.global_basis.x, Vector3.ONE * 0.001)
+	assert_almost_eq(Vector3(-right.z, 0.0, right.x), far.body.global_basis.z, Vector3.ONE * 0.001, "as person_common.gdshaderinc has it")
+	assert_eq([_part("FarHands").marks[0].g, _part("FarHands").marks[1].g], [1.0, 0.0], "left, right")
+
+
+func test_a_far_agent_is_a_disc_as_large_as_the_ball_with_its_frame_whole() -> void:
+	for i: int in 10:
+		_agent(0, Vector3(0, 0, -1))
+	var far: Node3D = _agent(1, Vector3(0, 0, -9))
+	view._process(0.0)
+	assert_eq(_part("FarCores").count, 1)
+	assert_almost_eq(_part("FarCores").ats[0].basis.x.length(), CrowdView.CORE_RADIUS * 2.0 * far.body_scale() * far.core.scale.x, 0.0001)
+	assert_eq(_part("FarFrames").count, AgentRole.struts(far.role()).size() + AgentRole.far_hoops(far.role()).size())
+	assert_eq(_part("FarFrames").marks[0].r, 10.0)
+	far.position.z = -0.3
+	view._process(1.0)
+	assert_almost_eq(_part("Cores").ats[9].origin.z, -0.3, 0.001, "it has its ball back")
 
 
 func test_each_person_keeps_their_place_colour_and_mark() -> void:
@@ -152,7 +214,7 @@ func test_the_shader_has_an_entry_for_every_frame() -> void:
 
 
 func test_a_figure_has_no_triangles_without_area() -> void:
-	for part: String in ["Cores", "Pointers", "VoiceDots"]:
+	for part: String in ["Cores", "Pointers", "VoiceDots", "FarPeople", "FarHands", "FarFrames"]:
 		var f: PackedVector3Array = view.get_node(part).multimesh.mesh.get_faces()
 		assert_gt(f.size(), 0)
 		for i: int in range(0, f.size(), 3):
@@ -160,21 +222,21 @@ func test_a_figure_has_no_triangles_without_area() -> void:
 
 
 func test_those_who_leave_and_come_back_are_where_they_are_now() -> void:
-	var people: Array[Node3D] = []
+	var agents: Array[Node3D] = []
 	for i: int in 12:                    # more than room is first made for
-		people.append(_person(i, Vector3(i, 1.6, 0)))
+		agents.append(_agent(i, Vector3(i, 1.6, 0)))
 	view._process(0.0)
-	people[0].visible = false
-	people[11].position.x = 3.0
+	agents[0].visible = false
+	agents[11].position.x = 3.5
 	view._process(0.0)
-	assert_eq(_part("Heads").count, 11)
-	assert_almost_eq(_part("Heads").ats[0].origin, people[1].head_position(), Vector3.ONE * 0.001, "the rest move up")
-	people[0].visible = true
+	assert_eq(_part("Pointers").count, 11)
+	assert_almost_eq(_part("Glows").ats[0].origin, agents[1].position, Vector3.ONE * 0.05, "the rest move up")
+	agents[0].visible = true
 	view._process(0.0)
-	assert_eq(_part("Heads").count, 12)
+	assert_eq(_part("Glows").count, 12)
 	for i: int in 12:
-		assert_almost_eq(_part("Heads").ats[i].origin, people[i].head_position(), Vector3.ONE * 0.001)
-		assert_eq(_part("Heads").inks[i], PersonLook.COLOURS[people[i].look().x])
+		assert_almost_eq(_part("Glows").ats[i].origin, agents[i].position, Vector3.ONE * 0.05)
+		assert_eq(_part("Pointers").inks[i], agents[i].accent())
 
 
 func test_faded_agents_come_farthest_first_whoever_moves() -> void:
