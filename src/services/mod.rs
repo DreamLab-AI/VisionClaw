@@ -28,6 +28,7 @@ pub mod vault_verify;
 // path runs horned-owl extraction over classes' `markdown_content` after
 // `OntologyParser`/`save_ontology` persist them — this module previously
 // existed but was never declared here, so it was dead code.
+pub mod node_sight;
 pub mod one_shot;
 pub mod owl_extractor_service;
 pub mod owl_validator;

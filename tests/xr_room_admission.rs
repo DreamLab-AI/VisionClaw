@@ -8,50 +8,22 @@ use std::sync::Arc;
 
 use actix_web::{web, App, HttpServer};
 use futures::{SinkExt, StreamExt};
-use secp256k1::{rand::thread_rng, Keypair, Message as SignedMessage, SECP256K1};
-use sha2::{Digest, Sha256};
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use secp256k1::Keypair;
+use tokio_tungstenite::tungstenite::Message;
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
 };
 use visionclaw_server::models::rbac::UserRole;
+use visionclaw_server::services::node_sight::NoSight;
 use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
 use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_xr_presence::{encode, AvatarId, Did, PoseFrame, RoomId, Transform};
 
-/// The room the headset opens when `XR_ROOM_URN` is unset (`graph_scene.gd`).
-const DEMO_ROOM: &str = "urn:visionclaw:room:sha256-12-deadbeefcafe";
+mod presence_client;
+use presence_client::{ending, enter, enter_as, key, pubkey, role_store, Entry, Socket, DEMO_ROOM};
+
 const PRIVATE_ROOM: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
-
-type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
-
-// The socket is only held and the close reason only printed; neither is read back.
-#[allow(dead_code)]
-#[derive(Debug)]
-enum Entry {
-    /// The socket is kept open: a room member is present for as long as it lives.
-    Joined(Box<Socket>, serde_json::Value),
-    Closed(u16, String),
-}
-
-impl Entry {
-    fn close_code(&self) -> Option<u16> {
-        match self {
-            Entry::Joined(..) => None,
-            Entry::Closed(code, _) => Some(*code),
-        }
-    }
-}
-
-fn key() -> Keypair {
-    Keypair::new(SECP256K1, &mut thread_rng())
-}
-
-fn pubkey(key: &Keypair) -> String {
-    key.x_only_public_key().0.to_string()
-}
 
 /// Start a server whose rooms are open to any key, as for a demonstration, with these three
 /// settings, and return its presence URL.
@@ -61,12 +33,6 @@ async fn serve(max_members: Option<&str>, private: Option<&str>, members: Option
     serve_with(settings, None).await
 }
 
-/// An empty role store.
-async fn role_store() -> Arc<RoleStore> {
-    let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
-    Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap())
-}
-
 async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>>) -> String {
     let state = web::Data::new(PresenceHandlerState {
         registry: new_room_registry(),
@@ -74,6 +40,7 @@ async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>
         seen_nonces: new_seen_nonce_cache(),
         max_members_per_room: settings.max_members_per_room,
         admission: Arc::new(ConfiguredRoomAdmission::new(settings, roles)),
+        node_sight: Arc::new(NoSight),
     });
     let server = HttpServer::new(move || {
         App::new()
@@ -86,51 +53,6 @@ async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>
     let url = format!("ws://{}/ws/presence", server.addrs()[0]);
     actix_web::rt::spawn(server.run());
     url
-}
-
-/// Answer the challenge as `key`, naming the identity `did`, and report what the server did.
-async fn enter_as(url: &str, room: &str, key: &Keypair, did: &str) -> Entry {
-    let mut request = url.into_client_request().unwrap();
-    // Each visitor dials from an address of its own: upgrades are limited per address.
-    let address = std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string();
-    request
-        .headers_mut()
-        .insert("X-Real-IP", address.parse().unwrap());
-    let (mut socket, _) = connect_async(request).await.unwrap();
-    let challenge = socket.next().await.unwrap().unwrap().into_text().unwrap();
-    let challenge: serde_json::Value = serde_json::from_str(&challenge).unwrap();
-    let mut hasher = Sha256::new();
-    hasher.update(hex::decode(challenge["nonce"].as_str().unwrap()).unwrap());
-    hasher.update(challenge["ts"].as_u64().unwrap().to_le_bytes());
-    let digest: [u8; 32] = hasher.finalize().into();
-    let signature = SECP256K1.sign_schnorr(&SignedMessage::from_digest(digest), key);
-    let auth = serde_json::json!({
-        "type": "auth",
-        "did": did,
-        "signature": signature.to_string(),
-        "room_id": room,
-        "metadata": { "display_name": "visitor", "model_uri": null },
-    });
-    socket.send(Message::Text(auth.to_string())).await.unwrap();
-    loop {
-        match socket.next().await {
-            Some(Ok(Message::Text(text))) => {
-                let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
-                if frame["type"] == "joined" {
-                    return Entry::Joined(Box::new(socket), frame);
-                }
-            }
-            Some(Ok(Message::Close(Some(frame)))) => {
-                return Entry::Closed(frame.code.into(), frame.reason.into_owned())
-            }
-            Some(Ok(_)) => {}
-            other => panic!("connection ended without a close code: {other:?}"),
-        }
-    }
-}
-
-async fn enter(url: &str, room: &str, key: &Keypair) -> Entry {
-    enter_as(url, room, key, &format!("did:nostr:{}", pubkey(key))).await
 }
 
 fn members_file(dir: &tempfile::TempDir, text: &str) -> String {
@@ -330,19 +252,6 @@ async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
     drop(admitted);
     let removed = enter(&url, PRIVATE_ROOM, &member).await;
     assert_eq!(removed.close_code(), Some(4403), "{removed:?}");
-}
-
-/// How `socket` ends within `seconds`, if it does.
-async fn ending(socket: &mut Socket, seconds: u64) -> Option<u16> {
-    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(seconds);
-    loop {
-        match tokio::time::timeout_at(end, socket.next()).await {
-            Err(_) => return None,
-            Ok(Some(Ok(Message::Close(frame)))) => return frame.map(|f| u16::from(f.code)),
-            Ok(Some(Ok(_))) => {}
-            Ok(_) => return Some(0),
-        }
-    }
 }
 
 /// Whoever is taken off the list leaves the room, though they say nothing; those

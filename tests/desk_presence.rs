@@ -1,0 +1,551 @@
+//! People at a desk and people in headsets who share a room (ADR-2260): who is told what.
+//!
+//! The headsets here are real sockets on a real server, signing in as today's do. The desks go
+//! through the same [`DeskLink`] a `/wss` session holds, with its socket replaced by a list of
+//! what would have been sent. Who may enter is decided from a real role store, and who may see a
+//! node from the graph's own [`NodeVisibility`] rule.
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use actix::prelude::*;
+use actix_web::{web, App, HttpServer};
+use futures::{SinkExt, StreamExt};
+use secp256k1::Keypair;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::Message as Frame;
+use visionclaw_domain::utils::visibility_filter::NodeVisibility;
+use visionclaw_server::actors::messages::SendToClientText;
+use visionclaw_server::handlers::presence_handler::{
+    new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+};
+use visionclaw_server::handlers::socket_flow_handler::desk_seat::DeskLink;
+use visionclaw_server::models::rbac::UserRole;
+use visionclaw_server::services::node_sight::{NodeSight, Sight};
+use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+use visionclaw_server::services::role_store::RoleStore;
+use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+
+mod presence_client;
+use presence_client::{ending, enter, key, pubkey, Entry, Socket, DEMO_ROOM};
+
+/// Longer than it takes a change to reach everybody it is meant for.
+const SETTLED: Duration = Duration::from_millis(700);
+
+/// What the graph says about each node, for a test to change.
+#[derive(Clone, Default)]
+struct Graph(Arc<Mutex<HashMap<u32, NodeVisibility>>>);
+
+impl Graph {
+    fn set(&self, node: NodeVisibility) {
+        self.0.lock().unwrap().insert(node.wire_id, node);
+    }
+}
+
+impl NodeSight for Graph {
+    fn look(&self, nodes: HashSet<u32>) -> Pin<Box<dyn Future<Output = Sight> + Send + '_>> {
+        let mut known = self.0.lock().unwrap().clone();
+        known.retain(|id, _| nodes.contains(id));
+        Box::pin(std::future::ready(known))
+    }
+}
+
+struct World {
+    rooms: web::Data<PresenceHandlerState>,
+    roles: Arc<RoleStore>,
+    roles_db: Arc<tokio_rusqlite::Connection>,
+    graph: Graph,
+    url: String,
+}
+
+impl World {
+    async fn new() -> Self {
+        Self::holding(None).await
+    }
+
+    async fn holding(max_members: Option<&str>) -> Self {
+        let roles_db = Arc::new(tokio_rusqlite::Connection::open_in_memory().await.unwrap());
+        let roles = Arc::new(RoleStore::new(roles_db.clone()).await.unwrap());
+        let settings = PresenceRoomSettings::from_values(max_members, None, None);
+        let graph = Graph::default();
+        let rooms = web::Data::new(PresenceHandlerState {
+            registry: new_room_registry(),
+            identity_verifier: Arc::new(NostrIdentityVerifier::new()),
+            seen_nonces: new_seen_nonce_cache(),
+            max_members_per_room: settings.max_members_per_room,
+            admission: Arc::new(ConfiguredRoomAdmission::new(settings, Some(roles.clone()))),
+            node_sight: Arc::new(graph.clone()),
+        });
+        let state = rooms.clone();
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(state.clone())
+                .route("/ws/presence", web::get().to(ws_presence))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let url = format!("ws://{}/ws/presence", server.addrs()[0]);
+        actix_web::rt::spawn(server.run());
+        Self {
+            rooms,
+            roles,
+            roles_db,
+            graph,
+            url,
+        }
+    }
+
+    /// Somebody this server knows.
+    async fn person(&self) -> Keypair {
+        let key = key();
+        self.roles
+            .set(&pubkey(&key), UserRole::Viewer, None)
+            .await
+            .unwrap();
+        key
+    }
+
+    async fn desk(&self, key: &Keypair) -> Desk {
+        let mut desk = Desk::signed_in(self, &pubkey(key));
+        desk.ask("roomJoin", json!({ "room": DEMO_ROOM, "name": "Ada" }));
+        desk.settle().await;
+        assert_eq!(desk.kinds()[0], "roomJoined", "{:?}", desk.said());
+        desk
+    }
+
+    async fn headset(&self, key: &Keypair) -> Headset {
+        let entry = enter(&self.url, DEMO_ROOM, key).await;
+        let Entry::Joined(socket, _) = entry else {
+            panic!("may enter: {entry:?}")
+        };
+        Headset(socket)
+    }
+}
+
+/// Stands in for the `/wss` session: keeps what it would have sent.
+struct Browser(Arc<Mutex<Vec<Value>>>);
+
+impl Actor for Browser {
+    type Context = Context<Self>;
+}
+
+impl Handler<SendToClientText> for Browser {
+    type Result = ();
+    fn handle(&mut self, msg: SendToClientText, _: &mut Self::Context) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(serde_json::from_str(&msg.0).unwrap());
+    }
+}
+
+#[derive(Message)]
+#[rtype(result = "()")]
+struct Crash;
+
+impl Handler<Crash> for Browser {
+    type Result = ();
+    fn handle(&mut self, _: Crash, ctx: &mut Self::Context) {
+        ctx.stop();
+    }
+}
+
+struct Desk {
+    link: DeskLink,
+    browser: Addr<Browser>,
+    said: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Desk {
+    fn signed_in(world: &World, pubkey: &str) -> Self {
+        let mut desk = Self::signed_out(world);
+        desk.link.signed_in_as(Some(pubkey));
+        desk
+    }
+
+    fn signed_out(world: &World) -> Self {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        Self {
+            link: DeskLink::new(Some(world.rooms.clone())),
+            browser: Browser(said.clone()).start(),
+            said,
+        }
+    }
+
+    fn ask(&mut self, kind: &str, data: Value) {
+        let frame = json!({ "type": kind, "data": data });
+        let socket = self.browser.clone().recipient();
+        assert!(self.link.handle(kind, &frame, socket));
+    }
+
+    async fn settle(&self) {
+        tokio::time::sleep(SETTLED).await;
+    }
+
+    fn said(&self) -> Vec<Value> {
+        self.said.lock().unwrap().clone()
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        let kind = |frame: &Value| frame["type"].as_str().unwrap().to_owned();
+        self.said().iter().map(kind).collect()
+    }
+
+    /// The others in the room, as this desk was last told.
+    fn others(&self) -> Vec<Value> {
+        self.last("roomParticipants", "participants")
+    }
+
+    fn last(&self, kind: &str, field: &str) -> Vec<Value> {
+        let said = self.said();
+        let frame = said.iter().rev().find(|frame| frame["type"] == kind);
+        frame.map_or_else(Vec::new, |frame| {
+            frame["data"][field].as_array().unwrap().clone()
+        })
+    }
+}
+
+/// A headset that knows of `participants`.
+struct Headset(Box<Socket>);
+
+impl Headset {
+    async fn say(&mut self, frame: Value) {
+        self.0.send(Frame::Text(frame.to_string())).await.unwrap();
+    }
+
+    /// The texts that arrive until none has for a while.
+    async fn hear(&mut self) -> Vec<Value> {
+        let mut heard = Vec::new();
+        let end = tokio::time::Instant::now() + SETTLED;
+        while let Ok(frame) = tokio::time::timeout_at(end, self.0.next()).await {
+            if let Frame::Text(text) = frame.expect("still connected").unwrap() {
+                heard.push(serde_json::from_str(&text).unwrap());
+            }
+        }
+        heard
+    }
+}
+
+fn did(key: &Keypair) -> String {
+    format!("did:nostr:{}", pubkey(key))
+}
+
+/// Somebody at a desk and somebody in a headset see each other, and where each one points.
+#[actix_web::test]
+async fn a_desk_and_a_headset_see_each_other() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    world.graph.set(NodeVisibility::public(8));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let mut desk = world.desk(&ada).await;
+    let mut headset = world.headset(&bob).await;
+
+    let heard = headset.hear().await;
+    assert_eq!(
+        heard,
+        [json!({
+            "type": "participants",
+            "participants": [{ "did": did(&ada), "name": "Ada", "surface": "desk" }],
+        })]
+    );
+    headset
+        .say(json!({ "type": "participant_state", "selected": 8, "held": [8], "head": [1.0, 2.0, 3.0] }))
+        .await;
+    desk.ask("roomState", json!({ "selected": 7 }));
+
+    let heard = headset.hear().await;
+    assert_eq!(heard.last().unwrap()["participants"][0]["selected"], 7);
+    assert_eq!(
+        desk.others(),
+        [json!({
+            "did": did(&bob), "name": "visitor", "surface": "headset", "selected": 8, "held": [8],
+        })]
+    );
+    assert_eq!(
+        desk.last("roomHeads", "heads"),
+        [json!({ "did": did(&bob), "position": [1.0, 2.0, 3.0] })]
+    );
+}
+
+/// A private node is named to its owner only, and nobody else can tell that anything was
+/// selected: they are not sent a single frame about it.
+#[actix_web::test]
+async fn a_selection_is_named_only_to_those_who_may_see_the_node() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person().await, world.person().await);
+    let private = NodeVisibility::private_owned_by(5, pubkey(&ada));
+    world.graph.set(private.clone());
+    let mut desk = world.desk(&ada).await;
+    let mut own_headset = world.headset(&ada).await;
+    let onlooker = world.desk(&bob).await;
+    own_headset.hear().await;
+    own_headset
+        .say(json!({ "type": "participant_state" }))
+        .await;
+    own_headset.hear().await;
+    let before = onlooker.said();
+
+    desk.ask("roomState", json!({ "selected": 5, "held": [5] }));
+    let heard = own_headset.hear().await;
+    let mine = heard.last().expect("her own headset is told");
+    assert!(mine["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["surface"] == "desk" && p["selected"] == 5));
+    onlooker.settle().await;
+    assert_eq!(onlooker.said(), before);
+
+    // Made public, it is named; made private again, it is taken back though nobody moved.
+    let names_it = |desk: &Desk| desk.others().iter().any(|p| p["selected"] == 5);
+    world.graph.set(NodeVisibility::public(5));
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(names_it(&onlooker), "{:?}", onlooker.others());
+    world.graph.set(private);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(!names_it(&onlooker), "{:?}", onlooker.others());
+}
+
+/// Nor can somebody point at a node they cannot see themself, or one that does not exist.
+#[actix_web::test]
+async fn a_guessed_node_is_named_to_nobody() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person().await, world.person().await);
+    world
+        .graph
+        .set(NodeVisibility::private_owned_by(5, pubkey(&bob)));
+    let mut desk = world.desk(&ada).await;
+    let owner = world.desk(&bob).await;
+    for node in [5, 6] {
+        desk.ask("roomState", json!({ "selected": node, "held": [node] }));
+        owner.settle().await;
+        let others = owner.others();
+        assert_eq!(others.len(), 1);
+        assert_eq!(others[0].get("selected"), None, "{others:?}");
+        assert_eq!(others[0].get("held"), None, "{others:?}");
+    }
+}
+
+/// A stranger, a signed-out visitor and one who only claims a key hear one word, the same for a
+/// room with people in it as for an empty one, and leave no trace.
+#[actix_web::test]
+async fn somebody_who_is_not_admitted_learns_nothing() {
+    let world = World::new().await;
+    let ada = world.person().await;
+    let refusal = [json!({ "type": "roomRefused", "data": { "reason": "not_admitted" } })];
+    let empty_room = "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa";
+    let inside = world.desk(&ada).await;
+    let before = inside.said();
+    for room in [DEMO_ROOM, empty_room] {
+        let mut stranger = Desk::signed_in(&world, &pubkey(&key()));
+        let mut visitor = Desk::signed_out(&world);
+        for desk in [&mut stranger, &mut visitor] {
+            // Naming a member in the frame does not help.
+            desk.ask(
+                "roomJoin",
+                json!({ "room": room, "did": did(&ada), "pubkey": pubkey(&ada) }),
+            );
+            desk.ask("roomState", json!({ "selected": 1 }));
+            desk.settle().await;
+            assert_eq!(desk.said(), refusal);
+        }
+    }
+    assert_eq!(inside.said(), before, "nobody inside was told of them");
+    assert!(!world.rooms.registry.contains_key(empty_room));
+}
+
+/// Whoever loses their role loses their seat, and the others lose sight of them.
+#[actix_web::test]
+async fn a_desk_that_is_no_longer_admitted_is_put_out() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let mut desk = world.desk(&ada).await;
+    let onlooker = world.desk(&bob).await;
+    desk.ask("roomState", json!({ "selected": 7 }));
+    onlooker.settle().await;
+    assert_eq!(onlooker.others()[0]["selected"], 7);
+
+    let gone = pubkey(&ada);
+    world
+        .roles_db
+        .call(move |c| c.execute("DELETE FROM user_roles WHERE pubkey = ?1", [gone]))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+    let last = desk.said().pop().unwrap();
+    assert_eq!(last["type"], "roomLeft");
+    assert_eq!(last["data"]["reason"], "not_admitted");
+    assert!(onlooker.others().is_empty());
+}
+
+/// Before joining and after leaving nothing is passed on; leaving takes the marks away at once.
+#[actix_web::test]
+async fn a_selection_is_shared_only_between_joining_and_leaving() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    let (ada, bob) = (world.person().await, world.person().await);
+    let onlooker = world.desk(&bob).await;
+    let mut desk = Desk::signed_in(&world, &pubkey(&ada));
+    desk.ask("roomState", json!({ "selected": 7 }));
+    onlooker.settle().await;
+    assert!(onlooker.others().is_empty());
+
+    desk.ask("roomJoin", json!({ "room": DEMO_ROOM }));
+    desk.settle().await;
+    let others = onlooker.others();
+    assert_eq!(others.len(), 1);
+    assert_eq!(others[0].get("selected"), None, "said before joining");
+    desk.ask("roomState", json!({ "selected": 7 }));
+    onlooker.settle().await;
+    assert_eq!(onlooker.others()[0]["selected"], 7);
+
+    desk.ask("roomLeave", json!({}));
+    desk.ask("roomState", json!({ "selected": 7 }));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(onlooker.others().is_empty());
+    let heard = desk.said().len();
+    onlooker.settle().await;
+    assert!(onlooker.others().is_empty());
+    assert_eq!(desk.kinds().last().unwrap(), "roomLeft");
+    assert_eq!(desk.said().len(), heard, "a leaver hears no more");
+}
+
+/// A connection that ends without a goodbye clears its marks too, at a desk and in a headset.
+#[actix_web::test]
+async fn a_dropped_connection_clears_its_marks() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    let (ada, bob, eve) = (
+        world.person().await,
+        world.person().await,
+        world.person().await,
+    );
+    let onlooker = world.desk(&eve).await;
+    let mut desk = world.desk(&ada).await;
+    let mut headset = world.headset(&bob).await;
+    desk.ask("roomState", json!({ "held": [7] }));
+    headset
+        .say(json!({ "type": "participant_state", "selected": 7, "head": [0.0, 0.0, 0.0] }))
+        .await;
+    onlooker.settle().await;
+    assert_eq!(onlooker.others().len(), 2);
+    assert_eq!(onlooker.last("roomHeads", "heads").len(), 1);
+
+    drop(headset);
+    desk.browser.do_send(Crash);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(onlooker.others().is_empty(), "{:?}", onlooker.others());
+    assert!(onlooker.last("roomHeads", "heads").is_empty());
+}
+
+/// What today's released headset understands of a room's texts, copied from
+/// `xr-client/rust/src/presence.rs` at 82e88b6c4. It logs a text it cannot read and carries on.
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(dead_code)]
+enum OldHeadsetReads {
+    Challenge { nonce: String, ts: u64 },
+    Joined { room_id: String, avatar_id: String },
+    AvatarJoined { avatar_id: String, did: String },
+    AvatarLeft { avatar_id: String, did: String },
+}
+
+/// Today's headset in a room with desks: it signs in as before, gets one text it does not know,
+/// and is left alone after that. It is told of headsets only, as it always was.
+#[actix_web::test]
+async fn an_old_headset_is_not_disturbed_by_people_at_desks() {
+    let world = World::new().await;
+    world.graph.set(NodeVisibility::public(7));
+    world.graph.set(NodeVisibility::public(8));
+    let (ada, bob, eve) = (
+        world.person().await,
+        world.person().await,
+        world.person().await,
+    );
+    let mut old = world.headset(&bob).await;
+    let mut desk = world.desk(&ada).await;
+    for node in [7, 8, 7] {
+        desk.ask("roomState", json!({ "selected": node }));
+        desk.settle().await;
+    }
+    let peer = world.headset(&eve).await;
+    drop(peer);
+    tokio::time::sleep(SETTLED).await;
+    let heard = old.hear().await;
+    let (known, unknown): (Vec<_>, Vec<_>) = heard
+        .iter()
+        .partition(|text| OldHeadsetReads::deserialize(*text).is_ok());
+    let kinds: Vec<_> = known.iter().map(|text| &text["type"]).collect();
+    assert_eq!(kinds, ["avatar_joined", "avatar_left"]);
+    assert_eq!(known[0]["did"], did(&eve));
+    assert_eq!(unknown.len(), 1, "{unknown:?}");
+    assert_eq!(ending(&mut old.0, 2).await, None, "and it is still there");
+    // The desk sees it by the name it signed in with.
+    assert_eq!(desk.others()[0]["did"], did(&bob));
+    assert_eq!(desk.others()[0]["surface"], "headset");
+}
+
+/// Any text a member may not send still ends the session, as before.
+#[actix_web::test]
+async fn a_second_sign_in_still_ends_the_session() {
+    let world = World::new().await;
+    let mut headset = world.headset(&world.person().await).await;
+    headset.say(json!({ "type": "auth" })).await;
+    assert_eq!(ending(&mut headset.0, 2).await, Some(4400));
+}
+
+/// People at desks take places, and somebody with a desk and a headset takes one.
+#[actix_web::test]
+async fn a_full_room_counts_people_not_connections() {
+    let world = World::holding(Some("2")).await;
+    let (ada, bob, late) = (
+        world.person().await,
+        world.person().await,
+        world.person().await,
+    );
+    let _desk = world.desk(&ada).await;
+    let _own_headset = world.headset(&ada).await;
+    let mut other = world.desk(&bob).await;
+
+    let entry = enter(&world.url, DEMO_ROOM, &late).await;
+    assert_eq!(entry.close_code(), Some(4409), "{entry:?}");
+    let mut refused = Desk::signed_in(&world, &pubkey(&late));
+    refused.ask("roomJoin", json!({ "room": DEMO_ROOM }));
+    refused.settle().await;
+    assert_eq!(
+        refused.said(),
+        [json!({ "type": "roomRefused", "data": { "reason": "room_full" } })]
+    );
+    other.ask("roomLeave", json!({}));
+    other.settle().await;
+    refused.ask("roomJoin", json!({ "room": DEMO_ROOM }));
+    refused.settle().await;
+    assert!(refused.kinds().contains(&"roomJoined".to_owned()));
+}
+
+/// The newest desk of a key has its seat, and a socket that changes hands gives its seat up.
+#[actix_web::test]
+async fn a_seat_belongs_to_one_key_and_its_newest_desk() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person().await, world.person().await);
+    let first = world.desk(&ada).await;
+    let mut second = world.desk(&ada).await;
+    let last = first.said().pop().unwrap();
+    assert_eq!(last["data"]["reason"], "replaced");
+    second.settle().await;
+    assert!(second.others().is_empty(), "{:?}", second.others());
+
+    second.link.signed_in_as(Some(&pubkey(&ada)));
+    second.settle().await;
+    assert_ne!(second.kinds().last().unwrap(), "roomLeft", "the same key");
+    second.link.signed_in_as(Some(&pubkey(&bob)));
+    second.settle().await;
+    let last = second.said().pop().unwrap();
+    assert_eq!(last["data"]["reason"], "signed_out");
+}

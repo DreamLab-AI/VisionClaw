@@ -15,11 +15,19 @@
 //! `docs/ddd-xr-godot-context.md` §4.1: JSON over `/ws/presence`. Every
 //! `avatar_joined` carries the avatar's transport `local_id` so the client can
 //! attribute opaque-`local_id` sibling pose frames to a named avatar.
+//!
+//! People at a desk are in the room too ([`JoinDesk`], ADR-2260). They have no avatar, so the
+//! events above never mention them; who is here and what each points at goes to desks, and to
+//! headsets that know of it, as [`RoomView`]s.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use actix::{Actor, ActorContext, AsyncContext, Context, Handler, Message, Recipient};
+use actix::{
+    Actor, ActorContext, ActorFutureExt, AsyncContext, Context, Handler, Message, Recipient,
+    WrapFuture,
+};
 use serde::Serialize;
 use tracing::{debug, info, warn};
 
@@ -28,10 +36,14 @@ use visionclaw_xr_presence::agent_presence::{
     OPCODE_AGENT_PRESENCE,
 };
 use visionclaw_xr_presence::{
-    hand_reach, joint_anatomy, monotonic_timestamp, ports::Broadcaster, types::HandPose,
-    velocity_gate, wire, world_bounds, Aabb, AvatarId, AvatarMetadata, Did, PresenceRoom, RoomId,
-    Transform, ValidationError,
+    clean_name, hand_reach, joint_anatomy, monotonic_timestamp, ports::Broadcaster,
+    types::HandPose, velocity_gate, wire, world_bounds, Aabb, AvatarId, AvatarMetadata, Did,
+    ParticipantState, PresenceRoom, RoomId, Surface, Transform, ValidationError,
 };
+
+pub use super::room_roster::RoomView;
+use super::room_roster::{Roster, Seat};
+use crate::services::node_sight::{NoSight, NodeSight, Sight};
 
 /// How often the room sends out poses. A headset sends its own about 18 times a second, so this
 /// adds at most 33 ms.
@@ -39,6 +51,13 @@ const FAN_OUT_HZ: u64 = 30;
 const FAN_OUT_INTERVAL: Duration = Duration::from_micros(1_000_000 / FAN_OUT_HZ);
 /// How often sessions that have gone are looked for.
 const SWEEP_INTERVAL: Duration = Duration::from_millis(100);
+/// How often people are told what the others point at, if it has changed.
+const PARTICIPANTS_INTERVAL: Duration = Duration::from_millis(200);
+/// How long an answer about who may see a node is good for. It is also how long a node that has
+/// just been made private may still be named to others.
+const SIGHT_AGE: Duration = Duration::from_secs(1);
+/// How long that question may take. Without an answer every node is hidden.
+const SIGHT_TIMEOUT: Duration = Duration::from_secs(2);
 const VIOLATION_WINDOW: Duration = Duration::from_secs(1);
 const VIOLATION_KICK_THRESHOLD: usize = 10;
 /// Pose frames a session may have been sent and not yet taken. Six are 200 ms, which leaves a
@@ -216,6 +235,46 @@ pub struct LeaveRoom {
     pub session: SessionId,
 }
 
+/// Sit down at a desk in the room. The sender has verified the key behind `did` and asked whether
+/// the room admits it. If that key is already at a desk here, this one takes its place and the
+/// older one is told with [`RoomView::Replaced`]; a headset with the same key stays.
+#[derive(Message, Debug)]
+#[rtype(result = "Result<SessionId, JoinRejection>")]
+pub struct JoinDesk {
+    pub did: Did,
+    pub name: String,
+    pub receiver: Recipient<RoomView>,
+}
+
+#[derive(Message, Debug)]
+#[rtype(result = "()")]
+pub struct LeaveDesk {
+    pub did: Did,
+    /// Ignored unless this is the present session at that desk.
+    pub session: SessionId,
+}
+
+/// A headset's session can be sent [`RoomView`]s. It is sent one, and no more until its client has
+/// answered with a [`SetParticipantState`].
+#[derive(Message, Debug)]
+#[rtype(result = "()")]
+pub struct WatchParticipants {
+    pub did: Did,
+    pub session: SessionId,
+    pub receiver: Recipient<RoomView>,
+}
+
+/// What a member holds and has selected now.
+#[derive(Message, Debug)]
+#[rtype(result = "()")]
+pub struct SetParticipantState {
+    pub did: Did,
+    pub surface: Surface,
+    /// Ignored unless this is the member's present session there.
+    pub session: SessionId,
+    pub state: ParticipantState,
+}
+
 #[derive(Message, Debug)]
 #[rtype(result = "IngestOutcome")]
 pub struct IngestPose {
@@ -292,6 +351,11 @@ struct Subscriber {
     violations: VecDeque<Instant>,
 }
 
+struct Desk {
+    session: SessionId,
+    receiver: Recipient<RoomView>,
+}
+
 /// A member's newest pose, as it goes on the wire after the `local_id`.
 struct LatestPose {
     /// Rises by one with every pose the room takes in, whoever's it is.
@@ -321,6 +385,16 @@ pub struct PresenceActor {
     /// Broadcast sequence for the 0x44 channel. Separate from the 0x43 pose
     /// sequence: the two are independent streams and must not share a counter.
     agent_presence_sequence: u64,
+    desks: HashMap<Did, Desk>,
+    /// Everybody here, at desks and in headsets, and what each is told of the others.
+    roster: Roster,
+    node_sight: Arc<dyn NodeSight>,
+    /// The last answer about who may see the nodes people point at, which nodes it covers, and
+    /// when it was asked for.
+    sight: Sight,
+    looked_at: HashSet<u32>,
+    looked: Option<Instant>,
+    looking: bool,
     stats: RoomStatsSnapshot,
 }
 
@@ -345,6 +419,13 @@ impl PresenceActor {
             hand_reach_m: configured_hand_reach_m(),
             agent_presence: HashMap::new(),
             agent_presence_sequence: 0,
+            desks: HashMap::new(),
+            roster: Roster::default(),
+            node_sight: Arc::new(NoSight),
+            sight: Sight::new(),
+            looked_at: HashSet::new(),
+            looked: None,
+            looking: false,
             stats,
         }
     }
@@ -353,6 +434,13 @@ impl PresenceActor {
     /// [`visionclaw_xr_presence::room::DEFAULT_MAX_MEMBERS`]).
     pub fn with_max_members(mut self, max_members: usize) -> Self {
         self.room = self.room.with_max_members(max_members);
+        self
+    }
+
+    /// Ask `node_sight` who may be told about a node somebody points at. Without it no node is
+    /// ever named.
+    pub fn with_node_sight(mut self, node_sight: Arc<dyn NodeSight>) -> Self {
+        self.node_sight = node_sight;
         self
     }
 
@@ -669,6 +757,10 @@ impl PresenceActor {
             let _ = self.room.leave(avatar_id);
             self.avatar_id_to_local.remove(avatar_id);
             self.poses.remove(avatar_id);
+            if let Ok(did) = Did::parse(did_str.clone()) {
+                self.roster.leave(&Seat::new(&did, Surface::Headset));
+                self.roster.publish(&self.sight);
+            }
             self.stats.member_count = self.subscribers.len();
             let envelope = RoomEventEnvelope::AvatarLeft {
                 avatar_id: avatar_id.to_string(),
@@ -683,7 +775,7 @@ impl PresenceActor {
     }
 
     fn shutdown_if_empty(&self, ctx: &mut Context<Self>) {
-        if self.subscribers.is_empty() {
+        if self.subscribers.is_empty() && self.desks.is_empty() {
             info!(room = %self.room_id, "presence actor shutting down (room empty)");
             ctx.stop();
         }
@@ -700,6 +792,53 @@ impl PresenceActor {
             warn!(avatar = %id, room = %self.room_id, "evicting disconnected subscriber");
             self.cleanup_subscriber(&id);
         }
+        let empty_desks: Vec<Did> = self
+            .desks
+            .iter()
+            .filter(|(_, desk)| !desk.receiver.connected())
+            .map(|(did, _)| did.clone())
+            .collect();
+        for did in empty_desks {
+            self.clear_desk(&did);
+        }
+    }
+
+    fn clear_desk(&mut self, did: &Did) {
+        if self.desks.remove(did).is_some() {
+            info!(room = %self.room_id, %did, "left their desk");
+            self.roster.leave(&Seat::new(did, Surface::Desk));
+            self.roster.publish(&self.sight);
+        }
+    }
+
+    /// Tell people what has changed, first asking who may see the nodes that are pointed at if
+    /// there is a new one or the last answer is old. A node not asked about yet stays hidden.
+    fn refresh_participants(&mut self, ctx: &mut Context<Self>) {
+        let nodes = self.roster.nodes();
+        if nodes.is_empty() {
+            self.sight.clear();
+            self.looked_at.clear();
+        } else if !self.looking
+            && (!nodes.is_subset(&self.looked_at)
+                || self.looked.is_none_or(|at| at.elapsed() >= SIGHT_AGE))
+        {
+            self.looking = true;
+            self.looked = Some(Instant::now());
+            let node_sight = self.node_sight.clone();
+            let asked = nodes.clone();
+            let look =
+                async move { tokio::time::timeout(SIGHT_TIMEOUT, node_sight.look(asked)).await };
+            ctx.spawn(look.into_actor(self).map(move |answer, act, _| {
+                act.looking = false;
+                act.looked_at = nodes;
+                act.sight = answer.unwrap_or_else(|_| {
+                    warn!(room = %act.room_id, "cannot tell who may see which node; hiding all");
+                    Sight::new()
+                });
+                act.roster.publish(&act.sight);
+            }));
+        }
+        self.roster.publish(&self.sight);
     }
 }
 
@@ -713,6 +852,7 @@ impl Actor for PresenceActor {
             act.evict_disconnected_subscribers();
             act.shutdown_if_empty(ctx);
         });
+        ctx.run_interval(PARTICIPANTS_INTERVAL, Self::refresh_participants);
     }
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
@@ -752,6 +892,10 @@ impl PresenceActor {
             older.replaced_recipient.do_send(SessionReplaced);
             self.cleanup_subscriber(&returning);
         }
+        // People at desks have places too; somebody at a desk and in a headset has one.
+        if self.roster.others(&msg.did) >= self.room.max_members() {
+            return Err(JoinRejection::RoomFull);
+        }
         let display_name = msg.metadata.display_name.clone();
         let did = msg.metadata.did.clone();
         let avatar_id = self
@@ -778,6 +922,8 @@ impl PresenceActor {
             },
         );
         self.stats.member_count = self.subscribers.len();
+        let seat = Seat::new(&did, Surface::Headset);
+        self.roster.seat(seat, clean_name(&display_name), None);
 
         // Assign the joiner's transport id eagerly so peers learn it now (not
         // lazily on first pose), and so the joiner's own poses are attributable
@@ -832,6 +978,75 @@ impl Handler<LeaveRoom> for PresenceActor {
         if self.is_present(&msg.avatar_id, msg.session) {
             self.cleanup_subscriber(&msg.avatar_id);
             self.shutdown_if_empty(ctx);
+        }
+    }
+}
+
+impl Handler<JoinDesk> for PresenceActor {
+    type Result = Result<SessionId, JoinRejection>;
+
+    fn handle(&mut self, msg: JoinDesk, _ctx: &mut Self::Context) -> Self::Result {
+        self.evict_disconnected_subscribers();
+        if self.roster.others(&msg.did) >= self.room.max_members() {
+            return Err(JoinRejection::RoomFull);
+        }
+        let session = SessionId(self.next_session);
+        self.next_session += 1;
+        let desk = Desk {
+            session,
+            receiver: msg.receiver.clone(),
+        };
+        if let Some(older) = self.desks.insert(msg.did.clone(), desk) {
+            older.receiver.do_send(RoomView::Replaced);
+        }
+        let seat = Seat::new(&msg.did, Surface::Desk);
+        self.roster
+            .seat(seat, clean_name(&msg.name), Some(msg.receiver));
+        info!(room = %self.room_id, did = %msg.did, "sat down at a desk");
+        Ok(session)
+    }
+}
+
+impl Handler<LeaveDesk> for PresenceActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: LeaveDesk, ctx: &mut Self::Context) -> Self::Result {
+        if self
+            .desks
+            .get(&msg.did)
+            .is_some_and(|desk| desk.session == msg.session)
+        {
+            self.clear_desk(&msg.did);
+            self.shutdown_if_empty(ctx);
+        }
+    }
+}
+
+impl Handler<WatchParticipants> for PresenceActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: WatchParticipants, _ctx: &mut Self::Context) -> Self::Result {
+        if self.is_present(&AvatarId::from_did(&msg.did), msg.session) {
+            let seat = Seat::new(&msg.did, Surface::Headset);
+            self.roster.listen(&seat, msg.receiver);
+        }
+    }
+}
+
+impl Handler<SetParticipantState> for PresenceActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: SetParticipantState, _ctx: &mut Self::Context) -> Self::Result {
+        let present = match msg.surface {
+            Surface::Headset => self.is_present(&AvatarId::from_did(&msg.did), msg.session),
+            Surface::Desk => self
+                .desks
+                .get(&msg.did)
+                .is_some_and(|desk| desk.session == msg.session),
+        };
+        if present {
+            self.roster
+                .update(&Seat::new(&msg.did, msg.surface), msg.state);
         }
     }
 }

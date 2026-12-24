@@ -39,6 +39,7 @@ pub async fn socket_flow_handler(
     req: HttpRequest,
     stream: web::Payload,
     app_state_data: web::Data<AppState>,
+    rooms: Option<web::Data<crate::handlers::presence_handler::PresenceHandlerState>>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
         &req,
@@ -121,7 +122,9 @@ pub async fn socket_flow_handler(
 
     ws_server.is_reconnection = is_reconnection;
     ws_server.standing = admission.standing();
+    ws_server.desk = super::desk_seat::DeskLink::new(rooms);
     if let Some(id) = admission.identity.clone() {
+        ws_server.desk.signed_in_as(Some(&id.pubkey));
         ws_server.pubkey = Some(id.pubkey);
         ws_server.is_power_user = id.is_power_user;
         ws_server.access = id.access;

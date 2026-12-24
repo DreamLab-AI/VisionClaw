@@ -3,6 +3,7 @@
 
 pub mod actor_messages;
 pub mod binary_protocol;
+pub mod desk_seat;
 pub mod filter_auth;
 pub mod heartbeat;
 pub mod http_handler;

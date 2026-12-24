@@ -348,6 +348,9 @@ impl World {
             seen_nonces: new_seen_nonce_cache(),
             max_members_per_room: rooms.max_members_per_room,
             admission: Arc::new(ConfiguredRoomAdmission::new(rooms, Some(roles.clone()))),
+            node_sight: Arc::new(visionclaw_server::services::node_sight::GraphNodeSight(
+                state.graph_service_addr.clone(),
+            )),
         });
         let solid = handlers::init_solid_state().await;
         let graph_export = web::Data::new(handlers::graph_export_handler::GraphExportHandler::new(
@@ -1415,6 +1418,83 @@ async fn the_graph_socket_moves_and_pins_nodes_only_for_those_who_may() {
     assert_eq!(
         accepted,
         [("editor", "nodeDragStart"), ("editor", "nodePin")]
+    );
+}
+
+/// The room frames (ADR-2260) that `ws` is sent within `wait`, as (type, data).
+async fn room_frames(ws: &mut Ws, wait: Duration) -> Vec<(String, Value)> {
+    let end = tokio::time::Instant::now() + wait;
+    let mut heard = Vec::new();
+    while let Some(frame) = next_frame(ws, end).await {
+        let M::Text(text) = frame else { continue };
+        let Ok(frame) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        match frame["type"].as_str() {
+            Some(kind) if kind.starts_with("room") => {
+                heard.push((kind.to_owned(), frame["data"].clone()))
+            }
+            _ => {}
+        }
+    }
+    heard
+}
+
+/// The key a room seats is the one that signed the graph socket's upgrade. Somebody without a
+/// role may open that socket, and hears only that the room refuses them.
+#[actix_web::test]
+async fn the_graph_socket_seats_whom_the_room_admits() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let graph = async |keys: &Keys| {
+        let headers = [("Origin", w.own_origin()), w.signed_protocol(keys, "/wss")];
+        w.dial("/wss", &headers).await.expect("the graph opens")
+    };
+    let ask = |kind: &str, data: Value| M::Text(json!({"type": kind, "data": data}).to_string());
+    let room = "urn:visionclaw:room:sha256-12-deadbeefcafe";
+    let short = Duration::from_millis(1500);
+    let member = format!("did:nostr:{}", w.viewer.public_key().to_hex());
+
+    let mut editor = graph(&w.editor).await;
+    let mut viewer = graph(&w.viewer).await;
+    editor
+        .send(ask("roomJoin", json!({"room": room})))
+        .await
+        .unwrap();
+    viewer
+        .send(ask("roomJoin", json!({"room": room, "name": "Ada"})))
+        .await
+        .unwrap();
+    assert_eq!(room_frames(&mut viewer, short).await[0].0, "roomJoined");
+    // The graph holds no such node, so nobody is told of it.
+    viewer
+        .send(ask("roomState", json!({"selected": 1})))
+        .await
+        .unwrap();
+
+    let mut stranger = graph(&Keys::generate()).await;
+    stranger
+        .send(ask("roomJoin", json!({"room": room, "did": member})))
+        .await
+        .unwrap();
+    assert_eq!(
+        room_frames(&mut stranger, short).await,
+        [("roomRefused".into(), json!({"reason": "not_admitted"}))]
+    );
+
+    let heard = room_frames(&mut editor, short).await;
+    assert_eq!(
+        heard.last().unwrap(),
+        &(
+            "roomParticipants".into(),
+            json!({"participants": [{"did": member, "name": "Ada", "surface": "desk"}]})
+        )
+    );
+    drop(viewer);
+    let heard = room_frames(&mut editor, short).await;
+    assert_eq!(
+        heard,
+        [("roomParticipants".into(), json!({"participants": []}))]
     );
 }
 

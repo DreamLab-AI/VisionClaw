@@ -73,6 +73,8 @@ pub struct SocketFlowServer {
     /// ADR-2134 same-user relay throttles (beatClock, memoryRoute), ≤ 4 Hz each.
     pub(crate) relay_throttles:
         HashMap<super::session_relay::RelayKind, super::session_relay::RelayThrottle>,
+    /// This user's seat in a presence room, once they have asked for one (ADR-2260).
+    pub(crate) desk: super::desk_seat::DeskLink,
     /// One `error` frame per session for relay attempts before authentication.
     pub(crate) relay_unauth_reported: bool,
 
@@ -148,6 +150,7 @@ impl SocketFlowServer {
             dev_bypass_ok: false,
             connection_url: String::new(),
             relay_throttles: HashMap::new(),
+            desk: Default::default(),
             relay_unauth_reported: false,
             layout_refusal_told: false,
             dragged_nodes: HashSet::new(),
@@ -481,6 +484,7 @@ impl Actor for SocketFlowServer {
     }
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
+        self.desk.vacate("left");
         // Clean up orphaned drags: unpin any nodes this client was still dragging
         // when the WebSocket connection dropped (missed dragEnd messages).
         // Always release by holder, not by the list this connection believes it still holds: a
