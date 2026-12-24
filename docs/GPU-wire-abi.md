@@ -1,10 +1,11 @@
 ---
 title: GPU & Wire ABI
 doc_id: VC-GPU-ABI
-version: 0.1.12
+version: 0.1.13
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.13 (2026-12-24): each GPU kernel is compiled once. `visionclaw_unified.cu` and `semantic_forces.cu` are PTX only (the grid key sort moves to `thrust_sort.cu`); the connected-components PTX is no longer built; one PageRank iteration kernel and one bounding-box kernel (`compute_aabb_reduction_kernel` takes a degree-weight buffer, null for every node); `execute_physics_step` removed in favour of its only target. No change to `SimParams`, the wire or the arities `force_pass_kernel` 30 and `force_pass_with_stability_kernel` 29 (ADR-2238)"
   - "0.1.12 (2026-12-23): the outlier analysis (LOF) runs three staged kernels over every pair, not the grid; its row in the trust table names their oracle test, and nothing the server runs on demand reads the grid outside a step. Line citations refreshed on the merged tree. No ABI change"
   - "0.1.11 (2026-12-23): layout engine — both force kernels are launchers around one inlined body, `write_node_force`, so gravity and class repulsion no longer stop when the stability bypass ends; a third optional-input global, `g_force_extras`, carries the class buffers to `force_pass_with_stability_kernel`; new `repulsion_all_pairs_kernel`, chosen per step when the grid is small on every axis or the graph has few nodes, hands its sums to the force body through the same global; the temperature decay counts from the new global `g_anneal_start`, not from engine start. Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
   - "0.1.10 (2026-11-10): ADR-2191 review round 1 — SSSP `delta` validated (HTTP 400; engine minimum 1/4096 of the largest edge weight) and the bucket loop bounded (64 buckets, then plain relaxation); invariant 9 widened to all node-indexed state on any graph change; a failed growth leaves the engine intact; stored `ssspEnabled: true` migrated once to false with the row archived"
@@ -196,12 +197,11 @@ their flag words are dead.
 2. `From<&PhysicsSettings> for SimParams` — `simulation_params.rs`. Delegates to path 1
    through `SimulationParams::from(&PhysicsSettings)`, so `ENABLE_SSSP_SPRING_ADJUST` follows
    the stored `ssspEnabled` (default off since ADR-2191; it no longer always sets the bit).
-3. `execute_physics_step` in `src/utils/unified_gpu_compute/execution.rs` — calls
+3. `execute_physics_step_with_bypass` in `src/utils/unified_gpu_compute/execution.rs` — calls
    `params.to_sim_params()` (path 1) for the struct, then calls
    `derive_dispatch_feature_flags` and **overwrites** `sim_params.feature_flags` with the
    returned word. This is where the residency-driven `ENABLE_CONSTRAINTS` bit and the
-   runtime `sssp_spring_adjust_enabled` toggle enter. The live actor call site (the
-   `execute_physics_step_with_bypass` invocation) is `force_compute_actor.rs:2463`.
+   runtime `sssp_spring_adjust_enabled` toggle enter. The live actor call site is `force_compute_actor.rs:2463`.
 
 Because path 3 assigns the shared helper's word over whatever paths 1 and 2 produced,
 the historical failure mode — a setting change reaching the GPU on one path and not

@@ -311,3 +311,10 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Amendment — 2026-12-24: the forwarding wrapper is gone
+
+`execute_physics_step` only forwarded to `execute_physics_step_with_bypass` with the bypass off
+and had no caller, so it was deleted (ADR-2238). Where this record names `execute_physics_step`
+as the single flag authority, read `execute_physics_step_with_bypass`: the derivation is
+unchanged and still the only one that reaches the device.
