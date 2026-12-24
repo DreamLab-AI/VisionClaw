@@ -8,6 +8,8 @@ const PERMISSION := "android.permission.RECORD_AUDIO"
 
 signal answered(granted: bool)
 
+var _wanted: bool = false   # between `start` and `stop`
+
 
 func granted() -> bool:
 	return OS.get_name() != "Android" or OS.get_granted_permissions().has(PERMISSION)
@@ -28,6 +30,7 @@ func _on_answer(permission: String, yes: bool) -> void:
 
 
 func start() -> bool:
+	_wanted = true
 	if AudioServer.set_input_device_active(true) != OK:
 		return false
 	# Whatever was left in the device's buffer was not said into this press.
@@ -36,6 +39,7 @@ func start() -> bool:
 
 
 func stop() -> void:
+	_wanted = false
 	AudioServer.set_input_device_active(false)
 
 
@@ -44,5 +48,9 @@ func rate() -> float:
 
 
 func read() -> PackedVector2Array:
+	# The device has one switch, and the beat's player turns it off a moment after it is
+	# stopped, which would be in the middle of this press. Nothing happens if it is on.
+	if _wanted:
+		AudioServer.set_input_device_active(true)
 	var n: int = AudioServer.get_input_frames_available()
 	return AudioServer.get_input_frames(n) if n > 0 else PackedVector2Array()

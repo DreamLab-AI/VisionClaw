@@ -546,3 +546,40 @@ func test_an_address_that_cannot_be_judged_is_not_trusted() -> void:
 		_voice.step(DT, false)
 		assert_false(_voice.is_on(), base)
 		assert_eq(_link.opened, 0, base)
+
+
+# --- the one microphone, and two users of it ------------------------------------------------
+
+# Godot says OK to switching off an input that is already off, and nothing else here does: the
+# headless driver can neither start nor stop one. So this also leaves the input switched off.
+func _input_was_on() -> bool:
+	return AudioServer.set_input_device_active(false) != OK
+
+
+func test_the_input_stays_on_for_the_whole_press_whoever_else_lets_go_of_it() -> void:
+	# The beat's player lets go of the device a moment after it is stopped, not at once.
+	var mic: RefCounted = preload("res://scripts/voice_mic.gd").new()
+	var _started: bool = mic.start()
+	assert_true(_input_was_on())
+	mic.read()
+	assert_true(_input_was_on(), "taken back while held")
+	mic.stop()
+	mic.read()
+	assert_false(_input_was_on(), "and never after")
+
+
+func test_the_beat_cannot_take_the_microphone_during_a_press_and_keeps_it_after() -> void:
+	_ready_to_hear()
+	_hold(3)
+	_scene._beat.set_mic_enabled(true)
+	var player: AudioStreamPlayer = _scene._beat._mic_player
+	assert_true(player == null or not player.playing, "not both at once")
+	_voice.step(DT, false)
+	assert_true(_scene._beat._mic_player.playing)
+	# The press's own release of the device must not leave the beat deaf.
+	var _off: bool = _input_was_on()
+	_scene._beat._process(DT)
+	assert_true(_input_was_on())
+	_scene._beat.set_mic_enabled(false)
+	_scene._beat._process(DT)
+	assert_false(_input_was_on())
