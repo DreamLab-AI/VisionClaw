@@ -227,4 +227,8 @@ The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`
 
 A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
 
+## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
+
+Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
+
 **The decision holds.**
