@@ -425,4 +425,8 @@ A release build is started with each development setting and refuses.
 
 The cited code holds.
 
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
 **The decision holds.**

@@ -303,4 +303,8 @@ Results carry the numbering they were worked out for; values move with their pag
 
 Main merged; GPU tests ask for their device through test_device.
 
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
 **The decision holds.**
