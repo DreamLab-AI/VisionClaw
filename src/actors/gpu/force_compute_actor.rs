@@ -1289,6 +1289,7 @@ impl ForceComputeActor {
             info!("ForceComputeActor: the graph is empty; layout forgotten");
             self.forget_layout();
             self.semantic_graph = None;
+            self.holds = HoldRegistry::new();
         }
         let first = self.semantic_graph.is_none();
         if first && self.shared_context.is_some() && self.pending_graph_data.is_some() {
@@ -1786,6 +1787,11 @@ impl ForceComputeActor {
                     graph_data,
                     &self.simulation_params.semantic,
                 );
+                if let Some(before) = &self.semantic_graph {
+                    if !self.holds.positions().is_empty() {
+                        self.holds.renumber(&new_numbers(before, graph_data));
+                    }
+                }
                 self.semantic_graph = Some(graph_data.clone());
                 self.saved_places = saved_places;
                 self.position_uploads += 1;
@@ -2334,6 +2340,31 @@ impl ForceComputeActor {
 
         Ok(())
     }
+}
+
+/// The number in `after` of each node of `before` that is still there, by identity. Nodes that
+/// share an identity are matched in graph order, as their places are.
+fn new_numbers(
+    before: &visionclaw_domain::models::graph::GraphData,
+    after: &visionclaw_domain::models::graph::GraphData,
+) -> std::collections::HashMap<u32, u32> {
+    let mut numbers: std::collections::HashMap<&str, std::collections::VecDeque<u32>> =
+        Default::default();
+    for (i, node) in after.nodes.iter().enumerate() {
+        numbers
+            .entry(&node.metadata_id)
+            .or_default()
+            .push_back(i as u32);
+    }
+    before
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, node)| {
+            let number = numbers.get_mut(node.metadata_id.as_str())?.pop_front()?;
+            Some((i as u32, number))
+        })
+        .collect()
 }
 
 /// Which writer a constraint set came from (ADR-2192). The device holds their union.
@@ -7307,6 +7338,36 @@ mod freeze_tests {
                 "node {id} is at {at}, not near {home}"
             );
         }
+    }
+
+    /// A page added or removed gives the nodes after it new numbers. A pin and a hold follow
+    /// their node; those of a removed node end instead of landing on its neighbour.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn pins_and_holds_follow_their_nodes_through_a_graph_change() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut actor = ForceComputeActor::new();
+        actor.initialize_own_gpu_context();
+        actor.pending_graph_data = Some(named(&["a", "b", "c", "d"]));
+        actor.try_upload_pending_graph_data();
+        actor.holds.pin(0, [1.0; 3]); // a
+        actor.holds.pin(1, [2.0; 3]); // b
+        actor.holds.hold(7, 3, [4.0; 3], Instant::now()); // d
+
+        actor.pending_graph_data = Some(named(&["b", "c", "new", "d"]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "uploaded");
+        let mut at: Vec<_> = actor.holds.positions().iter().collect();
+        at.sort_by_key(|(node, _)| **node);
+        assert_eq!(at, [(&0, &Vec3::splat(2.0)), (&3, &Vec3::splat(4.0))]);
+        assert!(actor.holds.is_explicit(0) && !actor.holds.is_explicit(1));
+        assert_eq!(actor.holds.holder_of(3), Some(7));
+
+        actor.pending_graph_data = Some(named(&["d", "b"]));
+        actor.try_upload_pending_graph_data();
+        assert_eq!(actor.holds.holder_of(0), Some(7), "still in the same hand");
+        assert_eq!(actor.holds.release(7, 0), Release::Rejoined);
+        assert!(actor.holds.is_explicit(1));
     }
 
     /// Erasure: once every page is gone, none stays named on disk. An empty graph before the first

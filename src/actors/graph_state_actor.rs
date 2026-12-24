@@ -49,6 +49,7 @@
 //! graph_state_actor.send(BuildGraphFromMetadata { metadata }).await?;
 //! ```
 
+use crate::actors::graph_readiness::GraphLoad;
 use actix::prelude::*;
 use log::{debug, error, info, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -88,9 +89,16 @@ pub struct GraphStateActor {
     /// the original node ID needed when persisting changes back to the Oxigraph store.
     compact_to_persistent: Vec<u32>,
 
-    /// Boot gate released by the first successful `ReloadGraphFromDatabase`.
+    /// Boot gate released when the first loaded graph has the engine's positions, or none came.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
+    /// The first graph is loaded, but its positions are still the store's.
+    awaits_first_frame: bool,
 }
+
+/// How long the first graph is held back for the engine to put it where it was. The store has the
+/// positions of the last import, so a page opened earlier would see every node jump. Shorter than
+/// `REST_GRAPH_WAIT`, so without a GPU the first request is still answered.
+const FIRST_FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 
 impl GraphStateActor {
     /// Share the boot gate owned by `AppState` instead of the actor's private one.
@@ -117,6 +125,7 @@ impl GraphStateActor {
             agent_node_ids: HashSet::new(),
             compact_to_persistent: Vec::new(),
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
+            awaits_first_frame: false,
         }
     }
 
@@ -743,12 +752,7 @@ impl Handler<UpdateNodePositions> for GraphStateActor {
         let mut updated = 0usize;
         for node in &mut graph_data.nodes {
             if let Some(pos) = pos_map.get(&node.id) {
-                node.data.x = pos.x;
-                node.data.y = pos.y;
-                node.data.z = pos.z;
-                node.data.vx = pos.vx;
-                node.data.vy = pos.vy;
-                node.data.vz = pos.vz;
+                node.move_to([pos.x, pos.y, pos.z], [pos.vx, pos.vy, pos.vz]);
                 updated += 1;
             }
         }
@@ -757,13 +761,12 @@ impl Handler<UpdateNodePositions> for GraphStateActor {
         let node_map = Arc::make_mut(&mut self.node_map);
         for (id, pos) in &msg.positions {
             if let Some(node) = node_map.get_mut(id) {
-                node.data.x = pos.x;
-                node.data.y = pos.y;
-                node.data.z = pos.z;
-                node.data.vx = pos.vx;
-                node.data.vy = pos.vy;
-                node.data.vz = pos.vz;
+                node.move_to([pos.x, pos.y, pos.z], [pos.vx, pos.vy, pos.vz]);
             }
+        }
+        if self.awaits_first_frame {
+            self.awaits_first_frame = false;
+            self.readiness.mark_ready();
         }
 
         debug!(
@@ -919,7 +922,7 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                 }
             }
             .into_actor(self)
-            .map(|result, act, _ctx| {
+            .map(|result, act, ctx| {
                 match result {
                     Ok(arc_graph_data) => {
                         // Update actor state with reloaded graph
@@ -951,7 +954,19 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                             act.graph_data.nodes.len().saturating_sub(1),
                         );
                         // Release initial-graph requests held at the boot gate.
-                        act.readiness.mark_ready();
+                        let first = act.readiness.state() != GraphLoad::Ready;
+                        if first && !act.graph_data.nodes.is_empty() {
+                            if !std::mem::replace(&mut act.awaits_first_frame, true) {
+                                ctx.run_later(FIRST_FRAME_WAIT, |act, _| {
+                                    if std::mem::take(&mut act.awaits_first_frame) {
+                                        warn!("GraphStateActor: no engine frame after {FIRST_FRAME_WAIT:?}; serving the stored positions");
+                                        act.readiness.mark_ready();
+                                    }
+                                });
+                            }
+                        } else {
+                            act.readiness.mark_ready();
+                        }
                         Ok(())
                     }
                     Err(e) => {
@@ -1066,8 +1081,8 @@ fn keep_places(before: &GraphData, graph: &mut GraphData) {
     for node in &mut graph.nodes {
         let place = places.get_mut(node.metadata_id.as_str());
         if let Some(old) = place.and_then(VecDeque::pop_front) {
-            (node.data.x, node.data.y, node.data.z) = (old.data.x, old.data.y, old.data.z);
-            (node.data.vx, node.data.vy, node.data.vz) = (old.data.vx, old.data.vy, old.data.vz);
+            let old = &old.data;
+            node.move_to([old.x, old.y, old.z], [old.vx, old.vy, old.vz]);
         }
     }
 }
@@ -1248,7 +1263,7 @@ mod shortest_path_characterisation {
 #[cfg(test)]
 mod boot_gate_tests {
     use super::*;
-    use crate::actors::graph_readiness::{GraphLoad, GraphReadiness};
+    use crate::actors::graph_readiness::GraphReadiness;
     use actix::Actor;
 
     #[actix_rt::test]
@@ -1265,6 +1280,69 @@ mod boot_gate_tests {
         assert_eq!(gate.state(), GraphLoad::Loading, "empty before any load");
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         assert_eq!(gate.state(), GraphLoad::Ready);
+    }
+
+    /// The first graph is not served with the store's positions while the engine is about to put
+    /// it where it was. Without an engine it is served after a bounded wait.
+    #[actix_rt::test]
+    async fn the_first_graph_waits_for_the_first_frame() {
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let mut page = Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.save_graph(&GraphData {
+            nodes: vec![page.with_position(1.0, 2.0, 3.0)],
+            ..GraphData::default()
+        })
+        .await
+        .unwrap();
+        let loaded = || async {
+            let gate = Arc::new(GraphReadiness::new());
+            let addr = GraphStateActor::new(repo.clone())
+                .with_readiness(gate.clone())
+                .start();
+            addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+            assert_eq!(gate.state(), GraphLoad::Loading, "stored positions");
+            (gate, addr)
+        };
+
+        let (gate, addr) = loaded().await;
+        let data = crate::utils::socket_flow_messages::BinaryNodeDataClient {
+            node_id: 0,
+            x: 50.0,
+            y: 60.0,
+            z: 70.0,
+            vx: 0.0,
+            vy: 0.0,
+            vz: 0.0,
+        };
+        addr.send(UpdateNodePositions {
+            positions: vec![(0, data)],
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(gate.state(), GraphLoad::Ready);
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        // Both sets of coordinates in the JSON, and after a reload too.
+        let both = |g: &GraphData| {
+            let n = &g.nodes[0];
+            ([n.x, n.y, n.z], [n.data.x, n.data.y, n.data.z])
+        };
+        let there = ([Some(50.0), Some(60.0), Some(70.0)], [50.0, 60.0, 70.0]);
+        assert_eq!(both(&served), there);
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(gate.state(), GraphLoad::Ready, "stays open");
+        assert_eq!(
+            both(&addr.send(GetGraphData).await.unwrap().unwrap()),
+            there
+        );
+
+        let (gate, _addr) = loaded().await;
+        assert_eq!(gate.wait(FIRST_FRAME_WAIT * 2).await, GraphLoad::Ready);
     }
 
     /// The store has the positions of the last import. A reload serves those only for new nodes.

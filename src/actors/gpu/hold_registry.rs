@@ -133,6 +133,25 @@ impl HoldRegistry {
     }
 
     /// True while any connection holds a node.
+    /// The graph was replaced and its nodes have new numbers. What is held or pinned follows its
+    /// node; the holds and pins of nodes that are gone end.
+    pub fn renumber(&mut self, new_number: &HashMap<u32, u32>) {
+        fn follow<V>(old: &mut HashMap<u32, V>, new_number: &HashMap<u32, u32>) {
+            *old = std::mem::take(old)
+                .into_iter()
+                .filter_map(|(node, v)| Some((*new_number.get(&node)?, v)))
+                .collect();
+        }
+        follow(&mut self.held, new_number);
+        follow(&mut self.positions, new_number);
+        follow(&mut self.touched, new_number);
+        self.explicit = self
+            .explicit
+            .iter()
+            .filter_map(|node| new_number.get(node).copied())
+            .collect();
+    }
+
     pub fn any_held(&self) -> bool {
         !self.held.is_empty()
     }
