@@ -257,6 +257,8 @@ extraction/
 # Oxigraph + SQLite local data (ADR-PM-001 persistence migration)
 data/oxigraph/
 data/sqlite/
+# ADR-2252: names every page, private ones included
+data/saved-layout.json*
 *.sqlite3
 
 # Godot editor cache (xr-client)

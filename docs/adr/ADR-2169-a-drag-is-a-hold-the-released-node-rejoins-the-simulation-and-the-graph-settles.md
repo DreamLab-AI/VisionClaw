@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 5f09541aaf3db37d703e5bfa1be247d6170dd3f2
+verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -249,8 +249,38 @@ On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who 
 
 **The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
+## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
+
+Node positions are saved and restored by page identity (ADR-2252). Holds, release and settling are unchanged. A frozen layout now reports rest whatever the pause latch says.
+
 ## Re-verified 2026-12-24 (`5f09541aa`, a comment)
 
 Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`06efac026`, review fixes)
+
+A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). Holds, release and settling are unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`680eb6aad`, test change)
+
+Only tests in the engine and its supervisor changed since the last check.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused scan wrapper, three unread helpers and the second bounding-box kernel, and `compute_aabb_reduction_kernel` gained a nullable degree-weight filter; no force, integration, grid-build or constraint code changed; `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. The hold overlay is unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+
+Since the last stamp, `execution.rs` changed in one test comment only. The merge of main brought one comment in `layout_handler.rs`, noted above. Decision unaffected.
+
+## Re-verified 2026-12-24 (`40ec52979`, second review)
+
+The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). Holds, release and settling are unchanged here.
 
 **The decision holds.**

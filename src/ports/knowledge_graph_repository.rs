@@ -49,6 +49,9 @@ pub struct GraphStatistics {
 pub trait KnowledgeGraphRepository: Send + Sync {
     async fn load_graph(&self) -> Result<Arc<GraphData>>;
 
+    /// Whether the graph has no node. Cheap, unlike loading it to find out.
+    async fn is_empty(&self) -> Result<bool>;
+
     async fn save_graph(&self, graph: &GraphData) -> Result<()>;
 
     async fn add_node(&self, node: &Node) -> Result<u32>;

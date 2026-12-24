@@ -1177,21 +1177,17 @@ impl FileService {
         info!("Starting to load graph from local files into Oxigraph store (ADR-11)...");
 
         // Idempotency guard: skip if the store is already populated.
-        match graph_repo.load_graph().await {
-            Ok(existing) if !existing.nodes.is_empty() => {
-                info!(
-                    "Oxigraph already populated with {} node(s), {} edge(s) — skipping local-file seed (GitHub sync is authoritative).",
-                    existing.nodes.len(),
-                    existing.edges.len()
-                );
+        match graph_repo.is_empty().await {
+            Ok(false) => {
+                info!("Oxigraph already populated — skipping local-file seed (the corpus sync is authoritative).");
                 return Ok(());
             }
-            Ok(_) => {
+            Ok(true) => {
                 info!("Oxigraph store is empty — proceeding with local-file seed.");
             }
             Err(e) => {
                 warn!(
-                    "Failed to query existing Oxigraph node count ({}); proceeding with seed anyway.",
+                    "Failed to ask whether the Oxigraph store is empty ({}); proceeding with seed anyway.",
                     e
                 );
             }

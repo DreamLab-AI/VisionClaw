@@ -35,6 +35,7 @@ config.yml
 data/*.db
 data/*.db.*
 data/visionclaw.db*
+data/saved-layout.json*
 logs/
 qdrant_data/
 

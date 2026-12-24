@@ -187,3 +187,11 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 The engine's constructor now starts CUDA before it opens the device. No buffer is declared, sized or resized differently.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused scan wrapper, three unread helpers and the second bounding-box kernel, and `compute_aabb_reduction_kernel` gained a nullable degree-weight filter; no force, integration, grid-build or constraint code changed; `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper; `construction.rs` lost the unread metrics field and `memory.rs` two uncalled methods. The buffer table and SSSP handling are unchanged. Decision unaffected.
+
+## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+
+Since the last stamp, `execution.rs` changed in one test comment only. The buffer table and SSSP handling are unchanged. Decision unaffected.

@@ -84,8 +84,7 @@ mod types;
 
 // Re-export all public types from types module
 pub use types::{
-    curandState, ComputeMode, GPUPerformanceMetrics, GpuCommunityOutput, GpuKMeansMetricsOutput,
-    GpuKMeansOutput,
+    curandState, ComputeMode, GpuCommunityOutput, GpuKMeansMetricsOutput, GpuKMeansOutput,
 };
 
 // Re-export the main struct from construction

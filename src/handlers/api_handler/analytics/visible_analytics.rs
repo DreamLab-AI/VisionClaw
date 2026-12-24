@@ -949,7 +949,7 @@ mod gpu_parity {
             return;
         };
         let (gpu_values, _, _, _) = gpu
-            .run_pagerank_centrality(0.85, 200, 1e-7, false, false)
+            .run_pagerank_centrality(0.85, 200, 1e-7, false)
             .expect("GPU PageRank");
         let cpu = pagerank_over(&g, 0.85, 200, 1e-7, 10);
         let norm = |v: Vec<f32>| {

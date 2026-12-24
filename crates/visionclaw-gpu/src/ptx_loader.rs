@@ -6,7 +6,6 @@
 // 3) Support multiple PTX modules for different kernel sets.
 
 use log::{info, warn};
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -212,7 +211,6 @@ pub enum PTXModule {
     // ADR-098 D3: OntologyConstraints PTX retired — OWL axioms now drive the
     // generic live force_pass_kernel constraint loop, not a separate kernel.
     Pagerank,
-    GpuConnectedComponents,
     /// Type-aware semantic forces (DAG, type/physicality/role clustering, collision, ...).
     SemanticForces,
 }
@@ -223,7 +221,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => "visionclaw_unified.cu",
             PTXModule::GpuClusteringKernels => "gpu_clustering_kernels.cu",
             PTXModule::Pagerank => "pagerank.cu",
-            PTXModule::GpuConnectedComponents => "gpu_connected_components.cu",
             PTXModule::SemanticForces => "semantic_forces.cu",
         }
     }
@@ -233,7 +230,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => "VISIONCLAW_UNIFIED_PTX_PATH",
             PTXModule::GpuClusteringKernels => "GPU_CLUSTERING_KERNELS_PTX_PATH",
             PTXModule::Pagerank => "PAGERANK_PTX_PATH",
-            PTXModule::GpuConnectedComponents => "GPU_CONNECTED_COMPONENTS_PTX_PATH",
             PTXModule::SemanticForces => "SEMANTIC_FORCES_PTX_PATH",
         }
     }
@@ -250,7 +246,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_PATH"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_PATH"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_PATH"),
-            PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_PATH"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_PATH"),
         }
     }
@@ -263,7 +258,6 @@ impl PTXModule {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_TAG"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_TAG"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_TAG"),
-            PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_TAG"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_TAG"),
         }
     }
@@ -273,14 +267,10 @@ impl PTXModule {
             PTXModule::VisionflowUnified,
             PTXModule::GpuClusteringKernels,
             PTXModule::Pagerank,
-            PTXModule::GpuConnectedComponents,
             PTXModule::SemanticForces,
         ]
     }
 }
-
-// Build-time exported paths from build.rs (if present)
-pub static COMPILED_PTX_PATH: Option<&'static str> = option_env!("VISIONCLAW_UNIFIED_PTX_PATH");
 
 pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
     // Prefer the compile-time baked path (always points at this binary's OUT_DIR
@@ -289,10 +279,6 @@ pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
         .compiled_ptx_path()
         .map(PathBuf::from)
         .or_else(|| std::env::var(module.env_var()).ok().map(PathBuf::from))
-}
-
-pub fn get_compiled_ptx_path_legacy() -> Option<PathBuf> {
-    COMPILED_PTX_PATH.map(PathBuf::from)
 }
 
 /// Returns the effective CUDA architecture for compilation.
@@ -619,50 +605,6 @@ pub fn load_ptx_sync() -> Result<String, String> {
     load_ptx_module_sync(PTXModule::VisionflowUnified)
 }
 
-pub fn load_all_ptx_modules_sync() -> Result<HashMap<PTXModule, String>, String> {
-    let mut modules = HashMap::new();
-    let mut failed: Vec<(PTXModule, String)> = Vec::new();
-
-    for module in PTXModule::all_modules() {
-        match load_ptx_module_sync(module) {
-            Ok(content) => {
-                info!(
-                    "Successfully loaded PTX for {:?}, size: {} bytes",
-                    module,
-                    content.len()
-                );
-                modules.insert(module, content);
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to load PTX module {:?}: {}. Feature will be unavailable.",
-                    module, e
-                );
-                failed.push((module, e));
-            }
-        }
-    }
-
-    if modules.is_empty() {
-        return Err(format!(
-            "No PTX modules loaded successfully. Failures: {:?}",
-            failed
-        ));
-    }
-
-    info!(
-        "Loaded {}/{} PTX modules",
-        modules.len(),
-        modules.len() + failed.len()
-    );
-
-    Ok(modules)
-}
-
-pub async fn load_ptx() -> Result<String, String> {
-    load_ptx_sync()
-}
-
 pub fn compile_ptx_fallback_sync_module(module: PTXModule) -> Result<String, String> {
     info!(
         "compile_ptx_fallback_sync_module: Starting runtime PTX compilation for {:?}",
@@ -753,10 +695,6 @@ pub fn compile_ptx_fallback_sync_module(module: PTXModule) -> Result<String, Str
     Ok(ptx_content)
 }
 
-pub fn compile_ptx_fallback_sync() -> Result<String, String> {
-    compile_ptx_fallback_sync_module(PTXModule::VisionflowUnified)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -765,7 +703,7 @@ mod tests {
 
     #[test]
     fn all_modules_lists_every_variant() {
-        assert_eq!(PTXModule::all_modules().len(), 5);
+        assert_eq!(PTXModule::all_modules().len(), 4);
     }
 
     #[test]
@@ -976,7 +914,7 @@ mod tests {
         // Contract: prefer the compile-time baked path; otherwise fall back to
         // the runtime env override. With the env unset, the result equals the
         // baked path (when this build baked one) or None (when it did not).
-        let m = PTXModule::GpuConnectedComponents;
+        let m = PTXModule::SemanticForces;
         std::env::remove_var(m.env_var());
         match m.compiled_ptx_path() {
             Some(baked) => {
@@ -1056,13 +994,9 @@ mod tests {
 
     #[test]
     fn identity_is_not_checked_without_a_recorded_tag() {
-        assert!(verify_build_identity(
-            PTXModule::GpuConnectedComponents,
-            Path::new("p"),
-            "x",
-            None
-        )
-        .is_ok());
+        assert!(
+            verify_build_identity(PTXModule::SemanticForces, Path::new("p"), "x", None).is_ok()
+        );
     }
 
     #[test]

@@ -894,34 +894,6 @@ impl AppState {
             graph_actor_addr.clone(),
         ));
 
-        // Load existing data from Oxigraph into repository cache on startup
-        info!("[AppState::new] Loading graph data from Oxigraph store into repository cache...");
-        // Migrated to SPARQL — see OxigraphGraphRepository (ADR-11)
-        {
-            use crate::ports::graph_repository::GraphRepository;
-            match graph_adapter.get_graph().await {
-                Ok(g) => info!("[AppState::new] Oxigraph store has {} nodes", g.nodes.len()),
-                Err(e) => warn!(
-                    "[AppState::new] Could not count Oxigraph nodes at startup: {}",
-                    e
-                ),
-            }
-        }
-
-        // Get node count via actor graph repository
-        let node_count = {
-            use crate::ports::graph_repository::GraphRepository;
-            graph_repository
-                .get_graph()
-                .await
-                .map(|g| g.nodes.len())
-                .unwrap_or(0)
-        };
-        info!(
-            "[AppState::new] Graph data loaded from Oxigraph store ({} nodes)",
-            node_count
-        );
-
         info!("[AppState::new] Initializing CQRS query handlers for graph domain");
         let graph_query_handlers = GraphQueryHandlers {
             get_graph_data: Arc::new(GetGraphDataHandler::new(graph_repository.clone())),

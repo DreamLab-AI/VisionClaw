@@ -13,10 +13,6 @@
 #include <cuda_runtime.h>
 #include <cmath>
 
-// Device constants for PageRank computation
-__constant__ float DAMPING_FACTOR = 0.85f;
-__constant__ float EPSILON = 1e-6f;
-
 /**
  * Kernel 1: Initialize PageRank values uniformly
  * Each node starts with PR = 1/N
@@ -70,62 +66,6 @@ __global__ void pagerank_iteration_kernel(
         }
 
         pagerank_new[node] = teleport + damping * sum;
-    }
-}
-
-/**
- * Kernel 3: Optimized PageRank iteration using CSC format with shared memory
- * Uses shared memory to cache frequently accessed pagerank values
- *
- * Like kernel 2, this uses CSC format for O(n+m) complexity.
- * Additionally caches source node pagerank values in shared memory when they
- * fall within the current block's range.
- */
-__global__ void pagerank_iteration_optimized_kernel(
-    const float* __restrict__ pagerank_old,
-    float* __restrict__ pagerank_new,
-    const int* __restrict__ col_offsets,
-    const int* __restrict__ row_indices,
-    const int* __restrict__ out_degree,
-    const int num_nodes,
-    const float damping,
-    const float teleport)
-{
-    extern __shared__ float shared_pagerank[];
-
-    int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    int local_tid = threadIdx.x;
-    int block_start = blockIdx.x * blockDim.x;
-
-    // Load this block's pagerank values into shared memory
-    if (tid < num_nodes) {
-        shared_pagerank[local_tid] = pagerank_old[tid];
-    }
-    __syncthreads();
-
-    if (tid < num_nodes) {
-        float sum = 0.0f;
-
-        // Iterate only over actual incoming edges via CSC structure
-        const int start = col_offsets[tid];
-        const int end = col_offsets[tid + 1];
-        for (int j = start; j < end; j++) {
-            int src = row_indices[j];
-            int degree = out_degree[src];
-
-            if (degree == 0) continue;
-
-            // Use shared memory when source is within this block's range
-            float src_pr;
-            if (src >= block_start && src < block_start + (int)blockDim.x && src < num_nodes) {
-                src_pr = shared_pagerank[src - block_start];
-            } else {
-                src_pr = pagerank_old[src];
-            }
-            sum += src_pr / (float)degree;
-        }
-
-        pagerank_new[tid] = teleport + damping * sum;
     }
 }
 
@@ -292,38 +232,6 @@ extern "C" {
         float teleport = (1.0f - damping) / (float)num_nodes;
 
         pagerank_iteration_kernel<<<grid_size, block_size, 0, (cudaStream_t)stream>>>(
-            pagerank_old,
-            pagerank_new,
-            row_offsets,
-            col_indices,
-            out_degree,
-            num_nodes,
-            damping,
-            teleport
-        );
-    }
-
-    /**
-     * Execute optimized PageRank iteration with shared memory.
-     * Same CSC format requirement as pagerank_iterate.
-     */
-    void pagerank_iterate_optimized(
-        const float* pagerank_old,
-        float* pagerank_new,
-        const int* row_offsets,      // CSC col_offsets
-        const int* col_indices,      // CSC row_indices
-        const int* out_degree,
-        int num_nodes,
-        float damping,
-        void* stream)
-    {
-        int block_size = 256;
-        int grid_size = (num_nodes + block_size - 1) / block_size;
-        size_t shared_mem_size = block_size * sizeof(float);
-
-        float teleport = (1.0f - damping) / (float)num_nodes;
-
-        pagerank_iteration_optimized_kernel<<<grid_size, block_size, shared_mem_size, (cudaStream_t)stream>>>(
             pagerank_old,
             pagerank_new,
             row_offsets,

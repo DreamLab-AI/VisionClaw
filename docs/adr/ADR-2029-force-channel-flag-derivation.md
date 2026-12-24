@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: 84591dca94cb74c4630378346c05789af26abcba
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -311,3 +311,18 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Amendment — 2026-12-24: the forwarding wrapper is gone
+
+`execute_physics_step` only forwarded to `execute_physics_step_with_bypass` with the bypass off
+and had no caller, so it was deleted (ADR-2238). Where this record names `execute_physics_step`
+as the single flag authority, read `execute_physics_step_with_bypass`: the derivation is
+unchanged and still the only one that reaches the device.
+
+## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+
+Since the last stamp, `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. The flag derivation is unchanged (see the amendment above). Decision unaffected.
+
+## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+
+Since the last stamp, `execution.rs` changed in one test comment only. The flag derivation is unchanged. Decision unaffected.

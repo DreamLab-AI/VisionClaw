@@ -217,7 +217,6 @@ __device__ inline float3 make_vec3(float x, float y, float z) { return make_floa
 __device__ inline float3 vec3_add(float3 a, float3 b) { return make_float3(a.x + b.x, a.y + b.y, a.z + b.z); }
 __device__ inline float3 vec3_sub(float3 a, float3 b) { return make_float3(a.x - b.x, a.y - b.y, a.z - b.z); }
 __device__ inline float3 vec3_scale(float3 v, float s) { return make_float3(v.x * s, v.y * s, v.z * s); }
-__device__ inline float vec3_dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 __device__ inline float vec3_length_sq(float3 v) {
     // Use FMA for better performance
     return fmaf(v.x, v.x, fmaf(v.y, v.y, v.z * v.z));
@@ -226,15 +225,6 @@ __device__ inline float vec3_length(float3 v) { return sqrtf(vec3_length_sq(v));
 
 __device__ inline int clamp_int(int x, int min, int max) {
     return (x < min) ? min : (x > max) ? max : x;
-}
-
-__device__ inline float clamp_float(float x, float min, float max) {
-    return fminf(fmaxf(x, min), max);
-}
-
-__device__ inline float3 vec3_normalize(float3 v) {
-    float len = vec3_length(v);
-    return (len > 1e-6f) ? vec3_scale(v, 1.0f / len) : make_float3(0.0f, 0.0f, 0.0f);
 }
 
 __device__ inline float3 vec3_clamp(float3 v, float limit) {
@@ -1374,99 +1364,7 @@ __global__ void compact_frontier_kernel(
 
 } // extern "C"
 
-// =============================================================================
-// GPU Memory Management with RAII-style cleanup (C++ template outside extern "C")
-// =============================================================================
-
-// RAII wrapper for GPU memory to prevent leaks
-template<typename T>
-class GPUMemoryRAII {
-private:
-    T* ptr;
-    size_t size;
-
-public:
-    GPUMemoryRAII(size_t count) : ptr(nullptr), size(count * sizeof(T)) {
-        cudaError_t err = cudaMalloc(&ptr, size);
-        if (err != cudaSuccess) {
-            printf("GPU allocation failed: %s\n", cudaGetErrorString(err));
-            throw std::runtime_error("GPU allocation failed");
-        }
-    }
-
-    ~GPUMemoryRAII() {
-        if (ptr) {
-            cudaFree(ptr);
-            ptr = nullptr;
-        }
-    }
-
-    T* get() { return ptr; }
-    const T* get() const { return ptr; }
-
-    size_t byte_size() const { return size; }
-
-    // Disable copy constructor and assignment
-    GPUMemoryRAII(const GPUMemoryRAII&) = delete;
-    GPUMemoryRAII& operator=(const GPUMemoryRAII&) = delete;
-};
-
-// =============================================================================
-// Thrust Wrapper Functions for Sorting and Scanning
-// =============================================================================
-
 extern "C" {
-
-// Wrapper for thrust sort_by_key operation
-void thrust_sort_key_value(
-    void* d_keys_in,
-    void* d_keys_out,
-    void* d_values_in, 
-    void* d_values_out,
-    int num_items,
-    cudaStream_t stream
-) {
-    // Keys are copied; the VALUES are always the identity 0..n-1, whatever
-    // d_values_in holds. The grid sort wants "which node owns each sorted slot", and
-    // cell_keys is indexed by node id, so the value paired with key i must be i.
-    // Copying the previous frame's permutation here (as this once did) made the output
-    // P_prev[argsort(keys)] instead of argsort(keys): wrong from the second frame on.
-    (void)d_values_in;
-    cudaMemcpyAsync(d_keys_out, d_keys_in, 
-                    num_items * sizeof(int), 
-                    cudaMemcpyDeviceToDevice, stream);
-    
-    // Sort in-place on output buffers
-    thrust::device_ptr<int> keys(static_cast<int*>(d_keys_out));
-    thrust::device_ptr<int> vals(static_cast<int*>(d_values_out));
-    thrust::sequence(thrust::cuda::par.on(stream), vals, vals + num_items);
-    // stable: equal keys keep ascending node-id order, so in-cell traversal order (and the
-    // floating-point accumulation order built on it) is a guarantee, not an implementation detail.
-    thrust::stable_sort_by_key(thrust::cuda::par.on(stream),
-                       keys, keys + num_items, vals);
-}
-
-// Wrapper for thrust exclusive_scan operation  
-void thrust_exclusive_scan(
-    void* d_in,
-    void* d_out,
-    int num_items,
-    cudaStream_t stream
-) {
-    thrust::device_ptr<int> in_ptr(static_cast<int*>(d_in));
-    thrust::device_ptr<int> out_ptr(static_cast<int*>(d_out));
-    thrust::exclusive_scan(thrust::cuda::par.on(stream),
-                          in_ptr, in_ptr + num_items, 
-                          out_ptr, 0); // 0 = initial value
-}
-
-// =============================================================================
-// K-means Clustering Kernels
-// =============================================================================
-
-// =============================================================================
-// Anomaly Detection Kernels
-// =============================================================================
 
 // =============================================================================
 // Community Detection Kernels (Label Propagation Algorithm)
@@ -1978,69 +1876,10 @@ __global__ void force_pass_with_stability_kernel(
 // Used for auto-tuning spatial hash grid cell size based on scene extent.
 // Each block reduces its portion of positions into a single AABB written to
 // block_results[blockIdx.x].  The host then does a final serial reduction.
+// A null `degree_weight` takes every node (the spatial index); a buffer leaves out
+// nodes of zero weight, so consumers can size a layout by the connected ones.
 // =============================================================================
 __global__ void compute_aabb_reduction_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    AABB*        __restrict__ block_results,
-    const int    num_nodes)
-{
-    // Shared memory layout: [min_x, min_y, min_z, max_x, max_y, max_z] * blockDim.x
-    extern __shared__ float smem[];
-    float* s_min_x = smem;
-    float* s_min_y = smem + blockDim.x;
-    float* s_min_z = smem + 2 * blockDim.x;
-    float* s_max_x = smem + 3 * blockDim.x;
-    float* s_max_y = smem + 4 * blockDim.x;
-    float* s_max_z = smem + 5 * blockDim.x;
-
-    int tid = threadIdx.x;
-    int gid = blockIdx.x * blockDim.x + threadIdx.x;
-
-    // Initialize with extreme values
-    float local_min_x = FLT_MAX, local_min_y = FLT_MAX, local_min_z = FLT_MAX;
-    float local_max_x = -FLT_MAX, local_max_y = -FLT_MAX, local_max_z = -FLT_MAX;
-
-    // Grid-stride loop to handle more nodes than threads
-    for (int i = gid; i < num_nodes; i += gridDim.x * blockDim.x) {
-        float x = pos_x[i], y = pos_y[i], z = pos_z[i];
-        local_min_x = fminf(local_min_x, x);
-        local_min_y = fminf(local_min_y, y);
-        local_min_z = fminf(local_min_z, z);
-        local_max_x = fmaxf(local_max_x, x);
-        local_max_y = fmaxf(local_max_y, y);
-        local_max_z = fmaxf(local_max_z, z);
-    }
-
-    s_min_x[tid] = local_min_x; s_min_y[tid] = local_min_y; s_min_z[tid] = local_min_z;
-    s_max_x[tid] = local_max_x; s_max_y[tid] = local_max_y; s_max_z[tid] = local_max_z;
-    __syncthreads();
-
-    // Tree reduction in shared memory
-    for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
-        if (tid < (int)stride) {
-            s_min_x[tid] = fminf(s_min_x[tid], s_min_x[tid + stride]);
-            s_min_y[tid] = fminf(s_min_y[tid], s_min_y[tid + stride]);
-            s_min_z[tid] = fminf(s_min_z[tid], s_min_z[tid + stride]);
-            s_max_x[tid] = fmaxf(s_max_x[tid], s_max_x[tid + stride]);
-            s_max_y[tid] = fmaxf(s_max_y[tid], s_max_y[tid + stride]);
-            s_max_z[tid] = fmaxf(s_max_z[tid], s_max_z[tid + stride]);
-        }
-        __syncthreads();
-    }
-
-    // Thread 0 writes the block result
-    if (tid == 0) {
-        AABB result;
-        result.min = make_float3(s_min_x[0], s_min_y[0], s_min_z[0]);
-        result.max = make_float3(s_max_x[0], s_max_y[0], s_max_z[0]);
-        block_results[blockIdx.x] = result;
-    }
-}
-
-// Consumer extent excludes isolated nodes; spatial indexing still uses all nodes.
-__global__ void compute_connected_aabb_reduction_kernel(
     const float* __restrict__ pos_x,
     const float* __restrict__ pos_y,
     const float* __restrict__ pos_z,
@@ -2066,7 +1905,7 @@ __global__ void compute_connected_aabb_reduction_kernel(
 
     // Grid-stride loop to handle more nodes than threads
     for (int i = gid; i < num_nodes; i += gridDim.x * blockDim.x) {
-        if (!(degree_weight[i] > 0.0f)) continue;
+        if (degree_weight != nullptr && !(degree_weight[i] > 0.0f)) continue;
         float x = pos_x[i], y = pos_y[i], z = pos_z[i];
         local_min_x = fminf(local_min_x, x);
         local_min_y = fminf(local_min_y, y);

@@ -2037,11 +2037,12 @@ impl Handler<ProbeTrackedKind> for PhysicsOrchestratorActor {
     }
 }
 
-/// Content fingerprint of a graph's structure: the node-ID set plus every edge's
+/// Content fingerprint of a graph's structure: the node ids and identities plus every edge's
 /// `(source, target, type, weight)`. Order-independent, computed once per update.
 ///
 /// The GPU holds a CSR and an index→ID map built from the graph it was last given, so
-/// anything that changes either (a swapped node, an edge-only change) must re-upload.
+/// anything that changes either (a swapped node, an edge-only change) must re-upload. So must a
+/// renamed page: the engine saves the layout by identity (ADR-2252).
 /// A node *count* gate cannot see those.
 pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -2053,7 +2054,7 @@ pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     };
     let mut acc: u64 = 0;
     for n in &graph.nodes {
-        acc = acc.wrapping_add(item(&|h| (0u8, n.id).hash(h)));
+        acc = acc.wrapping_add(item(&|h| (0u8, n.id, &n.metadata_id).hash(h)));
     }
     for e in &graph.edges {
         acc = acc.wrapping_add(item(&|h| {
@@ -2070,6 +2071,24 @@ mod graph_fingerprint_tests {
     use super::*;
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::node::Node;
+
+    /// Review: the engine names the saved layout from the last graph it was given. A page renamed,
+    /// or swapped for another with the same ids and links, must reach it, or the old name stays
+    /// in saved-layout.json.
+    #[test]
+    fn another_page_in_the_same_slot_is_another_graph() {
+        let graph = |name: &str| {
+            let mut graph = GraphData::new();
+            let mut node = Node::new_with_id(name.to_string(), None);
+            node.id = 0;
+            graph.nodes.push(node);
+            graph
+        };
+        assert_ne!(
+            graph_fingerprint(&graph("erased page")),
+            graph_fingerprint(&graph("new page"))
+        );
+    }
 
     fn g(ids: &[u32], edges: &[(u32, u32, f32)]) -> GraphData {
         GraphData {
