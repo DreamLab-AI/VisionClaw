@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -437,5 +437,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
 `src/app_state.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No store is opened or closed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/app_state.rs` builds the sync service through `GitHubSyncService::for_server`. The stores are opened, shared and closed as before.
 
 **The decision holds.** Checked by reading the diff.

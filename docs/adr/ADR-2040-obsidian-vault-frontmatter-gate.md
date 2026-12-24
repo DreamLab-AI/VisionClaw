@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 6a51536c70a21936da86db9441c896a158b8dd8c
+verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -435,3 +435,9 @@ A page that failed when the mirror was first filled is not tried again by a star
 Copies whose page was withdrawn before this change, and whose text is not that of their list entry, stay. They are not served, and the log names them.
 
 Tests: `tests/mirror_follows_the_corpus.rs`, `src/services/markdown_mirror.rs`.
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+This commit holds the four amendments of 2026-12-24 above and main as it is after #128.
+
+**The gate holds.** Checked by reading the diff.

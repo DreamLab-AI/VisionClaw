@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
+verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -220,5 +220,11 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
 `docs/DATA-authority-erasure.md`: a section on what becomes of withdrawn and deleted pages. No invariant changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`visible_subgraph` now calls the new `subgraph_where` with the same rule, and `docs/DATA-authority-erasure.md` describes shares opened by today's view (ADR-2269) and the mirror (ADR-2040). Who may see a node has not changed.
 
 **The decision holds.** Checked by reading the diff.
