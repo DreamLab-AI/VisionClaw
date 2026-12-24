@@ -244,10 +244,6 @@ func make_http(req_name: String, timeout_sec: float) -> HTTPRequest:
 	return req
 
 
-func http_requests() -> Array[HTTPRequest]:
-	return _http
-
-
 func node_ids_for_mask(mask: int) -> PackedInt32Array:
 	if client != null and client.has_method("node_ids_for_mask"):
 		return client.node_ids_for_mask(mask)
@@ -364,18 +360,6 @@ func send_drag_end(id: int) -> bool:
 	# ADR-2172 F3: a drag end records nothing. The server releases the node into the
 	# simulation (it does not pin it), so there is no pin for close() to undo; a
 	# recorded id made every teardown send a nodeUnpin (and a reheat) per node ever dragged.
-	return true
-
-
-## Release one pin this connection holds. False (nothing sent) when the backend
-## does not acknowledge pins.
-func send_unpin(id: int) -> bool:
-	if not gate(BackendCaps.PIN, "unpin a node", true):
-		return false
-	if client == null or not client.has_method("send_node_unpin"):
-		return false
-	client.send_node_unpin(id)
-	_pinned.erase(id)
 	return true
 
 

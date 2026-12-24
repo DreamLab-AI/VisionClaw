@@ -135,11 +135,6 @@ func set_avatar_identity(display_name: String, did: String, verified: bool) -> v
 	_refresh_badge()
 
 
-func set_verified(verified: bool) -> void:
-	_verified = verified
-	_refresh_badge()
-
-
 ## Apply an agent signal (ordinals mirror signal_from_i32, avatar_state.rs:418).
 func apply_signal(signal_ordinal: int) -> void:
 	if _model != null:
@@ -231,10 +226,6 @@ func set_caption_visible(v: bool) -> void:
 	_refresh_badge()
 
 
-func set_activity_done() -> void:
-	set_display_state(ACT_DONE)
-
-
 ## Work-layer identity: a wire-id-keyed agent has no DID to claim, so the badge
 ## shows name + task caption and never a fabricated verification mark.
 func set_work_identity(display_name: String) -> void:
@@ -247,19 +238,11 @@ func set_work_identity(display_name: String) -> void:
 	_refresh_badge()
 
 
-func is_work_layer() -> bool:
-	return _work_layer
-
-
 func set_task_caption(text: String) -> void:
 	if _caption == text:
 		return
 	_caption = text
 	_refresh_badge()
-
-
-func task_caption() -> String:
-	return _caption
 
 
 ## Point the cone at a world-space direction (the work target). Zero releases

@@ -216,7 +216,6 @@ var _keyboard := OnscreenKeyboard.new()
 var _reasoning_keyboard := OnscreenKeyboard.new()
 var _reasoning_keyboard_box: VBoxContainer = null
 var _reasoning_keyboard_entry: Label = null
-var _reasoning_buttons: Dictionary = {}   # key id → Button
 var _reasoning_label: Label = null
 var _reasoning_type_button: Button = null
 var _reasoning_typing: bool = false
@@ -251,7 +250,6 @@ var _fold_plus_button: Button = null
 var _fold_minus_button: Button = null
 var _demo_button: Button = null
 var _agent_offsets_button: Button = null
-var _demo_active: bool = false
 # Query page.
 var _query_summary_label: Label = null
 var _query_count_label: Label = null
@@ -3089,7 +3087,6 @@ func _reasoning_key(key: String, label: String, hint: String, stretch: float) ->
 	b.focus_mode = Control.FOCUS_NONE
 	b.set_meta(HINT_META, hint)
 	b.pressed.connect(_on_reasoning_key.bind(key))
-	_reasoning_buttons[key] = b
 	return b
 
 
@@ -3356,7 +3353,6 @@ func set_agent_offsets_state(on: bool) -> void:
 
 
 func set_demo_active(active: bool) -> void:
-	_demo_active = active
 	if _demo_button != null:
 		_demo_button.text = "Stop Agent Demo" if active else "Start Agent Demo"
 		_demo_button.add_theme_color_override("font_color", ACCENT if active else IDLE)

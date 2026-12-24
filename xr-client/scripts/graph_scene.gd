@@ -1155,9 +1155,9 @@ const Z_COMPRESSION_FULL_3D: float = 1.0
 const LAYOUT_MODES: Array = ["forceDirected", "hierarchical", "radial", "spectral", "temporal", "clustered"]
 const LAYOUT_MODE_LABELS: Array = ["Force", "Hierarchical", "Radial", "Spectral", "Temporal", "Clustered"]
 var _layout_mode_idx: int = 0
-# Node ids this session's operator has pinned via a drag (drag-end adds; Unpin All
-# releases them but only removes each on its nodeUnpinAck so unacked ids can be
-# retried). Dictionary used as a set (id → true) for O(1) add/dedupe.
+# Node ids this session's operator has pinned. A drag pins nothing (ADR-2169) and the headset
+# has no other way to pin, so nothing adds to it today. Unpin All releases them but only removes
+# each on its nodeUnpinAck so unacked ids can be retried. Dictionary used as a set (id → true) for O(1) add/dedupe.
 var _pinned_ids: Dictionary = {}
 # Physics values staged at PUT-dispatch time, keyed by the script member var name
 # → intended value. They are committed (applied to the member vars) ONLY when the
@@ -1199,10 +1199,6 @@ var _node_budget: int = NODE_SAFETY_CEILING
 var _topo_ids: Dictionary = {}
 # Last build stamp line shown (see _show_build_stamp).
 var _build_stamp_line: String = ""
-# Centrality bias added to topo (edge-endpoint) nodes so the LOD cap fills with
-# them first. Far above any real centrality (0..1) so ordering among topo nodes is
-# still by their true centrality, and non-topo nodes only take leftover slots.
-const TOPO_SELECT_BIAS: float = 1.0e6
 
 # HUD pointer (controller-ray → SubViewport) state: whether the SubViewport holds a
 # mouse button we pressed, so it is released exactly once.
@@ -1383,7 +1379,6 @@ var _teleport_pulse_applied: bool = false
 
 signal node_targeted_in_scene(node_id: int)
 signal avatar_count_changed(count: int)
-signal agent_selected(agent_id: String, did_nostr: String)
 signal connection_status_changed(connected: bool)
 
 
@@ -1454,8 +1449,6 @@ func _ready() -> void:
 			_presence_client.connect("connection_failed", _on_presence_failed)
 		if _presence_client.has_signal("presence_kicked"):
 			_presence_client.connect("presence_kicked", Callable(self, "_on_presence_kicked"))
-	if _voice_router != null and _voice_router.has_signal("voice_activity"):
-		_voice_router.connect("voice_activity", Callable(self, "_on_voice_activity"))
 	if _interaction != null:
 		_interaction.connect("node_targeted", Callable(self, "_on_node_targeted"))
 		_interaction.connect("node_grabbed", Callable(self, "_on_node_grabbed"))
@@ -3158,7 +3151,7 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Unpin every node this session pinned via a drag. No HTTP: each unpin rides the
+# Unpin every node this session pinned. No HTTP: each unpin rides the
 # existing outbound graph socket through the Rust client's send_node_unpin, which
 # sends {"type":"nodeUnpin",...} to hand the node back to physics. A drag release
 # is not recorded here: the server unpins on release, so Unpin All only covers
@@ -5358,7 +5351,6 @@ func _on_selection_made(handle: int, did_nostr: String, _resolver: int) -> void:
 		return
 	var agent_id: String = _agent_by_handle[handle]
 	_selected_agent_id = agent_id
-	emit_signal("agent_selected", agent_id, did_nostr)
 	# M4-RAY: the arbiter resolved a non-origin agent-node selection — fire the
 	# liveness canary once (RES-a / ADR-130 D3).
 	_fire_m4_ray_canary(agent_id, did_nostr)
@@ -5833,14 +5825,6 @@ func _on_avatar_pose_updated(
 			head_pos, head_rot, has_left, has_right,
 			left_pos, left_rot, right_pos, right_rot
 		)
-
-
-func _on_voice_activity(avatar_id: String, active: bool) -> void:
-	if not _avatars.has(avatar_id):
-		return
-	var av: Node3D = _avatars[avatar_id]
-	if av.has_method("set_speaking"):
-		av.set_speaking(active)
 
 
 func _on_node_targeted(node_id: int, _distance: float) -> void:

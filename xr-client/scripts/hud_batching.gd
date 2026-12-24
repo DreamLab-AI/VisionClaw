@@ -40,7 +40,6 @@ var _regions: Dictionary = {}     # "fill:r" | "ring:r:w" | "solid" -> Rect2
 var _converted: Dictionary = {}   # StyleBox (flat/line) -> Array[StyleBoxTexture]
 var _unmapped: Array = []
 var _count: int = 0
-var _swatches: int = 0
 
 
 ## A sized texture that draws nothing: CheckButton keeps its layout, but emits
@@ -170,11 +169,6 @@ func converted() -> int:
 	return _count
 
 
-## Swatches moved to the background layer (test seam).
-func swatches() -> int:
-	return _swatches
-
-
 ## Flat boxes whose radius/width had no atlas region (test seam; must be empty).
 func unmapped() -> Array:
 	return _unmapped
@@ -190,7 +184,6 @@ func _walk(n: Node) -> void:
 	# text batch twice per row.
 	if n is ColorRect and n.get_parent() is Container and (n as ColorRect).z_index == 0:
 		(n as ColorRect).z_index = -1
-		_swatches += 1
 	if not n.child_entered_tree.is_connected(_on_node_added):
 		n.child_entered_tree.connect(_on_node_added)
 	for c in n.get_children():
