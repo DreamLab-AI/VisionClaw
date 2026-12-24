@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aa042c04b77c8f5b27a6c934673c4e0a0dc8e612
+verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -639,5 +639,11 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 ## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
 
 `PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's 0.1.39, the page in hold and pin messages. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
+
+`docs/PROTOCOL-registry.md` joins main's 0.1.40 with the sentence on what the desktop does after a reconnect. Codescape's part is unchanged.
 
 **The decision holds.** Checked by reading the diff.

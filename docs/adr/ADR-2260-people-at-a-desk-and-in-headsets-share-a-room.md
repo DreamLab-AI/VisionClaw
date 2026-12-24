@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 396be81c44bfae878f4554202845c04f1ccd2c81
+verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -98,5 +98,11 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `room_marks.gd`: a mark has its person's own colour again; it was drawn darker, because the shader converted it for a renderer that works in linear light. Who is marked, and where, is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
+
+`useRoomLink.ts` is this branch's and `room_marks.gd` main's, each as described above. Who is told what is unchanged.
 
 **The decision holds.** Checked by reading the diff.
