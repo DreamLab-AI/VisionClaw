@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 489ad61d2bbdedac20252cb18f1e674278790f7f
+verified_commit: 07e1482a103889c592b3bda7ef1748a30c1f6444
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -273,5 +273,11 @@ Only tests changed. What this record describes is as it was.
 ## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
 
 Only a test changed. What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`07e1482a1`, searches go on until nothing is gained)
+
+Only when a community search ends has changed, as ADR-2061 says.
 
 **The decision holds.**
