@@ -670,6 +670,17 @@ mod tests {
             let want = serde_json::json!({ "state": STATE_WORKING, "name": "coder 1" });
             assert_eq!(payload, want);
         }
+        // Nor what it needs, when it waits for its user on that node.
+        let asks = serde_json::json!({ "name": "coder 1", "state": "blocked", "intent": "Read my diary?" });
+        f.hear(&mut action(7, 2, 17_000), &asks);
+        for event in f.tick(KEEPALIVE_MS, 21_000) {
+            let payload: serde_json::Value = serde_json::from_slice(&event.payload).unwrap();
+            let want =
+                serde_json::json!({ "state": STATE_WORKING, "name": "coder 1", "blocked": true });
+            assert_eq!(payload, want);
+            words.push(event);
+        }
+        assert_eq!(words.len(), 4);
     }
 
     /// An agent on no roster that stops to wait for its user stays named, on its node.

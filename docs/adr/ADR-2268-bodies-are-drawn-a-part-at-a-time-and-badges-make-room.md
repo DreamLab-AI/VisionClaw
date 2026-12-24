@@ -45,6 +45,7 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 
 ## Verification
 - GUT, headless: `test_crowd_view.gd` (calls stay the same from 1 to 20 people and agents; place, colour, mark, size and fade of each; those out of sight cost nothing), `test_badge_room.gd` (3, 10 and 20 badges never overlap and those left out are counted; order; no taking turns), `test_agent_avatar.gd` (size near the wearer, badge forms), `test_graph_agents.gd` (the one looked at comes first in the real scene).
-- `perf/shipping_scene.gd`, software GL: 41 calls and 91 582 triangles at most with 2 people and 4 agents, 39 and 99 152 with 5 and 10.
+- `perf/shipping_scene.gd`, software GL, with everything of decision 10 on show: 46 calls and 82 886 triangles at most with 2 people and 4 agents, 45 and 90 290 with 5 and 10. No view is over the allocator's budget; the crowd's overview comes nearest, with 3 608 triangles to spare.
+- The far nodes as quads and as triangles in one still frame, without multisampling as on a headset: 4 pixels of 914 112 differ where the near and far nodes meet, 317 in the overview. With multisampling the edges of the discs differ slightly, and no disc is cut.
 - A picture of eight people and fourteen agents of every role, state and fade, drawn before and after, differs only by thin edges.
 - Not shown: a headset. Whether 12 degrees, the order of the badges and their steadiness suit somebody who walks about needs one, so the implementation is `partial`.
