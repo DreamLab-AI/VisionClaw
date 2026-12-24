@@ -290,7 +290,7 @@ rejected. Handlers: `position_updates.rs` (`handle_node_drag_*`, `handle_node_pi
 Each frame may also carry `metadataId`, the page meant. The page then decides which node it is, as a number
 can go to another page at a reload; a page that is missing or hidden from the caller is answered
 `layoutWriteRefused` with `requires: "page_in_graph"`, and the number is not used instead. Without it the
-number decides, as before. Replies repeat the `nodeId` that was sent.
+number decides; one that no node has, or that belongs to a page hidden from the caller, is answered alike. Replies repeat the `nodeId` that was sent.
 
 | `type` | Fields | Effect | Reply |
 |--------|--------|--------|-------|

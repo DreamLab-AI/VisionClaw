@@ -108,20 +108,23 @@ fn parse_page(msg: &serde_json::Value) -> Option<&str> {
     msg.get("data")?.get("metadataId")?.as_str()
 }
 
-/// The number that `page` has now, if the caller may see it. The number a client gave is not used
-/// instead: it means another page. A page the caller may not see is as unknown as any other.
-fn number_of_page(
+/// The node a message means, if the caller may see it: the one that is `page` now, or without a
+/// name the one numbered `asked`. A number beside a name is not used instead of it, as it means
+/// another page. A node the caller may not see is as unknown as one that is not there.
+fn node_meant(
     graph: &GraphData,
     asked: u32,
-    page: &str,
+    page: Option<&str>,
     pubkey: Option<&str>,
     filter_on: bool,
 ) -> Option<u32> {
-    let meant =
-        |node: &&Node| node.metadata_id == page && (!filter_on || node_is_visible(node, pubkey));
-    graph
-        .nodes
-        .get(asked as usize)
+    let meant = |node: &&Node| {
+        page.map_or(node.id == asked, |page| node.metadata_id == page)
+            && (!filter_on || node_is_visible(node, pubkey))
+    };
+    // A node mostly stands at the place of its number, and only a stale one must be searched for.
+    let there = graph.nodes.get(asked as usize);
+    there
         .filter(|node| node.id == asked)
         .filter(meant)
         .or_else(|| graph.nodes.iter().find(meant))
@@ -292,10 +295,7 @@ pub(crate) fn handle_layout_write(
     // The development token grants Admin to a key the role store may not know.
     let granted = act.dev_asserted.then(|| act.access.clone());
     let nostr = act.app_state.nostr_service.clone();
-    let graph = parse_page(&msg).map(|_| {
-        let graph = act.app_state.graph_service_addr.send(GetGraphData);
-        graph.timeout(GRAPH_WAIT)
-    });
+    let graph = act.app_state.graph_service_addr.send(GetGraphData);
     let role_and_graph = async move {
         let role = match (granted, pubkey, nostr) {
             (Some(access), _, _) => access,
@@ -304,10 +304,7 @@ pub(crate) fn handle_layout_write(
             }
             _ => crate::utils::auth::AccessLevel::ReadOnly,
         };
-        let graph = match graph {
-            Some(graph) => graph.await.ok().and_then(Result::ok),
-            None => None,
-        };
+        let graph = graph.timeout(GRAPH_WAIT).await.ok().and_then(Result::ok);
         (role, graph)
     };
     let role_and_graph = actix::fut::wrap_future::<_, SocketFlowServer>(role_and_graph);
@@ -325,30 +322,27 @@ pub(crate) fn handle_layout_write(
         let Some(asked) = msg.get("data").and_then(parse_node_id) else {
             return;
         };
-        let mut target = Target { asked, node: asked };
-        if let Some(page) = parse_page(&msg) {
-            let Some(graph) = graph else {
-                let refusal = super::ws_auth::graph_not_readable(&act.access);
-                refuse_layout_write(act, write, &msg, refusal, ctx);
-                return;
-            };
-            let pubkey = act.pubkey.as_deref();
-            let node = number_of_page(&graph, asked, page, pubkey, filter_enabled());
-            let_go_of_old_number(act, asked, node);
-            let Some(node) = node else {
-                let refusal = super::ws_auth::page_not_in_graph(&act.access);
-                refuse_layout_write(act, write, &msg, refusal, ctx);
-                return;
-            };
-            target.node = node;
-        }
+        let Some(graph) = graph else {
+            let refusal = super::ws_auth::graph_not_readable(&act.access);
+            refuse_layout_write(act, write, &msg, refusal, ctx);
+            return;
+        };
+        let (page, pubkey) = (parse_page(&msg), act.pubkey.as_deref());
+        let node = node_meant(&graph, asked, page, pubkey, filter_enabled());
+        let_go_of_old_number(act, asked, node);
+        let Some(node) = node else {
+            let refusal = super::ws_auth::page_not_in_graph(&act.access);
+            refuse_layout_write(act, write, &msg, refusal, ctx);
+            return;
+        };
+        let target = Target { asked, node };
         act.layout_refusal_told = false;
         match write {
             LayoutWrite::DragStart => handle_node_drag_start(act, target, &msg, ctx),
             LayoutWrite::DragUpdate => handle_node_drag_update(act, target, &msg, ctx),
-            LayoutWrite::DragEnd => handle_node_drag_end(act, target, &msg, ctx),
+            LayoutWrite::DragEnd => handle_node_drag_end(act, target, ctx),
             LayoutWrite::Pin => handle_node_pin(act, target, &msg, ctx),
-            LayoutWrite::Unpin => handle_node_unpin(act, target, &msg, ctx),
+            LayoutWrite::Unpin => handle_node_unpin(act, target, ctx),
         }
     }));
 }
@@ -579,14 +573,8 @@ fn handle_node_drag_end(
         asked,
         node: node_id,
     }: Target,
-    msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    let Some(data) = msg.get("data") else {
-        warn!("[Drag] nodeDragEnd missing 'data' field");
-        return;
-    };
-
     info!(
         "[Drag] nodeDragEnd: node_id={}, holder={}",
         node_id, act.hold_id
@@ -679,14 +667,8 @@ fn handle_node_unpin(
         asked,
         node: node_id,
     }: Target,
-    msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    let Some(data) = msg.get("data") else {
-        warn!("[Unpin] nodeUnpin missing 'data' field");
-        return;
-    };
-
     info!("[Unpin] nodeUnpin: node_id={}", node_id);
 
     let app_state = act.app_state.clone();
@@ -802,7 +784,7 @@ mod drag_tests {
     fn a_page_is_found_whatever_number_the_client_has_for_it() {
         let graph = three_pages();
         for asked in [0, 1, 2, 7, u32::MAX] {
-            assert_eq!(number_of_page(&graph, asked, "c", None, true), Some(2));
+            assert_eq!(node_meant(&graph, asked, Some("c"), None, true), Some(2));
         }
     }
 
@@ -811,15 +793,31 @@ mod drag_tests {
         let graph = three_pages();
         for asked in [0, 1, 2, 7] {
             for page in ["b", "gone"] {
-                assert_eq!(number_of_page(&graph, asked, page, None, true), None);
-                assert_eq!(number_of_page(&graph, asked, page, Some("me"), true), None);
+                assert_eq!(node_meant(&graph, asked, Some(page), None, true), None);
+                assert_eq!(
+                    node_meant(&graph, asked, Some(page), Some("me"), true),
+                    None
+                );
             }
             assert_eq!(
-                number_of_page(&graph, asked, "b", Some("someone"), true),
+                node_meant(&graph, asked, Some("b"), Some("someone"), true),
                 Some(1)
             );
-            assert_eq!(number_of_page(&graph, asked, "b", None, false), Some(1));
+            assert_eq!(node_meant(&graph, asked, Some("b"), None, false), Some(1));
         }
+    }
+
+    /// A hidden page's number is no way round its name, and a number nobody has is answered alike.
+    #[test]
+    fn a_hidden_number_is_as_unknown_as_one_that_is_not_there() {
+        let graph = three_pages();
+        for asked in [1, 7] {
+            assert_eq!(node_meant(&graph, asked, None, None, true), None);
+            assert_eq!(node_meant(&graph, asked, None, Some("me"), true), None);
+        }
+        assert_eq!(node_meant(&graph, 2, None, None, true), Some(2));
+        assert_eq!(node_meant(&graph, 1, None, Some("someone"), true), Some(1));
+        assert_eq!(node_meant(&graph, 1, None, None, false), Some(1));
     }
 
     #[test]

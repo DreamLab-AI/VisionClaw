@@ -140,7 +140,7 @@ longer drag. A refused message is answered with:
 
 `role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
 `editor`, or `writable_server` on a read-only public demo (`PUBLIC_DEMO`), where no
-role is enough, or `page_in_graph` when the page named in `metadataId` is not in the
+role is enough, or `page_in_graph` when the page or number is not in the
 graph or not visible to the caller, which are not told apart, or cannot be looked up just now. Every refused
 `nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
 a drag already refused are not. Clients show `message`.
