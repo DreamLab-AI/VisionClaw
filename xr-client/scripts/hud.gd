@@ -254,6 +254,7 @@ var _room_label: Label = null
 var _room_entry: LineEdit = null
 var _mute_toggle: CheckButton = null
 var _debug_stats: Label = null
+var _people_label: Label = null
 var _conn_status_label: Label = null
 # What is deployed (BuildStamp.line): commit, export and library times, backend.
 var _build_label: Label = null
@@ -1638,8 +1639,23 @@ func _build_session_page() -> VBoxContainer:
 	_build_label.add_theme_font_size_override("font_size", 13)
 	header_row.add_child(_build_label)
 	page.add_child(header_row)
+	# Who is at a desk shares the room's row, so the page keeps its height.
+	var room_row := HBoxContainer.new()
+	room_row.name = "RoomRow"
 	_room_label = _mk_label("Room: -", "Current room")
-	page.add_child(_room_label)
+	_room_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_room_label.clip_text = true
+	_room_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	room_row.add_child(_room_label)
+	_people_label = _mk_label("", "People in this room who are at a desk")
+	_people_label.name = "PeopleAtDesks"
+	_people_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_people_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_people_label.clip_text = true
+	_people_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_people_label.visible = false
+	room_row.add_child(_people_label)
+	page.add_child(room_row)
 	_room_entry = LineEdit.new()
 	_room_entry.placeholder_text = "urn:visionclaw:room:sha256-12-..."
 	_room_entry.custom_minimum_size = Vector2(0, BTN_H)
@@ -2688,6 +2704,20 @@ static func _fmt_mult(m: float) -> String:
 
 func set_avatar_count(count: int) -> void:
 	_avatar_count = count
+
+
+## Who is in the room at a desk; they have no avatar to be seen by.
+func set_people_at_desks(names: PackedStringArray) -> void:
+	if _people_label == null:
+		return
+	var text: String = "" if names.is_empty() else "At desks: %s" % ", ".join(names)
+	if _people_label.text != text:
+		_people_label.text = text
+	_people_label.visible = text != ""
+
+
+func people_line() -> String:
+	return _people_label.text if _people_label != null else ""
 
 
 func set_mtp_ms(ms: float) -> void:
