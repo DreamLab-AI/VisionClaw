@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 27aab6e1c8e672214a7473ba901b3fbe4ebe467a
+verified_commit: 1d90ae013ee714f9c81fb1da10e7a4ecd8549464
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -549,5 +549,11 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 ## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
 
 Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1d90ae013`, community numbers stay small)
+
+The number of a community that is gone is given again after ten runs (ADR-2206, amendment of 2026-12-24). What this record describes is as it was.
 
 **The decision holds.**
