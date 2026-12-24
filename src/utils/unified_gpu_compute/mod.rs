@@ -75,7 +75,6 @@ pub const HOLD_MASK_HELD: i32 = 2;
 /// grabs on the live graph: neighbours follow 0.41 of the drag against 0.05, and with the hand
 /// still nothing shakes more than it did. The kernel fades it for neighbours with over 64 links.
 pub const HOLD_FOLLOW_SHARE: f32 = 0.3;
-mod leiden;
 mod memory;
 mod metrics;
 pub mod semantic;

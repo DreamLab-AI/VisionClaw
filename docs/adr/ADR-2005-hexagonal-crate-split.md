@@ -803,6 +803,12 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
@@ -838,3 +844,57 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 `agent_roster_feed.rs`: a keep-alive for an agent known only by its actions says how long it has been silent (ADR-2266). No crate boundary changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
+
+Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
+
+Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
+
+Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
+
+Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
+
+Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
+
+**The decision holds.**

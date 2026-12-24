@@ -91,7 +91,7 @@ tail (ADR-031), with no separate per-frame analytics message.
 | `32` | SSSP parent | `i32` | Parent in the SSSP tree; `-1` when none |
 | `36` | Cluster ID | `u32` | K-means assignment; `0` = unassigned |
 | `40` | Anomaly score | `f32` | Local Outlier Factor; `0.0` normal, `1.0` anomaly |
-| `44` | Community ID | `u32` | Louvain community; `0` = unassigned |
+| `44` | Community ID | `u32` | Community (Leiden by default); `0` = unassigned |
 | `48` | Centrality | `f32` | Normalised PageRank (ADR-031 D2) |
 
 `NODE_RECORD_BYTES = 52` (`visionclaw-wire`; `WIRE_V3_ITEM_SIZE` on the server,

@@ -64,6 +64,15 @@ fn csr_fingerprint(row_offsets: &[i32], col_indices: &[i32]) -> u64 {
     h.finish()
 }
 
+/// Fingerprint of a CSR topology and its weights.
+fn links_fingerprint(topology: u64, weights: &[f32]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    topology.hash(&mut h);
+    weights.iter().for_each(|w| w.to_bits().hash(&mut h));
+    h.finish()
+}
+
 impl UnifiedGPUCompute {
     pub fn upload_positions(&mut self, x: &[f32], y: &[f32], z: &[f32]) -> Result<()> {
         if x.len() != self.num_nodes || y.len() != self.num_nodes || z.len() != self.num_nodes {
@@ -263,6 +272,13 @@ impl UnifiedGPUCompute {
             ));
         }
 
+        let topology = csr_fingerprint(row_offsets, col_indices);
+        let links = Some(links_fingerprint(topology, weights));
+        if self.links_fingerprint != links {
+            // Communities follow the weights too: the next cohesion step detects them again.
+            self.last_cohesion_refresh_iter = None;
+        }
+
         if row_offsets.len() <= self.allocated_nodes + 1 {
             let mut padded_row_offsets = row_offsets.to_vec();
             let last_val = *padded_row_offsets.last().unwrap_or(&0);
@@ -295,7 +311,8 @@ impl UnifiedGPUCompute {
         self.num_edges = col_indices.len();
         // The CSR changed, so any captured rest lengths no longer line up with its slots.
         self.hold_overlay.invalidate();
-        self.graph_fingerprint = Some(csr_fingerprint(row_offsets, col_indices));
+        self.graph_fingerprint = Some(topology);
+        self.links_fingerprint = links;
         self.sssp_edge_weight_range = weights
             .iter()
             .copied()
@@ -314,7 +331,7 @@ impl UnifiedGPUCompute {
     }
 
     /// Fill the FA2 repulsion buffer for `mode` (ADR-2204 D4). This is the buffer's only
-    /// producer; analytics passes write `community_degrees`, never this.
+    /// producer; no analytics pass writes it.
     ///
     /// The kernel multiplies each pair's repulsion by `(b_i + 1)(b_j + 1)`. `Uniform` writes
     /// zeros, so every factor is 1. `Strength` writes `s_i - 1` with `s_i = 1 + Σ_j w_ij^δ`
@@ -514,6 +531,7 @@ impl UnifiedGPUCompute {
     pub fn resize_buffers(&mut self, new_num_nodes: usize, new_num_edges: usize) -> Result<()> {
         self.invalidate_node_indexed_state();
         self.graph_fingerprint = None;
+        self.links_fingerprint = None;
         self.spatial_grid_current = false;
 
         if new_num_nodes <= self.num_nodes && new_num_edges <= self.num_edges {

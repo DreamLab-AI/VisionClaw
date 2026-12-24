@@ -303,6 +303,11 @@ is not a power user gets 403, not 401. Pinning nodes needs only the Editor role
 
 ## Graph Endpoints
 
+**Right after a server start** the stored graph is still being loaded and placed. The routes that serve the
+graph (`data`, `data/paginated`, `refresh`, `fold`, `node/{id}/relations`, `node/{id}/expand`,
+`query/pattern`, export and share) wait up to 8 s for it, and then answer `503` with `Retry-After: 5` and
+`{"error": "graph_loading"}`, or `{"error": "graph_load_failed"}` if it could not be loaded.
+
 Configured in `api_handler/graph/mod.rs`.
 
 ### GET /api/graph/data

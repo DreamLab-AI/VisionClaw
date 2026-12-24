@@ -234,3 +234,9 @@ The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`
 `beat_pulse.gd`: when the beat's microphone stops, the device is switched off at once, unless hold to talk has it. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
+
+Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
+
+**The decision holds.**

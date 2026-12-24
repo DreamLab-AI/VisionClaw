@@ -4973,12 +4973,10 @@ mod adr_2204_repulsion_gpu_tests {
                 g.run_community_detection(10, 7).expect("label propagation");
             }
             Some(Detect::Louvain) => {
-                g.run_louvain_community_detection(10, 1.0, 0)
-                    .expect("louvain");
+                g.run_louvain_community_detection(10, 1.0).expect("louvain");
             }
             Some(Detect::Leiden) => {
-                g.run_leiden_community_detection(10, 1.0, 0)
-                    .expect("leiden");
+                g.run_leiden_community_detection(10, 1.0).expect("leiden");
             }
             None => {}
         }
@@ -5015,7 +5013,7 @@ mod adr_2204_repulsion_gpu_tests {
         let mut g = engine_on(&ptx, everyone_linked).expect("engine");
         let mut p = params();
         p.cluster_strength = 0.02;
-        let mut detected_at = |g: &mut UnifiedGPUCompute| {
+        let detected_at = |g: &mut UnifiedGPUCompute| {
             g.execute_physics_step_with_bypass(&p, true).expect("step");
             assert_eq!(g.community_count_active, 0, "one community is no cohesion");
             g.last_cohesion_refresh_iter.expect("detected")
@@ -5028,6 +5026,119 @@ mod adr_2204_repulsion_gpu_tests {
         let after_change = detected_at(&mut g);
         assert!(after_change > first);
         assert_eq!(detected_at(&mut g), after_change);
+    }
+
+    /// The force step of the last detection after one more step with cohesion on.
+    fn cohesion_step(g: &mut UnifiedGPUCompute) -> i32 {
+        let mut p = params();
+        p.cluster_strength = 0.02;
+        g.execute_physics_step_with_bypass(&p, true).expect("step");
+        g.last_cohesion_refresh_iter.expect("detected")
+    }
+
+    /// Each detector setting alone detects again; pushing the same settings does not.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn each_detector_setting_detects_again() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        let mut last = cohesion_step(&mut g);
+        for (algorithm, resolution, iterations) in [
+            ("louvain", 1.0, 50),
+            ("louvain", 2.0, 50),
+            ("louvain", 2.0, 7),
+        ] {
+            g.set_community_detector(algorithm, resolution, iterations);
+            let now = cohesion_step(&mut g);
+            assert!(now > last, "{algorithm} {resolution} {iterations}");
+            g.set_community_detector(algorithm, resolution, iterations);
+            assert_eq!(cohesion_step(&mut g), now, "the same settings again");
+            last = now;
+        }
+        g.set_community_detector("bogus", 99.0, 0);
+        assert_eq!(g.clustering_algorithm, "leiden");
+        assert_eq!(g.clustering_resolution, 10.0);
+        assert_eq!(g.clustering_iterations, 1);
+        g.set_community_detector("louvain", -5.0, 4_000_000_000);
+        assert_eq!(g.clustering_resolution, 0.1);
+        assert_eq!(g.clustering_iterations, 1000);
+    }
+
+    /// A different graph detects again, with the same counts or fewer nodes; the same graph
+    /// uploaded again keeps its labels.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_changed_graph_is_detected_again() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        let (ro, ci, w) = csr();
+        let (x, y, z) = g.get_node_positions().expect("positions");
+        let at = [&x[..N], &y[..N], &z[..N]];
+        g.initialize_graph(&ro, &ci, &w, at, N, ci.len())
+            .expect("same graph");
+        let first = cohesion_step(&mut g);
+        g.initialize_graph(&ro, &ci, &w, at, N, ci.len())
+            .expect("unchanged");
+        assert_eq!(cohesion_step(&mut g), first, "nothing changed");
+
+        // Same counts, the node indices reversed.
+        let (mut ro2, mut ci2) = (vec![0i32], Vec::new());
+        for row in (0..N).rev() {
+            for &t in &ci[ro[row] as usize..ro[row + 1] as usize] {
+                ci2.push((N - 1) as i32 - t);
+            }
+            ro2.push(ci2.len() as i32);
+        }
+        g.initialize_graph(&ro2, &ci2, &w, at, N, ci2.len())
+            .expect("relabelled");
+        let relabelled = cohesion_step(&mut g);
+        assert!(relabelled > first, "same counts, other graph");
+
+        // One node fewer (a ring over the rest).
+        let m = N - 1;
+        let ro3: Vec<i32> = (0..=m as i32).map(|i| i * 2).collect();
+        let ci3: Vec<i32> = (0..m)
+            .flat_map(|i| [((i + 1) % m) as i32, ((i + m - 1) % m) as i32])
+            .collect();
+        g.initialize_graph(
+            &ro3,
+            &ci3,
+            &vec![1.0; ci3.len()],
+            [&x[..m], &y[..m], &z[..m]],
+            m,
+            ci3.len(),
+        )
+        .expect("a page removed");
+        assert!(cohesion_step(&mut g) > relabelled, "a node removed");
+    }
+
+    /// New weights on the same links detect again: communities depend on them. The same weights
+    /// uploaded again do not.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn changed_weights_are_detected_again() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        let (ro, ci, mut w) = csr();
+        g.upload_edges_csr(&ro, &ci, &w).expect("same weights");
+        let first = cohesion_step(&mut g);
+        g.upload_edges_csr(&ro, &ci, &w).expect("same weights");
+        assert_eq!(cohesion_step(&mut g), first, "nothing changed");
+        w[0] *= 2.0;
+        g.upload_edges_csr(&ro, &ci, &w).expect("one new weight");
+        assert!(cohesion_step(&mut g) > first);
+    }
+
+    /// The periodic refresh still happens, and only when due.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn detection_is_refreshed_on_the_cadence() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        g.cohesion_refresh_interval = 3;
+        let seen: Vec<i32> = (0..7).map(|_| cohesion_step(&mut g)).collect();
+        let s = seen[0];
+        assert_eq!(seen, [s, s, s, s + 3, s + 3, s + 3, s + 6]);
     }
 
     /// Community cohesion pulls towards the mean position of each community, at the positions

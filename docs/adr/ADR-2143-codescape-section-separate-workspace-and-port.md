@@ -545,3 +545,9 @@ The merge joins two sides that were each verified above. The only file outside t
 `docs/PROTOCOL-registry.md` describes the shared `0x43` codec and closes the item on web wire parity. Codescape's section and the position wire are unchanged. Codescape can copy the committed golden file; it gains no dependency.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**

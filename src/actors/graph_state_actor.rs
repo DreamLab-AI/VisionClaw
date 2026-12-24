@@ -49,6 +49,8 @@
 //! graph_state_actor.send(BuildGraphFromMetadata { metadata }).await?;
 //! ```
 
+use crate::actors::graph_readiness::GraphLoad;
+use crate::actors::node_numbers::{self, NodeNumbers};
 use actix::prelude::*;
 use log::{debug, error, info, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -87,10 +89,19 @@ pub struct GraphStateActor {
     /// After remapping, graph_data.nodes[i].id == i, so compact_to_original[i] gives
     /// the original node ID needed when persisting changes back to the Oxigraph store.
     compact_to_persistent: Vec<u32>,
+    /// The nodes' numbers, shared with whoever has to number the same graph.
+    numbers: NodeNumbers,
 
-    /// Boot gate released by the first successful `ReloadGraphFromDatabase`.
+    /// Boot gate released when the first loaded graph has the engine's positions, or none came.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
+    /// The first graph is loaded, but its positions are still the store's.
+    awaits_first_frame: bool,
 }
+
+/// How long the first graph is held back for the engine to put it where it was. The store has the
+/// positions of the last import, so a page opened earlier would see every node jump. Shorter than
+/// `REST_GRAPH_WAIT`, so without a GPU the first request is still answered.
+const FIRST_FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 
 impl GraphStateActor {
     /// Share the boot gate owned by `AppState` instead of the actor's private one.
@@ -99,6 +110,12 @@ impl GraphStateActor {
         readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
     ) -> Self {
         self.readiness = readiness;
+        self
+    }
+
+    /// Share the node numbers owned by `AppState` instead of the actor's private ones.
+    pub fn with_numbers(mut self, numbers: NodeNumbers) -> Self {
+        self.numbers = numbers;
         self
     }
 
@@ -116,7 +133,9 @@ impl GraphStateActor {
             ontology_property_ids: HashSet::new(),
             agent_node_ids: HashSet::new(),
             compact_to_persistent: Vec::new(),
+            numbers: NodeNumbers::default(),
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
+            awaits_first_frame: false,
         }
     }
 
@@ -161,7 +180,8 @@ impl GraphStateActor {
     /// Nodes that were in the graph `before` stay where it has them.
     fn remap_to_compact_ids(&mut self, before: &GraphData) {
         let graph_data = Arc::make_mut(&mut self.graph_data);
-        self.compact_to_persistent = remap_graph_to_compact(graph_data);
+        self.compact_to_persistent = remap_graph_to_compact(graph_data, &self.numbers.current());
+        self.numbers.record(&self.compact_to_persistent);
         keep_places(before, graph_data);
 
         // Rebuild node_map with compact IDs
@@ -743,12 +763,7 @@ impl Handler<UpdateNodePositions> for GraphStateActor {
         let mut updated = 0usize;
         for node in &mut graph_data.nodes {
             if let Some(pos) = pos_map.get(&node.id) {
-                node.data.x = pos.x;
-                node.data.y = pos.y;
-                node.data.z = pos.z;
-                node.data.vx = pos.vx;
-                node.data.vy = pos.vy;
-                node.data.vz = pos.vz;
+                node.move_to([pos.x, pos.y, pos.z], [pos.vx, pos.vy, pos.vz]);
                 updated += 1;
             }
         }
@@ -757,13 +772,12 @@ impl Handler<UpdateNodePositions> for GraphStateActor {
         let node_map = Arc::make_mut(&mut self.node_map);
         for (id, pos) in &msg.positions {
             if let Some(node) = node_map.get_mut(id) {
-                node.data.x = pos.x;
-                node.data.y = pos.y;
-                node.data.z = pos.z;
-                node.data.vx = pos.vx;
-                node.data.vy = pos.vy;
-                node.data.vz = pos.vz;
+                node.move_to([pos.x, pos.y, pos.z], [pos.vx, pos.vy, pos.vz]);
             }
+        }
+        if self.awaits_first_frame {
+            self.awaits_first_frame = false;
+            self.readiness.mark_ready();
         }
 
         debug!(
@@ -919,7 +933,7 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                 }
             }
             .into_actor(self)
-            .map(|result, act, _ctx| {
+            .map(|result, act, ctx| {
                 match result {
                     Ok(arc_graph_data) => {
                         // Update actor state with reloaded graph
@@ -951,7 +965,21 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                             act.graph_data.nodes.len().saturating_sub(1),
                         );
                         // Release initial-graph requests held at the boot gate.
-                        act.readiness.mark_ready();
+                        let first = act.readiness.state() != GraphLoad::Ready;
+                        if first && !act.graph_data.nodes.is_empty() {
+                            // An earlier load may have failed; this one has not.
+                            act.readiness.mark_loading();
+                            if !std::mem::replace(&mut act.awaits_first_frame, true) {
+                                ctx.run_later(FIRST_FRAME_WAIT, |act, _| {
+                                    if std::mem::take(&mut act.awaits_first_frame) {
+                                        warn!("GraphStateActor: no engine frame after {FIRST_FRAME_WAIT:?}; serving the stored positions");
+                                        act.readiness.mark_ready();
+                                    }
+                                });
+                            }
+                        } else {
+                            act.readiness.mark_ready();
+                        }
                         Ok(())
                     }
                     Err(e) => {
@@ -1066,23 +1094,22 @@ fn keep_places(before: &GraphData, graph: &mut GraphData) {
     for node in &mut graph.nodes {
         let place = places.get_mut(node.metadata_id.as_str());
         if let Some(old) = place.and_then(VecDeque::pop_front) {
-            (node.data.x, node.data.y, node.data.z) = (old.data.x, old.data.y, old.data.z);
-            (node.data.vx, node.data.vy, node.data.vz) = (old.data.vx, old.data.vy, old.data.vz);
+            let old = &old.data;
+            node.move_to([old.x, old.y, old.z], [old.vx, old.vy, old.vz]);
         }
     }
 }
 
 /// Remap a graph's node IDs to compact `0..N-1` and translate edge endpoints.
 ///
-/// Returns the compact → persistent table. Nodes are first put in a canonical
-/// order (persistent id, then `metadata_id`) and edges in a canonical order
-/// after translation, so the result does not depend on the order the
-/// repository happened to yield rows in. Without that, every graph reload
-/// reshuffled every compact ID while the GPU kept the old mapping.
-pub(crate) fn remap_graph_to_compact(graph_data: &mut GraphData) -> Vec<u32> {
-    graph_data
-        .nodes
-        .sort_by(|a, b| (a.id, &a.metadata_id).cmp(&(b.id, &b.metadata_id)));
+/// Returns the compact → persistent table. A node keeps the number it has in `before`
+/// ([`node_numbers`]); edges are put in a canonical order after translation, so the result does not
+/// depend on the order the repository happened to yield rows in.
+pub(crate) fn remap_graph_to_compact(
+    graph_data: &mut GraphData,
+    before: &HashMap<u32, u32>,
+) -> Vec<u32> {
+    node_numbers::arrange(graph_data, before);
 
     let mut persistent_to_compact: HashMap<u32, u32> =
         HashMap::with_capacity(graph_data.nodes.len());
@@ -1156,8 +1183,8 @@ mod compact_id_stability {
     fn compact_ids_do_not_depend_on_load_order() {
         let mut a = graph(&[40, 7, 1000, 3, 55], &[(7, 40), (3, 1000), (55, 7)]);
         let mut b = graph(&[3, 55, 40, 1000, 7], &[(55, 7), (7, 40), (3, 1000)]);
-        let ma = remap_graph_to_compact(&mut a);
-        let mb = remap_graph_to_compact(&mut b);
+        let ma = remap_graph_to_compact(&mut a, &HashMap::new());
+        let mb = remap_graph_to_compact(&mut b, &HashMap::new());
         assert_eq!(ma, mb, "compact→persistent table must be identical");
         assert_eq!(ma, vec![3, 7, 40, 55, 1000]);
         let key = |g: &GraphData| -> Vec<(u32, String)> {
@@ -1248,7 +1275,7 @@ mod shortest_path_characterisation {
 #[cfg(test)]
 mod boot_gate_tests {
     use super::*;
-    use crate::actors::graph_readiness::{GraphLoad, GraphReadiness};
+    use crate::actors::graph_readiness::GraphReadiness;
     use actix::Actor;
 
     #[actix_rt::test]
@@ -1265,6 +1292,150 @@ mod boot_gate_tests {
         assert_eq!(gate.state(), GraphLoad::Loading, "empty before any load");
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         assert_eq!(gate.state(), GraphLoad::Ready);
+    }
+
+    /// Without an engine the first request is still answered, so the wait for a frame
+    /// is shorter than a request is held.
+    #[test]
+    fn the_wait_for_the_first_frame_is_shorter_than_the_wait_of_a_request() {
+        assert!(FIRST_FRAME_WAIT < crate::actors::graph_readiness::REST_GRAPH_WAIT);
+    }
+
+    /// A first load that failed and then succeeds is "loading" while it waits for the
+    /// engine, not still "failed" (the desktop does not ask again after "failed").
+    #[actix_rt::test]
+    async fn a_load_that_succeeds_after_a_failure_reports_loading_while_it_waits() {
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let mut page = Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.save_graph(&GraphData {
+            nodes: vec![page],
+            ..GraphData::default()
+        })
+        .await
+        .unwrap();
+        let gate = Arc::new(GraphReadiness::new());
+        gate.mark_failed();
+        let addr = GraphStateActor::new(repo)
+            .with_readiness(gate.clone())
+            .start();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(gate.state(), GraphLoad::Loading);
+    }
+
+    /// The first graph is not served with the store's positions while the engine is about to put
+    /// it where it was. Without an engine it is served after a bounded wait.
+    #[actix_rt::test]
+    async fn the_first_graph_waits_for_the_first_frame() {
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let mut page = Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.save_graph(&GraphData {
+            nodes: vec![page.with_position(1.0, 2.0, 3.0)],
+            ..GraphData::default()
+        })
+        .await
+        .unwrap();
+        let loaded = || async {
+            let gate = Arc::new(GraphReadiness::new());
+            let addr = GraphStateActor::new(repo.clone())
+                .with_readiness(gate.clone())
+                .start();
+            addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+            assert_eq!(gate.state(), GraphLoad::Loading, "stored positions");
+            (gate, addr)
+        };
+
+        let (gate, addr) = loaded().await;
+        let data = crate::utils::socket_flow_messages::BinaryNodeDataClient {
+            node_id: 0,
+            x: 50.0,
+            y: 60.0,
+            z: 70.0,
+            vx: 0.0,
+            vy: 0.0,
+            vz: 0.0,
+        };
+        addr.send(UpdateNodePositions {
+            positions: vec![(0, data)],
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(gate.state(), GraphLoad::Ready);
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        // Both sets of coordinates in the JSON, and after a reload too.
+        let both = |g: &GraphData| {
+            let n = &g.nodes[0];
+            ([n.x, n.y, n.z], [n.data.x, n.data.y, n.data.z])
+        };
+        let there = ([Some(50.0), Some(60.0), Some(70.0)], [50.0, 60.0, 70.0]);
+        assert_eq!(both(&served), there);
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(gate.state(), GraphLoad::Ready, "stays open");
+        assert_eq!(
+            both(&addr.send(GetGraphData).await.unwrap().unwrap()),
+            there
+        );
+
+        let (gate, _addr) = loaded().await;
+        assert_eq!(gate.wait(FIRST_FRAME_WAIT * 2).await, GraphLoad::Ready);
+    }
+
+    /// After a load that failed the old graph is still served, so its numbers still hold.
+    #[actix_rt::test]
+    async fn a_failed_load_leaves_the_numbers_as_they_were() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let save = |ids: &[u32]| {
+            let page = |id: &u32| {
+                let mut node = Node::new_with_id(format!("p{id}"), None);
+                node.id = *id;
+                node
+            };
+            let nodes = ids.iter().map(page).collect();
+            let repo = repo.clone();
+            async move {
+                let graph = GraphData {
+                    nodes,
+                    ..GraphData::default()
+                };
+                repo.save_graph(&graph).await.unwrap();
+            }
+        };
+        let numbers = NodeNumbers::default();
+        let addr = GraphStateActor::new(repo.clone())
+            .with_numbers(numbers.clone())
+            .start();
+        save(&[20, 30]).await;
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let first = numbers.current();
+        assert_eq!(*first, HashMap::from([(20, 0), (30, 1)]));
+
+        save(&[10, 20, 30]).await;
+        repo.fail_loads.store(true, SeqCst);
+        addr.send(ReloadGraphFromDatabase)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(numbers.current(), first);
+
+        repo.fail_loads.store(false, SeqCst);
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(
+            *numbers.current(),
+            HashMap::from([(20, 0), (30, 1), (10, 2)])
+        );
     }
 
     /// The store has the positions of the last import. A reload serves those only for new nodes.
@@ -1309,7 +1480,7 @@ mod boot_gate_tests {
         .unwrap()
         .unwrap();
 
-        // "new" comes first in the order of ids, so "a" and "b" get other compact ids.
+        // "new" comes first in the order of ids. "a" and "b" keep their numbers all the same.
         repo.save_graph(&stored(vec![page(10, "new"), page(20, "a"), page(30, "b")]))
             .await
             .unwrap();
@@ -1320,7 +1491,7 @@ mod boot_gate_tests {
             .iter()
             .map(|n| (n.id, n.metadata_id.as_str(), n.data.x))
             .collect();
-        assert_eq!(served, [(0, "new", 1.0), (1, "a", 100.0), (2, "b", 200.0)]);
+        assert_eq!(served, [(0, "a", 100.0), (1, "b", 200.0), (2, "new", 1.0)]);
     }
 }
 
@@ -1455,22 +1626,22 @@ mod reload_keeps_only_places_tests {
     async fn places_follow_identity_and_a_returning_node_takes_the_stored_one() {
         let (repo, addr) = started(vec![page(20, "a", 1.0), page(30, "b", 2.0)]).await;
         addr.send(frame(2)).await.unwrap().unwrap();
-        // "a" leaves, "b" takes its compact id, "c" takes b's.
-        repo.save_graph(&graph(vec![page(30, "b", 2.0), page(40, "c", 7.0)]))
+        // "a" leaves. The graph is smaller, so "b" has to take its number.
+        repo.save_graph(&graph(vec![page(30, "b", 2.0)]))
             .await
             .unwrap();
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         let served = addr.send(GetGraphData).await.unwrap().unwrap();
         assert_eq!(place(&served.nodes[0]), moved_to(110.0));
-        assert_eq!(served.nodes[1].data.x, 7.0);
 
+        // "a" comes back and gets the next free number.
         repo.save_graph(&graph(vec![page(20, "a", 5.0), page(30, "b", 2.0)]))
             .await
             .unwrap();
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         let served = addr.send(GetGraphData).await.unwrap().unwrap();
-        assert_eq!(served.nodes[0].data.x, 5.0);
-        assert_eq!(place(&served.nodes[1]), moved_to(110.0));
+        assert_eq!(place(&served.nodes[0]), moved_to(110.0));
+        assert_eq!(served.nodes[1].data.x, 5.0);
     }
 
     /// A frame (a drag, say) that arrives while the store is being read is not undone by the

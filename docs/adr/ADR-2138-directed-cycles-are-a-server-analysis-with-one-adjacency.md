@@ -343,3 +343,9 @@ Community detection runs once per graph and settings, and the route refuses dete
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". `render_store.rs`: the agents' registry has one more state. The cycle overlay is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
+
+The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
+
+**The decision holds.**

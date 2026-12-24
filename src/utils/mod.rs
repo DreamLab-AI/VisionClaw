@@ -7,6 +7,7 @@ pub mod auth;
 pub mod binary_protocol;
 pub mod cache;
 pub mod client_message_extractor;
+pub mod communities;
 pub mod edge_data;
 pub mod gpu_diagnostics;
 pub mod gpu_safety;
