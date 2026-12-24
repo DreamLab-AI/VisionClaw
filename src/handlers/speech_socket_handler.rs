@@ -184,7 +184,7 @@ pub struct SpeechSocket {
     /// Whether the transcript and audio streams are being forwarded.
     listening: bool,
     budget: FrameBudget,
-    /// Set for good by the first `utterance_start`. From then on a binary frame belongs
+    /// Set for good by the first frame about an utterance, readable or not. From then on a binary frame belongs
     /// to the open utterance or to nothing: a late one is never taken for a recording.
     holds_to_talk: bool,
     utterance: Option<OpenUtterance>,
@@ -383,7 +383,6 @@ impl SpeechSocket {
         asked: UtteranceRequest,
         ctx: &mut ws::WebsocketContext<Self>,
     ) {
-        self.holds_to_talk = true;
         // A client that begins again has given up the one before.
         self.drop_utterance(ctx);
         let id = asked.id;
@@ -1212,6 +1211,15 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                         else {
                             return;
                         };
+                        // Said before anything can turn the frame down: what follows
+                        // it was meant for held speech, and must never be taken for
+                        // a recording, which may command an agent.
+                        if matches!(
+                            msg_type,
+                            Some("utterance_start" | "utterance_end" | "utterance_cancel")
+                        ) {
+                            self.holds_to_talk = true;
+                        }
                         self.as_speaker(user, ctx, move |act, caller, ctx| {
                             act.handle_command(caller, msg, ctx)
                         });

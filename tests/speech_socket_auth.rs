@@ -3209,6 +3209,64 @@ async fn a_user_who_never_stops_asking_is_told_to_wait_on_any_socket() {
     assert_eq!(settled(&mut other, 1).await["state"], "heard");
 }
 
+/// Audio meant for held speech never becomes a recording, which may command an agent:
+/// not even when the frame that should have opened it could not be read.
+#[actix_web::test]
+async fn audio_after_a_malformed_start_is_not_taken_for_a_recording() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    for start in [
+        r#"{"type":"utterance_start"}"#,
+        r#"{"type":"utterance_start","id":-1,"format":"pcm_s16le","sampleRate":24000}"#,
+        r#"{"type":"utterance_start","id":"1","format":"pcm_s16le","sampleRate":24000}"#,
+        r#"{"type":"utterance_start","id":1,"sampleRate":"24000"}"#,
+    ] {
+        let mut ws = w.speech_as(&w.editor).await;
+        ws.send(M::Text(start.into())).await.unwrap();
+        wait_text(&mut ws, "Invalid utterance format").await;
+        ws.send(audio("spawn a researcher agent")).await.unwrap();
+        assert_eq!(overheard(&mut ws, QUIET).await, Vec::<String>::new(), "{start}");
+    }
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 0);
+}
+
+/// Giving an utterance up, or going away, while it is being recognised frees its user.
+#[actix_web::test]
+async fn a_recognition_that_is_given_up_frees_its_user_at_once() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ear.held.store(true, Ordering::SeqCst);
+    hold(&mut ws, 1, 1, 5).await;
+    ws.send(utterance("end", 1)).await.unwrap();
+    eventually("it is with the recogniser", || {
+        ear.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // As the headset does when the control is pressed again.
+    ws.send(utterance("cancel", 1)).await.unwrap();
+    ws.send(utterance("start", 2)).await.unwrap();
+    wait_text(&mut ws, r#""state":"cancelled""#).await;
+    let next = wait_text(&mut ws, r#""id":2"#).await;
+    assert!(next.contains("listening"), "{next}");
+    ws.send(utterance("cancel", 2)).await.unwrap();
+    // And a socket that drops in mid-recognition.
+    hold(&mut ws, 3, 1, 5).await;
+    ws.send(utterance("end", 3)).await.unwrap();
+    wait_text(&mut ws, "recognising").await;
+    drop(ws);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(utterance("start", 4)).await.unwrap();
+    let next = wait_text(&mut ws, r#""id":4"#).await;
+    assert!(next.contains("listening"), "{next}");
+    ear.held.store(false, Ordering::SeqCst);
+}
+
 // ---- 9. The speech loop -----------------------------------------------------
 
 /// A slow transcription is its speaker's wait, and nobody else's.
