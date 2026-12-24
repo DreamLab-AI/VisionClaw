@@ -14,12 +14,11 @@
 use std::ffi::CStr;
 
 use cust::context::Context;
-use cust::device::{Device, DeviceAttribute};
+use cust::device::Device;
 use cust::launch;
 use cust::memory::{CopyDestination, DeviceBuffer, DeviceCopy, DevicePointer};
 use cust::module::Module;
 use cust::stream::{Stream, StreamFlags};
-use cust::CudaFlags;
 
 use visionclaw_gpu::ptx_loader::{load_ptx_module_sync, PTXModule};
 
@@ -268,53 +267,12 @@ pub struct Gpu {
     _ctx: Context,
 }
 
-/// Bring up the first visible device, or return `None` when this host has no
-/// CUDA driver or no device (the only skip conditions). Any later failure,
-/// including a PTX load or JIT failure, panics: a kernel that does not load
-/// is a failure, not a skip.
-///
-/// Set `VISIONCLAW_EXPECT_PCI_BUS` (decimal or `0x` hex) to make the harness
-/// refuse to run on any other card. With it set, a missing driver or device is
-/// a failure, not a skip: the caller demanded a GPU, so passing without one
-/// would report kernels as checked that never ran.
-fn skip(test: &str, reason: &str) -> Option<Gpu> {
-    if let Ok(want) = std::env::var("VISIONCLAW_EXPECT_PCI_BUS") {
-        panic!("{test}: {reason}, but VISIONCLAW_EXPECT_PCI_BUS={want} requires a GPU");
-    }
-    println!("SKIP {test}: {reason}");
-    None
-}
-
+/// The first visible device with the kernels loaded, or `None` as [`visionclaw_gpu::test_device`] says.
+/// Kernels that do not load are a failure, not a skip.
 pub fn gpu(test: &str) -> Option<Gpu> {
-    if let Err(e) = cust::init(CudaFlags::empty()) {
-        return skip(test, &format!("CUDA driver unavailable: {e}"));
-    }
-    match Device::num_devices() {
-        Ok(n) if n > 0 => {}
-        Ok(_) => return skip(test, "no CUDA device visible"),
-        Err(e) => return skip(test, &format!("cannot count CUDA devices: {e}")),
-    }
+    let ctx = visionclaw_gpu::test_device::context(test)?;
     let device = Device::get_device(0).expect("device 0");
-    let name = device.name().expect("device name");
-    let bus = device
-        .get_attribute(DeviceAttribute::PciBusId)
-        .expect("PCI bus id");
-    let label = format!("{name} (PCI bus 0x{bus:02X})");
-    if let Ok(want) = std::env::var("VISIONCLAW_EXPECT_PCI_BUS") {
-        let want = want.trim();
-        let parsed = match want.strip_prefix("0x").or_else(|| want.strip_prefix("0X")) {
-            Some(hex) => i32::from_str_radix(hex, 16),
-            None => want.parse(),
-        }
-        .expect("VISIONCLAW_EXPECT_PCI_BUS must be an integer");
-        assert_eq!(
-            parsed, bus,
-            "{test}: refusing to run on {label}; VISIONCLAW_EXPECT_PCI_BUS={want}. \
-             Set CUDA_DEVICE_ORDER=PCI_BUS_ID so CUDA_VISIBLE_DEVICES matches nvidia-smi."
-        );
-    }
-    println!("{test}: device {label}");
-    let ctx = Context::new(device).expect("CUDA context");
+    let label = device.name().expect("device name");
     let load = |m: PTXModule| -> Module {
         let ptx = load_ptx_module_sync(m).unwrap_or_else(|e| panic!("PTX for {m:?}: {e}"));
         Module::from_ptx(&ptx, &[]).unwrap_or_else(|e| {

@@ -6245,26 +6245,9 @@ mod constraint_schedule_tests {
     const N: usize = 64;
 
     fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let required = std::env::var("VISIONCLAW_GPU_TESTS_REQUIRED").is_ok_and(|v| v == "1");
-        let fail = |what: String| -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-            if required {
-                panic!("[constraint_schedule_tests] needs a CUDA device: {what}");
-            }
-            eprintln!("[constraint_schedule_tests] SKIPPED, {what}");
-            None
-        };
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => return fail(format!("CUDA init failed: {e}")),
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => return fail(format!("no PTX: {e}")),
-        };
-        let mut g = match UnifiedGPUCompute::new(N, N * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => return fail(format!("no engine: {e}")),
-        };
+        let ctx = visionclaw_gpu::test_device::context("constraint_schedule_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N * 2, &ptx).expect("engine");
         let (mut x, mut y, z) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
         for i in 0..N {
             // Inside the default viewport bounds, so nothing is clamped onto a wall.
