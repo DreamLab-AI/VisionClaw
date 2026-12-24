@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 799f2324bb279282528f4688c227a0f67e235d47
+verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -147,5 +147,11 @@ A pin that ends frees its index on the device, a hold ends with physics off too,
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
 
 **The decision holds.**

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 1f53ebeae2534787d6e19ff41377ec73aa67dbb7
+verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -218,5 +218,11 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
 
 **The decision holds.**
