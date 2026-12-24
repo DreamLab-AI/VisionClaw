@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1e06fe6f22ac4caa6784f3be1928dca9a388b228
+verified_commit: b00727da44fd1ba40e8b44f09258508a0b0b1f7d
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -150,3 +150,9 @@ The desktop reads `blocked: true` on a `working` state frame (ADR-2266, decision
 ## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
 
 The server's changes and the desktop's, each described above, now stand together. In the desktop's reading of a frame two things are new since: an agent whose roster says `error` is shown so and not as blocked, and a `quiet_s` above a day is ignored. What agents said about pages is dropped when the graph changes; the registry keeps the agents themselves. **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+The desktop holds agent actions back while its graph may not be the server's, and forgets an agent's work node when a new graph gives its number to another page (`forgetTargets`), until its next frame. Presence and state are shown throughout, and no frame has changed.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.

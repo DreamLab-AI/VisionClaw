@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 261b929221834f53a783ea9097560489801ddab6
+verified_commit: b00727da44fd1ba40e8b44f09258508a0b0b1f7d
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -593,3 +593,9 @@ The community search keeps the grouping it had when a round gains nothing, and s
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+`docs/PROTOCOL-registry.md`: one sentence on what the desktop does after a reconnect when it does not hold the graph that `topologyRevision` names. No tag, field or Codescape section is touched.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.

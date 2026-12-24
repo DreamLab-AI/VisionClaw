@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 628f51b633ca1eabbfee1810f15c89c87fbbba2d
+verified_commit: b00727da44fd1ba40e8b44f09258508a0b0b1f7d
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -59,3 +59,9 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 ## Re-verified 2026-12-24 (`628f51b63`)
 
 `OverviewNodes.tsx`: the ring and glow are also planned again when the members of a population change at the same count (before, only a new count was seen), and nothing is allocated per frame to find that out. What has a ring or a glow is unchanged. **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+`useGraphSelection.ts`: the selection follows its page when a new graph numbers it differently, without moving the camera; if the page has gone and another has its number, nothing is selected. What a selection looks like and how it is framed are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
