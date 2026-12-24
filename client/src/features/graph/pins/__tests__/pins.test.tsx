@@ -8,6 +8,7 @@ const ws = vi.hoisted(() => ({
   sent: [] as Array<[string, unknown]>,
   handlers: [] as Array<(m: unknown) => void>,
   status: [] as Array<(connected: boolean) => void>,
+  graph: [] as Array<(g: unknown) => void>,
 }));
 vi.mock('../../../../store/websocketStore', () => ({
   webSocketService: {
@@ -18,7 +19,7 @@ vi.mock('../../../../store/websocketStore', () => ({
   },
 }));
 vi.mock('../../managers/graphDataManager', () => ({
-  graphDataManager: { nodeIdMap: new Map([['7', 7], ['8', 8]]), mergeGraphData: vi.fn(async () => ({ nodesAdded: 1, edgesAdded: 0 })) },
+  graphDataManager: { nodeIdMap: new Map([['7', 7], ['8', 8]]), onGraphDataChange: (h: (g: unknown) => void) => { ws.graph.push(h); return () => {}; }, mergeGraphData: vi.fn(async () => ({ nodesAdded: 1, edgesAdded: 0 })) },
 }));
 const api = vi.hoisted(() => ({ relations: vi.fn(), expand: vi.fn() }));
 vi.mock('../../../../api/graphExpandApi', () => ({ fetchNodeRelations: api.relations, expandNode: api.expand }));
@@ -30,12 +31,15 @@ import { NodeDetailPanel } from '../../components/NodeDetailPanel';
 import { setSharedNodeIdToIndexMap, setSharedNodePositions } from '../../contexts/NodePositionContext';
 
 const answer = (type: string, data: object) => act(() => { ws.handlers.forEach((h) => h({ type, data })); });
+/** The graph is read: the pages in the order of their numbers, from 7 on. */
+const graphIs = (...pages: string[]) => act(() => { ws.graph.forEach((h) => h({ nodes: pages.map((metadataId, i) => ({ id: String(7 + i), metadataId, label: metadataId })), edges: [] })); });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 beforeEach(() => {
   ws.ready = true;
   ws.sent = [];
   usePinStore.setState({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() });
+  graphIs('loom', 'model');
   setSharedNodeIdToIndexMap(new Map([['7', 1], ['8', 0]]));
   setSharedNodePositions(new Float32Array([0, 0, 0, 1.5, -2, 3]));
   api.relations.mockReset().mockResolvedValue({ outgoing: [{ edgeType: 'relatedTo', label: 'related to', count: 3 }], incoming: [] });
@@ -108,6 +112,52 @@ describe('pin controls', () => {
     click('Pin');
     answer('nodePinAck', { nodeId: 7 });
     expect(screen.getByRole('status')).toHaveTextContent('Pinned here');
+  });
+
+  it('keeps a pin on its page when the page gets another number', () => {
+    render(<PinControls nodeId="7" />);
+    click('Pin');
+    answer('nodePinAck', { nodeId: 7 });
+    graphIs('new', 'loom');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    ws.sent = [];
+    click('Unpin all (1)');
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 8 }]]);
+    answer('nodeUnpinAck', { nodeId: 8 });
+    expect(usePinStore.getState().pinned.size).toBe(0);
+  });
+
+  it('takes an answer for the page that was asked about, whatever has its number by then', () => {
+    render(<PinControls nodeId="7" />);
+    click('Pin');
+    graphIs('new', 'loom');
+    answer('nodePinAck', { nodeId: 7 });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(['loom']), pending: new Map() });
+  });
+
+  it('gives a late answer to the page it was asked about, and ignores one to nothing asked here', () => {
+    vi.useFakeTimers();
+    act(() => { pinNode('7'); pinNode('8'); });
+    answer('nodePinAck', { nodeId: 8 });
+    act(() => { vi.advanceTimersByTime(ACK_TIMEOUT_MS); });
+    graphIs('model', 'loom');
+    answer('nodePinAck', { nodeId: 7 });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(['model', 'loom']), problems: new Map() });
+    answer('nodeUnpinAck', { nodeId: 7 });
+    expect(usePinStore.getState().pinned.size).toBe(2);
+  });
+
+  it('no longer vouches for the pin of a page that was missing for a while, but can release it', () => {
+    render(<PinControls nodeId="7" />);
+    click('Pin');
+    answer('nodePinAck', { nodeId: 7 });
+    graphIs('model');
+    expect(screen.queryByRole('button', { name: /Unpin all/ })).toBeNull();
+    graphIs('loom', 'model');
+    expect(screen.getByRole('status')).toHaveTextContent('it may no longer be held');
+    ws.sent = [];
+    click('Unpin all (1)');
+    expect(ws.sent).toEqual([['nodeUnpin', { nodeId: 7 }]]);
   });
 
   it('offers nothing for a selection the server has no node for', () => {

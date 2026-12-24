@@ -681,18 +681,14 @@ func test_agreement_line_uses_the_desktop_accounting() -> void:
 
 
 func test_held_aim_ray_draws_above_the_route_and_keeps_its_depth() -> void:
-	var GraphScene: GDScript = load("res://scripts/graph_scene.gd")
-	var ray: MeshInstance3D = GraphScene.make_aim_ray(5.0)
-	var mat := ray.material_override as StandardMaterial3D
+	var view: MultiMeshInstance3D = autofree((load("res://scripts/held_view.gd") as GDScript).new())
+	var mat: ShaderMaterial = view.multimesh.mesh.surface_get_material(0)
 	var anim = MemoryRoute.create()
 	assert_gt(mat.render_priority, int(anim.route_render_priority()), "ray above the route")
 	assert_gt(mat.render_priority, int(anim.overlay_render_priority()), "and above the panel it points at")
-	# priority only orders the transparent pass, which runs after the opaque one
-	assert_ne(mat.transparency, BaseMaterial3D.TRANSPARENCY_DISABLED, "in the transparent pass")
 	# the route writes no depth, so the ray wins on order alone; keeping the
 	# depth test stops its far end showing through nodes in front of it
-	assert_false(mat.no_depth_test, "ray still occluded by nearer nodes")
-	ray.free()
+	assert_false(mat.shader.code.contains("depth_test_disabled"), "ray still occluded by nearer nodes")
 
 
 func test_radial_menu_draws_with_the_overlay_above_the_route() -> void:

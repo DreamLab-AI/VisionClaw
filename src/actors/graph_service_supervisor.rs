@@ -360,6 +360,8 @@ pub struct GraphServiceSupervisor {
     graph_update_notify_pending: bool,
     /// Boot gate shared with `AppState`; handed to the graph state actor.
     readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
+    /// The nodes' numbers; they outlive a restart of the graph state actor.
+    numbers: crate::actors::node_numbers::NodeNumbers,
 }
 
 impl GraphServiceSupervisor {
@@ -386,6 +388,7 @@ impl GraphServiceSupervisor {
             graph_revision: 0,
             graph_update_notify_pending: false,
             readiness: Arc::new(crate::actors::graph_readiness::GraphReadiness::new()),
+            numbers: Default::default(),
         }
     }
 
@@ -395,6 +398,12 @@ impl GraphServiceSupervisor {
         readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
     ) -> Self {
         self.readiness = readiness;
+        self
+    }
+
+    /// Share the node numbers owned by `AppState` with the graph state actor.
+    pub fn with_numbers(mut self, numbers: crate::actors::node_numbers::NodeNumbers) -> Self {
+        self.numbers = numbers;
         self
     }
 
@@ -488,6 +497,7 @@ impl GraphServiceSupervisor {
                 self.graph_state = Some(
                     GraphStateActor::new(kg_repo.clone())
                         .with_readiness(self.readiness.clone())
+                        .with_numbers(self.numbers.clone())
                         .start(),
                 );
             }
@@ -1590,5 +1600,27 @@ mod child_health_tests {
             frames.iter().any(|f| f.contains("graphUpdated")),
             "{frames:?}"
         );
+    }
+
+    /// The numbers the ontology mapper reads are the ones the graph actor gives: the supervisor
+    /// has to hand its own to the actor it starts.
+    #[actix_rt::test]
+    async fn the_graph_actor_numbers_into_the_supervisors_table() {
+        use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+        let repo = repo();
+        let mut page = visionclaw_domain::models::node::Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.batch_add_nodes(vec![page]).await.unwrap();
+        let numbers = crate::actors::node_numbers::NodeNumbers::default();
+        let client = ClientCoordinatorActor::new().start();
+        let supervisor = GraphServiceSupervisor::new(repo, client)
+            .with_numbers(numbers.clone())
+            .start();
+        supervisor
+            .send(msgs::ReloadGraphFromDatabase)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(numbers.current().get(&20), Some(&0));
     }
 }

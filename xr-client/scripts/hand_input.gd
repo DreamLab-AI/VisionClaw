@@ -12,11 +12,12 @@ extends Node3D
 ## than a moment, the controller node is untracked for at least a frame, and that is what
 ## ends every press and grab.
 ##
-## Also draws the hands: one MultiMesh of capsules each.
+## Also owns what is drawn of the hands and of the aim rays, of controllers too (held_view.gd).
 
 signal source_changed(bare_hands: bool)
 
 const XRTheme := preload("res://scripts/xr_theme.gd")
+const HeldView := preload("res://scripts/held_view.gd")
 const JOINTS: int = 26  # XRHandTracker.HAND_JOINT_MAX
 const HAND_TRACKERS: Array[StringName] = [&"/user/hand_tracker/left", &"/user/hand_tracker/right"]
 const VIRTUAL_TRACKERS: Array[StringName] = [&"visionclaw/left_hand", &"visionclaw/right_hand"]
@@ -24,7 +25,6 @@ const POSE := &"aim"
 # XRNode3D counts as active while its tracker has ever had the pose it names, tracked or
 # not. Naming none is what makes a hand that is gone read as gone.
 const NO_POSE := &"none"
-const BONES: int = 23
 const COLOUR := Color(0.62, 0.78, 0.92)
 const COLOUR_HELD := Color(0.45, 1.0, 0.55)
 
@@ -34,8 +34,9 @@ var _real_trackers: Array[StringName] = []
 var _virtual: Array[XRControllerTracker] = []
 # The real tracker is given back one frame after the hand is dropped.
 var _hand_back: Array[bool] = [false, false]
-var _meshes: Array[MultiMeshInstance3D] = []
-var _materials: Array[StandardMaterial3D] = []
+var _view: MultiMeshInstance3D = null
+var _ray_length: Array[float] = [0.0, 0.0]
+var _ray_colour: Array[Color] = [COLOUR, COLOUR]
 var _palm_hint: Label3D = null
 var _joints: PackedVector3Array = PackedVector3Array()
 var _bare: bool = false
@@ -44,10 +45,14 @@ var _focused: bool = true
 
 ## `controllers` are the left and right controller nodes. Call once, inside the XR origin.
 func setup(controllers: Array[XRController3D]) -> void:
+	_controllers = controllers
+	_view = HeldView.new()
+	add_child(_view)
+	# After the controllers have moved, or the rays would trail them.
+	process_priority = 900
 	if not ClassDB.class_exists("HandGestures"):
 		return  # an older native library: controllers only
 	_gestures = HandGestures.create()
-	_controllers = controllers
 	for hand: int in 2:
 		_real_trackers.append(controllers[hand].tracker)
 		var t := XRControllerTracker.new()
@@ -57,7 +62,6 @@ func setup(controllers: Array[XRController3D]) -> void:
 		XRServer.add_tracker(t)
 		_virtual.append(t)
 		_blank(hand)
-		_meshes.append(_make_mesh(hand))
 
 
 func _exit_tree() -> void:
@@ -67,35 +71,30 @@ func _exit_tree() -> void:
 	_gestures = null
 
 
-func _make_mesh(hand: int) -> MultiMeshInstance3D:
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 1.0
-	capsule.height = 2.0
-	capsule.radial_segments = 6
-	capsule.rings = 1
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = COLOUR
-	mat.roughness = 0.8
-	# Readable in any scene light, and still shaded enough to show the shape.
-	mat.emission_enabled = true
-	mat.emission = COLOUR * 0.35
-	# Drawn after the panels, which skip the depth test and would paint over a hand.
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
-	mat.render_priority = XRTheme.HAND_PRIORITY
-	capsule.material = mat
-	_materials.append(mat)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = capsule
-	mm.instance_count = BONES
-	var inst := MultiMeshInstance3D.new()
-	inst.name = "LeftHand" if hand == 0 else "RightHand"
-	inst.multimesh = mm
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	inst.visible = false
-	add_child(inst)
-	return inst
+func _process(_delta: float) -> void:
+	if _view == null:
+		return
+	for hand: int in 2:
+		if _ray_length[hand] > 0.0:
+			_view.show_ray(hand, global_transform.affine_inverse() * _controllers[hand].global_transform,
+				_ray_length[hand], _ray_colour[hand])
+	_view.flush()
+
+
+## Draws this side's aim ray `length` metres long from now on; 0 for none.
+func set_ray(hand: int, length: float, colour: Color) -> void:
+	_ray_length[hand] = length
+	_ray_colour[hand] = colour
+	if length <= 0.0:
+		_view.hide_ray(hand)
+
+
+func ray_shown(hand: int) -> bool:
+	return _ray_length[hand] > 0.0
+
+
+func hand_shown(hand: int) -> bool:
+	return _view.hand_shown(hand)
 
 
 ## One frame, before anything reads the controllers. `head` is the camera in the origin's
@@ -120,7 +119,7 @@ func step(delta: float, head: Transform3D, panels: Array[Dictionary]) -> void:
 			_blank(hand)
 			_listen(hand, VIRTUAL_TRACKERS[hand])
 			_hand_back[hand] = not is_hand(hand)
-			_meshes[hand].visible = false
+			_view.hide_hand(hand)
 			_tell_source()
 			continue
 		if not is_hand(hand):
@@ -143,7 +142,7 @@ func set_focused(on: bool) -> void:
 		if is_hand(hand):
 			_gestures.release(hand)
 			_blank(hand)
-			_meshes[hand].visible = false
+			_view.hide_hand(hand)
 	_update_palm_hint()
 
 
@@ -216,16 +215,11 @@ func _blank(hand: int) -> void:
 
 
 func _draw_hand(hand: int, tracked: bool) -> void:
-	var inst: MultiMeshInstance3D = _meshes[hand]
-	inst.visible = _gestures.active(hand)
-	if not inst.visible or not tracked:
-		return
-	inst.multimesh.buffer = _gestures.bones(hand)
-	var held: bool = _gestures.trigger(hand) >= 0.5 or _gestures.grip(hand) >= 0.5 or _gestures.menu(hand)
-	var colour: Color = COLOUR_HELD if held else COLOUR
-	if _materials[hand].albedo_color != colour:
-		_materials[hand].albedo_color = colour
-		_materials[hand].emission = colour * 0.35
+	if not _gestures.active(hand):
+		_view.hide_hand(hand)
+	elif tracked:
+		var held: bool = _gestures.trigger(hand) >= 0.5 or _gestures.grip(hand) >= 0.5 or _gestures.menu(hand)
+		_view.show_hand(hand, _gestures.bones(hand), COLOUR_HELD if held else COLOUR)
 
 
 # Says what holding the palm there will do, filling up as it is held.
@@ -290,12 +284,11 @@ func presence_pose(hand: int) -> Transform3D:
 	return global_transform * (_gestures.presence(hand) as Transform3D)
 
 
-## Draw calls of the hands now shown, for the frame budget.
+## Draw calls of the hands and rays now shown, and of the palm's hint, for the frame budget.
 func draw_calls() -> int:
-	var n: int = 0
-	for m: MultiMeshInstance3D in _meshes:
-		n += int(m.visible)
-	return n
+	if _view == null:
+		return 0
+	return _view.draw_calls() + (2 if _palm_hint != null and _palm_hint.visible else 0)
 
 
 # --- moving about by pinch (rust Travel) ------------------------------------------

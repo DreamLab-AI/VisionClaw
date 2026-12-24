@@ -18,6 +18,7 @@ pub mod client_filter;
 pub mod gpu;
 pub mod graph_readiness;
 pub mod graph_state_actor;
+pub mod node_numbers;
 pub mod position_stream;
 pub mod voice_interface_actor;
 pub mod graph_actor {

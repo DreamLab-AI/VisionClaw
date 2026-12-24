@@ -129,14 +129,16 @@ caller.
 | Connected-components PTX and `PTXModule::GpuConnectedComponents` | `build.rs`, `crates/visionclaw-gpu/src/ptx_loader.rs` | the linked function in the same `.cu` |
 | Shared-memory PageRank iteration (`pagerank_iteration_optimized_kernel`, `pagerank_iterate_optimized`) | `cuda/pagerank.cu` | `pagerank_iteration_kernel`, which gave the same bits in less time; `useOptimized` is accepted and ignored |
 | Second bounding-box kernel (`compute_connected_aabb_reduction_kernel`) | `cuda/visionclaw_unified.cu` | `compute_aabb_reduction_kernel` with a degree-weight buffer |
+| Contraction of Louvain communities on the GPU (`louvain_relabel_nodes_kernel`, `louvain_aggregate_edges_kernel`) | `cuda/gpu_clustering_kernels.cu` | the host: the threads' order changed the result (ADR-2061) |
+| Louvain and Leiden on the GPU (`louvain_local_pass_kernel`, `community_slot`, `compute_node_degrees_kernel`, `run_leiden_community_detection` with its refinement, `contract`, `modularity_csr`), and the first-phase search for callers with a restricted view (`local_moving`) | `cuda/gpu_clustering_kernels.cu`, `cuda/visionclaw_unified.cu`, `ugc/leiden.rs`, `ugc/community.rs`, `visible_analytics.rs`; last in `dada54ded` | `src/utils/communities.rs`, one search for all callers: all nodes moving at once never settled on even graphs (ADR-2061) |
 | PTX smoke test, diagnostic report, metrics report, environment fix-up | `src/utils/gpu_diagnostics.rs` | PTX validation and launch checks in the same file |
 | Kernel-timing store and its statistics, memory-usage fields, `GPUPerformanceMetrics`, `update_memory_usage`, `log_gpu_error` method | `ugc/metrics.rs`, `ugc/types.rs` | the PageRank log line, unchanged |
 | `execute_physics_step`, `download_csr`, `set_mode`, `build_relationship_gpu_buffer` | `ugc/execution.rs`, `ugc/memory.rs`, `src/gpu/semantic_forces.rs` | `execute_physics_step_with_bypass` |
 | `load_all_ptx_modules_sync`, `load_ptx`, `compile_ptx_fallback_sync`, `get_compiled_ptx_path_legacy`, `COMPILED_PTX_PATH` | `crates/visionclaw-gpu/src/ptx_loader.rs` | `load_ptx_module_sync` |
 | `SafetyStatus`, `HealthLevel`, the `legacy` type aliases | `src/gpu/visual_analytics.rs`, `src/gpu/types.rs` | nothing used them |
 
-Kept although the server does not launch or call it: `init_communities_kernel` and
-`louvain_relabel_nodes_kernel` (the Louvain conformance test drives them);
+`init_communities_kernel`, which only the Louvain conformance test called, went on 2026-12-24 (`0c68f021e` has
+the source). Kept although the server does not launch or call it:
 `build_compute_mask_kernel`, `set_compute_mask` and `clear_compute_mask` (ADR-2191);
 `enable_sssp_spring_adjust` and `is_sssp_spring_adjust_enabled` (the runtime input ADR-2029 names);
 `gpu_safety.rs` and `memory_bounds.rs` (tested host-side checks). The PageRank PTX is loaded
@@ -224,9 +226,24 @@ Under `xr-client/rust/src/`. Most were one-line doors into Rust state that stays
 | Placement band, cloud scale, gaze source and origin, attention target, microphone state, route query | `set_band` in `proxemics.rs`, `default_cloud_scale` in `cloud_frame.rs`, `last_origin` and `last_source_is_eye` in `gaze.rs`, `attention_tag` and `attention_node` in `avatar_state.rs`, `mic_enabled` in `pulse.rs`, `query_text` in `memory_route.rs` | the Rust types behind each class |
 | Haptic signal | `haptic_pulse` in `interaction.rs` | `trigger_haptic_pulse` in the scene scripts |
 
-Kept, though no scene calls them: `search_labels` (headset search is not wired up yet), the
-diagnostics named by ADR-2018, ADR-2034 and ADR-2109, the voice functions, and
-`ingest_pose_bytes`, whose file has other work in progress.
+### Headset code nothing calls, 2026-12-24 (all at `b40706b0b`)
+
+Under `xr-client/`. No script, scene, resource, Rust source or test named the GDScript rows.
+
+| Job | Function, signal or constant | Now |
+|---|---|---|
+| Name search ranked by where the word stands | `search_labels` in `rust/src/binary_protocol.rs`, its index in `render_store.rs` | `find_named`, the search by voice (ADR-2262) |
+| Agent ageing by the frames' own clock, and the counters behind it | `expire_stale_agents`, `server_clock_ms`, `agent_evidence_counters`, `freshness_counters` in `binary_protocol.rs` | `RenderStore` ages agents in `poll`; a silent one leaves (ADR-2266) |
+| Test doors | `ingest_pose_bytes` in `presence.rs`, `held_render_priority` in `memory_route.rs` | `visionclaw_xr_presence::decode_room_frame`; the constant in `graph_scene.gd` |
+| Voice between people: moving, muting and counting tracks, and a level signal that was never sent | `update_track_position`, `set_track_muted`, `track_count`, `voice_activity` in `webrtc_audio.rs` | nothing: deferred (ADR-2160); `SpatialAudio` stays in Rust |
+| Avatar setters | `set_verified`, `set_activity_done`, `is_work_layer`, `task_caption` in `agent_avatar.gd` | `set_avatar_identity`, `set_display_state` |
+| Readings and requests | `burst_count` in `agent_effects.gd`; `http_requests`, `send_unpin` in `backend_connection.gd`; `clear_conn` in `highlight_writer.gd`; `swatches` in `hud_batching.gd`; `placement_root`, `hovered_row` in `memory_cloud_layer.gd`; `has_fallen_back`, `container_bounds`, `container_app_mode` in `native_container_shim.gd`; `plane_count` in `plane_manager.gd` | nothing asked |
+| Pins held by a connection | `_pinned`, `pinned_ids`, `release_pins` in `backend_connection.gd` | nothing recorded a pin there; the server frees a released node (ADR-2172 F3) |
+| A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
+| Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
+
+A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
+`0x43` room frame went at the same time: one codec, `room_frame.rs` in the presence crate.
 
 Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
 removed; nothing in them is worth mining. The localhost TLS key in that folder stays in

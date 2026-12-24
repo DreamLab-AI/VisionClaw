@@ -303,6 +303,11 @@ is not a power user gets 403, not 401. Pinning nodes needs only the Editor role
 
 ## Graph Endpoints
 
+**Right after a server start** the stored graph is still being loaded and placed. The routes that serve the
+graph (`data`, `data/paginated`, `refresh`, `fold`, `node/{id}/relations`, `node/{id}/expand`,
+`query/pattern`, export and share) wait up to 8 s for it, and then answer `503` with `Retry-After: 5` and
+`{"error": "graph_loading"}`, or `{"error": "graph_load_failed"}` if it could not be loaded.
+
 Configured in `api_handler/graph/mod.rs`.
 
 ### GET /api/graph/data
@@ -1159,9 +1164,11 @@ Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 | POST | `/api/admin/sync` | Sync files whose SHA1 changed, then reload the graph |
 | POST | `/api/admin/sync?force_full=true` | Sync every file, then reload the graph |
 
-Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route.
+Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists different pages that got one node id (names that differ only in case or punctuation, as `C` and `C++`, or a hash collision). Only one page of each group can be in the graph; rename the others.
 
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
+
+`GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. A page that was edited after it was mirrored is 404 too, until the mirror is emptied and filled again.
 
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.
 

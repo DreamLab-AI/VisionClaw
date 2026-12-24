@@ -1,111 +1,79 @@
 /**
- * ADR-2057 — fixture-backed cross-check for the LIVE TypeScript position decoder.
+ * The desktop's decoders and its acknowledgement, held to frames that Rust wrote (ADR-2057).
  *
- * Both Rust decoders pin their wire constants against
- * `crates/visionclaw-protocol/src/wire_fixtures.rs` (asserted at
- * `xr-client/rust/src/binary_protocol.rs:916-918`). The TypeScript decoder was
- * the only one with no such cross-check, which is precisely why it drifted —
- * advertising a V2 the server rejects. These tests pin the same constants and
- * round-trip a synthetic V5 envelope so the drift cannot recur silently.
- *
- * Constants mirrored from wire_fixtures.rs:
- *   NODE_RECORD_BYTES = 52, NODE_ID_MASK = 0x03FF_FFFF
- * and from `src/utils/binary_protocol.rs` / `xr-client/rust/src/binary_protocol.rs`:
- *   PROTOCOL_V3 = 3, PROTOCOL_V5 = 5, V5 sequence prefix = 8 bytes.
+ * The files in `fixtures/` come from `crates/visionclaw-wire/examples/desktop_fixtures.rs`, the
+ * crate both Rust ends are tested against, and a Rust test fails when they differ from what it
+ * builds. So nothing here lays out a frame: a field moved on either side fails one of the two.
  */
-import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   BINARY_NODE_SIZE_V3,
   NODE_ID_MASK,
   PROTOCOL_V3,
   PROTOCOL_V5,
+  openPositionFrame,
   parseBinaryNodeData,
   getActualNodeId,
+  isAgentNode,
 } from '../binaryProtocol';
+import { binaryProtocol } from '../../services/BinaryWebSocketProtocol';
+import { decodeAgentActions } from '../../services/binaryProtocol/agentMessages';
 
 const V5_SEQ_BYTES = 8;
 
-/** Build one 52-byte V3 record with known field values. */
-function writeRecord(view: DataView, off: number, rawId: number): void {
-  view.setUint32(off + 0, rawId, true);
-  view.setFloat32(off + 4, 1.5, true); // position x
-  view.setFloat32(off + 8, -2.25, true); // position y
-  view.setFloat32(off + 12, 3.75, true); // position z
-  view.setFloat32(off + 16, 0.5, true); // velocity x
-  view.setFloat32(off + 20, -0.25, true); // velocity y
-  view.setFloat32(off + 24, 0.125, true); // velocity z
-  view.setFloat32(off + 28, 12.5, true); // sssp distance
-  view.setInt32(off + 32, 7, true); // sssp parent
-  view.setUint32(off + 36, 3, true); // cluster id
-  view.setFloat32(off + 40, 0.75, true); // anomaly
-  view.setUint32(off + 44, 9, true); // community id
-  view.setFloat32(off + 48, 0.5, true); // centrality
+function golden(name: string): ArrayBuffer {
+  return new Uint8Array(readFileSync(resolve(__dirname, 'fixtures', name))).buffer;
 }
 
-function v3Frame(rawId: number): ArrayBuffer {
-  const buf = new ArrayBuffer(1 + BINARY_NODE_SIZE_V3);
-  const view = new DataView(buf);
-  view.setUint8(0, PROTOCOL_V3);
-  writeRecord(view, 1, rawId);
-  return buf;
-}
+/** The two records of both position frames. */
+const RECORDS = [
+  {
+    nodeId: 42,
+    position: { x: 1.5, y: -2.25, z: 3.75 },
+    velocity: { x: 0.5, y: -0.25, z: 0.125 },
+    ssspDistance: 12.5,
+    ssspParent: 7,
+    clusterId: 3,
+    anomalyScore: 0.75,
+    communityId: 9,
+    centrality: 0.0625,
+  },
+  {
+    nodeId: 0x8000002a,
+    position: { x: -10, y: 20, z: -30 },
+    velocity: { x: 0, y: 0, z: 0 },
+    ssspDistance: Infinity,
+    ssspParent: -1,
+    clusterId: 0,
+    anomalyScore: 0,
+    communityId: 0,
+    centrality: 0,
+  },
+];
 
-function v5Frame(rawId: number, seq: bigint): ArrayBuffer {
-  const buf = new ArrayBuffer(1 + V5_SEQ_BYTES + BINARY_NODE_SIZE_V3);
-  const view = new DataView(buf);
-  view.setUint8(0, PROTOCOL_V5);
-  view.setBigUint64(1, seq, true); // little-endian, per the server
-  writeRecord(view, 1 + V5_SEQ_BYTES, rawId);
-  return buf;
-}
-
-describe('wire constants (pinned against crates/visionclaw-protocol/src/wire_fixtures.rs)', () => {
-  it('pins the V3/V5 node record at 52 bytes', () => {
-    expect(BINARY_NODE_SIZE_V3).toBe(52);
+describe('position frames', () => {
+  it('reads every field of a V3 frame', () => {
+    const frame = golden('position_v3.bin');
+    expect(new Uint8Array(frame)[0]).toBe(PROTOCOL_V3);
+    expect(frame.byteLength).toBe(1 + 2 * BINARY_NODE_SIZE_V3);
+    expect(parseBinaryNodeData(frame)).toEqual(RECORDS);
   });
 
-  it('pins the node-id mask to bits 0-25', () => {
+  it('reads the same records and the sequence out of a V5 frame', () => {
+    const frame = golden('position_v5.bin');
+    expect(new Uint8Array(frame)[0]).toBe(PROTOCOL_V5);
+    expect(frame.byteLength).toBe(1 + V5_SEQ_BYTES + 2 * BINARY_NODE_SIZE_V3);
+    expect(parseBinaryNodeData(frame)).toEqual(RECORDS);
+    expect(openPositionFrame(frame)?.broadcastSequence).toBe(2 ** 32 + 1234);
+  });
+
+  it('keeps the class flags on the wire id and strips them on request', () => {
+    const agent = parseBinaryNodeData(golden('position_v3.bin'))[1];
+    expect(isAgentNode(agent.nodeId)).toBe(true);
+    expect(getActualNodeId(agent.nodeId)).toBe(42);
     expect(NODE_ID_MASK).toBe(0x03ffffff);
-  });
-
-  it('pins the protocol version bytes the server emits', () => {
-    expect(PROTOCOL_V3).toBe(3);
-    expect(PROTOCOL_V5).toBe(5);
-  });
-});
-
-describe('live position decoder', () => {
-  it('decodes a bare V3 frame', () => {
-    const nodes = parseBinaryNodeData(v3Frame(42));
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0].nodeId).toBe(42);
-    expect(nodes[0].position.x).toBeCloseTo(1.5);
-    expect(nodes[0].position.y).toBeCloseTo(-2.25);
-    expect(nodes[0].position.z).toBeCloseTo(3.75);
-    expect(nodes[0].velocity.x).toBeCloseTo(0.5);
-  });
-
-  it('decodes a V5 envelope — the body carries no inner 0x03 byte', () => {
-    const nodes = parseBinaryNodeData(v5Frame(42, 123456789n));
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0].nodeId).toBe(42);
-    expect(nodes[0].position.x).toBeCloseTo(1.5);
-    expect(nodes[0].velocity.z).toBeCloseTo(0.125);
-  });
-
-  it('yields identical nodes for a V3 frame and the same body inside a V5 envelope', () => {
-    expect(parseBinaryNodeData(v5Frame(7, 1n))).toEqual(parseBinaryNodeData(v3Frame(7)));
-  });
-
-  it('preserves node-class flag bits on the wire id and strips them via getActualNodeId', () => {
-    const AGENT_FLAG = 0x80000000;
-    const raw = (AGENT_FLAG | 42) >>> 0;
-    const nodes = parseBinaryNodeData(v3Frame(raw));
-    // The decoder deliberately returns the RAW id: bits 26-31 carry the node
-    // class and callers need them. Stripping is the caller's explicit step.
-    expect(nodes[0].nodeId).toBe(raw);
-    expect(getActualNodeId(nodes[0].nodeId)).toBe(42);
-    expect(getActualNodeId(nodes[0].nodeId)).toBe(raw & NODE_ID_MASK);
   });
 
   it('declines a V2 frame — the server rejects V2 outright (ADR-2057)', () => {
@@ -122,7 +90,7 @@ describe('live position decoder', () => {
 
   it('declines a V5 frame shorter than the 8-byte sequence, matching the server', () => {
     // Server: `if payload.len() < WIRE_V5_SEQ_SIZE` -> "V5 frame too small for
-    // broadcast sequence" (src/utils/binary_protocol.rs:594). The client's
+    // broadcast sequence". The client's
     // equivalent boundary is the whole frame: 1 version byte + 8 sequence bytes.
     for (const len of [1, 4, 8]) {
       const buf = new ArrayBuffer(len);
@@ -130,9 +98,7 @@ describe('live position decoder', () => {
       expect(parseBinaryNodeData(buf)).toEqual([]);
     }
     // Exactly the header with no body is also empty, not garbage.
-    const headerOnly = new ArrayBuffer(1 + V5_SEQ_BYTES);
-    new DataView(headerOnly).setUint8(0, PROTOCOL_V5);
-    expect(parseBinaryNodeData(headerOnly)).toEqual([]);
+    expect(parseBinaryNodeData(golden('position_v5.bin').slice(0, 1 + V5_SEQ_BYTES))).toEqual([]);
   });
 
   it('declines a sibling opcode rather than reinterpreting it as node records', () => {
@@ -141,5 +107,45 @@ describe('live position decoder', () => {
       new DataView(buf).setUint8(0, opcode);
       expect(parseBinaryNodeData(buf)).toEqual([]);
     }
+  });
+});
+
+describe('position acknowledgement (0x34)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('is written as Rust writes it', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_700_000_000_123);
+    const written = binaryProtocol.createBroadcastAck(48_113, 2500);
+    expect(new Uint8Array(written)).toEqual(new Uint8Array(golden('ack.bin')));
+  });
+});
+
+describe('agent actions (0x23)', () => {
+  it('reads every field of a batch, with and without a payload', () => {
+    const frame = golden('agent_actions.bin');
+    expect(new Uint8Array(frame)[0]).toBe(0x23);
+    const events = decodeAgentActions(frame.slice(1));
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      sourceAgentId: 0x82000001,
+      targetNodeId: 42,
+      actionType: 4,
+      timestamp: 123_456,
+      durationMs: 2000,
+    });
+    expect(new TextDecoder().decode(events[0].payload)).toBe('{"intent":"linking"}');
+    expect(events[1]).toEqual({
+      sourceAgentId: 0x82000002,
+      targetNodeId: 43,
+      actionType: 0,
+      timestamp: 123_457,
+      durationMs: 250,
+    });
+  });
+
+  it('keeps the whole events of a batch that was cut short', () => {
+    const frame = golden('agent_actions.bin');
+    expect(decodeAgentActions(frame.slice(1, frame.byteLength - 1))).toHaveLength(1);
   });
 });

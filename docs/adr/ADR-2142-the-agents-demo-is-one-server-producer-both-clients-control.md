@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 51c5720cf5236aed86c31be5c493ec9d5eae95d7
+verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -114,6 +114,24 @@ Governed-path changes since `abcf36db1`:
 **Decision holds; D6's rationale is amended by this note.** Re-run: `git diff abcf36db1..7bd25427e -- <verified_paths>`. Checked by reading that diff and the coordinator handler; no test was re-run for this stamp.
 
 Re-verified 2026-12-23 at 235d71462. `virtualAgents.ts` gains one constant, `AGENT_MARKER_RADIUS` (2.2, the value the marker already used), so that the label can stand one radius above the marker. The label still takes its position from the marker map; the reserved ids, the 30 s expiry and the hover point are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed on the same code (2481 tests).
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+An agent that is on no roster, known only by its hub actions, is now named with the 5 s keep-alives too, on the node of its last action, until 30 minutes after that action or until an action says `retired` (ADR-2266). It takes the same strictly increasing timestamps and the same per-client filter, and is not in the roster view. An agent on a roster, the join and the demo's reserved ids work as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
+
+**The decision holds.** Checked by reading the diff.
 
 Re-verified 2026-12-24 at `e48fe44e3`. `virtualAgents.ts` gains `agentMarkerRadius`: a marker is drawn at its usual size, but never smaller than 5 px in radius, so that agents can be found from the overview. The marker map is still the only agent position path; the reserved ids, the 30 s expiry and the hover point are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests).
 

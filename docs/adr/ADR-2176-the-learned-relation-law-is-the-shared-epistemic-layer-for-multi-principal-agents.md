@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0f716a7e3d85a3c39cd6a12b9d29dfbfa56b10a3
+verified_commit: 21c4d32b077b15ae79fbdd1a7aeaaada80d005ad
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -208,5 +208,17 @@ The data document now says that a sync removes an erased page's class and its re
 ## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
 
 `docs/DATA-authority-erasure.md` says what becomes of speech held on a headset. The relation law is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`docs/DATA-authority-erasure.md`: a section on what becomes of withdrawn and deleted pages. No invariant changes.
 
 **The decision holds.** Checked by reading the diff.

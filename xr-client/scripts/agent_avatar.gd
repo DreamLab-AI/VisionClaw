@@ -15,6 +15,8 @@ const ACT_WORKING: int = 1
 const ACT_AWAITING: int = 2
 const ACT_SPEAKING: int = 3
 const ACT_DONE: int = 4
+# Work layer only, so not in the Rust machine: nothing heard for over a minute (ADR-2266).
+const ACT_NO_WORD: int = 5
 
 # LOD feature bits mirror lod.rs AGENT_FEAT_* (agent_feature_mask).
 const FEAT_BADGE: int = 1
@@ -33,6 +35,7 @@ const COLOR_SPEAKING: Color = Color(0.7, 0.85, 1.0)
 # §7: idle slate / working green / blocked amber-red / done cyan-white); the
 # 0.3 alpha carries "finished", the tint keeps it in the palette.
 const COLOR_DONE: Color = Color(0.80, 0.95, 1.0)
+const COLOR_NO_WORD: Color = Color(0.62, 0.60, 0.72)
 const COLOR_WORK_BADGE: Color = Color(0.9, 0.95, 1.0)
 
 const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
@@ -49,6 +52,7 @@ const CONE_LENGTH: float = 0.6
 @onready var badge: Label3D = $Badge
 
 const AgentRole := preload("res://scripts/agent_role.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const CORE_RADIUS: float = 0.14
 const POINTER_LENGTH: float = 0.09
 const POINTER_GAP: float = 0.004
@@ -131,11 +135,6 @@ func _ready() -> void:
 func set_avatar_identity(display_name: String, did: String, verified: bool) -> void:
 	_display_name = display_name
 	_did = did
-	_verified = verified
-	_refresh_badge()
-
-
-func set_verified(verified: bool) -> void:
 	_verified = verified
 	_refresh_badge()
 
@@ -231,10 +230,6 @@ func set_caption_visible(v: bool) -> void:
 	_refresh_badge()
 
 
-func set_activity_done() -> void:
-	set_display_state(ACT_DONE)
-
-
 ## Work-layer identity: a wire-id-keyed agent has no DID to claim, so the badge
 ## shows name + task caption and never a fabricated verification mark.
 func set_work_identity(display_name: String) -> void:
@@ -247,19 +242,11 @@ func set_work_identity(display_name: String) -> void:
 	_refresh_badge()
 
 
-func is_work_layer() -> bool:
-	return _work_layer
-
-
 func set_task_caption(text: String) -> void:
 	if _caption == text:
 		return
 	_caption = text
 	_refresh_badge()
-
-
-func task_caption() -> String:
-	return _caption
 
 
 ## Point the cone at a world-space direction (the work target). Zero releases
@@ -390,6 +377,9 @@ func _animate_motion() -> void:
 		ACT_DONE:
 			core.position.y = sin(_time * 0.5) * 0.008
 			_set_emission(0.12)
+		ACT_NO_WORD:
+			core.position.y = 0.0
+			_set_emission(0.2)
 
 
 func _set_emission(energy: float) -> void:
@@ -413,6 +403,8 @@ func _apply_state_visual() -> void:
 			col = COLOR_SPEAKING
 		ACT_DONE:
 			col = COLOR_DONE
+		ACT_NO_WORD:
+			col = COLOR_NO_WORD
 	_core_mat.albedo_color = Color(col.r, col.g, col.b, _core_mat.albedo_color.a)
 	_core_mat.emission = col
 
@@ -421,6 +413,7 @@ func _refresh_badge() -> void:
 	if badge == null:
 		return
 	if _work_layer:
+		badge.set_meta(TextBatch.SECOND_FADES, true)     # the task; who somebody is never fades
 		var keep_a: float = badge.modulate.a
 		var head: String = "%s  %s" % [AgentRole.badge_of(_role), _display_name]
 		var show_caption: bool = _caption_visible and not _caption.is_empty()

@@ -875,9 +875,6 @@ mod tests {
         use crate::test_helpers::MockOntologyRepository;
         use proposal_spine::{InMemoryIdempotencyStore, InMemoryIntentLog};
 
-        // The shared fail-closed envelope seam must be default-open for this test.
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
-
         let repo: Arc<dyn OntologyRepository> = Arc::new(MockOntologyRepository::new());
         let store = Arc::new(Store::new().unwrap());
         let idem: Arc<dyn IdempotencyStore> = Arc::new(InMemoryIdempotencyStore::new());
@@ -960,7 +957,6 @@ mod tests {
     async fn service_with_sink(sink: Arc<dyn DecisionElevationSink>) -> DecisionService {
         use crate::test_helpers::MockOntologyRepository;
         use proposal_spine::{InMemoryIdempotencyStore, InMemoryIntentLog};
-        std::env::remove_var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE");
         let repo: Arc<dyn OntologyRepository> = Arc::new(MockOntologyRepository::new());
         let store = Arc::new(Store::new().unwrap());
         let idem: Arc<dyn IdempotencyStore> = Arc::new(InMemoryIdempotencyStore::new());

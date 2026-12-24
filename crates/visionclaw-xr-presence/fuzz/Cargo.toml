@@ -27,3 +27,10 @@ path = "fuzz_targets/agent_presence_decode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "room_frame_decode"
+path = "fuzz_targets/room_frame_decode.rs"
+test = false
+doc = false
+bench = false

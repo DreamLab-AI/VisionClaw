@@ -245,6 +245,17 @@ pub(crate) fn graph_not_ready_response(
     )
 }
 
+/// The answer of every route that serves the graph while there is none to serve: the listener is up
+/// before the stored graph is loaded and placed. Waits (bounded) for it, rather than have an empty
+/// graph or old positions taken for the real thing. `None` once the graph is ready.
+pub(crate) async fn graph_unavailable(state: &AppState) -> Option<HttpResponse> {
+    let load = state
+        .graph_readiness
+        .wait(crate::actors::graph_readiness::REST_GRAPH_WAIT)
+        .await;
+    graph_not_ready_response(load)
+}
+
 pub async fn get_graph_data(
     state: web::Data<AppState>,
     query: web::Query<GraphQuery>,
@@ -255,13 +266,7 @@ pub async fn get_graph_data(
         query.graph_type
     );
 
-    // Boot readiness: the listener is up before the stored graph is loaded. Wait
-    // (bounded) for the first load rather than serve an empty graph as if real.
-    let load = state
-        .graph_readiness
-        .wait(crate::actors::graph_readiness::REST_GRAPH_WAIT)
-        .await;
-    if let Some(unavailable) = graph_not_ready_response(load) {
+    if let Some(unavailable) = graph_unavailable(&state).await {
         return Ok(unavailable);
     }
 
@@ -497,6 +502,9 @@ pub async fn get_paginated_graph_data(
         error!("Invalid page size: {}", page_size);
         return bad_request!("Page size must be greater than 0");
     }
+    if let Some(unavailable) = graph_unavailable(&state).await {
+        return Ok(unavailable);
+    }
 
     let graph_handler = state.graph_query_handlers.get_graph_data.clone();
     let graph_result =
@@ -587,6 +595,9 @@ pub async fn get_paginated_graph_data(
 
 pub async fn refresh_graph(state: web::Data<AppState>, caller: OptionalAuth) -> impl Responder {
     info!("Received request to refresh graph (CQRS Phase 1D)");
+    if let Some(unavailable) = graph_unavailable(&state).await {
+        return Ok(unavailable);
+    }
 
     let graph_handler = state.graph_query_handlers.get_graph_data.clone();
     let graph_result =
@@ -1180,6 +1191,9 @@ pub async fn get_node_relations(
 ) -> impl Responder {
     let node_id = path.into_inner() & crate::utils::binary_protocol::NODE_ID_MASK;
 
+    if let Some(unavailable) = graph_unavailable(&state).await {
+        return Ok::<HttpResponse, actix_web::Error>(unavailable);
+    }
     let graph_data = match fetch_graph_snapshot(&state, &caller).await {
         Ok(g) => g,
         Err(e) => {
@@ -1215,6 +1229,9 @@ pub async fn expand_node(
     let req = body.into_inner();
     let limit = clamp_expand_limit(req.limit);
 
+    if let Some(unavailable) = graph_unavailable(&state).await {
+        return Ok::<HttpResponse, actix_web::Error>(unavailable);
+    }
     let graph_data = match fetch_graph_snapshot(&state, &caller).await {
         Ok(g) => g,
         Err(e) => {
@@ -1651,6 +1668,9 @@ pub async fn query_pattern(
     let req = body.into_inner();
     let limit = clamp_query_limit(req.limit);
 
+    if let Some(unavailable) = graph_unavailable(&state).await {
+        return Ok::<HttpResponse, actix_web::Error>(unavailable);
+    }
     let graph_data = match fetch_graph_snapshot(&state, &caller).await {
         Ok(g) => g,
         Err(e) => {

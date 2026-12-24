@@ -3268,7 +3268,13 @@ mod tests {
             actix::clock::sleep(Duration::from_millis(100)).await;
             assert!(frames.lock().unwrap().is_empty());
             *graph.lock().unwrap() = Ok(pages(0..=4, &[]));
-            actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(300)).await;
+            // On a busy machine the retry comes later than its timer says.
+            for _ in 0..100 {
+                actix::clock::sleep(SCOPE_RETRY / 5).await;
+                if !frames.lock().unwrap().is_empty() {
+                    break;
+                }
+            }
             assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
         }
     }
@@ -3362,6 +3368,19 @@ mod tests {
 
     /// What a session was sent, in order: "graph" for a graph load, else the text frame.
     struct ReplyCapture(Arc<std::sync::Mutex<Vec<String>>>);
+
+    /// Wait for the counts, however busy the machine is, and then for anything sent after them.
+    async fn counts_arrived(seen: &std::sync::Mutex<Vec<String>>) {
+        for _ in 0..1000 {
+            let here = |f: &String| f.contains("filter_update_success");
+            if seen.lock().unwrap().iter().any(here) {
+                break;
+            }
+            actix::clock::sleep(Duration::from_millis(10)).await;
+        }
+        actix::clock::sleep(Duration::from_millis(30)).await;
+    }
+
     impl Actor for ReplyCapture {
         type Context = Context<Self>;
     }
@@ -3430,7 +3449,7 @@ mod tests {
             });
             change(&mut update);
             self.coordinator.send(update).await.unwrap().unwrap();
-            actix::clock::sleep(Duration::from_millis(30)).await;
+            counts_arrived(&self.seen).await;
             let seen = self.seen.lock().unwrap();
             let counts: serde_json::Value = serde_json::from_str(seen.last().unwrap()).unwrap();
             assert_eq!(counts["type"], "filter_update_success", "counts come last");
@@ -3559,7 +3578,7 @@ mod tests {
         coordinator.do_send(UpdateNodeTypeArrays {
             arrays: graph_of(1..=5, &[]),
         });
-        actix::clock::sleep(Duration::from_millis(30)).await;
+        counts_arrived(&session.seen).await;
         let seen = session.seen.lock().unwrap();
         assert!(seen.iter().any(|f| f.contains("filter_update_success")));
         assert!(seen.iter().all(|f| !f.contains("topologyRevision")));
