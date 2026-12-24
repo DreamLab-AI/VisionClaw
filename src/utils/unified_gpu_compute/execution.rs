@@ -4787,8 +4787,7 @@ mod adr_2204_reweight_gpu_tests {
             let (vx, vy, vz) = g.get_node_velocities().expect("velocities");
             let mut dw = vec![0f32; g.degree_weight.len()];
             g.degree_weight.copy_to(&mut dw).expect("degree weight");
-            // The buffers are over-allocated, so read them whole and keep the live prefix
-            // (`download_csr` insists on an exact length).
+            // The buffers are over-allocated, so read them whole and keep the live prefix.
             let mut ro = vec![0i32; g.edge_row_offsets.len()];
             g.edge_row_offsets.copy_to(&mut ro).expect("row offsets");
             let mut ci = vec![0i32; g.edge_col_indices.len()];
