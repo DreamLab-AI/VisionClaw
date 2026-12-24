@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b385bc506fd50fdee61673425ca6d7f5594ce439
+verified_commit: 6c1981b2a431abb53ba2bd82c24a280b63cabd40
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -743,6 +743,10 @@ The merge joins two sides that were each verified above. The only file outside t
 
 **The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
 
+## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
+
+The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
+
 ## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
 
 Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
@@ -786,5 +790,11 @@ Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this bra
 ## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
 
 Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+
+Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
 **The decision holds.**

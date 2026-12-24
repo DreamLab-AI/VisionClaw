@@ -309,6 +309,27 @@ async fn header_only_space_domains_survive_fresh_ingest_and_have_navigation_root
     }
 }
 
+/// Whatever is only in the store's log is replayed at the next start, which took 49 s after a full
+/// sync of the live corpus. So the tables alone must hold everything a sync wrote.
+#[actix_rt::test]
+async fn a_sync_leaves_nothing_that_only_the_log_holds() {
+    let h = harness().await;
+    assert!(h.kg_repo.is_empty().await.unwrap());
+    h.service.sync_graphs().await.expect("sync should succeed");
+    assert!(!h.kg_repo.is_empty().await.unwrap());
+    let written = h.onto_repo.store().len().unwrap();
+
+    let tables = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(h._dir.path().join("oxigraph")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "log") {
+            std::fs::copy(&path, tables.path().join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let reopened = oxigraph::store::Store::open(tables.path()).unwrap();
+    assert_eq!(reopened.len().unwrap(), written);
+}
+
 #[actix_rt::test]
 async fn sync_graphs_ingests_the_local_vault() {
     let h = harness().await;
