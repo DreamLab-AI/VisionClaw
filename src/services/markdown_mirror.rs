@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use log::{info, warn};
 use sha1::{Digest, Sha1};
-use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::metadata::MetadataStore;
 use visionclaw_domain::models::node::Node;
@@ -23,8 +23,9 @@ use visionclaw_domain::vault::page_name_from_repo_path;
 use crate::services::corpus_source::CorpusSourceKind;
 use crate::services::file_service::FileService;
 
-/// Held while the mirror is filled and while it follows a sync.
-pub(crate) static MIRROR_IN_USE: Mutex<()> = Mutex::const_new(());
+/// Written to while the mirror is filled, read while it follows a sync. Two syncs never follow at
+/// once: they take turns.
+pub(crate) static MIRROR_BEING_FILLED: RwLock<()> = RwLock::const_new(());
 
 /// What the last sync recorded, against which a copy is judged.
 pub struct SyncedPages {
@@ -144,7 +145,7 @@ impl MirrorPaths {
     /// file directly in the folder, with a text the list or a sync's record knows.
     pub(crate) async fn follow(&self, sync: &SyncOutcome<'_>) -> Result<Followed, String> {
         let mut done = Followed::default();
-        let Ok(_in_use) = MIRROR_IN_USE.try_lock() else {
+        let Ok(_not_filled) = MIRROR_BEING_FILLED.try_read() else {
             info!(
                 "The markdown mirror is being filled; it is brought up to date after the next sync"
             );

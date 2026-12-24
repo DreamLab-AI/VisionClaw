@@ -2819,7 +2819,8 @@ impl GitHubSyncService {
     }
 
     /// Record what this sync settled: each page's marker, the pages that left
-    /// the corpus, and last the publication rule all of it was judged by.
+    /// the corpus, and last the publication rule all of it was judged by and the
+    /// source it came from.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
@@ -2838,6 +2839,10 @@ impl GitHubSyncService {
             .map_err(failed)?;
         self.sync_db
             .set_sync_config(PUBLICATION_RULE_KEY, publication_rule)
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(SOURCE_IDENTITY_KEY, &self.source.describe().identity())
             .await
             .map_err(failed)
     }
@@ -2881,9 +2886,14 @@ impl GitHubSyncService {
             }
         }
 
+        // `record_outcome` names a new source. Until then the graph is still of the old one, and
+        // the next sync must find the change again if this one fails.
+        let of_the_graph = stored_identity
+            .filter(|_| changed)
+            .unwrap_or(current_identity);
         if let Err(e) = self
             .sync_db
-            .set_sync_config(SOURCE_IDENTITY_KEY, &current_identity)
+            .set_sync_config(SOURCE_IDENTITY_KEY, &of_the_graph)
             .await
         {
             warn!("Failed to save the corpus source identity: {}", e);
@@ -2898,7 +2908,8 @@ impl GitHubSyncService {
         info!("Clearing stale data for fresh ingest");
 
         // Clear Oxigraph ontology graph (real RDF data, not metadata).
-        let update = format!("CLEAR GRAPH <{GRAPH_ONTOLOGY}>");
+        // SILENT: a store without that graph is no error, and the records below must go too.
+        let update = format!("CLEAR SILENT GRAPH <{GRAPH_ONTOLOGY}>");
         let store = Arc::clone(self.onto_repo.store());
         tokio::task::spawn_blocking(move || {
             store

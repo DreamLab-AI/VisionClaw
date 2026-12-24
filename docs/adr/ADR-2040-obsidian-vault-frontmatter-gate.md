@@ -418,6 +418,10 @@ Tests: `tests/an_incomplete_listing_removes_nothing.rs`.
 
 Two syncs over one database take turns; the second waits for the first. At once, the older could store a page again after the newer had withdrawn it, and the sync record would then call that page settled.
 
+A changed corpus source, or a changed set of base paths, counts as taken over only when a sync of it has been recorded. Before, it was noted at the start: if that first sync failed, the next one was an ordinary one and left the pages of the old source in the graph. The old sync records are now also cleared if the store has no ontology graph yet.
+
+Tests: `an_older_sync_does_not_bring_a_withdrawn_page_back` and `a_changed_base_path_takes_its_pages_out_of_the_mirror` in `tests/mirror_follows_the_corpus.rs`.
+
 ## Amended 2026-12-24 (the mirror follows each sync)
 
 This replaces the rule "The mirror" in the note on `21c4d32b0`. Which copies are served is unchanged.

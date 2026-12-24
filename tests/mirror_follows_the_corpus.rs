@@ -518,6 +518,9 @@ async fn a_changed_base_path_takes_its_pages_out_of_the_mirror() {
 
     h.source.listing_fails.store(false, Ordering::SeqCst);
     h.sync().await;
+    let graph = h.loaded().await;
+    let shown = |label: &str| graph.nodes.iter().any(|n| n.label == label);
+    assert!(shown("Stays") && !shown("Stays Too"));
     assert_eq!(h.read("Stays.md").await.0, 200);
     assert_eq!(h.read("Stays Too.md").await.0, 404);
     assert!(h.holds("Stays.md") && !h.holds("Stays Too.md"));
