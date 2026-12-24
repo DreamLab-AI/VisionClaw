@@ -143,6 +143,7 @@ const getDominantMode = (
 };
 
 const _mat = new THREE.Matrix4();
+const IDENTITY_MATRIX = new THREE.Matrix4();
 const _col = new THREE.Color();
 // Highlight → visual scratch (ADR-2183): one shared result, zero per-node alloc.
 const _hv = createHighlightVisual();
@@ -432,14 +433,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // mesh while the committed live mesh kept the flat-emissive +
     // CPU-instanceMatrix fallback. useMemo runs for the committed mesh, so
     // applying here reaches the live one. The async augments are fire-and-forget
-    // and mutate only this material; transform flips gpuTransform on only if this
-    // mesh is still the live one when it resolves.
+    // and mutate only this material; the mesh itself records that its material
+    // now places the gems, whichever render of this component created it.
     const emissiveAugment = dominant === 'ontology' ? createTslCrystalOrbMaterial
       : dominant === 'agent' ? createTslAgentCapsuleMaterial
       : createTslGemMaterial;
     void emissiveAugment(matResult.material as THREE.MeshStandardMaterial, metaTex, metaTexW, metaTexH);
     void applyTslInstanceTransform(matResult.material as THREE.MeshStandardMaterial, xformTex, metaTexW, metaTexH)
-      .then(ok => { if (ok && meshRef.current === inst) gpuTransformRef.current = true; });
+      .then(ok => { inst.userData.gpuTransform = ok; });
 
     meshRef.current = inst;
     return { mesh: inst, uniforms: matResult.uniforms };
@@ -992,7 +993,15 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // mesh creation). Off WebGPU we keep the CPU mat4 path (setMatrixAt). Both
     // paths read the SAME position/scale/wave inputs so the visual output
     // (sizing scheme, selection wave) is identical.
-    const gpuXform = gpuTransformRef.current;
+    const gpuXform = inst.userData.gpuTransform === true;
+    gpuTransformRef.current = gpuXform;
+    // three applies the instance matrix before positionNode, so the matrices of
+    // the frames before the switch would place every gem a second time.
+    if (gpuXform && inst.userData.matrixPlaced) {
+      for (let i = 0; i < inst.instanceMatrix.count; i++) inst.setMatrixAt(i, IDENTITY_MATRIX);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.userData.matrixPlaced = false;
+    }
     const xformBuf = gpuXform ? (xformTexRef.current?.image?.data as Float32Array | undefined) : undefined;
     xformBufRef.current = xformBuf ?? null;
     visibleCountRef.current = visCount;
@@ -1053,6 +1062,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (xformTexRef.current) xformTexRef.current.needsUpdate = true;
     } else {
       inst.instanceMatrix.needsUpdate = true;
+      inst.userData.matrixPlaced = true;
     }
     }
 
