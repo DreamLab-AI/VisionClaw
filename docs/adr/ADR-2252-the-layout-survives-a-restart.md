@@ -72,7 +72,8 @@ node count.
     not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
     by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
     take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
-    page that is gone; a pin that somebody else has set on it stays. While a hand holds a node, its client may go on using the
+    page that is gone; a pin that somebody else has set on it stays. An unpin that frees nothing does not
+    stir the layout, so nobody can tell the two apart by that either. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
@@ -287,6 +288,8 @@ Main merged; GPU tests ask for their device through test_device.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
 
 The cited code holds.
 

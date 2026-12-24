@@ -1007,6 +1007,8 @@ Main merged; the cited code holds.
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
 The cited code holds.
 
 **The decision holds.**

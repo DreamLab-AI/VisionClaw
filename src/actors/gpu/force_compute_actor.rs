@@ -3811,7 +3811,8 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         if freed {
             self.begin_release_settle();
         }
-        if msg.reheat {
+        // Without a change no impulse: it would tell everybody of an unpin that did nothing.
+        if msg.reheat && (changed || freed) {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
         if changed {
@@ -6697,6 +6698,49 @@ mod freeze_tests {
             .map(|i| (i as u32, HOME[i], Vec3::new(1.0, 2.0, 3.0)))
             .collect();
         actor
+    }
+
+    /// The impulse moves every node of a running layout, so an unpin that does nothing must not
+    /// give one: it would differ from the unpin of a hidden page that stays pinned.
+    #[test]
+    fn only_a_pin_that_changes_gives_an_impulse() {
+        let mut actor = moving();
+        let mut tell = |pins, unpin| {
+            let reheat = true;
+            let message = PinNodePositions {
+                pins,
+                unpin,
+                reheat,
+            };
+            actor.handle(message, &mut Context::new());
+            std::mem::take(&mut actor.pending_impulse)
+        };
+        assert_eq!(tell(vec![], vec![1]), 0.0, "nothing pinned");
+        assert_eq!(tell(vec![], vec![u32::MAX]), 0.0, "a page that is gone");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), RELEASE_IMPULSE, "pinned");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), 0.0, "the same pin");
+        assert_eq!(tell(vec![(1, [9.0; 3])], vec![]), RELEASE_IMPULSE, "moved");
+        assert_eq!(tell(vec![], vec![1]), RELEASE_IMPULSE, "freed");
+        assert_eq!(tell(vec![], vec![1]), 0.0, "a second time");
+    }
+
+    #[test]
+    fn a_node_unpinned_in_a_hand_gives_its_impulse_when_the_hand_lets_go() {
+        let mut actor = moving();
+        let ctx = &mut Context::new();
+        let pin = |pins, unpin| PinNodePositions {
+            pins,
+            unpin,
+            reheat: true,
+        };
+        actor.handle(pin(vec![(1, [0.0; 3])], vec![]), ctx);
+        let holds = vec![(1, [5.0; 3])];
+        actor.handle(HoldNodes { holder: 7, holds }, ctx);
+        actor.handle(pin(vec![], vec![1]), ctx);
+        actor.pending_impulse = 0.0;
+        let nodes = vec![1];
+        actor.handle(ReleaseNodes { holder: 7, nodes }, ctx);
+        assert_eq!(actor.pending_impulse, RELEASE_IMPULSE);
     }
 
     fn params(enabled: bool) -> SimulationParams {
