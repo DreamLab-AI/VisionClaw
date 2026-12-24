@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e9925de04433334738f6d725e966e73ad4416ab2
+verified_commit: b385bc506fd50fdee61673425ca6d7f5594ce439
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -743,6 +743,16 @@ The merge joins two sides that were each verified above. The only file outside t
 
 **The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
 
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
+
+The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `Cargo.toml` gains `rmp-serde` for the server crate. No crate is added and no dependency between layers changes.
@@ -761,8 +771,20 @@ Tests only, from the independent review, and main taken in (headset hands, #114)
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
+
+The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`e9925de04`, merge of ADR-2262 with main)
 
 Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this branch changed the speech files. No file outside the records was changed by both, and neither moves code between crates.
 
 **The decision holds.** Checked by comparing the files each side changed.
+
+## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
+
+Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
+
+**The decision holds.**

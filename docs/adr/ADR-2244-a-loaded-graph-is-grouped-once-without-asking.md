@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: 15ef25cd6699ab5d9be41b00bb183f0fe8803631
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -68,3 +68,9 @@ The owner accepted this decision. It has not yet run on a live server.
 The first eight seconds of a graph whose physics is off may now be spent in its initial layout (ADR-2241). The grouping run and the steps take the same engine lock in turn, and grouping reads links, not positions. `lifecycle_gpu_tests.rs` gains the teardown test beside this record's own.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+
+## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
+
+The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
+**The decision holds.**

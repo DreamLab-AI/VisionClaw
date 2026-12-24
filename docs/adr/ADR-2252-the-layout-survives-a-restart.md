@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 33dd859623802faed42922ee3132e037be433db7
+verified_commit: 409ab3248f64d34e36c1a3ad48c08034c130e9fe
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -111,6 +111,10 @@ Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
+
+Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
+
 ## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
 
 A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
@@ -121,6 +125,10 @@ The store is no longer flushed after a sync, because it could then refuse to ope
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
+
+The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
+
 ## Re-verified 2026-12-24 (`140610a7f`, with main)
 
 Main's removal of the flush and this branch's reload touch different code; both notes above stand.
@@ -130,5 +138,11 @@ Main's removal of the flush and this branch's reload touch different code; both 
 ## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
 
 Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
+
+The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
 
 **The decision holds.**
