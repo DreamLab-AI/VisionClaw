@@ -660,6 +660,39 @@ async fn a_later_page_brings_its_class_but_not_a_deleted_one() {
     );
 }
 
+/// A page that leaves the corpus takes its class and the record of it along, so nothing names it
+/// any more. When it comes back, so does its class.
+#[actix_rt::test]
+async fn a_withdrawn_page_leaves_no_trace_of_its_class_and_gets_it_back() {
+    let h = harness().await;
+    h.service.sync_graphs().await.expect("first sync");
+    let named = || {
+        let ask = "ASK { GRAPH ?g { { <urn:ngm:class:delta> ?p ?o } UNION \
+                   { ?s ?q <urn:ngm:class:delta> } } \
+                   FILTER(?g IN (<urn:ngm:graph:ontology:assert>, <urn:ngm:graph:migrations>)) }";
+        matches!(
+            h.onto_repo.store().query(ask).unwrap(),
+            oxigraph::sparql::QueryResults::Boolean(true)
+        )
+    };
+    assert!(named());
+    let page = h.vault.path().join("knowledge/Delta.md");
+    let public = std::fs::read_to_string(&page).unwrap();
+    let withdrawn = [None, Some(public.replace("public: true", "public: false"))];
+    for text in withdrawn {
+        match text {
+            Some(text) => std::fs::write(&page, text).unwrap(),
+            None => std::fs::remove_file(&page).unwrap(),
+        }
+        h.service.sync_graphs().await.expect("withdrawing sync");
+        assert!(!named(), "withdrawn");
+        std::fs::write(&page, &public).unwrap();
+        h.service.sync_graphs().await.expect("restoring sync");
+        let classes = h.onto_repo.get_classes().await.unwrap();
+        assert!(classes.iter().any(|c| c.iri == "urn:ngm:class:delta"));
+    }
+}
+
 /// The live store on 2 Oct held what every pre-fix process left behind: an
 /// older root at a process-counter id with `hierarchical` spokes and no
 /// provenance. A sync must replace that state, not add a second root beside it.

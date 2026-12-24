@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
+verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -349,5 +349,11 @@ The new store methods write to `:assert` and to the migrations graph. Nothing he
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 The record of classes given is written to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7876af483`, class record)
+
+When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
 **The decision holds.**

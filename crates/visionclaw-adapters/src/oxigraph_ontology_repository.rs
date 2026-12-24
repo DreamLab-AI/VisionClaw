@@ -781,6 +781,19 @@ impl OxigraphOntologyRepository {
         .await
     }
 
+    /// Remove the class of a page that left the corpus, and the record that it was given: if the
+    /// page comes back, so does its class. A class deleted by hand
+    /// ([`OntologyRepository::remove_owl_class`]) keeps its record and stays deleted.
+    pub async fn withdraw_corpus_class(&self, iri: &str) -> RepoResult<()> {
+        self.run_update(format!(
+            "{PROLOGUE}{} ;\n\
+             DELETE DATA {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
+             <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> <{iri}> }} }}\n",
+            remove_class_operations(iri)
+        ))
+        .await
+    }
+
     /// Add the classes of `graph` that this store was never given, with their relations to the
     /// classes it holds, and record them as given, in one transaction. Nothing is removed. A class
     /// that is there already keeps what the store says of it, and one that was given and then
@@ -3177,20 +3190,8 @@ impl OntologyRepository for OxigraphOntologyRepository {
     // ------------------------------------------------------------------
 
     async fn remove_owl_class(&self, iri: &str) -> RepoResult<()> {
-        // Two-statement update: drop the class's own triples, then any
-        // axiom whose subject is the removed class.
-        let update = format!(
-            "{PROLOGUE}\
-             DELETE {{ GRAPH <{GRAPH_ONTOLOGY}> {{ <{iri}> ?p ?o }} }}\n\
-             WHERE  {{ GRAPH <{GRAPH_ONTOLOGY}> {{ <{iri}> ?p ?o }} }} ;\n\
-             DELETE {{ GRAPH <{GRAPH_ONTOLOGY}> {{ ?a ?p ?o }} }}\n\
-             WHERE  {{ GRAPH <{GRAPH_ONTOLOGY}> {{\n\
-               ?a a <{T_VC_AXIOM}> ;\n\
-                  <{P_AXIOM_SUBJECT}> <{iri}> ;\n\
-                  ?p ?o .\n\
-             }} }}\n"
-        );
-        self.run_update(update).await
+        self.run_update(format!("{PROLOGUE}{}\n", remove_class_operations(iri)))
+            .await
     }
 
     async fn remove_axiom(&self, axiom_id: u64) -> RepoResult<()> {
@@ -3467,6 +3468,20 @@ fn push_class_literals(update: &mut String, node: &Node) {
             ));
         }
     }
+}
+
+/// Drop the class's own triples, then any axiom whose subject is the class.
+fn remove_class_operations(iri: &str) -> String {
+    format!(
+        "DELETE {{ GRAPH <{GRAPH_ONTOLOGY}> {{ <{iri}> ?p ?o }} }}\n\
+         WHERE  {{ GRAPH <{GRAPH_ONTOLOGY}> {{ <{iri}> ?p ?o }} }} ;\n\
+         DELETE {{ GRAPH <{GRAPH_ONTOLOGY}> {{ ?a ?p ?o }} }}\n\
+         WHERE  {{ GRAPH <{GRAPH_ONTOLOGY}> {{\n\
+           ?a a <{T_VC_AXIOM}> ;\n\
+              <{P_AXIOM_SUBJECT}> <{iri}> ;\n\
+              ?p ?o .\n\
+         }} }}"
+    )
 }
 
 /// The record behind [`OxigraphOntologyRepository::add_new_corpus_classes`], as a `GRAPH` block.
