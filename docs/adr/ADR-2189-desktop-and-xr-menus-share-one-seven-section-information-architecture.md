@@ -437,3 +437,7 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 `RightDrawer.tsx` is as checked at `cc2c20111`. No section or its order changes.
 
 **The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).
+
+## Note — 2026-12-24: the headset gets places of its own (ADR-2270, proposed)
+
+The panel no longer shows the seven sections as tabs. It has six places in plain words, each mapped to these sections, and four actions on every page; ADR-2270 has the rule and its reasons. That replaces, for the headset only, the table of XR tabs in part 1, "`hud.gd` builds its tab bar from the XR copy" in part 2 and the HUD's header buttons in part 3. The sections, their order, `ia.json` and its generator, the scopes, and all of the desktop stay as decided here. `hud_ia.gd` still reads `ia.json`, and a test fails when a section has no place in the headset.
