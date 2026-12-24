@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c21bd6c743a08479456a9518c3f6c73f1165bdb6
+verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -474,5 +474,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
 
 Point 2 amended; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
 
 **The decision holds.**
