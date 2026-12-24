@@ -4,24 +4,43 @@ extends SceneTree
 ## benchmark_scene.tscn builds its own small scene; this loads the real GraphScene and fills
 ## it: three volumes, the panel, the memory cloud, people, agents, labels, edges and the voice
 ## card, and what somebody at work in it adds: both bare hands with their rays, a selected node
-## with its marks, the marks of two people at desks, and the open menu. Data goes in through the doors the network uses. Nothing connects anywhere.
+## with its marks, the ring round the node pointed at, the marks of two people at desks, the open
+## menu, an open palm with its hint, a line in the view, and the clusters' hulls. Data goes in
+## through the doors the network uses. Nothing connects anywhere.
 ##
 ##   godot --path xr-client --rendering-driver opengl3 --xr-mode off --audio-driver Dummy \
 ##     --resolution 1104x960 --script perf/shipping_scene.gd -- shots=/some/folder
 ##
 ## It needs a window (any GL, software too: Xvfb and llvmpipe will do); --headless draws nothing
 ## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
-## when any view is over budget. The counts are the renderer's and hold for the headset, where
+## when a view takes more than MAX_CALLS or 100,000 triangles, or when the scene's own allocator
+## says it is over budget (frame_budget_pass.gd), which it does from 95,000 triangles. A view that
+## is meant to go over MAX_CALLS is named in OVER_BY_DESIGN. Every view is measured twice: with a
+## few people and agents, and then with a crowd of them. The counts are the renderer's and hold for the headset, where
 ## multiview draws both eyes in one call; the frame time printed is this machine's and says
 ## nothing about a headset.
 ##
 ## key=value after `--`: knowledge, ontology, codescape (nodes), memory_rows, avatars, agents,
-## desks, in_use=0 (without hands, selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of each view).
+## crowd_avatars, crowd_agents (0 agents: no crowd case), desks, in_use=0 (without hands,
+## selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of
+## each view).
 
 const Benchmark := preload("res://perf/benchmark.gd")
+const CrowdView := preload("res://scripts/crowd_view.gd")
 const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const RESULT_MARKER := "[XR_SHIPPING_RESULT]"
 const DT := 1.0 / 90.0
+## Calls kept free for what this scene does not hold: controllers' models, a fault's notice.
+const SPARE_CALLS := 4
+const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
+## Views that may take some of the spare calls. This check shows everything at once, and the view
+## with the panel (`panel`) takes all 46, so one more mark on a node puts it over. First see
+## whether the new thing can share a call with something drawn already. If it cannot, and is on show
+## only for a while, name the view here with the calls it adds and the reason:
+##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}
+## Nothing else in that view gets more room, no other view does, and 50 is still the end. What is
+## always on show does not belong here: something else has to give up its call. MAX_CALLS stays.
+const OVER_BY_DESIGN := {}
 ## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
 const FOV_DEG := 96.0
 ## Drawn frames before counting, and scene steps to each: the budget pass holds its peaks for
@@ -29,6 +48,9 @@ const FOV_DEG := 96.0
 const SETTLE_FRAMES := 80
 const SETTLE_STEPS := 4
 const MEASURE_FRAMES := 20
+## The longest to wait after that for hulls that a tighter view before this one had cut. They come
+## back when there has been room for 8 s, or 16 (MORE_AFTER_SEC in graph_parity.gd).
+const HULLS_WAIT_SEC := 25.0
 const KNOWLEDGE_FLAG := 0x40000000
 const ONTOLOGY_FLAG := 0x04000000
 const AGENT_FLAG := 0x80000000
@@ -36,12 +58,15 @@ const TITLES: Array[String] = ["Violet Gate", "Distributed Ledger Settlement", "
 	"Spatial Anchors", "Provenance", "Federated Learning of Edge Models", "Agent"]
 
 var opts := {"knowledge": 1500, "ontology": 6000, "codescape": 5600, "memory_rows": 6000,
-	"avatars": 2, "agents": 4, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
+	"avatars": 2, "agents": 4, "crowd_avatars": 5, "crowd_agents": 10, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
 var scene: Node3D = null
 var eye: XRCamera3D = null
 var _tick_ms := PackedFloat32Array()
 var _frame: int = 0
 var _hands: Array[FakeHand] = []
+var _seen := {}                          # what of the scene in use was drawn in the view measured
+var _people: int = 0                     # in the room now
+var _working: int = 0                    # agents, likewise
 
 
 func _initialize() -> void:
@@ -76,21 +101,13 @@ func run() -> void:
 	scene._presence_client = null
 	_fill_graphs()
 	_fill_memory()
-	_fill_people()
 	eye = scene.get_node("XROrigin3D/XRCamera3D")
 	eye.current = true
 	eye.fov = FOV_DEG
 	var views := {}
-	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
-		_stand(view)
-		await _step(1)                   # a selection needs the volumes where they now are
-		_use(view)
-		await _step(SETTLE_FRAMES, SETTLE_STEPS)
-		views[view] = await _measure()
-		if String(opts["shots"]) != "":
-			await RenderingServer.frame_post_draw
-			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % view))
-		print("SHIPPING %s %s" % [view, JSON.stringify(views[view])])
+	await _measure_views("", int(opts["avatars"]), int(opts["agents"]), views)
+	if int(opts["crowd_agents"]) > 0:
+		await _measure_views("crowd-", int(opts["crowd_avatars"]), int(opts["crowd_agents"]), views)
 	var report := verdict(views)
 	report["opts"] = opts
 	report["parts"] = await _parts()
@@ -105,20 +122,53 @@ func run() -> void:
 	quit(code)
 
 
-## The worst view against the budget. `complete` guards against passing an empty scene.
-static func verdict(views: Dictionary) -> Dictionary:
+# Every view with that many people and agents in the room, into `views`.
+func _measure_views(prefix: String, people: int, agents: int, views: Dictionary) -> void:
+	_people = people
+	_working = agents
+	_fill_people()
+	_feed_agents()
+	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
+		_stand(view)
+		await _step(1)                   # a selection needs the volumes where they now are
+		_use(view)
+		await _step(SETTLE_FRAMES, SETTLE_STEPS)
+		var waited: float = 0.0
+		while int(opts["in_use"]) != 0 and not _hulls_as_there_is_room() and waited < HULLS_WAIT_SEC:
+			await _step(1, SETTLE_STEPS)
+			waited += root.get_process_delta_time()
+		var key: String = prefix + view
+		views[key] = await _measure()
+		views[key]["waited_for_hulls_s"] = snappedf(waited, 0.1)
+		if String(opts["shots"]) != "":
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % key))
+		print("SHIPPING %s %s" % [key, JSON.stringify(views[key])])
+
+
+## The worst view against the budget. `complete` guards against passing an empty scene. `by_design`
+## is as OVER_BY_DESIGN.
+static func verdict(views: Dictionary, by_design: Dictionary = OVER_BY_DESIGN) -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
 	var complete: bool = not views.is_empty()
-	for v: Dictionary in views.values():
+	var over := PackedStringArray()
+	var too_many := PackedStringArray()
+	for key: String in views:
+		var v: Dictionary = views[key]
+		if bool(v["caps"]["over_budget"]):
+			over.append(key)
+		var more: int = int(by_design.get(key, {}).get("calls", 0))
+		if int(v["draw_calls"]) > mini(MAX_CALLS + more, Benchmark.MAX_DRAW_CALLS):
+			too_many.append(key)
 		calls = maxi(calls, int(v["draw_calls"]))
 		tris = maxi(tris, int(v["triangles"]))
 		complete = complete and bool(v["complete"])
 	return {
 		"draw_calls_max": calls, "triangles_max": tris,
-		"max_draw_calls": Benchmark.MAX_DRAW_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
-		"complete": complete, "views": views,
-		"pass": complete and calls <= Benchmark.MAX_DRAW_CALLS and tris <= Benchmark.MAX_TRIANGLES,
+		"max_draw_calls": MAX_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
+		"complete": complete, "over_budget": over, "too_many_calls": too_many, "over_by_design": by_design, "views": views,
+		"pass": complete and over.is_empty() and too_many.is_empty() and tris <= Benchmark.MAX_TRIANGLES,
 	}
 
 
@@ -162,8 +212,8 @@ func _use(view: String) -> void:
 	var ahead: Vector3 = -eye.global_transform.basis.z
 	if _hands.is_empty():
 		_hands = [FakeHand.new(0), FakeHand.new(1)]
-	for h: FakeHand in _hands:
-		h.point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	_hands[1].point_at("open", eye.global_position + ahead * 3.0, eye.transform)
+	scene._parity.hull_source = 1
 	if not scene._radial.visible:
 		scene._open_top_labels_radial(scene.right_controller)
 	scene._radial.global_position = eye.global_position + ahead * 1.2
@@ -171,10 +221,54 @@ func _use(view: String) -> void:
 	scene._radial.rotate_object_local(Vector3.UP, PI)
 
 
-func _in_use() -> bool:
-	return int(opts["in_use"]) == 0 or (scene._radial.visible and scene._hands.any_hand() \
-		and [0, 1].all(func(h: int) -> bool: return scene._hands.hand_shown(h) and scene._hands.ray_shown(h)) \
-		and scene._selection_label.visible and scene._highlight_marks.multimesh.visible_instance_count > 1)
+func _in_use() -> Dictionary:
+	return {"menu": scene._radial.visible, "left hand": scene._hands.hand_shown(0), "right hand": scene._hands.hand_shown(1),
+		"ray": scene._hands.ray_shown(1), "selected name": scene._selection_label.visible,
+		"selection marks": scene._highlight_marks.multimesh.visible_instance_count > 1,
+		"hulls": _hulls_as_there_is_room(), "palm hint": _seen.has("palm hint"),
+		"hover ring": _seen.has("hover ring"), "line in the view": _seen.has("line in the view")}
+
+
+# What goes away by itself, kept as somebody keeps it: an open palm, never held long enough
+# to bring the panel, a node pointed at, and a line in the view.
+func _keep_in_use() -> void:
+	if int(opts["in_use"]) == 0 or _hands.is_empty():
+		return
+	# Fingers curled for one step start the wait again.
+	_hands[0].palm_to_face("point" if scene._hands._gestures.palm_charge(0) > 0.5 else "open", eye.transform)
+	scene.node_targeted_in_scene.emit(2)
+	scene._say_in_view("Point and pinch to select\nHold an open palm to your face for the panel")
+
+
+func _look_at_in_use() -> void:
+	var hint: Label3D = scene._hands._palm_hint
+	for one: Array in [["palm hint", hint], ["line in the view", scene._hud_cue],
+			["hover ring", scene.get_node("SpatialEnvironment/GraphFocusRing")]]:
+		if one[1] != null and (one[1] as Node3D).is_visible_in_tree():
+			_seen[one[0]] = true
+
+
+# All the hulls there are, or as many as the budget has room for now.
+func _hulls_as_there_is_room() -> bool:
+	var parity: Node = scene._parity
+	return parity._clusters > 0 and parity.hull_count == mini(parity._clusters, int(scene._budget.caps["max_hulls"]))
+
+
+# Whether the engine holds for every body what crowd_view.gd set, which only a renderer can say:
+# it sets those that change and no others.
+func _bodies_as_told() -> bool:
+	for part: CrowdView.Part in scene._crowd._parts.values():
+		var mesh: MultiMesh = part.view.multimesh
+		if part.count > 0 and mesh.visible_instance_count != part.count:
+			return false
+		for i: int in part.count:
+			var off: Color = mesh.get_instance_color(i) - part.inks[i]
+			if not mesh.get_instance_transform(i).is_equal_approx(part.ats[i]) \
+					or maxf(maxf(absf(off.r), absf(off.g)), maxf(absf(off.b), absf(off.a))) > 0.005:
+				return false
+			if mesh.use_custom_data and absf(mesh.get_instance_custom_data(i).r - part.marks[i].r) > 0.01:
+				return false
+	return true
 
 
 func _desks_marked() -> bool:
@@ -189,6 +283,7 @@ func _step(frames: int, steps: int = 1) -> void:
 			if _frame % 90 == 0:
 				_feed_agents()
 			_frame += 1
+			_keep_in_use()
 			var t0 := Time.get_ticks_usec()
 			scene._physics_process(DT)
 			_tick_ms.append((Time.get_ticks_usec() - t0) / 1000.0)
@@ -198,11 +293,13 @@ func _step(frames: int, steps: int = 1) -> void:
 			scene._voice._say("Heard: \"Go to violet gate.\"", "Going to Violet Gate, in Knowledge.", Color(0.55, 0.80, 1.0), 0.0)
 		scene.hud.get_node("HudRenderOnDemand").request_render()
 		await process_frame
+		_look_at_in_use()
 
 
 func _measure() -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
+	_seen.clear()
 	for i: int in MEASURE_FRAMES:
 		await _step(1)
 		calls = maxi(calls, _info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
@@ -213,17 +310,28 @@ func _measure() -> Dictionary:
 	for vid: StringName in scene._sources:
 		drawn[vid] = scene._sources[vid].demand()
 		filled = filled and int(drawn[vid]["nodes"]) > 0 and int(drawn[vid]["edges"]) > 0
+	var missing: Array = []
+	await RenderingServer.frame_post_draw
+	var here := {"graphs": filled, "people": scene._avatars.size() == _people, "agents": scene._agents.size() == _working,
+		"voice card": scene._voice.card.visible, "desk marks": _desks_marked(),
+		"bodies as told": _bodies_as_told(),
+		"memory cloud": scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
+			and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)}
+	if int(opts["in_use"]) != 0:
+		here.merge(_in_use())
+	for part: String in here:
+		if not here[part]:
+			missing.append(part)
 	return {
 		"draw_calls": calls, "triangles": tris, "labels": labels, "volumes": drawn,
 		"avatars": scene._avatars.size(), "agents": scene._agents.size(),
 		"memory_rows": int(scene._memory_cloud.frame_demand()["cloud_rows"]),
-		"complete": filled and scene._avatars.size() == int(opts["avatars"]) \
-			and scene._agents.size() == int(opts["agents"]) and scene._voice.card.visible \
-			and (scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
-				and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)) \
-			and _in_use() and _desks_marked(),
+		"complete": missing.is_empty(), "missing": missing,
 		"caps": {"gems": int(scene._budget.caps["gem_nodes"]), "cylinders": int(scene._budget.caps["cylinder_edges"]),
-			"hulls": int(scene._budget.caps["max_hulls"]), "over_budget": bool(scene._budget.caps["over_budget"])},
+			"hulls": scene._parity.hull_count, "over_budget": bool(scene._budget.caps["over_budget"]),
+			# What the allocator has left of its 95,000 triangles and 48 calls after what must be drawn.
+			"spare_triangles": 95_000 - int(scene._budget.caps["tris_minimum"]),
+			"spare_calls": 48 - int(scene._budget.caps["draw_calls"])},
 	}
 
 
@@ -238,7 +346,7 @@ func _parts() -> Dictionary:
 	_use("panel")
 	await _step(SETTLE_FRAMES, SETTLE_STEPS)
 	var parts := {
-		"avatars": scene._avatars.values(), "agents": scene._agents.values(),
+		"people_and_agents": [scene._crowd],
 		"agent_effects": [scene.get_node("AgentEffectsRoot"), scene.agent_multi],
 		"text": [scene.get("_text_batch")], "voice_card": [scene._voice.card],
 		"panel": [scene.hud], "memory_cloud": [scene._memory_cloud],
@@ -325,7 +433,7 @@ func _fill_memory() -> void:
 
 # People at conversational distance with both hands up, either side of the middle volume.
 func _fill_people() -> void:
-	for i: int in int(opts["avatars"]):
+	for i: int in range(scene._avatars.size(), _people):
 		var id: String = "peer-%d" % i
 		scene._on_avatar_joined("did:nostr:%064x" % (i + 1), "Person %d" % (i + 1), id)
 		var side: float = -1.0 if i % 2 == 0 else 1.0
@@ -336,7 +444,7 @@ func _fill_people() -> void:
 
 # One 0x23 frame naming every agent at work on a node, as the server's keep-alives do.
 func _feed_agents() -> void:
-	var n: int = int(opts["agents"])
+	var n: int = _working
 	var frame := StreamPeerBuffer.new()
 	frame.put_u8(0x23)
 	frame.put_u16(n)

@@ -6,6 +6,8 @@ extends Node3D
 ## by the Rust attention output, and a screen-facing DID badge. Every threshold
 ## and state transition lives in Rust (`avatar_state.rs` → AgentAvatarNode); this
 ## script only wires those outputs to scene nodes and animates colour/motion.
+## The nodes are places: crowd_view.gd draws every agent's body, from where they
+## are, [method core_colour], [method core_glow], [method alpha] and [method body_scale].
 ## Body/face tracking are out of scope (neither the current Vive/SteamVR rig
 ## nor the planned Quest 3 target exposes them to us) and never appear here.
 
@@ -44,11 +46,10 @@ const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 # Gaze-cone length: narrow end at the core, opening forward along the gaze ray.
 const CONE_LENGTH: float = 0.6
 
-@onready var core: MeshInstance3D = $Core
-@onready var core_billboard: MeshInstance3D = $CoreBillboard
-@onready var gaze_cone: MeshInstance3D = $GazeCone
-@onready var role_frame: MeshInstance3D = $RoleFrame
-@onready var pointer: MeshInstance3D = $Pointer
+@onready var core: Node3D = $Core
+@onready var gaze_cone: Node3D = $GazeCone
+@onready var role_frame: Node3D = $RoleFrame
+@onready var pointer: Node3D = $Pointer
 @onready var badge: Label3D = $Badge
 
 const AgentRole := preload("res://scripts/agent_role.gd")
@@ -57,11 +58,18 @@ const CORE_RADIUS: float = 0.14
 const POINTER_LENGTH: float = 0.09
 const POINTER_GAP: float = 0.004
 const FLASH_SEC: float = 0.6
+const BadgeRoom := preload("res://scripts/badge_room.gd")
+const XRTheme := preload("res://scripts/xr_theme.gd")
+## The most of the view a body may fill across, 12 degrees. It is drawn at its full 0.42 m from
+## 2 m on, and nearer than that it gets smaller, so that what is behind it stays in sight.
+const WIDEST_RAD: float = 0.21
+## Clear height between the frame and the middle of the badge.
+const BADGE_RISE: float = 0.10
 
 # Rust AgentAvatarNode — owns the activity machine + gaze-attention model.
 var _model: RefCounted = null
-# Per-instance material so state colour never leaks across the avatar pool.
-var _core_mat: StandardMaterial3D = null
+var _core_colour: Color = COLOR_IDLE
+var _core_glow: float = 0.3
 
 var _activity: int = ACT_IDLE
 var _feature_mask: int = FEAT_BADGE | FEAT_CONE | FEAT_CORE_MESH
@@ -80,44 +88,30 @@ var _work_layer: bool = false
 var _caption: String = ""
 var _caption_visible: bool = true
 var _aim: Vector3 = Vector3.ZERO
-var _cone_mat: StandardMaterial3D = null
-var _cone_base_alpha: float = 1.0
+var _pointed: Vector3 = Vector3.ZERO    # the aim the pointer was last turned to
 # Role silhouette + accent (agent_role.gd). Conversation-layer avatars keep the
 # gaze cone as their attention cue; work-layer avatars use the pointer instead.
 var _role: String = "generic"
-var _frame_mat: StandardMaterial3D = null
+var _accent: Color = AgentRole.color_of("generic")
 var _cone_enabled: bool = true
 var _flash_t: float = 0.0
 var _alpha: float = 1.0
+var _body_scale: float = 1.0
+# The badge in two parts, how wide they are, and what badge_room.gd lets it show.
+var _badge_name: String = ""
+var _badge_second: String = ""
+var _name_wide: float = 0.0
+var _full_wide: float = 0.0
+var _badge_mode: int = BadgeRoom.FULL
+var _badge_more: int = 0
+var _badge_lift: float = 0.0
+var _badge_foot: float = 0.31           # where it stands before it is lifted, as in the scene
 
 
 func _ready() -> void:
 	_model = AgentAvatarNode.create()
 	if _model != null and _model.has_signal("activity_changed"):
 		_model.connect("activity_changed", Callable(self, "_on_activity_changed"))
-
-	# Give the core its own material instance so per-agent state modulation does
-	# not mutate the shared crystal_orb resource used by every other avatar.
-	if core != null:
-		var src: Material = core.material_override
-		if src != null:
-			_core_mat = src.duplicate()
-			core.material_override = _core_mat
-			core_billboard.material_override = _core_mat
-	if gaze_cone != null and gaze_cone.material_override is StandardMaterial3D:
-		_cone_mat = gaze_cone.material_override.duplicate()
-		_cone_base_alpha = _cone_mat.albedo_color.a
-		gaze_cone.material_override = _cone_mat
-	# Frame + pointer share one unshaded, per-avatar material in the role accent.
-	_frame_mat = StandardMaterial3D.new()
-	_frame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_frame_mat.emission_enabled = true
-	_frame_mat.emission_energy_multiplier = 0.35
-	if role_frame != null:
-		role_frame.material_override = _frame_mat
-	if pointer != null:
-		pointer.material_override = _frame_mat
-	_apply_role()
 
 	var comfort := get_tree().get_first_node_in_group("xr_visual_environment")
 	if comfort != null:
@@ -162,55 +156,102 @@ func activity() -> int:
 	return _activity
 
 
-## Whole-body alpha: core (+ billboard), frame, pointer, cone and badge together,
-## so a parked agent reads as one faded object rather than a bright badge on a
-## ghost. Frame/pointer stay opaque above 0.99 (no sorting cost while working).
+## Whole-body alpha: core, frame, pointer, cone and badge together, so a parked
+## agent reads as one faded object rather than a bright badge on a ghost.
 func set_alpha(a: float) -> void:
-	var alpha: float = clampf(a, 0.0, 1.0)
-	_alpha = alpha
-	var faded: bool = alpha < 0.99
-	if _core_mat != null:
-		_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if faded else BaseMaterial3D.TRANSPARENCY_DISABLED
-		var c := _core_mat.albedo_color
-		_core_mat.albedo_color = Color(c.r, c.g, c.b, alpha)
-	if _frame_mat != null:
-		_frame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if faded else BaseMaterial3D.TRANSPARENCY_DISABLED
-		var fc := _frame_mat.albedo_color
-		_frame_mat.albedo_color = Color(fc.r, fc.g, fc.b, alpha)
-	if _cone_mat != null:
-		var cc := _cone_mat.albedo_color
-		_cone_mat.albedo_color = Color(cc.r, cc.g, cc.b, _cone_base_alpha * alpha)
+	_alpha = clampf(a, 0.0, 1.0)
 	if badge != null:
-		var m := badge.modulate
-		badge.modulate = Color(m.r, m.g, m.b, alpha)
+		badge.modulate.a = _alpha
 
 
 func alpha() -> float:
 	return _alpha
 
 
+## Tells the agent how far it is from the viewer's eyes.
+func set_viewer_distance(metres: float) -> void:
+	_body_scale = clampf(WIDEST_RAD * metres / (2.0 * AgentRole.FRAME_HALF_WIDTH), 0.05, 1.0)
+	_stand_badge(metres)
+
+
+## What is left of the body's full size.
+func body_scale() -> float:
+	return _body_scale
+
+
+## What this agent's badge wants of the room there is, or null when it shows none.
+func badge_ask() -> BadgeRoom.Ask:
+	if badge == null or (_feature_mask & FEAT_BADGE) == 0 or not visible or _alpha <= 0.0:
+		return null
+	var ask := BadgeRoom.Ask.new()
+	ask.at = badge.global_position - Vector3.UP * _badge_lift
+	ask.letter = badge.font_size * badge.pixel_size
+	ask.name_wide = _name_wide
+	ask.full_wide = _full_wide
+	ask.lines = 1 if _badge_second.is_empty() else 2
+	return ask
+
+
+## Shows as much of the badge as there is room for: `mode` is BadgeRoom's, `lift` how far up, and
+## `more` how many other badges had to be left out here. Nodes do not hide one in `front`.
+func place_badge(mode: int, lift: float, more: int, front: bool = false) -> void:
+	badge.no_depth_test = front
+	_badge_lift = lift
+	_raise_badge()
+	if mode == _badge_mode and more == _badge_more:
+		return
+	_badge_mode = mode
+	_badge_more = more
+	_write_badge()
+
+
+func _stand_badge(metres: float) -> void:
+	if badge != null:
+		var small: float = TextBatch.near_scale(badge.font_size * badge.pixel_size, 0.0, metres)
+		_badge_foot = AgentRole.FRAME_HALF_WIDTH * _body_scale + BADGE_RISE * small
+		_raise_badge()
+
+
+func _raise_badge() -> void:
+	var up: float = _badge_foot + _badge_lift
+	if badge.position.y != up:
+		badge.position.y = up
+
+
+# The width of a line of the badge, with room for a count of the badges left out.
+func _width_of(line: String) -> float:
+	if line.is_empty():
+		return 0.0
+	var font := load(XRTheme.FONT_PATH) as Font
+	return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, badge.font_size).x * badge.pixel_size
+
+
+func _write_badge() -> void:
+	badge.visible = (_feature_mask & FEAT_BADGE) != 0 and _badge_mode != BadgeRoom.OUT
+	var text: String = _badge_name if _badge_more == 0 else "%s  +%d" % [_badge_name, _badge_more]
+	if _badge_mode == BadgeRoom.FULL and not _badge_second.is_empty():
+		text += "\n" + _badge_second
+	badge.text = text
+
+
 ## Assign a role (agent_role.gd key): silhouette frame, accent colour, badge
 ## letters. Unknown keys fall back to the generic hoop.
 func set_role(key: String) -> void:
 	var k: String = key if AgentRole.is_role(key) else "generic"
-	if k == _role and role_frame != null and role_frame.mesh != null:
+	if k == _role:
 		return
 	_role = k
-	_apply_role()
+	_accent = AgentRole.color_of(k)
+	_refresh_badge()
 
 
 func role() -> String:
 	return _role
 
 
-func _apply_role() -> void:
-	if role_frame != null:
-		role_frame.mesh = AgentRole.frame_mesh(_role)
-	if _frame_mat != null:
-		var c: Color = AgentRole.color_of(_role)
-		_frame_mat.albedo_color = Color(c.r, c.g, c.b, _frame_mat.albedo_color.a)
-		_frame_mat.emission = c
-	_refresh_badge()
+## The colour of its role.
+func accent() -> Color:
+	return _accent
 
 
 ## Brief emission swell on arrival ("intent flash", 600 ms). Skipped under
@@ -264,24 +305,21 @@ func set_display_state(state: int) -> void:
 
 
 ## Drive per-feature visibility from the Rust LOD feature mask (lod.rs). Badge
-## drops first, then the cone; the core swaps to a billboard before it culls.
+## drops first, then the cone, then the frame; the core stays until all is culled.
 func set_feature_mask(mask: int) -> void:
 	_feature_mask = mask
 	if badge != null:
-		badge.visible = (mask & FEAT_BADGE) != 0
+		badge.visible = (mask & FEAT_BADGE) != 0 and _badge_mode != BadgeRoom.OUT
 	if gaze_cone != null:
 		gaze_cone.visible = (mask & FEAT_CONE) != 0 and _cone_enabled
 	var core_on: bool = (mask & FEAT_CORE_MESH) != 0
 	if core != null:
-		core.visible = core_on
-	# Frame and pointer live and die with the full core mesh (never below 4 m
-	# in practice: the LOD swaps to the billboard at 15 m).
+		core.visible = core_on or (mask & FEAT_CORE_BILLBOARD) != 0
+	# Frame and pointer go at 15 m, where the policy asks for less than the full core.
 	if role_frame != null:
 		role_frame.visible = core_on
 	if pointer != null:
 		pointer.visible = core_on and _work_layer and _aim.length_squared() > 0.000001
-	if core_billboard != null:
-		core_billboard.visible = (mask & FEAT_CORE_BILLBOARD) != 0
 	visible = mask != 0
 
 
@@ -306,8 +344,9 @@ func _orient_pointer() -> void:
 		return
 	var show: bool = _work_layer and (_feature_mask & FEAT_CORE_MESH) != 0 and _aim.length_squared() > 0.000001
 	pointer.visible = show
-	if not show:
+	if not show or _aim == _pointed:
 		return
+	_pointed = _aim
 	var d: Vector3 = _aim.normalized()
 	var basis := _basis_from_y(d)
 	pointer.transform = Transform3D(basis, d * (CORE_RADIUS + POINTER_GAP + POINTER_LENGTH * 0.5))
@@ -383,16 +422,20 @@ func _animate_motion() -> void:
 
 
 func _set_emission(energy: float) -> void:
-	var boost: float = flash_level() * 0.9
-	if _core_mat != null:
-		_core_mat.emission_energy_multiplier = energy + boost
-	if _frame_mat != null:
-		_frame_mat.emission_energy_multiplier = 0.35 + boost
+	_core_glow = energy + flash_level() * 0.9
+
+
+## The colour of the state it is in.
+func core_colour() -> Color:
+	return _core_colour
+
+
+## How much the core shines of its own.
+func core_glow() -> float:
+	return _core_glow
 
 
 func _apply_state_visual() -> void:
-	if _core_mat == null:
-		return
 	var col: Color = COLOR_IDLE
 	match _activity:
 		ACT_WORKING:
@@ -405,25 +448,30 @@ func _apply_state_visual() -> void:
 			col = COLOR_DONE
 		ACT_NO_WORD:
 			col = COLOR_NO_WORD
-	_core_mat.albedo_color = Color(col.r, col.g, col.b, _core_mat.albedo_color.a)
-	_core_mat.emission = col
+	_core_colour = col
 
 
 func _refresh_badge() -> void:
 	if badge == null:
 		return
+	var first: String = ""
+	var second: String = ""
 	if _work_layer:
 		badge.set_meta(TextBatch.SECOND_FADES, true)     # the task; who somebody is never fades
-		var keep_a: float = badge.modulate.a
-		var head: String = "%s  %s" % [AgentRole.badge_of(_role), _display_name]
-		var show_caption: bool = _caption_visible and not _caption.is_empty()
-		badge.text = head if not show_caption else "%s\n%s" % [head, _caption]
-		badge.modulate = Color(COLOR_WORK_BADGE.r, COLOR_WORK_BADGE.g, COLOR_WORK_BADGE.b, keep_a)
-		return
-	var mark: String = "✓" if _verified else "?"
-	var short: String = _short_did(_did)
-	badge.text = "%s\n%s %s" % [_display_name, mark, short]
-	badge.modulate = COLOR_VERIFIED if _verified else COLOR_UNVERIFIED
+		first = "%s  %s" % [AgentRole.badge_of(_role), _display_name]
+		second = _caption if _caption_visible else ""
+		badge.modulate = Color(COLOR_WORK_BADGE.r, COLOR_WORK_BADGE.g, COLOR_WORK_BADGE.b, badge.modulate.a)
+	else:
+		# With the name, so that a claim nobody has checked is marked however short the badge.
+		first = "%s %s" % ["✓" if _verified else "?", _display_name]
+		second = _short_did(_did)
+		badge.modulate = COLOR_VERIFIED if _verified else COLOR_UNVERIFIED
+	if first != _badge_name or second != _badge_second:
+		_badge_name = first
+		_badge_second = second
+		_name_wide = _width_of(first + "  +9")
+		_full_wide = maxf(_name_wide, _width_of(second))
+	_write_badge()
 
 
 # "…<last8>" of the did:nostr pubkey hex. An empty DID reads "unverified" — an

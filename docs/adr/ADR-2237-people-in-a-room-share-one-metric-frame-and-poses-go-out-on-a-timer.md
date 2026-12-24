@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: 14e5100e0b46cfd654018ef98ea6b33cdeb6968b
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -81,5 +81,11 @@ The sign-in of `/ws/presence` changes. Poses, their timer, the frame they are in
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 The room frame has one encoder and decoder, `room_frame.rs`, used by the actor and by the headset. The actor keeps the pose itself and no longer a copy of its bytes. Who gets which pose, the timer and the ping are unchanged, and the frame is the same byte for byte: the golden file was recorded from the old writer, and an actor test holds the new one to it. In `Avatar.tscn` the two labels joined the group that is drawn in one call.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`avatar.gd` keeps where a person is and how solid, and `crowd_view.gd` draws them. The shared frame, the poses and when they are sent are untouched.
 
 **The decision holds.** Checked by reading the diff.

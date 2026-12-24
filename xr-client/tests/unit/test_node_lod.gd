@@ -1,7 +1,7 @@
 extends "res://addons/gut/test.gd"
 
 # Node-mesh LOD (PRD-008 triangle budget): the gem tier is capped, every other
-# drawn node becomes a 2-triangle impostor in one extra MultiMesh. Drives the real
+# drawn node becomes a one-triangle impostor in one extra MultiMesh. Drives the real
 # gdext client through its decode door (ingest), as GraphScene and the benchmark do.
 
 const NodeLod := preload("res://scripts/node_lod.gd")
@@ -31,12 +31,18 @@ func test_impostor_instance_matches_the_node_buffer_layout() -> void:
 	assert_eq(mm.transform_format, MultiMesh.TRANSFORM_3D)
 	assert_true(mm.use_colors, "colour channel like NodesMulti")
 	assert_true(mm.use_custom_data, "custom channel like NodesMulti")
-	assert_true(mm.mesh is QuadMesh)
-	assert_eq((mm.mesh as QuadMesh).size, Vector2(1, 1), "quad = sphere diameter (radius 0.5)")
 	var mat := inst.material_override as ShaderMaterial
 	assert_not_null(mat)
 	assert_eq(mat.shader, NodeLod.IMPOSTOR_SHADER)
-	assert_eq(mm.mesh.get_faces().size() / 3, 2, "two triangles per impostor")
+	var corners: PackedVector3Array = mm.mesh.get_faces()
+	assert_eq(corners.size(), 3, "one triangle per impostor")
+	for i: int in 3:
+		var a: Vector3 = corners[i]
+		var side: Vector3 = (corners[(i + 1) % 3] - a).normalized()
+		assert_almost_eq((-a).cross(side).length(), 0.5, 0.0001, "each side touches the sphere's outline")
+	var uvs: PackedVector2Array = mm.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	for i: int in 3:
+		assert_almost_eq(corners[i], Vector3(uvs[i].x - 0.5, 0.5 - uvs[i].y, 0.0), Vector3.ONE * 0.0001)
 
 
 func test_lod_build_caps_the_gem_tier_and_impostors_take_the_rest() -> void:

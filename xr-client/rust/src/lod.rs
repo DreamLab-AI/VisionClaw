@@ -164,8 +164,8 @@ pub const SPHERE_TRIS: usize = 288;
 pub const HALO_TRIS_PER_NODE: usize = 2;
 /// Triangles per gem-tier node: one sphere pass plus its halo quad.
 pub const GEM_TRIS_PER_NODE: usize = SPHERE_TRIS + HALO_TRIS_PER_NODE;
-/// One quad per impostor.
-pub const IMPOSTOR_TRIS_PER_NODE: usize = 2;
+/// One triangle per impostor, round the disc its shader draws.
+pub const IMPOSTOR_TRIS_PER_NODE: usize = 1;
 /// Near-field triangle ceiling the cap is sized for.
 pub const NEAR_TRI_BUDGET: usize = 60_000;
 /// Default gem cap: 80 · 290 = 23 200 triangles. Sized with the edge tier and
