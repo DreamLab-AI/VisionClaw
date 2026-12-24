@@ -136,6 +136,10 @@ Context: the live graph carries 5,275 `hierarchical` edges with provenance `infe
 - **If neutral:** the remaining graph changes since 19 Nov are tested next: S3's co-citation fan-out boundary, and `explicit_link` labels reaching the registry and the dynamic-relationship kernel, which S4b gives an `enabled` switch whatever the result.
 - **Held fixed.** Uniform repulsion, constraints off, Legacy weighting, `hierarchyAffinity` 0, both semantic kernels on, no community detection, one writer. The gate is restored to on at the end.
 
+## Exception 2026-12-24: the desktop draws `enables` in a colour of its own
+
+The schema gives `enables` the green of `requires`, so the legend showed two opposite relations alike. The desktop overrides that one value (`#E0F070`, `useGraphNodeColors.ts`) because `crates/` was outside that change. Against E1 this is a literal outside the schema; it ends when `relations.yaml` takes the colour, and until then the headset still draws both in green. `edgeTypeColors.test.ts` checks that it differs from every other relation, also under the three colour-vision deficiencies.
+
 ## Verification
 
 Not yet implemented. To be filled at the implementation commit: each expectation's test with red-then-green output, the protocol's numbers, the live probe across a reload, and the independent review identity.
