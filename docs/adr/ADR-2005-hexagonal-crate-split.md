@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7a4b36ae2c8a2dc796c8e77b7aaa01d8887e244
+verified_commit: 81bb5b6fa04ba251eb7955bd668130fbb7971fc1
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -826,3 +826,9 @@ Main with the patched Oxigraph (#113) taken in; it changes how the store reuses 
 `src/actors/gpu/physics_bounds.rs` gains bounds on the detector settings (main, #116). No code moves between crates and no new dependency between layers appears.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
+
+Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
+
+**The decision holds.**
