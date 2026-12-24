@@ -136,7 +136,7 @@ async function buildGemRenderer(defaultProps: Record<string, unknown>) {
     forceWebGL,
   });
 
-  if (forceWebGLOverride) logger.info('[GemRenderer] WebGL2 backend forced by user preference');
+  if (forceWebGLOverride) logger.info('[GemRenderer] WebGL2 backend asked for (stored choice, or WebGPU failed on this page)');
   let renderer = make(forceWebGLOverride);
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -21,7 +21,8 @@ interface RetryableUpdate {
 export class SettingsRetryManager {
   private retryQueue: Map<SettingsPath, RetryableUpdate> = new Map();
   private retryInterval: number | null = null;
-  private maxRetries = 3;
+  /** With the back-off below, about ten minutes: longer than a restart or a rate limit. */
+  private maxRetries = 20;
   private baseRetryDelay = 1000;
   private maxRetryDelay = 30000;
 
@@ -31,7 +32,9 @@ export class SettingsRetryManager {
 
 
   addFailedUpdate(path: SettingsPath, value: any, error?: string) {
-    const existing = this.retryQueue.get(path);
+    // A new value starts afresh; the attempts belonged to the one it replaces.
+    const queued = this.retryQueue.get(path);
+    const existing = queued && Object.is(queued.value, value) ? queued : undefined;
 
     if (existing && existing.attempts >= this.maxRetries) {
       logger.warn(`Max retries reached for path: ${path}`);
@@ -112,7 +115,9 @@ export class SettingsRetryManager {
         logger.info(`Successfully retried update for path: ${update.path}`);
       } catch (error) {
         update.lastAttempt = Date.now();
-        update.attempts++;
+        // The value (400) or the role (403) was refused: the same request gets the same answer.
+        const status = (error as { status?: unknown } | null)?.status;
+        update.attempts = status === 400 || status === 403 ? this.maxRetries : update.attempts + 1;
         update.error = error instanceof Error ? error.message : 'Unknown error';
         logger.error(`Retry failed for path ${update.path}:`, error);
       }
