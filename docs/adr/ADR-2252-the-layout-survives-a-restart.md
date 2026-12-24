@@ -8,8 +8,8 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: b76369f1b90f79d17bbd3a0ab53db7536f75209f
-verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs]
+verified_commit: 33dd859623802faed42922ee3132e037be433db7
+verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
 repo: visionclaw
@@ -64,6 +64,9 @@ node count.
     class deleted at run time stays deleted until a forced sync, which rebuilds the graph and the record.
 11. **A frozen layout reports settled**, whatever the engine's pause latch says. Clients without the
     position stream stop asking once it does (ADR-2251).
+12. **A reload from the store keeps every node where it is served.** The store has the positions of the
+    last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
+    would correct them. Only new nodes take the stored ones.
 
 ## Consequences
 
@@ -108,8 +111,24 @@ Only tests in the engine and its supervisor changed since the last check.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
+
+A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
+
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`140610a7f`, with main)
+
+Main's removal of the flush and this branch's reload touch different code; both notes above stand.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
+
+Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
 
 **The decision holds.**

@@ -51,7 +51,7 @@
 
 use actix::prelude::*;
 use log::{debug, error, info, warn};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use visionclaw_domain::utils::visibility_filter::NodeVisibility;
 
@@ -158,9 +158,11 @@ impl GraphStateActor {
     /// edge source/target through the same mapping. After this call,
     /// `graph_data.nodes[i].id == i` and all edges reference compact IDs.
     /// The original persistent IDs are preserved in `compact_to_persistent` for write-back to Oxigraph.
-    fn remap_to_compact_ids(&mut self) {
+    /// Nodes that were in the graph `before` stay where it has them.
+    fn remap_to_compact_ids(&mut self, before: &GraphData) {
         let graph_data = Arc::make_mut(&mut self.graph_data);
         self.compact_to_persistent = remap_graph_to_compact(graph_data);
+        keep_places(before, graph_data);
 
         // Rebuild node_map with compact IDs
         let mut new_node_map = HashMap::with_capacity(graph_data.nodes.len());
@@ -921,12 +923,12 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                 match result {
                     Ok(arc_graph_data) => {
                         // Update actor state with reloaded graph
-                        act.graph_data = arc_graph_data.clone();
+                        let before = std::mem::replace(&mut act.graph_data, arc_graph_data);
 
                         // ADR-014: No fallback edge generation. Edges come from Oxigraph.
 
                         // Remap all IDs to compact 0..N-1
-                        act.remap_to_compact_ids();
+                        act.remap_to_compact_ids(&before);
 
                         // Update next_node_id
                         act.next_node_id.store(act.graph_data.nodes.len() as u32, std::sync::atomic::Ordering::SeqCst);
@@ -1048,6 +1050,24 @@ impl Handler<ComputeShortestPaths> for GraphStateActor {
                 error!("Failed to compute shortest paths: {}", e);
                 Err(e)
             }
+        }
+    }
+}
+
+/// Give each node of a reloaded graph the position its identity has in the graph `before`. The
+/// store holds the positions of the last import, not the layout, and a reload that changes
+/// nothing is not uploaded to the GPU, so with physics off no frame would correct them.
+fn keep_places(before: &GraphData, graph: &mut GraphData) {
+    // Like the physics' own copy: nodes that share an identity take its places in order.
+    let mut places: HashMap<&str, VecDeque<&Node>> = HashMap::with_capacity(before.nodes.len());
+    for node in &before.nodes {
+        places.entry(&node.metadata_id).or_default().push_back(node);
+    }
+    for node in &mut graph.nodes {
+        let place = places.get_mut(node.metadata_id.as_str());
+        if let Some(old) = place.and_then(VecDeque::pop_front) {
+            (node.data.x, node.data.y, node.data.z) = (old.data.x, old.data.y, old.data.z);
+            (node.data.vx, node.data.vy, node.data.vz) = (old.data.vx, old.data.vy, old.data.vz);
         }
     }
 }
@@ -1245,5 +1265,230 @@ mod boot_gate_tests {
         assert_eq!(gate.state(), GraphLoad::Loading, "empty before any load");
         addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
         assert_eq!(gate.state(), GraphLoad::Ready);
+    }
+
+    /// The store has the positions of the last import. A reload serves those only for new nodes.
+    #[actix_rt::test]
+    async fn a_reload_leaves_the_nodes_where_the_layout_has_them() {
+        let page = |id: u32, name: &str| {
+            let mut node = Node::new_with_id(name.into(), None);
+            node.id = id;
+            (node.data.x, node.data.y, node.data.z) = (1.0, 2.0, 3.0);
+            node
+        };
+        let stored = |nodes| GraphData {
+            nodes,
+            ..GraphData::default()
+        };
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        repo.save_graph(&stored(vec![page(20, "a"), page(30, "b")]))
+            .await
+            .unwrap();
+        let addr = GraphStateActor::new(repo.clone()).start();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let at = |id, x| {
+            let data = crate::utils::socket_flow_messages::BinaryNodeDataClient {
+                node_id: id,
+                x,
+                y: 2.0,
+                z: 3.0,
+                vx: 0.0,
+                vy: 0.0,
+                vz: 0.0,
+            };
+            (id, data)
+        };
+        addr.send(UpdateNodePositions {
+            positions: vec![at(0, 100.0), at(1, 200.0)],
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        // "new" comes first in the order of ids, so "a" and "b" get other compact ids.
+        repo.save_graph(&stored(vec![page(10, "new"), page(20, "a"), page(30, "b")]))
+            .await
+            .unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let graph = addr.send(GetGraphData).await.unwrap().unwrap();
+        let served: Vec<_> = graph
+            .nodes
+            .iter()
+            .map(|n| (n.id, n.metadata_id.as_str(), n.data.x))
+            .collect();
+        assert_eq!(served, [(0, "new", 1.0), (1, "a", 100.0), (2, "b", 200.0)]);
+    }
+}
+
+/// What a reload keeps from the graph before it, and what must come from the store.
+#[cfg(test)]
+mod reload_keeps_only_places_tests {
+    use super::*;
+    use crate::utils::socket_flow_messages::BinaryNodeDataClient;
+
+    fn page(id: u32, name: &str, at: f32) -> Node {
+        let mut node = Node::new_with_id(name.into(), None);
+        node.id = id;
+        (node.data.x, node.data.y, node.data.z) = (at, at + 1.0, at + 2.0);
+        (node.data.vx, node.data.vy, node.data.vz) = (0.0, 0.0, 0.0);
+        node
+    }
+
+    fn graph(nodes: Vec<Node>) -> GraphData {
+        GraphData {
+            nodes,
+            ..GraphData::default()
+        }
+    }
+
+    async fn started(
+        nodes: Vec<Node>,
+    ) -> (Arc<dyn KnowledgeGraphRepository>, Addr<GraphStateActor>) {
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo: Arc<dyn KnowledgeGraphRepository> = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        repo.save_graph(&graph(nodes)).await.unwrap();
+        let addr = GraphStateActor::new(repo.clone()).start();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        (repo, addr)
+    }
+
+    /// An engine frame putting compact id `i` at `(10i + 100, .., ..)` with a velocity.
+    fn frame(count: u32) -> UpdateNodePositions {
+        UpdateNodePositions {
+            positions: (0..count)
+                .map(|i| {
+                    let p = 100.0 + 10.0 * i as f32;
+                    let data = BinaryNodeDataClient {
+                        node_id: i,
+                        x: p,
+                        y: p + 1.0,
+                        z: p + 2.0,
+                        vx: p + 3.0,
+                        vy: p + 4.0,
+                        vz: p + 5.0,
+                    };
+                    (i, data)
+                })
+                .collect(),
+            correlation_id: None,
+        }
+    }
+
+    fn place(n: &Node) -> [f32; 6] {
+        let d = &n.data;
+        [d.x, d.y, d.z, d.vx, d.vy, d.vz]
+    }
+
+    fn moved_to(p: f32) -> [f32; 6] {
+        [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0]
+    }
+
+    /// All six components are kept, and the node map agrees with the graph.
+    #[actix_rt::test]
+    async fn an_unchanged_reload_keeps_every_component_in_both_views() {
+        let (_, addr) = started(vec![page(20, "a", 1.0), page(30, "b", 2.0)]).await;
+        addr.send(frame(2)).await.unwrap().unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        let map = addr.send(GetNodeMap).await.unwrap().unwrap();
+        for (i, node) in served.nodes.iter().enumerate() {
+            assert_eq!(place(node), moved_to(100.0 + 10.0 * i as f32));
+            assert_eq!(place(&map[&node.id]), place(node));
+        }
+    }
+
+    /// Only the place is carried over: a page made private, given to an owner, relabelled or
+    /// retyped is so from the reload on.
+    #[actix_rt::test]
+    async fn visibility_owner_label_and_type_come_from_the_store() {
+        let mut public = page(20, "a", 1.0);
+        public.metadata.insert("public".into(), "true".into());
+        let (repo, addr) = started(vec![public]).await;
+        addr.send(frame(1)).await.unwrap().unwrap();
+
+        let mut private = page(20, "a", 1.0);
+        private.metadata.insert("public".into(), "false".into());
+        private
+            .metadata
+            .insert("owner_pubkey".into(), "alice".into());
+        private.label = "renamed".into();
+        private.node_type = Some("agent".into());
+        repo.save_graph(&graph(vec![private])).await.unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        let map = addr.send(GetNodeMap).await.unwrap().unwrap();
+        for node in [&served.nodes[0], &map[&0]] {
+            assert_eq!(node.metadata["public"], "false");
+            assert_eq!(node.metadata["owner_pubkey"], "alice");
+            assert_eq!(node.label, "renamed");
+            assert_eq!(node.node_type.as_deref(), Some("agent"));
+            assert_eq!(place(node), moved_to(100.0));
+        }
+        let visible =
+            visionclaw_domain::utils::visibility_filter::visible_subgraph(&served, None, true);
+        assert!(visible.nodes.is_empty(), "the page is private now");
+    }
+
+    /// Nodes that share an identity keep their own places, in order, as the engine matches them.
+    /// Enough of them that the order of the store's rows cannot agree by luck.
+    #[actix_rt::test]
+    async fn nodes_with_one_identity_keep_their_own_places() {
+        let twins = (0..24).map(|i| page(20 + i, "twin", 1.0)).collect();
+        let (_, addr) = started(twins).await;
+        addr.send(frame(24)).await.unwrap().unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        for (i, node) in served.nodes.iter().enumerate() {
+            assert_eq!(place(node), moved_to(100.0 + 10.0 * i as f32));
+        }
+    }
+
+    /// The number is not the identity; a node that left and came back takes the stored place.
+    #[actix_rt::test]
+    async fn places_follow_identity_and_a_returning_node_takes_the_stored_one() {
+        let (repo, addr) = started(vec![page(20, "a", 1.0), page(30, "b", 2.0)]).await;
+        addr.send(frame(2)).await.unwrap().unwrap();
+        // "a" leaves, "b" takes its compact id, "c" takes b's.
+        repo.save_graph(&graph(vec![page(30, "b", 2.0), page(40, "c", 7.0)]))
+            .await
+            .unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        assert_eq!(place(&served.nodes[0]), moved_to(110.0));
+        assert_eq!(served.nodes[1].data.x, 7.0);
+
+        repo.save_graph(&graph(vec![page(20, "a", 5.0), page(30, "b", 2.0)]))
+            .await
+            .unwrap();
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        assert_eq!(served.nodes[0].data.x, 5.0);
+        assert_eq!(place(&served.nodes[1]), moved_to(110.0));
+    }
+
+    /// A frame (a drag, say) that arrives while the store is being read is not undone by the
+    /// reload: the places are taken when the new graph is put in, not when the reload is asked.
+    #[actix_rt::test]
+    async fn a_frame_during_the_reload_is_kept() {
+        let nodes: Vec<Node> = (0..2000)
+            .map(|i| page(20 + i, &format!("n{i:05}"), 1.0))
+            .collect();
+        let (_, addr) = started(nodes).await;
+        // Both are queued in this order before the actor runs either.
+        let reload = addr.send(ReloadGraphFromDatabase);
+        let moved = addr.send(frame(2000));
+        let during = moved.await;
+        during.unwrap().unwrap();
+        reload.await.unwrap().unwrap();
+        let served = addr.send(GetGraphData).await.unwrap().unwrap();
+        assert_eq!(place(&served.nodes[0]), moved_to(100.0));
+        assert_eq!(place(&served.nodes[1999]), moved_to(100.0 + 19_990.0));
     }
 }
