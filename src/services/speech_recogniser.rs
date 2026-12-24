@@ -586,6 +586,10 @@ mod tests {
         ] {
             assert_eq!(heard(Acts::Raw(raw)).await, Err(Unheard::Unusable));
         }
+        // A message of a size the protocol never needs is not read into memory, even
+        // one of a kind that would otherwise be passed over.
+        let vast = json!({"type": "Step", "junk": "x".repeat(300 * 1024)});
+        assert_eq!(heard(Acts::Raw(pack(vast))).await, Err(Unheard::Unusable));
         assert_eq!(heard(Acts::Fails).await, Err(Unheard::Unusable));
         let endless = vec!["word"; 200];
         assert_eq!(heard(Acts::Says(endless)).await, Err(Unheard::Unusable));
@@ -593,6 +597,23 @@ mod tests {
         assert_eq!(heard(Acts::Says(control)).await, Err(Unheard::Unusable));
         assert_eq!(heard(Acts::Says(vec![])).await, Err(Unheard::Nothing));
         assert_eq!(heard(Acts::Says(vec!["."])).await, Err(Unheard::Nothing));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (elsewhere, got) = stand_in(Acts::Says(vec!["help"])).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let _ = sock.read(&mut [0; 2048]).await;
+            let to = format!("HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\n\r\n");
+            let _ = sock.write_all(to.as_bytes()).await;
+        });
+        let r = Recogniser::new(Some(url), quick());
+        assert_eq!(r.words(&speech(1.0)).await, Err(Unheard::Unreachable));
+        assert_eq!(got.streams.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

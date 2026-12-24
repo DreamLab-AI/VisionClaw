@@ -3267,6 +3267,23 @@ async fn a_recognition_that_is_given_up_frees_its_user_at_once() {
     ear.held.store(false, Ordering::SeqCst);
 }
 
+/// A control that is never let go is given up, and frees its user.
+#[actix_web::test]
+async fn held_speech_that_never_ends_is_given_up() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let mut ws = w.speech_as(&w.editor).await;
+    hold(&mut ws, 1, 1, 5).await;
+    let begun = std::time::Instant::now();
+    assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
+    assert!(begun.elapsed() >= Duration::from_secs(10), "{:?}", begun.elapsed());
+    hold(&mut ws, 2, 1, 5).await;
+    ws.send(utterance("end", 2)).await.unwrap();
+    assert_eq!(settled(&mut ws, 2).await["text"], PHRASES[1]);
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 1);
+}
+
 // ---- 9. The speech loop -----------------------------------------------------
 
 /// A slow transcription is its speaker's wait, and nobody else's.
@@ -3294,6 +3311,20 @@ async fn a_slow_transcription_holds_nobody_else_up() {
     let first = wait_text(&mut a, "\"transcription\"").await;
     assert!(first.contains("this one is slow"), "{first}");
     wait_text(&mut a, "and then this").await;
+}
+
+/// One user's recordings may not pile up without end.
+#[actix_web::test]
+async fn a_user_may_have_only_so_many_recordings_waiting() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(audio("this one is slow")).await.unwrap();
+    for n in 0..4 {
+        ws.send(audio(&format!("waiting {n}"))).await.unwrap();
+    }
+    let notice = wait_text(&mut ws, "Too many recordings").await;
+    assert!(notice.contains("speech_notice"), "{notice}");
 }
 
 /// What the service says is not sent as the user's words, and a failure is said.
