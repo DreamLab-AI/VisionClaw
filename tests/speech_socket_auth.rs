@@ -3168,8 +3168,11 @@ async fn held_speech_that_cannot_be_used_says_why() {
     let w = hearing(Some(&url)).await;
     let mut ws = w.speech_as(&w.editor).await;
     // Too long: over at once, whether or not the end comes.
+    let begun = std::time::Instant::now();
     hold(&mut ws, 1, 1, 121).await;
     assert_eq!(settled(&mut ws, 1).await["code"], "too_long");
+    // Refused for its size, not when the time for its end ran out.
+    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
     // Another kind of audio, and a number in place of nothing.
     let other = json!({"type": "utterance_start", "id": 2, "format": "opus", "sampleRate": 48000});
     ws.send(M::Text(other.to_string())).await.unwrap();
