@@ -189,3 +189,22 @@ func test_faded_agents_come_farthest_first_whoever_moves() -> void:
 	b.position.z = -1.0
 	view._process(0.0)
 	assert_eq(_part("CoresFaded").ats[0].origin.z, -2.0)
+
+
+# Only what changed is told to the engine, so a change that comes alone must count as one.
+func test_a_glow_that_changes_alone_is_told() -> void:
+	var agent: Node3D = _agent(0, Vector3(0, 0, -2))
+	view._process(0.0)
+	agent._core_glow = 2.0
+	view._process(0.0)
+	assert_eq(_part("Cores").marks[0].r, 2.0)
+
+
+func test_a_fade_that_changes_alone_reaches_the_frame_of_one_that_stands_still() -> void:
+	var agent: Node3D = _agent(0, Vector3(0, 0, -2))
+	agent.set_alpha(0.3)
+	view._process(0.0)
+	agent.set_alpha(0.6)
+	view._process(0.0)
+	var mat: ShaderMaterial = view.get_node("FramesFaded").material_override
+	assert_almost_eq(mat.get_shader_parameter("tints")[0].a, 0.6, 0.001)

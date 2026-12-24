@@ -181,3 +181,49 @@ func test_a_blocked_agent_stays_blocked_and_its_badge_goes_first() -> void:
 	assert_eq(agent.activity(), 1)
 	scene.queue_free()
 	await get_tree().process_frame
+
+func test_a_body_drawn_smaller_is_as_much_smaller_to_hit() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.spawn_agent("near", "Near", "did:nostr:%064x" % 9, true)
+	var agent: Node3D = scene._agents["near"]
+	agent.global_position = Vector3(0.1, 0, -0.5)
+	agent.set_viewer_distance(0.5)
+	assert_almost_eq(agent.body_scale(), 0.25, 0.01)
+	assert_eq(scene._agent_on_ray(Vector3.ZERO, Vector3.FORWARD, 0.2), "", "past the small body")
+	agent.set_viewer_distance(3.0)
+	assert_eq(scene._agent_on_ray(Vector3.ZERO, Vector3.FORWARD, 0.2), "near")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_swarm_list_has_the_blocked_agent_first() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	_say_of(scene, 3, 1000, '{"name":"busy","state":"working"}')
+	_say_of(scene, 7, 1000, '{"name":"waiting","state":"working","blocked":true}')
+	scene._update_swarm_roster()
+	await get_tree().process_frame
+	var seen := PackedStringArray()
+	for row: Node in scene.hud._swarm_list.get_children():
+		if not row.is_queued_for_deletion():
+			for label: Node in row.find_children("*", "", true, false) + [row]:
+				if "text" in label:
+					seen.append(String(label.text))
+	var all: String = " ".join(seen)
+	assert_true(all.find("waiting") >= 0 and all.find("waiting") < all.find("busy"), all)
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func _say_of(scene: Node3D, who: int, at: int, payload: String) -> void:
+	var text: PackedByteArray = payload.to_utf8_buffer()
+	var b := PackedByteArray()
+	b.resize(20)
+	b.encode_u8(0, 0x23)
+	b.encode_u16(1, 1)
+	b.encode_u16(3, 15 + text.size())
+	b.encode_u32(5, 0x80000000 | who)
+	b.encode_u32(9, 42)
+	b.encode_u32(14, at)
+	b.append_array(text)
+	scene._binary_client.ingest(b)
