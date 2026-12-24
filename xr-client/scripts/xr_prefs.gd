@@ -45,6 +45,7 @@ static func path() -> String:
 	return of_this_run("xr_prefs.cfg") if _under_gut() else PATH
 
 
+const RUN_DIR := "visionclaw-xr-test"
 static var _run_dir: DirAccess = null
 
 
@@ -52,8 +53,23 @@ static var _run_dir: DirAccess = null
 ## runs at once shared one file in `user://`, and each read the servers the other had made up.
 static func of_this_run(file: String) -> String:
 	if _run_dir == null:
-		_run_dir = DirAccess.create_temp("visionclaw-xr-test")
+		sweep_runs(OS.get_temp_dir(), 86400)
+		_run_dir = DirAccess.create_temp(RUN_DIR)
 	return _run_dir.get_current_dir().path_join(file)
+
+
+## Removes the folders in `parent` that test runs left when they were killed, `age` seconds ago or
+## longer.
+static func sweep_runs(parent: String, age: int) -> void:
+	var dir := DirAccess.open(parent)
+	for run: String in dir.get_directories() if dir != null else PackedStringArray():
+		var left: String = parent.path_join(run)
+		if not run.begins_with(RUN_DIR) or dir.is_link(left) \
+				or Time.get_unix_time_from_system() - FileAccess.get_modified_time(left) < age:
+			continue
+		for file: String in DirAccess.get_files_at(left):
+			DirAccess.remove_absolute(left.path_join(file))
+		DirAccess.remove_absolute(left)
 
 
 ## True when GUT drives this process: the command-line runner is the main

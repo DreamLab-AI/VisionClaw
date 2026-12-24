@@ -109,3 +109,15 @@ func test_toggling_links_never_touches_the_real_file() -> void:
 	assert_eq(_real_snapshot(), before, "user://xr_prefs.cfg unchanged")
 	if FileAccess.file_exists(XrPrefs.path()):
 		DirAccess.remove_absolute(XrPrefs.path())
+
+
+func test_what_a_killed_test_run_left_is_removed_after_a_day() -> void:
+	var temp := DirAccess.create_temp("visionclaw-sweep")
+	var parent: String = temp.get_current_dir()
+	for made: String in ["visionclaw-xr-test-1", "someone-elses"]:
+		DirAccess.make_dir_absolute(parent.path_join(made))
+		FileAccess.open(parent.path_join(made).path_join("a.cfg"), FileAccess.WRITE).close()
+	XrPrefs.sweep_runs(parent, 86400)
+	assert_eq(DirAccess.get_directories_at(parent).size(), 2, "it may still be running")
+	XrPrefs.sweep_runs(parent, 0)
+	assert_eq(Array(DirAccess.get_directories_at(parent)), ["someone-elses"])
