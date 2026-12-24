@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
+verified_commit: d1c1306d544f11a71cff33d952d96fea227e22d9
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -160,5 +160,11 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d1c1306d5`, main with #130)
+
+Main merged; the cited code holds.
 
 **The decision holds.**
