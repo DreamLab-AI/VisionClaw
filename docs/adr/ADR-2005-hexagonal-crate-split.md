@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 409ab3248f64d34e36c1a3ad48c08034c130e9fe
+verified_commit: b385bc506fd50fdee61673425ca6d7f5594ce439
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -782,3 +782,9 @@ The one-engine start and the reload that keeps places (#111) meet here. The merg
 Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this branch changed the speech files. No file outside the records was changed by both, and neither moves code between crates.
 
 **The decision holds.** Checked by comparing the files each side changed.
+
+## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
+
+Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
+
+**The decision holds.**
