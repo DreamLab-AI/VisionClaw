@@ -23,7 +23,7 @@ import { FOLLOW_DELAYS_MS } from '../dataManager/layoutFollow';
 
 const moving = { isSettled: false, stableFrameCount: 0, kineticEnergy: 118 };
 const atRest = { isSettled: true, stableFrameCount: 60, kineticEnergy: 0 };
-/** What the server says before its physics has produced anything. */
+/** What the server may say when it has no physics telemetry. */
 const notMeasured = { isSettled: true, stableFrameCount: 0, kineticEnergy: 0 };
 const answer = (spread: number, settlement: object | undefined, label = 'n') => ({
   nodes: [1, 2, 3].map((id) => ({ id: String(id), label: `${label}${id}`, position: { x: id * spread, y: 0, z: 0 } })),
@@ -75,7 +75,7 @@ describe('the layout is followed over REST while there is no stream', () => {
     expect(rest).toHaveBeenCalledTimes(3);
   });
 
-  it('does not take a server whose physics has not started for one at rest, and gives up in the end', async () => {
+  it('does not take a server without physics telemetry for one at rest, and gives up in the end', async () => {
     rest.mockResolvedValue(answer(90, notMeasured));
     await graphDataManager.fetchInitialData();
     await vi.advanceTimersByTimeAsync(all * 3);

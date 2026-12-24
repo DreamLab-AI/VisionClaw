@@ -11,7 +11,7 @@ const logger = createLogger('GraphDataManager.layoutFollow');
  */
 export const FOLLOW_DELAYS_MS = [5_000, 15_000, 40_000, 100_000];
 
-/** Mean movement between two answers, as a share of the graph's radius, that counts as still. */
+/** Mean movement between two answers, as a share of the mean distance from the centre, that counts as still. */
 const STILL_SHARE = 0.02;
 
 interface FollowDeps {
@@ -21,7 +21,7 @@ interface FollowDeps {
   place: (nodes: Node[]) => Promise<void>;
 }
 
-/** Before its first physics step the server also says "settled", with nothing measured. */
+/** Without physics telemetry the server may also say "settled", with nothing measured. */
 const measured = (s: Settlement | undefined): s is Settlement =>
   s !== undefined && (s.stableFrameCount > 0 || s.kineticEnergy > 0);
 
