@@ -54,7 +54,6 @@ func test_codescape_drag_is_refused_and_never_sent() -> void:
 	var scene: Node3D = await _make_scene()
 	var cs: Node = scene._conns[&"codescape"]
 	assert_false(cs.send_drag_start(3, Vector3.ONE), "E9: no nodeDrag on Codescape")
-	assert_eq(cs.pinned_ids(), [])
 	scene.queue_free()
 	await get_tree().process_frame
 

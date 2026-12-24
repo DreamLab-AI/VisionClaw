@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 73cf094e59b87325d51b1ab5ab453a9f28f89cb9
+verified_commit: a1f28619c65890bf6b3a5526efe3fc0355ae25f4
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -537,6 +537,36 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `docs/PROTOCOL-registry.md` now carries both changes of version 0.1.35, the room sign-in (now 0.1.36) and held speech. Both are on VisionClaw's sockets; Codescape's section and the position wire are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`docs/PROTOCOL-registry.md` describes the shared `0x43` codec and closes the item on web wire parity. Codescape's section and the position wire are unchanged. Codescape can copy the committed golden file; it gains no dependency.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`3a0653c62`, the Codescape pin)
+
+The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull requests 8 and 9): the server decides whether an actor is a person or an agent, and each kind has its own sign and shape; a name that fits several is asked back; map labels are placed by their size. An actor id is never given to a second actor while the server runs: people count up through the upper half of the 26 bits, agents through the million below. The binary wire formats, the headset's room frames, the ports and the egress targets are unchanged; the browser's JSON messages gained fields. Pages opened before the update need one reload. Codescape's own record is its ADR-0004.
+
+**The decision holds.** Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
+
+## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
+
+`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
 **The decision holds.** Checked by reading the diff.
 

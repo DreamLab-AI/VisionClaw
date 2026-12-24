@@ -330,6 +330,8 @@ pub struct AppState {
     pub graph_query_handlers: GraphQueryHandlers,
     /// Boot gate: released when the graph state actor has loaded the stored graph.
     pub graph_readiness: Arc<crate::actors::graph_readiness::GraphReadiness>,
+    /// The numbers the loaded graph's nodes go by.
+    pub node_numbers: crate::actors::node_numbers::NodeNumbers,
 
     pub settings_addr: Addr<OptimizedSettingsActor>,
     pub metadata_addr: Addr<MetadataActor>,
@@ -579,14 +581,17 @@ impl AppState {
         let ontology_inference_engine = Arc::new(RwLock::new(
             crate::adapters::whelk_inference_engine::WhelkInferenceEngine::new(),
         ));
-        let github_sync_service = Arc::new(GitHubSyncService::new(
-            corpus_source,
-            graph_adapter.clone()
-                as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
-            ontology_repository.clone(),
-            sqlite_settings_repository.clone(),
-            ontology_inference_engine.clone(),
-        ));
+        let github_sync_service = Arc::new(
+            GitHubSyncService::new(
+                corpus_source,
+                graph_adapter.clone()
+                    as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
+                ontology_repository.clone(),
+                sqlite_settings_repository.clone(),
+                ontology_inference_engine.clone(),
+            )
+            .with_mirror(crate::services::markdown_mirror::MirrorPaths::from_env()),
+        );
 
         info!("[AppState::new] Starting GitHub data sync in background (non-blocking)...");
 
@@ -850,6 +855,7 @@ impl AppState {
 
         // GraphServiceSupervisor uses the Oxigraph-backed graph repository (ADR-11)
         let graph_readiness = Arc::new(crate::actors::graph_readiness::GraphReadiness::new());
+        let node_numbers = crate::actors::node_numbers::NodeNumbers::default();
         let degraded_reason = DegradedReason::default();
         let graph_service_addr = GraphServiceSupervisor::new(
             graph_adapter.clone()
@@ -857,6 +863,7 @@ impl AppState {
             client_manager_addr.clone(),
         )
         .with_readiness(graph_readiness.clone())
+        .with_numbers(node_numbers.clone())
         .with_degraded_reason(degraded_reason.clone())
         .start();
 
@@ -954,7 +961,7 @@ impl AppState {
             // axioms to the live-kernel constraint mapper. The background sync
             // (spawned above) takes minutes; this address is set well before its
             // post-reasoning phase fires, so semantic constraints reach the GPU.
-            github_sync_service.set_gpu_manager_addr(gpu_manager.clone());
+            github_sync_service.set_gpu_manager_addr(gpu_manager.clone(), node_numbers.clone());
             info!("[AppState::new] Registered GPUManagerActor with GitHubSyncService for semantic constraint dispatch");
 
             Some(gpu_manager)
@@ -1360,6 +1367,7 @@ impl AppState {
             graph_repository,
             graph_query_handlers,
             graph_readiness,
+            node_numbers,
 
             settings_addr,
             metadata_addr,

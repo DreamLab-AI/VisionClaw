@@ -28,6 +28,7 @@ vi.mock('../../../features/graph/managers/graphDataManager', () => ({
     nodeIdMap: mockNodeIdMap,
     fetchInitialData: vi.fn().mockResolvedValue(undefined),
     setGraphData: vi.fn().mockResolvedValue(undefined),
+    getGraphVersion: () => 0,
     isRestLoadInFlight: () => mockIsRestLoadInFlight(),
     offerServerGraphLoad: (...a: unknown[]) => mockOfferServerGraphLoad(...a),
   },
@@ -283,5 +284,20 @@ describe('handleTextMessage — layoutWriteRefused (ADR-2010)', () => {
     };
     dispatch({ type: 'layoutWriteRefused', data, timestamp: 1 });
     expect(mockEmit).toHaveBeenCalledWith('layoutWriteRefused', data);
+  });
+});
+
+describe('handleTextMessage — initialGraphLoad keeps the page name', () => {
+  it('passes metadata_id of each node on to the graph', async () => {
+    mockOfferServerGraphLoad.mockClear();
+    mockNodeIdMap.clear();
+    const { handleTextMessage } = await import('../textMessageHandler');
+    const { pageOf } = await import('../../../features/graph/managers/dataManager/topology');
+    handleTextMessage(
+      { type: 'initialGraphLoad', nodes: [{ id: 5, metadata_id: 'pages/a.md', label: 'a', x: 0, y: 0, z: 0 }], edges: [] } as any,
+      () => ({ forceReconnect: () => {} }), () => {}, () => {},
+    );
+    const graph = mockOfferServerGraphLoad.mock.calls[0]?.[0] as any;
+    expect(pageOf(graph.nodes[0])).toBe('pages/a.md');
   });
 });

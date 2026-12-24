@@ -12,6 +12,8 @@ const ROOM_HASH_BYTES: usize = 16;
 const AVATAR_ID_LEN_BYTES: usize = 1;
 const TIMESTAMP_BYTES: usize = 8;
 const TRANSFORM_MASK_BYTES: usize = 1;
+/// What [`put_pose`] writes before the transforms.
+pub(crate) const POSE_FIXED: usize = TIMESTAMP_BYTES + TRANSFORM_MASK_BYTES;
 const HEADER_FIXED: usize = 1 + 2 + ROOM_HASH_BYTES;
 pub const MAX_AVATAR_ID_WIRE_LEN: usize = 255;
 
@@ -45,20 +47,12 @@ pub fn encode(frame: &PoseFrame, room: &RoomId, avatar: &AvatarId) -> Result<Byt
         });
     }
 
-    let mut mask = SLOT_HEAD;
-    if frame.left_hand.is_some() {
-        mask |= SLOT_LEFT;
-    }
-    if frame.right_hand.is_some() {
-        mask |= SLOT_RIGHT;
-    }
     let count = frame.transform_count();
 
     let body_len = ROOM_HASH_BYTES
         + AVATAR_ID_LEN_BYTES
         + avatar_bytes.len()
-        + TIMESTAMP_BYTES
-        + TRANSFORM_MASK_BYTES
+        + POSE_FIXED
         + (count as usize) * Transform::WIRE_SIZE;
 
     let mut buf = BytesMut::with_capacity(1 + 2 + body_len);
@@ -67,16 +61,7 @@ pub fn encode(frame: &PoseFrame, room: &RoomId, avatar: &AvatarId) -> Result<Byt
     buf.put_slice(&room.wire_hash());
     buf.put_u8(avatar_bytes.len() as u8);
     buf.put_slice(avatar_bytes);
-    buf.put_u64_le(frame.timestamp_us);
-    buf.put_u8(mask);
-    write_transform(&mut buf, &frame.head);
-    if let Some(t) = &frame.left_hand {
-        write_transform(&mut buf, t);
-    }
-    if let Some(t) = &frame.right_hand {
-        write_transform(&mut buf, t);
-    }
-
+    put_pose(&mut buf, frame);
     Ok(buf.freeze())
 }
 
@@ -148,62 +133,71 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedFrame, WireError> {
         .to_owned();
     cursor += id_len;
 
-    if cursor + TIMESTAMP_BYTES + TRANSFORM_MASK_BYTES > body.len() {
-        return Err(WireError::LengthMismatch {
+    // The message was long enough, so what is missing here the declared length left out.
+    let (frame, _) = get_pose(&body[cursor..]).map_err(|e| match e {
+        WireError::TooShort { .. } => WireError::LengthMismatch {
             declared: frame_len,
             actual: body.len(),
-        });
-    }
-    let mut ts_buf = [0u8; 8];
-    ts_buf.copy_from_slice(&body[cursor..cursor + TIMESTAMP_BYTES]);
-    let timestamp_us = u64::from_le_bytes(ts_buf);
-    cursor += TIMESTAMP_BYTES;
-
-    let mask = body[cursor];
-    cursor += 1;
-    if mask & SLOT_HEAD == 0 || mask & !(SLOT_HEAD | SLOT_LEFT | SLOT_RIGHT) != 0 {
-        return Err(WireError::BadTransformCount { count: mask });
-    }
-    let count = (mask & SLOT_HEAD != 0) as u8
-        + (mask & SLOT_LEFT != 0) as u8
-        + (mask & SLOT_RIGHT != 0) as u8;
-
-    let needed_bytes = (count as usize) * Transform::WIRE_SIZE;
-    if cursor + needed_bytes > body.len() {
-        return Err(WireError::LengthMismatch {
-            declared: frame_len,
-            actual: body.len(),
-        });
-    }
-
-    let head = read_transform(&body[cursor..cursor + Transform::WIRE_SIZE]);
-    cursor += Transform::WIRE_SIZE;
-    let left_hand = if mask & SLOT_LEFT != 0 {
-        let t = read_transform(&body[cursor..cursor + Transform::WIRE_SIZE]);
-        cursor += Transform::WIRE_SIZE;
-        Some(t)
-    } else {
-        None
-    };
-    let right_hand = if mask & SLOT_RIGHT != 0 {
-        Some(read_transform(&body[cursor..cursor + Transform::WIRE_SIZE]))
-    } else {
-        None
-    };
+        },
+        other => other,
+    })?;
 
     Ok(DecodedFrame {
         room_hash,
         avatar_id,
-        frame: PoseFrame {
-            timestamp_us,
-            head,
-            left_hand,
-            right_hand,
-        },
+        frame,
     })
 }
 
-fn write_transform(buf: &mut BytesMut, t: &Transform) {
+/// Write `[u64 timestamp_us][u8 transform_mask][{28}*slots]`, the part every pose layout shares.
+pub(crate) fn put_pose(buf: &mut impl BufMut, frame: &PoseFrame) {
+    let mut mask = SLOT_HEAD;
+    if frame.left_hand.is_some() {
+        mask |= SLOT_LEFT;
+    }
+    if frame.right_hand.is_some() {
+        mask |= SLOT_RIGHT;
+    }
+    buf.put_u64_le(frame.timestamp_us);
+    buf.put_u8(mask);
+    write_transform(buf, &frame.head);
+    for hand in [&frame.left_hand, &frame.right_hand].into_iter().flatten() {
+        write_transform(buf, hand);
+    }
+}
+
+/// Read what [`put_pose`] wrote, and return it with the bytes that follow.
+pub(crate) fn get_pose(bytes: &[u8]) -> Result<(PoseFrame, &[u8]), WireError> {
+    let too_short = |need| WireError::TooShort {
+        need,
+        got: bytes.len(),
+    };
+    let Some((fixed, rest)) = bytes.split_first_chunk::<POSE_FIXED>() else {
+        return Err(too_short(POSE_FIXED));
+    };
+    let [t0, t1, t2, t3, t4, t5, t6, t7, mask] = *fixed;
+    if mask & SLOT_HEAD == 0 || mask & !(SLOT_HEAD | SLOT_LEFT | SLOT_RIGHT) != 0 {
+        return Err(WireError::BadTransformCount { count: mask });
+    }
+    let len = mask.count_ones() as usize * Transform::WIRE_SIZE;
+    if rest.len() < len {
+        return Err(too_short(POSE_FIXED + len));
+    }
+    let (transforms, rest) = rest.split_at(len);
+    let (transforms, _) = transforms.as_chunks::<{ Transform::WIRE_SIZE }>();
+    let mut slots = transforms.iter().map(|slot| read_transform(slot));
+    let mut slot = |bit| if mask & bit != 0 { slots.next() } else { None };
+    let head = slot(SLOT_HEAD).expect("the head's bit is set and its bytes are here");
+    let frame = PoseFrame {
+        timestamp_us: u64::from_le_bytes([t0, t1, t2, t3, t4, t5, t6, t7]),
+        head,
+        left_hand: slot(SLOT_LEFT),
+        right_hand: slot(SLOT_RIGHT),
+    };
+    Ok((frame, rest))
+}
+
+fn write_transform(buf: &mut impl BufMut, t: &Transform) {
     for v in t.position {
         buf.put_f32_le(v);
     }

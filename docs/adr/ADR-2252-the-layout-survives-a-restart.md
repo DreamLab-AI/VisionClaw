@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 7b935acf5b511e9105089c002ec044986c595f46
+verified_commit: 6a51536c70a21936da86db9441c896a158b8dd8c
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -66,6 +66,31 @@ node count.
 12. **A reload from the store keeps every node where it is served.** The store has the positions of the
     last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
     would correct them. Only new nodes take the stored ones.
+13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
+    number, so on another page. A pin or hold ends when its page leaves the graph, is renamed or is made
+    private, and does not come back with it. While a hand holds a node, its client may go on using the
+    number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
+    every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
+    with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
+    after a change.
+14. **The first graph is served once the engine has placed it.** Until then every graph route answers
+    `graph_loading`, for at most 6 s: without a GPU, or with an engine slower than that, the stored
+    positions are served then. Before, a page opened right after a start showed the positions of the
+    last import and then jumped. A first load that fails and then succeeds answers `graph_loading`
+    during that wait, no longer `graph_load_failed`.
+15. **A node keeps its number when the graph is loaded again.** New nodes take the numbers of removed
+    ones, then the next free ones. The numbers stay without gaps, as the engine indexes its buffers with
+    them, so only a graph that shrinks renumbers nodes: those past its new end. Before, one new page gave
+    every node after it another number, and a browser that had not read the new graph yet put positions,
+    selections and groups on other pages. The ontology constraints are mapped before the graph is loaded
+    and use the same rule and the same earlier numbers (`src/actors/node_numbers.rs`). A restart numbers
+    the nodes afresh, in the order of their stored ids.
+    Not closed: a client that has not read the new graph yet and grabs or pins a page whose number went
+    to another page moves that other page. It takes a page removed in the same sync, a graph that
+    shrank, or a restart: a page added while the server ran took the next free number, but may come first
+    in the order of the ids and move the others. Refusing such numbers for a few seconds was weighed and
+    left out: it would not cover a client that stays behind longer, and only a graph revision in the
+    message would.
 
 ## Consequences
 
@@ -86,6 +111,12 @@ node count.
   fails, or a decision page is added later, they wait for a forced sync.
 - A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
+- A server without a GPU answers its first graph request 6 s later than it could.
+- A pin set by a client that has not yet read the changed graph still lands on the node that has that
+  number now (point 15). Naming the page beside the number in those messages would end this.
+- "Unpin all" pressed after the server has renumbered and before the desktop has read the new graph
+  sends the old numbers. A second tab does not hear of a pin released in the first.
+- A page added while the server runs is served at its stored place until the engine's next frame.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
 
 ## Verification
@@ -155,6 +186,52 @@ The one-engine start and the reload that keeps places (#111) meet here. The merg
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+
+Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
+
+A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
+
+Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 

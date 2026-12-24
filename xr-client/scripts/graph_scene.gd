@@ -707,6 +707,7 @@ func _ensure_highlight_nodes() -> void:
 	_selection_label.modulate = HIGHLIGHT_COLOUR
 	_selection_label.no_depth_test = true
 	_selection_label.visible = false
+	_selection_label.add_to_group(TextBatch.GROUP)
 	add_child(_selection_label)
 
 
@@ -1055,6 +1056,7 @@ const LABEL_DETAIL_OFFSET_M: float = 0.028
 # showing, so their node does not turn see-through either.
 const LABEL_VISIBLE_MIN_A: float = 0.05
 var _label_pool: Array = []                   # Array[Node3D] anchors, each Title+Detail
+var _text_batch: MultiMeshInstance3D = null   # draws the labels, badges and names in one call
 var _label_accum: float = 0.0
 
 var _presence_ws_url: String = ""
@@ -1155,9 +1157,9 @@ const Z_COMPRESSION_FULL_3D: float = 1.0
 const LAYOUT_MODES: Array = ["forceDirected", "hierarchical", "radial", "spectral", "temporal", "clustered"]
 const LAYOUT_MODE_LABELS: Array = ["Force", "Hierarchical", "Radial", "Spectral", "Temporal", "Clustered"]
 var _layout_mode_idx: int = 0
-# Node ids this session's operator has pinned via a drag (drag-end adds; Unpin All
-# releases them but only removes each on its nodeUnpinAck so unacked ids can be
-# retried). Dictionary used as a set (id → true) for O(1) add/dedupe.
+# Node ids this session's operator has pinned. A drag pins nothing (ADR-2169) and the headset
+# has no other way to pin, so nothing adds to it today. Unpin All releases them but only removes
+# each on its nodeUnpinAck so unacked ids can be retried. Dictionary used as a set (id → true) for O(1) add/dedupe.
 var _pinned_ids: Dictionary = {}
 # Physics values staged at PUT-dispatch time, keyed by the script member var name
 # → intended value. They are committed (applied to the member vars) ONLY when the
@@ -1199,10 +1201,6 @@ var _node_budget: int = NODE_SAFETY_CEILING
 var _topo_ids: Dictionary = {}
 # Last build stamp line shown (see _show_build_stamp).
 var _build_stamp_line: String = ""
-# Centrality bias added to topo (edge-endpoint) nodes so the LOD cap fills with
-# them first. Far above any real centrality (0..1) so ordering among topo nodes is
-# still by their true centrality, and non-topo nodes only take leftover slots.
-const TOPO_SELECT_BIAS: float = 1.0e6
 
 # HUD pointer (controller-ray → SubViewport) state: whether the SubViewport holds a
 # mouse button we pressed, so it is released exactly once.
@@ -1294,6 +1292,7 @@ const NodeLod := preload("res://scripts/node_lod.gd")
 # budget, and the highlight-mask writer (pointer and query state → Rust mask).
 const OverviewLod := preload("res://scripts/overview_lod.gd")
 const LabelBudget := preload("res://scripts/label_budget.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const HighlightWriter := preload("res://scripts/highlight_writer.gd")
 var _hl_writer: RefCounted = HighlightWriter.new()
 # Dropped-edge readout last pushed to the HUD (drawn, total), so it updates on change only.
@@ -1383,7 +1382,6 @@ var _teleport_pulse_applied: bool = false
 
 signal node_targeted_in_scene(node_id: int)
 signal avatar_count_changed(count: int)
-signal agent_selected(agent_id: String, did_nostr: String)
 signal connection_status_changed(connected: bool)
 
 
@@ -1454,8 +1452,6 @@ func _ready() -> void:
 			_presence_client.connect("connection_failed", _on_presence_failed)
 		if _presence_client.has_signal("presence_kicked"):
 			_presence_client.connect("presence_kicked", Callable(self, "_on_presence_kicked"))
-	if _voice_router != null and _voice_router.has_signal("voice_activity"):
-		_voice_router.connect("voice_activity", Callable(self, "_on_voice_activity"))
 	if _interaction != null:
 		_interaction.connect("node_targeted", Callable(self, "_on_node_targeted"))
 		_interaction.connect("node_grabbed", Callable(self, "_on_node_grabbed"))
@@ -1591,6 +1587,14 @@ func _ready() -> void:
 	_voice.name = "VoiceControl"
 	add_child(_voice)
 	_voice.setup(self, hud)
+	_set_muted(XrPrefs.starts_muted())
+	if XrPrefs.mute_is_a_guess():
+		# Written down, or the next setting saved would leave a sound file that says nothing of it.
+		XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
+		var why := "This headset's settings could not be read.\nThe microphone starts muted: System, Connection."
+		_say_in_view(why)
+		if hud != null:
+			hud.flash_notice(why.replace("\n", " "), HUD_CUE_SEC)
 	_build_hands()
 	_tune_standalone()
 	_build_room()
@@ -2093,6 +2097,7 @@ func _init_label_pool() -> void:
 		title.font_size = LABEL_TITLE_FONT
 		title.outline_size = 8
 		title.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		title.add_to_group(TextBatch.GROUP)
 		anchor.add_child(title)
 		var detail := Label3D.new()
 		detail.name = "Detail"
@@ -2102,9 +2107,12 @@ func _init_label_pool() -> void:
 		detail.outline_size = 6
 		detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M, 0.0)
 		detail.modulate = Color(0.8, 0.85, 0.95, 1.0)
+		detail.add_to_group(TextBatch.GROUP)
 		anchor.add_child(detail)
 		add_child(anchor)
 		_label_pool.append(anchor)
+	_text_batch = TextBatch.new()
+	add_child(_text_batch)
 
 
 # The visible, online volumes whose nodes may be labelled, the focused one first: it has
@@ -2176,7 +2184,7 @@ func _update_proximity_labels() -> void:
 			pinned.append(rows.row(_grab_vol[hand], _grab_id[hand]))
 	if _sel_node >= 0 and vols.has(_sel_volume):
 		pinned.append(rows.row(_sel_volume, _sel_node))
-	if HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
+	if _last_targeted_id >= 0 and HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
 		pinned.append(rows.row(_last_targeted_vol, _last_targeted_id))
 	var ranked := PackedInt32Array()
 	for mid: int in _query.marked_ids():
@@ -2242,15 +2250,14 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 		var badge: int = client.fold_badge_of(node_id)
 		if badge > 0:
 			title.text += "  (+%d)" % badge
-	# Detail line only on pinned labels (selected / hovered / held), so a ranked
-	# label is one draw call. Agent task line (ADR-140, Pillar 3 / P4) wins.
+	# Detail line only on pinned labels (selected / hovered / held). Agent task line (ADR-140, Pillar 3 / P4) wins.
 	var d: String = ""
 	if is_pinned:
 		d = client.detail_of(node_id)
 		if is_vc and client.has_method("agent_task"):
 			var task: String = client.agent_task(node_id)
 			if task != "":
-				d = "⚙ %s" % task
+				d = task if client.agent_status(node_id) == AgentChoreography.ST_NO_WORD else "⚙ %s" % task
 	detail.text = d
 	detail.visible = d != ""
 	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
@@ -2490,6 +2497,15 @@ func _ensure_beat() -> void:
 		_memory_cloud.beat_source = _beat
 
 
+# Mute covers everything here that opens a microphone. The beat goes first, or it would take
+# up the microphone that voice lets go of.
+func _set_muted(on: bool) -> void:
+	_beat.set_muted(on)
+	_voice.set_muted(on)
+	if hud != null and hud.has_method("set_muted"):
+		hud.set_muted(on)
+
+
 func _wire_hud() -> void:
 	if hud == null:
 		return
@@ -2497,6 +2513,10 @@ func _wire_hud() -> void:
 	avatar_count_changed.connect(hud.set_avatar_count)
 	if hud.has_signal("join_requested"):
 		hud.join_requested.connect(_on_hud_join_requested)
+	if hud.has_signal("mute_toggled"):
+		hud.mute_toggled.connect(func(on: bool) -> void:
+			_set_muted(on)
+			XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, on))
 	if hud.has_method("configure_intervention"):
 		hud.configure_intervention(_http_base(), _nostr_auth)
 	if "decision_blocked" in hud:
@@ -3158,7 +3178,7 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Unpin every node this session pinned via a drag. No HTTP: each unpin rides the
+# Unpin every node this session pinned. No HTTP: each unpin rides the
 # existing outbound graph socket through the Rust client's send_node_unpin, which
 # sends {"type":"nodeUnpin",...} to hand the node back to physics. A drag release
 # is not recorded here: the server unpins on release, so Unpin All only covers
@@ -4348,6 +4368,12 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += 1
 	if _hands != null:
 		calls += _hands.draw_calls()
+	if _text_batch != null:
+		calls += _text_batch.draw_calls()
+	if _hl_count > 0:
+		calls += 1
+	if _room_marks != null and not _room_marks.marks.is_empty():
+		calls += 1
 	layers["draw_calls"] = calls
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
@@ -4382,7 +4408,7 @@ func _update_beam_multimesh() -> void:
 # candidate arrays are only consulted while a trigger is live or a grab is
 # in flight.
 func _update_interaction(delta: float = 0.0) -> void:
-	_ensure_controller_rays()
+	_update_aim_rays()
 	if _interaction == null or _binary_client == null:
 		return
 
@@ -4763,44 +4789,15 @@ const RAY_ACTIVE_COLOR := Color(0.3, 1.0, 0.4)  # green as the trigger pulls
 const HELD_RENDER_PRIORITY := 15
 
 
-## One wand aim ray. Transparent-pass (alpha 1.0) so `render_priority` orders it
-## after the route and the panels; the depth test stays on, so nodes in front of the
-## beam hide it and a panel cuts it off where it lands (XRTheme.lay_over).
-static func make_aim_ray(length: float) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	# Thin beam down -Z; the box is centred so offset it forward by half.
-	mesh.size = Vector3(0.006, 0.006, length)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.render_priority = XRTheme.HAND_PRIORITY
-	mat.emission_enabled = true
-	mat.emission = RAY_IDLE_COLOR
-	mat.albedo_color = RAY_IDLE_COLOR
-	var ray := MeshInstance3D.new()
-	ray.name = "AimRay"
-	ray.mesh = mesh
-	ray.material_override = mat
-	ray.position = Vector3(0.0, 0.0, -length * 0.5)
-	return ray
-
-
-func _ensure_controller_rays() -> void:
-	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null:
-			continue
-		var ray: MeshInstance3D = controller.get_node_or_null("AimRay") as MeshInstance3D
-		if ray == null:
-			ray = make_aim_ray(RAY_LENGTH)
-			controller.add_child(ray)
-		var active: bool = _hand_tracked(controller)
-		ray.visible = active and (_hands == null or _hands.shows_ray(_hand_of(controller)))
-		if active:
-			var cur_mat := ray.material_override as StandardMaterial3D
-			if cur_mat != null:
-				var col: Color = RAY_ACTIVE_COLOR if _controller_trigger(controller) > 0.05 else RAY_IDLE_COLOR
-				cur_mat.emission = col
-				cur_mat.albedo_color = col
+# The aim ray of each side in use (held_view.gd draws it).
+func _update_aim_rays() -> void:
+	if _hands == null:
+		return
+	for hand: int in 2:
+		var controller: XRController3D = _ctrl_at(hand)
+		var on: bool = _hand_tracked(controller) and _hands.shows_ray(hand)
+		_hands.set_ray(hand, RAY_LENGTH if on else 0.0,
+			RAY_ACTIVE_COLOR if on and _controller_trigger(controller) > 0.05 else RAY_IDLE_COLOR)
 
 
 func _pulse(controller: XRController3D, amplitude: float, duration_sec: float) -> void:
@@ -5088,7 +5085,7 @@ func _reconcile_embodiment() -> void:
 		if agent.has_method("set_task_caption"):
 			agent.set_task_caption(task)
 		# A live agent whose name carried no role may reveal it in its task line.
-		if agent.has_method("role") and agent.role() == "generic" and agent.has_method("set_role"):
+		if status != AgentChoreography.ST_NO_WORD and agent.has_method("role") and agent.role() == "generic" and agent.has_method("set_role"):
 			var inferred: String = AgentRole.infer(String(agent.get_meta("display_name", "")), task)
 			if inferred != "generic":
 				agent.set_role(inferred)
@@ -5245,12 +5242,12 @@ func _update_agents(delta: float) -> void:
 				var phase: int = p["phase"]
 				if agent.has_method("set_display_state"):
 					var engaged: bool = bool(p["working"]) or (phase == AgentChoreography.PH_TRAVEL and bool(p["has_target"]))
-					agent.set_display_state(1 if engaged else (4 if bool(p["done"]) else 0))
-				# Caption only while a task is being announced (travel/arrive) or
-				# while this agent is the one you selected.
+					agent.set_display_state(5 if bool(p["no_word"]) else (1 if engaged else (4 if bool(p["done"]) else 0)))
+				# Caption only while a task is being announced (travel/arrive),
+				# while this agent is the one you selected, or to say it is silent.
 				if agent.has_method("set_caption_visible"):
 					var announcing: bool = phase == AgentChoreography.PH_TRAVEL or phase == AgentChoreography.PH_ARRIVE
-					agent.set_caption_visible(announcing or agent_id == _selected_agent_id)
+					agent.set_caption_visible(announcing or bool(p["no_word"]) or agent_id == _selected_agent_id)
 				if _effects != null:
 					if bool(p["working"]) and bool(p["has_target"]):
 						_effects.set_ring(agent_id, p["target_world"])
@@ -5358,7 +5355,6 @@ func _on_selection_made(handle: int, did_nostr: String, _resolver: int) -> void:
 		return
 	var agent_id: String = _agent_by_handle[handle]
 	_selected_agent_id = agent_id
-	emit_signal("agent_selected", agent_id, did_nostr)
 	# M4-RAY: the arbiter resolved a non-origin agent-node selection — fire the
 	# liveness canary once (RES-a / ADR-130 D3).
 	_fire_m4_ray_canary(agent_id, did_nostr)
@@ -5474,9 +5470,8 @@ func _find_xr_camera() -> XRCamera3D:
 	var viewport_cam: Camera3D = get_viewport().get_camera_3d()
 	if viewport_cam is XRCamera3D:
 		return viewport_cam as XRCamera3D
-	# Fallback before the session is current: locate the XROrigin3D in the tree
-	# and return its XRCamera3D child.
-	var origin: Node = get_tree().current_scene.find_child("XROrigin3D", true, false) if get_tree().current_scene != null else null
+	# Before the session is current, and while this scene is still being set up: its own.
+	var origin: Node = get_node_or_null("XROrigin3D")
 	if origin != null:
 		for child: Node in origin.get_children():
 			if child is XRCamera3D:
@@ -5835,14 +5830,6 @@ func _on_avatar_pose_updated(
 		)
 
 
-func _on_voice_activity(avatar_id: String, active: bool) -> void:
-	if not _avatars.has(avatar_id):
-		return
-	var av: Node3D = _avatars[avatar_id]
-	if av.has_method("set_speaking"):
-		av.set_speaking(active)
-
-
 func _on_node_targeted(node_id: int, _distance: float) -> void:
 	_targeted_now = true
 	_last_targeted_vol = _grab_volume_of(node_id)
@@ -5892,12 +5879,11 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 			_set_claim(hand, "node", vid)
 
 
-# Community colouring with every id 0 is one grey: say why. The wire uses 0 both for
-# "none" and for the first community found, so one single community looks the same.
+# Community colouring with every id 0, which is "in none", is one grey: say why.
 func _say_when_no_communities() -> void:
 	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
 			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
-		hud.flash_notice("No communities to colour (none computed, or only one): every node is grey")
+		hud.flash_notice("No communities to colour: none has been found, so every node is grey")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document

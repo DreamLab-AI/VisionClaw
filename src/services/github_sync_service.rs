@@ -24,6 +24,7 @@ use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
+use crate::services::markdown_mirror::{MirrorPaths, SyncedPages};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -110,6 +111,9 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
+    /// Different pages of the corpus that have one node id, a group for each such node. Only one
+    /// page of a group can be in the graph; renaming the others brings them in.
+    pub pages_sharing_a_node: Vec<Vec<String>>,
     /// What the offline check of the approval stamps said of the published
     /// pages this sync stored (ADR-2267); `None` when the roster did not load.
     pub approvals: Option<ApprovalCounts>,
@@ -297,6 +301,8 @@ pub struct SharedReasoning {
 
 pub struct GitHubSyncService {
     source: Arc<dyn CorpusSource>,
+    /// The markdown mirror to prune after a sync, if this process keeps one.
+    mirror: Option<MirrorPaths>,
     kg_parser: Arc<KnowledgeGraphParser>,
     kg_repo: Arc<dyn KnowledgeGraphRepository>,
     onto_repo: Arc<OxigraphOntologyRepository>,
@@ -307,7 +313,11 @@ pub struct GitHubSyncService {
     /// `set_gpu_manager_addr`; `OnceLock` because the service is shared behind
     /// `Arc` and the address is not known at construction time. When unset (e.g.
     /// the `sync_github` CLI binary), the constraint dispatch is skipped.
-    gpu_manager_addr: OnceLock<actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>>,
+    /// With it the numbers of the loaded graph's nodes, which the constraints name.
+    gpu_manager_addr: OnceLock<(
+        actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>,
+        crate::actors::node_numbers::NodeNumbers,
+    )>,
 }
 
 impl GitHubSyncService {
@@ -323,6 +333,7 @@ impl GitHubSyncService {
         // closure into it, so callers pass the shared handle, not a fresh one.
         Self {
             source,
+            mirror: None,
             kg_parser: Arc::new(KnowledgeGraphParser::new()),
             kg_repo,
             onto_repo,
@@ -332,14 +343,29 @@ impl GitHubSyncService {
         }
     }
 
+    /// Prune `mirror` after each sync that read its source completely.
+    pub fn with_mirror(mut self, mirror: Option<MirrorPaths>) -> Self {
+        self.mirror = mirror;
+        self
+    }
+
+    /// The pages the last sync recorded, for judging a copy in the mirror.
+    pub async fn synced_pages(&self) -> Result<SyncedPages, String> {
+        Ok(SyncedPages {
+            markers: self.get_existing_file_metadata().await?,
+            base_paths: self.source.base_paths().to_vec(),
+        })
+    }
+
     /// Register the GPUManagerActor address so post-sync reasoning can push
     /// materialised OWL axioms to the live-kernel constraint buffer. Idempotent;
     /// the first set wins (the address is stable for the process lifetime).
     pub fn set_gpu_manager_addr(
         &self,
         addr: actix::Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>,
+        numbers: crate::actors::node_numbers::NodeNumbers,
     ) {
-        if self.gpu_manager_addr.set(addr).is_err() {
+        if self.gpu_manager_addr.set((addr, numbers)).is_err() {
             debug!("GitHubSyncService: GPUManagerActor address already set; ignoring");
         }
     }
@@ -410,12 +436,14 @@ impl GitHubSyncService {
             assert_digest: None,
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
+            pages_sharing_a_node: Vec::new(),
             approvals: None,
         };
         Quarantine::global().clear();
 
         let base_path_changed = self.detect_and_handle_base_path_change().await;
 
+        let incomplete_before = self.source.incomplete_listings();
         let listed = match self.source.list_pages().await {
             Ok(files) => {
                 info!("Found {} markdown files", files.len());
@@ -428,6 +456,9 @@ impl GitHubSyncService {
                 return Err(format!("Corpus sync failed: {}", error_msg));
             }
         };
+
+        let listing_complete =
+            !listed.is_empty() && self.source.incomplete_listings() == incomplete_before;
 
         // A listed file is a page only if it resolves to a §V1 identity: under
         // a configured base path and outside the vault furniture (`templates/`,
@@ -468,6 +499,13 @@ impl GitHubSyncService {
             files.len()
         );
         let vault_ctx = visionclaw_domain::vault::VaultContext::new(&vault_index, &base_paths);
+        stats.pages_sharing_a_node =
+            visionclaw_ontology::services::canonical_iri::identities_sharing_a_node(
+                files.iter().filter_map(|f| vault_ctx.identity_of(&f.path)),
+            );
+        for pages in &stats.pages_sharing_a_node {
+            warn!("These pages have one node id, so only one of them can be in the graph; rename the others: {pages:?}");
+        }
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
@@ -896,6 +934,12 @@ impl GitHubSyncService {
             {
                 warn!("Failed to record the sync outcome: {}", e);
                 stats.errors.push(format!("record outcome: {}", e));
+            } else if listing_complete
+                && files_to_process
+                    .iter()
+                    .all(|f| verdicts.contains_key(&f.path))
+            {
+                self.prune_mirror(&verdicts).await;
             }
         }
 
@@ -1898,7 +1942,7 @@ impl GitHubSyncService {
         inferred_axioms: Vec<OwlAxiom>,
         graph: visionclaw_domain::models::graph::GraphData,
     ) {
-        let Some(gpu_addr) = self.gpu_manager_addr.get() else {
+        let Some((gpu_addr, numbers)) = self.gpu_manager_addr.get() else {
             info!(
                 "Post-sync reasoning: GPUManagerActor address not registered — {} asserted + {} inferred axioms NOT pushed as constraints (CLI/headless run)",
                 asserted_axioms.len(),
@@ -1922,6 +1966,7 @@ impl GitHubSyncService {
         let msg = crate::actors::messages::ApplyMaterializedAxioms {
             axioms: materialized,
             graph_data: graph,
+            numbers: numbers.current(),
         };
 
         match gpu_addr.send(msg).await {
@@ -2682,6 +2727,27 @@ impl GitHubSyncService {
     // SHA1 / SyncConfig persistence via SQLite
     // ------------------------------------------------------------------
 
+    /// Take the pages the corpus no longer publishes, or no longer has, out of
+    /// the markdown mirror. A failure is logged: `get_content` checks each copy.
+    async fn prune_mirror(&self, verdicts: &PageVerdicts) {
+        let Some(mirror) = &self.mirror else {
+            return;
+        };
+        let pruned = match self.synced_pages().await {
+            Ok(synced) => {
+                mirror
+                    .prune(&synced, |path| verdicts.get(path) == Some(&false))
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        match pruned {
+            Ok(0) => {}
+            Ok(n) => info!("Removed {} outdated page(s) from the markdown mirror", n),
+            Err(e) => warn!("The markdown mirror was not pruned: {}", e),
+        }
+    }
+
     async fn get_existing_file_metadata(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, String> {
@@ -2902,7 +2968,7 @@ fn page_is_kg_included(content: &str, rules: visionclaw_domain::vault::Rules) ->
 pub(crate) const ONTOLOGY_TYPE_KEY: &str = "ontology_type";
 
 /// `true` for a page under the `knowledge/` vault root.
-fn is_knowledge_path(repo_path: &str) -> bool {
+pub(crate) fn is_knowledge_path(repo_path: &str) -> bool {
     repo_path
         .trim_start_matches("./")
         .trim_start_matches('/')

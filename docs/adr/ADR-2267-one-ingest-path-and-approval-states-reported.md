@@ -58,7 +58,7 @@ were checked only by the `vault verify` command.
 |---|---|---|
 | Unsigned ontology proposals as pull requests | `src/services/ontology_mutation_service.rs`, `PrOwner::Proposal` in `src/services/github_pr_service.rs`, proposal types in `crates/visionclaw-ontology/src/types/ontology_tools.rs` | `vault propose`; `DecisionService` for signed decisions |
 | Graph seeded from the markdown mirror, and the scan that rebuilt `metadata.json` | `load_graph_from_files`, `scan_local_files_to_metadata` in `src/services/file_service.rs` | the corpus sync |
-| Second GitHub fetch loop, with removal of withdrawn pages from the mirror | `fetch_and_process_files`, `judge_mirrored_copy` in `src/services/file_service.rs` | the corpus sync for the graph; nothing for the mirror |
+| Second GitHub fetch loop, with removal of withdrawn pages from the mirror | `fetch_and_process_files`, `judge_mirrored_copy` in `src/services/file_service.rs` | the corpus sync for the graph; `src/services/markdown_mirror.rs` for the mirror (ADR-2040) |
 | Constraint, equilibrium and dirty-node queries, and the port's shortest paths | `src/application/graph/queries.rs`, `src/ports/graph_repository.rs`, `src/adapters/` | the analytics routes for paths; nothing for the rest |
 | Client polling for auto-balance notices | `client/src/hooks/useAutoBalanceNotifications.ts` | nothing |
 
@@ -71,8 +71,9 @@ were checked only by the `vault verify` command.
   list holds the others and passes as complete, so a start does not try those again.
 - The server is degraded at start only if the store cannot be read, no longer because the
   mirror directory cannot be written.
-- **Nothing removes a withdrawn page from the mirror.** The code that did had no caller.
-  Whether the mirror and its route should stay is the owner's to decide.
+- The second fetch loop also held code that removed withdrawn pages from the mirror. It had no
+  caller. What becomes of a copy is ADR-2040's rule, carried out after each sync. Whether the
+  mirror and its route should stay is the owner's to decide.
 - The roster counts as part of the publication rule: when it changes, the next sync reads every
   page again, without clearing the graph. The first sync after this change does so too, which
   gives the pages stored before it their state. A roster that does not load changes nothing.
@@ -82,7 +83,8 @@ were checked only by the `vault verify` command.
 
 - `tests/corpus_local_sync.rs`: `a_sync_reports_the_approval_state_of_each_published_page`
   (counts, states, held-back pages neither counted nor visible, an edit noticed at the next
-  sync) and `a_roster_that_does_not_load_costs_only_the_approval_states`. The states
+  sync) `a_changed_roster_judges_every_page_again` and
+  `a_roster_that_does_not_load_costs_only_the_approval_states`. The states
   themselves: `the_approval_state_is_what_the_offline_check_can_say` in `vault-core`.
 - A real start on a synthetic vault of 200 pages, `BASE` and this change: 181 nodes and 408
   edges after the first start, a sync, a restart and another sync, with the same labels at the end.

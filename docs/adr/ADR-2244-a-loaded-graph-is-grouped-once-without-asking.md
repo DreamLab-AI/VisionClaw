@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: eec9d829148250bbcb01dc0b9743a3277edd5491
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -78,5 +78,67 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
+
+Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
+
+Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
+
+The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
+
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
+
+Main with #120 and #121 is in. What this record describes has not changed.
 
 **The decision holds.**

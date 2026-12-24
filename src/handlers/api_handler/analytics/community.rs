@@ -149,8 +149,8 @@ pub(crate) async fn run_community_detection_via(
     }
 }
 
-/// The community response for a caller whose view hides nodes: modularity local moving over the
-/// view on the CPU ([`super::visible_analytics::visible_communities`]), whatever algorithm was asked
+/// The community response for a caller whose view hides nodes: Louvain over the
+/// view ([`super::visible_analytics::visible_communities`]), whatever algorithm was asked
 /// for, and reported as such.
 pub(crate) fn visible_community_response(
     gate: &crate::handlers::graph_access::CallerGate,

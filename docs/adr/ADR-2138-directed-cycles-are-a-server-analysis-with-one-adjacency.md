@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -319,3 +319,39 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`render_store.rs` changes agents and label search only; the cycle flags and their colours are untouched. `hud.gd` lost two variables that were written and never read.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
+
+`hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. The cycle controls are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `render_store.rs`: a comment on community 0 and a test. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
+
+`hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". `render_store.rs`: the agents' registry has one more state. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
+
+The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
+
+The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
+
+**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.

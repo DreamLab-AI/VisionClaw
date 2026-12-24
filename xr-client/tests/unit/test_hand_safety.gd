@@ -235,7 +235,7 @@ func test_a_controller_that_has_lost_tracking_presses_nothing() -> void:
 	_trigger(RIGHT, 0.9)
 	_step(scene, 3)
 	assert_eq(c[1].size(), 0, "a pull on a lost wand aims at where it last was")
-	assert_false((scene.right_controller.get_node("AimRay") as Node3D).visible, "and no ray is drawn there")
+	assert_false(scene._hands.ray_shown(RIGHT), "and no ray is drawn there")
 	_trigger(RIGHT, 0.0)
 	_step(scene)
 	_aim_node(scene, RIGHT, at[5])

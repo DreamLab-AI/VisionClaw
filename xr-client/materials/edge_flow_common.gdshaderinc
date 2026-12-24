@@ -3,18 +3,14 @@
 // the same relation grammar, pulse and palette. Moved verbatim from
 // edge_flow.gdshader (2026-10-07); materials set these uniforms by name.
 uniform vec3 flow_color : source_color = vec3(1.0, 0.80, 0.36);
-// Slow breathe (owner, 2026-11-01): the gold flow edges swell and fade gently
-// together. A whole-network swell of alpha AND brightness (albedo) with nothing
-// travelling, so it stays on under reduced motion. breathe_depth is the fraction
-// removed at the trough (0 = off); breathe_period is seconds per full cycle.
-// 36 s divides Godot's 3600 s TIME rollover exactly (100 cycles), so there is no
-// jump once an hour. Depth 0.8 (the first 0.45 swing of a 0.16 alpha was too
-// small to see). Under blend_mix an edge's contribution is albedo x alpha, and both
-// are scaled by (1 - depth x swell), so the trough is (1 - 0.8)^2 = 0.04 of the peak
-// (about 4 %), much deeper than the 0.2 each factor shows alone. The owner approved
-// this depth; lower breathe_depth if it should bottom out higher.
+// Slow breathe: all the links swell and fade gently together, with nothing travelling.
+// breathe_depth is the fraction removed at the trough, 0 for a steady link, as under reduced
+// motion; breathe_period is seconds per full cycle. 36 s divides Godot's 3600 s TIME rollover
+// exactly (100 cycles), so there is no jump once an hour. Alpha and brightness are both
+// scaled, so under blend_mix a link keeps (1 - 0.25)^2 = 56 % of its peak at the trough. The
+// first depth of 0.8 left 4 %: links that are there must not look as if they were not.
 uniform float breathe_period = 36.0;
-uniform float breathe_depth = 0.8;
+uniform float breathe_depth = 0.25;
 // Baseline alpha so the whole edge network is faintly visible.
 uniform float base_alpha = 0.35;
 // Pulse travel speed (cycles per second along the edge).

@@ -108,6 +108,13 @@ pub trait CorpusSource: Send + Sync {
     /// Every markdown page under every base path, with its change marker.
     async fn list_pages(&self) -> Result<Vec<CorpusPage>, String>;
 
+    /// How many of the listings [`Self::list_pages`] gave may lack pages. A sync
+    /// compares it before and after its own, to know whether a page that is not
+    /// listed is really gone.
+    fn incomplete_listings(&self) -> u64 {
+        0
+    }
+
     /// Every markdown page under one prefix (a namespace such as the decisions
     /// directory). An absent prefix is an error, not an empty list, so callers
     /// can tell "no such namespace" from "namespace is empty".

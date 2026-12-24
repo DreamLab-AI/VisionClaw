@@ -230,8 +230,7 @@ pub struct UpdateForceParams {
     pub max_velocity: f32,
 }
 
-/// Set the live community-cohesion detector at runtime. Drives the GPU
-/// `refresh_community_cohesion_labels` partition (Leiden default / Louvain),
+/// Set the live community-cohesion detector at runtime (Leiden by default, or Louvain),
 /// so the Physics-tab "Community Resolution" control takes effect without a
 /// graph reload. Independent of analytics clustering (node coloring / hulls,
 /// which run task-based via `/api/analytics/clustering/run`).

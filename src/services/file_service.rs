@@ -17,7 +17,7 @@ use visionclaw_domain::models::metadata::{Metadata, MetadataOps, MetadataStore};
 use visionclaw_domain::vault;
 
 // Constants
-const METADATA_PATH: &str = "/workspace/ext/data/metadata/metadata.json";
+pub(crate) const METADATA_PATH: &str = "/workspace/ext/data/metadata/metadata.json";
 const BASE_PATH_MARKER: &str = "/workspace/ext/data/metadata/base_path.txt";
 pub const MARKDOWN_DIR: &str = "/workspace/ext/data/markdown";
 const GITHUB_API_DELAY: Duration = Duration::from_millis(500);
@@ -121,6 +121,7 @@ impl FileService {
             );
             return Ok(LocalStorageSync::SkippedLocalCorpus);
         }
+        let _filling = crate::services::markdown_mirror::MIRROR_IN_USE.lock().await;
 
         let github_config =
             GitHubConfig::from_env().map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;

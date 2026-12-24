@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 73cf094e59b87325d51b1ab5ab453a9f28f89cb9
-verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
+verified_commit: 6a51536c70a21936da86db9441c896a158b8dd8c
+verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
 repo: visionclaw
@@ -369,12 +369,48 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
+
+The markdown mirror was filled once and did not follow the corpus afterwards. The notes above that say a refused page is removed from it describe code that no running server called. The rule now:
+
+- **The route.** `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph shows the caller a node for exactly that page, under the visibility rule of the graph's own answer, and only if the copy is the page's present text: its git blob id is the change marker the last sync recorded. Everything else, a graph that is not loaded and a sync record that cannot be read included, is answered like an unknown page. A local corpus fills no mirror, so there the route serves nothing.
+- **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not.
+- **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone.
+
+A page edited after it was mirrored is therefore not served until the mirror is emptied and filled again; a restart alone does not refill it. The gate itself is unchanged.
+
+Known limits, found by the independent review:
+
+- When two pages share one flat name, the mirror's list can name one page while the file holds the other's text. Such a copy is not served, but it is not deleted either.
+- One page that cannot be read on every sync stops all deletion, and nothing in the log says so.
+- Until a sync has seen a change at the source, the server serves what it last knew.
+
+**The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. The independent review ran real servers against a faked GitHub: pages made private, deleted, edited and renamed answered as unknown ones after the sync, after a restart and after a full sync, for every role and signed out.
+
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
+
+The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
+
+**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 
 Governed changes (ADR-2267):
 
 - `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone.
-- That loop held the only code that removed a page from the mirror. Nothing called it, so the removal described above for 2026-12-21 and in the notes that follow it did not run in a server. **A page withdrawn after it was mirrored stays in the mirror**, where `GET /api/files/get_content` can read it. Open, for the owner.
+- That loop held older code that removed a page from the mirror, and nothing called it. A withdrawn page leaves the mirror by the rule above, in the note on `21c4d32b0`.
 - `src/services/github_sync_service.rs`: reports each page's approval state; the gate is unchanged.
 - `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
 

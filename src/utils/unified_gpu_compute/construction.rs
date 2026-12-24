@@ -164,6 +164,8 @@ pub struct UnifiedGPUCompute {
     /// whose counts and fingerprint match the previous one is not a graph change, so the
     /// node-indexed state other uploads set is kept (two actors upload the same graph).
     pub(crate) graph_fingerprint: Option<u64>,
+    /// `graph_fingerprint` with the links' weights: what the communities depend on.
+    pub(crate) links_fingerprint: Option<u64>,
     /// Test hook: makes the next growing `resize_buffers` fail while carrying positions, after
     /// the fresh buffers are allocated, to prove a failed resize leaves the engine intact.
     #[cfg(test)]
@@ -206,13 +208,19 @@ pub struct UnifiedGPUCompute {
     pub clustering_resolution: f32,
     /// Louvain max local-pass iterations (PhysicsSettings default 50).
     pub clustering_iterations: u32,
-    /// Frames between Louvain label refreshes. Labels are topology-driven and
-    /// expensive (host round-trips); centroids recompute every frame regardless.
+    /// Steps before a community search that failed is tried again. The same links and settings
+    /// have the same communities, so after one that succeeded only a change starts another.
     pub cohesion_refresh_interval: u32,
-    /// Force step of the last community detection for this graph and these detector settings,
+    /// Force step at which the last community search was started for this graph and these detector settings,
     /// `None` if there was none yet. Not the same as `community_count_active == 0`: a graph can
     /// have a single community.
     pub last_cohesion_refresh_iter: Option<i32>,
+    /// The community search under way (`follow_communities`).
+    pub(crate) community_search: crate::utils::communities::Aside,
+    /// The last search did not get to labels; it is tried again after `cohesion_refresh_interval`.
+    pub(crate) community_search_failed: bool,
+    /// Counts the graphs: an answer worked out beside the engine holds for the epoch it was read in.
+    pub(crate) graph_epoch: u64,
 
     pub lof_scores: DeviceBuffer<f32>,
     pub local_densities: DeviceBuffer<f32>,
@@ -225,7 +233,6 @@ pub struct UnifiedGPUCompute {
     pub labels_next: DeviceBuffer<i32>,
     pub label_counts: DeviceBuffer<i32>,
     pub convergence_flag: DeviceBuffer<i32>,
-    pub community_degrees: DeviceBuffer<f32>,
     pub community_sizes: DeviceBuffer<i32>,
     pub label_mapping: DeviceBuffer<i32>,
     pub rand_states: DeviceBuffer<curandState>,
@@ -247,7 +254,7 @@ pub struct UnifiedGPUCompute {
 
     /// FA2 repulsion factor minus one, per node (ADR-2204 D4). Written only by
     /// [`UnifiedGPUCompute::upload_repulsion`] and the CSR upload that keeps it matched to the
-    /// weights; community detection writes `community_degrees`.
+    /// weights.
     pub repulsion_strength: DeviceBuffer<f32>,
     /// The stored `repulsionMode` the buffer was last filled for.
     pub(crate) repulsion_mode: RepulsionMode,
@@ -416,7 +423,6 @@ impl UnifiedGPUCompute {
             community_centroids_z,
             community_sizes,
             min_distances,
-            community_degrees,
             labels_current,
             labels_next,
             label_counts,
@@ -529,6 +535,7 @@ impl UnifiedGPUCompute {
             sssp_available: false,
             sssp_edge_weight_range: (0.0, 0.0),
             graph_fingerprint: None,
+            links_fingerprint: None,
             #[cfg(test)]
             inject_resize_carry_failure: false,
             sssp_device_distances: None,
@@ -558,6 +565,9 @@ impl UnifiedGPUCompute {
             clustering_iterations: 50,
             cohesion_refresh_interval: COHESION_REFRESH_INTERVAL,
             last_cohesion_refresh_iter: None,
+            community_search: Default::default(),
+            community_search_failed: false,
+            graph_epoch: 0,
 
             lof_scores,
             local_densities,
@@ -570,7 +580,6 @@ impl UnifiedGPUCompute {
             labels_next,
             label_counts,
             convergence_flag,
-            community_degrees,
             community_sizes,
             label_mapping,
             rand_states,

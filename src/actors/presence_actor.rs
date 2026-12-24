@@ -14,7 +14,7 @@
 //! Room events ([`RoomEventEnvelope`]) follow the carriers defined in
 //! `docs/ddd-xr-godot-context.md` §4.1: JSON over `/ws/presence`. Every
 //! `avatar_joined` carries the avatar's transport `local_id` so the client can
-//! attribute opaque-`local_id` sibling pose frames to a named avatar.
+//! attribute opaque-`local_id` room pose frames to a named avatar.
 //!
 //! People at a desk are in the room too ([`JoinDesk`], ADR-2260). They have no avatar, so the
 //! events above never mention them; who is here and what each points at goes to desks, and to
@@ -36,9 +36,10 @@ use visionclaw_xr_presence::agent_presence::{
     OPCODE_AGENT_PRESENCE,
 };
 use visionclaw_xr_presence::{
-    clean_name, hand_reach, joint_anatomy, monotonic_timestamp, ports::Broadcaster,
-    types::HandPose, velocity_gate, wire, world_bounds, Aabb, AvatarId, AvatarMetadata, Did,
-    ParticipantState, PresenceRoom, RoomId, Surface, Transform, ValidationError,
+    clean_name, encode_room_frame, hand_reach, joint_anatomy, monotonic_timestamp,
+    ports::Broadcaster, types::HandPose, velocity_gate, wire, world_bounds, Aabb, AvatarId,
+    AvatarMetadata, Did, ParticipantState, PoseFrame, PresenceRoom, RoomId, Surface, Transform,
+    ValidationError,
 };
 
 pub use super::room_roster::RoomView;
@@ -79,9 +80,6 @@ fn configured_hand_reach_m() -> f32 {
         .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or(DEFAULT_PRESENCE_HAND_REACH_M)
 }
-
-// 0x43 sibling-frame envelope: [opcode u8][broadcast_seq u64 LE][room_id u32 LE][user_count u16 LE]
-const PREAMBLE_OPCODE: u8 = wire::OPCODE_AVATAR_POSE;
 
 /// How long an agent's co-presence entry survives without an update before
 /// [`PresenceActor::sweep_stale_agent_presence`] retires it (ADR-2020).
@@ -320,7 +318,7 @@ pub enum RoomEventEnvelope {
         avatar_id: String,
         did: String,
         display_name: String,
-        /// Transport id this avatar's poses are tagged with in 0x43 sibling
+        /// Transport id this avatar's poses are tagged with in 0x43 room
         /// frames. Lets the client map an opaque per-pose `local_id` to a URN.
         local_id: u32,
     },
@@ -356,11 +354,11 @@ struct Desk {
     receiver: Recipient<RoomView>,
 }
 
-/// A member's newest pose, as it goes on the wire after the `local_id`.
+/// A member's newest pose.
 struct LatestPose {
     /// Rises by one with every pose the room takes in, whoever's it is.
     version: u64,
-    payload: Vec<u8>,
+    frame: PoseFrame,
 }
 
 pub struct PresenceActor {
@@ -521,30 +519,20 @@ impl PresenceActor {
         id
     }
 
-    /// The poses of everyone but `receiver` that are newer than `seen`, as one 0x43 sibling frame.
+    /// The poses of everyone but `receiver` that are newer than `seen`, as one 0x43 room frame.
     fn poses_for(&self, receiver: &AvatarId, seen: u64, sequence: u64) -> Option<Vec<u8>> {
-        let fresh: Vec<(u32, &[u8])> = self
+        let fresh: Vec<(u32, &PoseFrame)> = self
             .poses
             .iter()
             .filter(|(id, pose)| *id != receiver && pose.version > seen)
-            .filter_map(|(id, pose)| {
-                Some((*self.avatar_id_to_local.get(id)?, pose.payload.as_slice()))
-            })
+            .filter_map(|(id, pose)| Some((*self.avatar_id_to_local.get(id)?, &pose.frame)))
             .collect();
         if fresh.is_empty() {
             return None;
         }
-        let payload_len: usize = fresh.iter().map(|(_, payload)| 4 + payload.len()).sum();
-        let mut buf: Vec<u8> = Vec::with_capacity(1 + 8 + 4 + 2 + payload_len);
-        buf.push(PREAMBLE_OPCODE);
-        buf.extend_from_slice(&sequence.to_le_bytes());
-        buf.extend_from_slice(&self.room_id.wire_hash()[..4]);
-        buf.extend_from_slice(&(fresh.len() as u16).to_le_bytes());
-        for (local_id, payload) in fresh {
-            buf.extend_from_slice(&local_id.to_le_bytes());
-            buf.extend_from_slice(payload);
-        }
-        Some(buf)
+        encode_room_frame(sequence, &self.room_id, &fresh)
+            .inspect_err(|e| warn!(err = %e, "failed to encode a room pose frame"))
+            .ok()
     }
 
     // ── ADR-2020: agent co-presence (opcode 0x44) ──────────────────────────
@@ -942,7 +930,7 @@ impl PresenceActor {
         }
 
         // Snapshot existing members with their local_ids so the joining client
-        // can attribute their sibling poses too. Collect ids first to release
+        // can attribute their poses too. Collect ids first to release
         // the immutable `room` borrow before `local_id_for` takes `&mut self`.
         let member_ids: Vec<(AvatarId, AvatarMetadata)> = self
             .room
@@ -1109,22 +1097,12 @@ impl PresenceActor {
             return IngestOutcome::ValidationFailed(e.to_string());
         }
 
-        // Strip outer envelope (opcode + len + room_hash + avatar_id_len +
-        // avatar_id) — keep only per-avatar payload (timestamp + mask + transforms).
-        // Exactly that: the decoder lets a message run on past its transforms, and in a
-        // sibling frame those bytes would be read as the next member's pose.
-        let body_start = 1 + 2 + 16 + 1 + msg.avatar_id.as_str().len();
-        let body_len = 8 + 1 + usize::from(decoded.frame.transform_count()) * Transform::WIRE_SIZE;
-        let Some(payload) = msg.frame_bytes.get(body_start..body_start + body_len) else {
-            return IngestOutcome::ValidationFailed("truncated body".into());
-        };
-        let payload = payload.to_vec();
         self.pose_version += 1;
         self.poses.insert(
             msg.avatar_id,
             LatestPose {
                 version: self.pose_version,
-                payload,
+                frame: decoded.frame,
             },
         );
         IngestOutcome::Accepted
@@ -1203,7 +1181,7 @@ mod tests {
     use actix::Arbiter;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use visionclaw_xr_presence::{wire::encode, PoseFrame};
+    use visionclaw_xr_presence::{decode_room_frame, wire::encode};
 
     #[derive(Default)]
     struct CollectActor {
@@ -1915,7 +1893,8 @@ mod tests {
         let f = frames_b.lock().unwrap().clone();
         assert_eq!(f.len(), 2, "one presence frame and one pose frame");
         assert_eq!(
-            f[1].bytes[0], PREAMBLE_OPCODE,
+            f[1].bytes[0],
+            wire::OPCODE_AVATAR_POSE,
             "the second is the 0x43 pose"
         );
 
@@ -2064,23 +2043,16 @@ mod tests {
 
     // ── ADR-2237: poses go out on the room's timer ─────────────────────────
 
-    /// The `(local_id, timestamp_us)` of each pose in a 0x43 sibling frame whose poses are heads
-    /// alone, as [`head_at`] makes them.
+    /// The `(local_id, timestamp_us)` of each pose in a room frame.
     fn poses_in(frame: &BroadcastFrame) -> Vec<(u32, u64)> {
-        const POSE: usize = 4 + 8 + 1 + 28;
-        let b = &frame.bytes;
-        assert_eq!(b[0], PREAMBLE_OPCODE);
-        assert_eq!(b[1..9], frame.broadcast_sequence.to_le_bytes());
-        let count = u16::from_le_bytes([b[13], b[14]]) as usize;
-        assert_eq!(b.len(), 15 + count * POSE);
-        (0..count)
-            .map(|i| &b[15 + i * POSE..])
-            .map(|p| {
-                (
-                    u32::from_le_bytes(p[..4].try_into().unwrap()),
-                    u64::from_le_bytes(p[4..12].try_into().unwrap()),
-                )
-            })
+        let room = decode_room_frame(&frame.bytes).unwrap();
+        assert_eq!(room.broadcast_seq, frame.broadcast_sequence);
+        let poses: Vec<_> = room.poses.iter().map(|p| (p.local_id, &p.frame)).collect();
+        let again = encode_room_frame(room.broadcast_seq, &sample_room(), &poses).unwrap();
+        assert_eq!(frame.bytes, again, "and nothing but those poses");
+        room.poses
+            .iter()
+            .map(|p| (p.local_id, p.frame.timestamp_us))
             .collect()
     }
 
@@ -2139,7 +2111,64 @@ mod tests {
         }
     }
 
-    /// A receiver reads a sibling frame entry by entry, so bytes a sender adds after its
+    /// The room frame, byte for byte. The golden file was written by the actor that still laid the
+    /// frame out itself, so whoever writes it now, a headset in the field reads what it always did.
+    #[actix::test]
+    async fn a_room_frame_is_the_golden_bytes() {
+        const GOLDEN: &[u8] =
+            include_bytes!("../../crates/visionclaw-xr-presence/tests/golden/room_frame_0x43.bin");
+        const HEADER: usize = 1 + 8 + 4 + 2;
+        const FIRST: usize = 4 + 8 + 1 + 3 * Transform::WIRE_SIZE;
+        let at = |position, rotation| Transform { position, rotation };
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let (coll_b, _, _) = collector();
+        let (coll_c, frames, _) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        let b = enter(&actor, &did(0x20), "b", &coll_b).await;
+        let both_hands = PoseFrame {
+            timestamp_us: 1_700_000_000_123_456,
+            head: at([0.1, 1.65, -0.3], [-0.0, 0.6, 0.0, 0.8]),
+            left_hand: Some(at([-0.2, 1.1, -0.45], [0.0, 0.0, 0.0, 1.0])),
+            right_hand: Some(at([0.35, 1.2, -0.5], [0.5, -0.5, 0.5, 0.5])),
+        };
+        let right_hand = PoseFrame {
+            timestamp_us: 1_700_000_000_234_567,
+            head: at([-2.5, 1.7, 3.25], [0.0, 1.0, 0.0, 0.0]),
+            left_hand: None,
+            right_hand: Some(at([-2.2, 1.0, 3.0], [0.0, 0.0, -0.6, 0.8])),
+        };
+        // Each has gone out before the next, so the sequence of the last frame is known.
+        for (who, frame) in [(&a, &both_hands), (&b, &right_hand)] {
+            let bytes = encode(frame, &sample_room(), &who.avatar_id).unwrap();
+            let outcome = actor
+                .send(IngestPose {
+                    avatar_id: who.avatar_id.clone(),
+                    session: who.session,
+                    frame_bytes: bytes.to_vec(),
+                })
+                .await
+                .unwrap();
+            assert_eq!(outcome, IngestOutcome::Accepted);
+            actix::clock::sleep(SETTLE).await;
+        }
+        enter(&actor, &did(0x30), "c", &coll_c).await;
+        actix::clock::sleep(SETTLE).await;
+
+        let frames = frames.lock().unwrap();
+        assert_eq!(frames.len(), 1);
+        // The room keeps its members in no order, so either may come first.
+        let (header, poses) = GOLDEN.split_at(HEADER);
+        let (first, second) = poses.split_at(FIRST);
+        let other_order = [header, second, first].concat();
+        let bytes = &frames[0].bytes;
+        assert!(
+            *bytes == GOLDEN || *bytes == other_order,
+            "not the golden frame: {bytes:02x?}"
+        );
+    }
+
+    /// A receiver reads a room frame entry by entry, so bytes a sender adds after its
     /// transforms would be read as the next member's pose, under any `local_id` it chose.
     #[actix::test]
     async fn bytes_after_a_pose_are_not_passed_on() {

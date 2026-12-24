@@ -168,6 +168,11 @@ pub async fn export_graph(
     let Some(owner) = caller.0.as_ref().map(|u| u.pubkey.clone()) else {
         return unauthorized!("Exporting a graph requires a signed-in caller");
     };
+    if let Some(unavailable) =
+        crate::handlers::api_handler::graph::graph_unavailable(&app_state).await
+    {
+        return Ok(unavailable);
+    }
     match handler.check_rate_limit(&owner).await {
         Ok(rate_info) if rate_info.remaining_exports == 0 => {
             return too_many_requests!("Rate limit exceeded");
@@ -247,6 +252,11 @@ pub async fn share_graph(
     let Some(creator) = caller.0.as_ref().map(|u| u.pubkey.clone()) else {
         return unauthorized!("Sharing a graph requires a signed-in caller");
     };
+    if let Some(unavailable) =
+        crate::handlers::api_handler::graph::graph_unavailable(&app_state).await
+    {
+        return Ok(unavailable);
+    }
     match handler.check_rate_limit(&creator).await {
         Ok(rate_info) if rate_info.remaining_exports == 0 => {
             return too_many_requests!("Rate limit exceeded");

@@ -146,9 +146,6 @@ pub struct SpatialVoiceRouter {
 #[cfg(not(test))]
 #[godot_api]
 impl SpatialVoiceRouter {
-    #[signal]
-    fn voice_activity(did: GString, active: bool);
-
     #[func]
     fn create() -> Gd<Self> {
         Gd::from_init_fn(|base| Self {
@@ -174,23 +171,6 @@ impl SpatialVoiceRouter {
     #[func]
     fn detach_track(&mut self, did: GString) -> bool {
         self.core.detach_track(&did.to_string()).is_ok()
-    }
-
-    #[func]
-    fn update_track_position(&mut self, did: GString, position: Vector3) -> bool {
-        self.core
-            .update_track_position(&did.to_string(), [position.x, position.y, position.z])
-            .is_ok()
-    }
-
-    #[func]
-    fn set_track_muted(&mut self, did: GString, muted: bool) -> bool {
-        self.core.set_track_muted(&did.to_string(), muted).is_ok()
-    }
-
-    #[func]
-    fn track_count(&self) -> i64 {
-        self.core.track_count() as i64
     }
 
     #[func]

@@ -18,6 +18,7 @@ use crate::handlers::api_handler::analytics::community::Community;
 use crate::handlers::api_handler::analytics::Cluster;
 use crate::handlers::graph_access::CallerGate;
 use crate::services::pathfinding::single_source;
+use crate::utils::communities::{self, Links};
 
 /// The undirected weighted adjacency of `view`, keyed by node id: every edge in both directions,
 /// a self-loop once, an edge with an endpoint outside `view` skipped (as the GPU upload does).
@@ -269,54 +270,32 @@ pub(crate) fn modularity(view: &GraphData, assignment: &BTreeMap<u32, u32>) -> f
     (inside / two_m - expected) as f32
 }
 
-/// Communities of `view` by greedy modularity local moving (the first phase of Louvain):
-/// each node, in ascending id order, moves to the neighbouring community with the largest
-/// positive modularity gain, until a full sweep moves nothing. Deterministic; returns node id →
-/// dense community label, the sweeps run, and whether it settled within `max_iterations`.
-pub(crate) fn local_moving(
+/// Louvain communities of `view` (`utils::communities`): node id → dense community label, the rounds
+/// run, and whether it settled within `max_rounds`.
+pub(crate) fn communities_of_view(
     view: &GraphData,
-    max_iterations: u32,
+    max_rounds: u32,
 ) -> (BTreeMap<u32, u32>, u32, bool) {
     let adj = adjacency(view);
-    let degree: BTreeMap<u32, f64> = adj
-        .iter()
-        .map(|(&u, es)| (u, es.iter().map(|&(_, w)| w as f64).sum()))
-        .collect();
-    let two_m: f64 = degree.values().sum();
-    let mut comm: BTreeMap<u32, u32> = adj.keys().map(|&u| (u, u)).collect();
-    let mut tot: HashMap<u32, f64> = degree.iter().map(|(&u, &k)| (u, k)).collect();
-    let mut iterations = 0;
-    let mut converged = two_m <= 0.0;
-    while !converged && iterations < max_iterations.max(1) {
-        iterations += 1;
-        let mut moved = false;
-        for (&u, es) in &adj {
-            let k = degree[&u];
-            let own = comm[&u];
-            *tot.get_mut(&own).unwrap() -= k;
-            let mut links: BTreeMap<u32, f64> = BTreeMap::new();
-            for &(v, w) in es {
-                if v != u {
-                    *links.entry(comm[&v]).or_default() += w as f64;
-                }
-            }
-            let gain = |c: u32, l: f64| l - tot.get(&c).copied().unwrap_or(0.0) * k / two_m;
-            let mut best = (own, gain(own, links.get(&own).copied().unwrap_or(0.0)));
-            for (&c, &l) in &links {
-                let g = gain(c, l);
-                if g > best.1 + 1e-12 {
-                    best = (c, g);
-                }
-            }
-            *tot.entry(best.0).or_default() += k;
-            if best.0 != own {
-                comm.insert(u, best.0);
-                moved = true;
-            }
-        }
-        converged = !moved;
+    let slot: HashMap<u32, i32> = adj.keys().zip(0..).map(|(&id, i)| (id, i)).collect();
+    let (mut offsets, mut indices, mut weights) = (vec![0], Vec::new(), Vec::new());
+    for row in adj.values() {
+        indices.extend(row.iter().map(|(to, _)| slot[to]));
+        weights.extend(row.iter().map(|&(_, w)| w));
+        offsets.push(indices.len() as i32);
     }
-    (dense_labels(&comm), iterations, converged)
+    let links = Links {
+        offsets: &offsets,
+        indices: &indices,
+        weights: &weights,
+    };
+    let found = communities::detect(links, 1.0, false, max_rounds);
+    let labels = found.labels.iter().map(|&l| l as u32);
+    (
+        adj.keys().copied().zip(labels).collect(),
+        found.rounds,
+        found.converged,
+    )
 }
 
 const COMMUNITY_COLOURS: [&str; 20] = [
@@ -325,7 +304,7 @@ const COMMUNITY_COLOURS: [&str; 20] = [
     "#26D0CE", "#FD79A8", "#FDCB6E", "#6C5CE7",
 ];
 
-/// Communities of the caller's view: modularity local moving over the view, numbered densely,
+/// Communities of the caller's view, numbered densely,
 /// modularity and each community's contribution computed over the view. Returns
 /// `(communities largest first, modularity, iterations, converged)`.
 pub(crate) fn visible_communities(
@@ -333,7 +312,7 @@ pub(crate) fn visible_communities(
     max_iterations: u32,
 ) -> (Vec<Community>, f32, u32, bool) {
     let view = gate.view();
-    let (labels, iterations, converged) = local_moving(view, max_iterations);
+    let (labels, iterations, converged) = communities_of_view(view, max_iterations);
     let q = modularity(view, &labels);
     let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for (&id, &l) in &labels {
@@ -757,12 +736,9 @@ mod tests {
         }
         let split: BTreeMap<u32, u32> = (0..6).map(|i| (i, (i / 3) as u32)).collect();
         assert!((modularity(&g, &split) - 5.0 / 14.0).abs() < 1e-6);
-        let (labels, _, converged) = local_moving(&g, 50);
+        let (labels, _, converged) = communities_of_view(&g, 50);
         assert!(converged);
-        assert_eq!(
-            labels, split,
-            "local moving finds the two triangles, numbered densely"
-        );
+        assert_eq!(labels, split, "finds the two triangles, numbered densely");
     }
 
     /// Hidden 1 is the only link between 0 and 2 apart from the weak bypass; with the bypass
@@ -846,9 +822,8 @@ mod tests {
 /// gpu_and_cpu`. A host without either prints SKIP and passes.
 #[cfg(all(test, feature = "gpu"))]
 mod gpu_parity {
-    use super::{local_moving, modularity, pagerank_over};
+    use super::pagerank_over;
     use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
-    use std::collections::BTreeMap;
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
@@ -904,41 +879,6 @@ mod gpu_parity {
         gpu.upload_edges_csr(&offsets, &indices, &weights)
             .expect("upload_edges_csr");
         Some(gpu)
-    }
-
-    /// Whether `a` and `b` put every pair of nodes together or apart in the same way.
-    fn same_partition(a: &BTreeMap<u32, u32>, b: &BTreeMap<u32, u32>) -> bool {
-        a.keys()
-            .all(|x| a.keys().all(|y| (a[x] == a[y]) == (b.get(x) == b.get(y))))
-    }
-
-    #[test]
-    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
-    fn gpu_and_cpu_communities_agree_for_a_full_access_caller() {
-        let (g, pairs) = two_cliques();
-        let Some(mut gpu) = gpu_for(g.nodes.len(), &pairs) else {
-            return;
-        };
-        let (labels, _, gpu_q, _, _, _) = gpu
-            .run_louvain_community_detection(100, 1.0, 42)
-            .expect("GPU Louvain");
-        let gpu_labels: BTreeMap<u32, u32> = (0..g.nodes.len() as u32)
-            .map(|i| (i, labels[i as usize].max(0) as u32))
-            .collect();
-        let (cpu_labels, _, _) = local_moving(&g, 100);
-        let cpu_q = modularity(&g, &cpu_labels);
-        assert!(
-            same_partition(&gpu_labels, &cpu_labels),
-            "GPU {gpu_labels:?} vs CPU {cpu_labels:?}"
-        );
-        assert!(
-            (gpu_q - cpu_q).abs() <= 0.02,
-            "modularity GPU {gpu_q:.4} vs CPU {cpu_q:.4}"
-        );
-        assert!(
-            (modularity(&g, &gpu_labels) - cpu_q).abs() <= 1e-4,
-            "the GPU labels score the same Q under the CPU formula"
-        );
     }
 
     #[test]

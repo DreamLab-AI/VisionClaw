@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e7ffc80ad3d92e2f08c749e3e011ab00ecbf1b20
+verified_commit: b7daef001aee5760fb973e464039e43729485bc1
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -352,3 +352,140 @@ Since the last stamp, the conformance suite changed in a comment only and `GPU-w
 ## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
 
 Since the last stamp, `GPU-wire-abi.md` gained one source entry. Decision unaffected.
+
+## Amendment — 2026-12-24: a Louvain pass is linear in the links
+
+`louvain_local_pass_kernel` read all links of a node again for each neighbouring community, so a hub cost
+the square of its links, and the layout stands still while it runs. Each node now adds up its links per
+community once, in an open-addressing table in two scratch buffers the host passes in (`slot_community`,
+`slot_weight`: two entries for each directed link, 16 bytes together). A node has at most as many neighbouring
+communities as links, so its table is never more than half full and cannot overflow.
+
+Measured on an RTX A6000, old and new kernel started from the same state at every pass:
+
+| Graph | Passes | Choices that differ | Old, per pass | New, per pass |
+|---|---|---|---|---|
+| 1,000 nodes, 20 graphs | 960 | 0 of 847,483 | 17 to 20 ms | 2 ms |
+| 10,000 nodes, 20 graphs | 785 | 0 of 7,255,286 | 49 to 55 ms | 1.7 to 1.8 ms |
+| 100,000 nodes, 6 graphs | 807 | 0 of 31,011,254 | 84 to 106 ms | 3.0 to 3.6 ms |
+| 10,000 nodes with one hub of 5,000 links, 4 graphs, first passes only | 92 | 0 of 557,680 | 449 to 510 ms | 5.7 ms |
+| the real 9,909-node graph, largest hub 1,801 links | 228 | 0 of 1,011,416 | 20 to 24 ms | 1.0 to 1.2 ms |
+
+Half the runs had weighted links. In a server with that graph, one whole detection while the layout ran took
+0.25 s instead of 7.9 s on a shared GPU (about 4 s when it was quiet), with the same 12 communities, modularity 0.5898 and 224 passes.
+
+Two things made the communities of an unchanged graph differ from run to run:
+
+- Leiden's refinement settled equal gains in the random order of a hash map. The lowest id wins now.
+- The threads of a pass added up the community weights in any order. The rounding differed, and with it the
+  choice between equal gains: with all links at 0.7, up to 2,939 of 3,000 nodes changed community. The host
+  adds them up between passes now, in the order of the nodes (`community_weights`). On made-up graphs of
+  10,000 nodes that takes 3.1 to 4.3 ms per pass, where it took 3.4 to 4.8 ms, since two copies fall away.
+
+- The threads added up the links between two communities in any order when a level was contracted. On a
+  sparse graph of 3,000 nodes with all links at 0.1, up to 2,738 nodes changed community (RTX 6000 Ada). The
+  host contracts now, in the order of the nodes (`contract`). It needs no matrix of all pairs of
+  communities, so the limit of 512 MB, at which a large graph stopped early, is gone too.
+  `louvain_relabel_nodes_kernel` and `louvain_aggregate_edges_kernel` are removed (ADR-2238).
+
+`leiden_finds_the_same_communities_every_time`, `a_weighted_graph_has_the_same_communities_every_time` and
+`a_sparse_weighted_graph_has_the_same_communities_every_time` check all three, 20 runs per case.
+
+On 40 unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
+the same.
+
+**New link weights detect the communities again.** Switching the weighting mode or hub damping gave the
+links other weights and kept the old groups for up to 3,600 steps. The engine now compares links and
+weights with those it has (`links_fingerprint`); the same graph uploaded again keeps its groups.
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`191e3d227`, a kernel without a caller removed)
+
+init_communities_kernel, which only a test called, is removed. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Amendment — 2026-12-24: Louvain and Leiden run on the host
+
+`src/utils/communities.rs` replaces the GPU kernel and its two drivers. It serves the engine (cohesion force
+and the detection route) and callers with a restricted view, who until now got only the first phase of
+Louvain. PageRank, DBSCAN, LOF and label propagation stay on the GPU.
+
+**Why.** On the GPU all nodes chose at once, by the state before the pass. On an evenly linked graph they
+follow each other round and never settle: a ring of 1,000 nodes ran out its passes with 978 communities. A
+community could also come back in parts that no link joins (a 30 x 30 grid: 284 communities in 449 parts).
+Splitting them did not help the grid, whose partition stayed poor. One node after the other, every move
+raises the modularity, so the search ends by itself.
+
+**What it does.** Levels as Leiden has them (Traag, Waltman and van Eck, 2019): move nodes, split communities
+into their connected parts, refine (Leiden), contract. Then further rounds from the communities found, until
+a round gains less than 0.001. `clusteringIterations` and `max_iterations` limit the rounds; the graphs below
+needed two to five. No random numbers, no threads: the same graph gives the same communities on any machine.
+
+Modularity, and the time of one detection on the HP (RTX 6000 Ada before, one core of its processor after):
+
+| Graph | Louvain before | Louvain now | Leiden before | Leiden now | Time now, Louvain / Leiden |
+|---|---|---|---|---|---|
+| grid, 900 nodes | 0.596 | 0.830 | 0.261 | 0.830 | 0.3 / 0.7 ms |
+| ring, 1,000 nodes | 0.021 | 0.937 | 0.021 | 0.937 | 0.2 / 0.3 ms |
+| 3,000 nodes, 4 random links each | 0.187 to 0.199 | 0.334 to 0.337 | 0.297 to 0.302 | 0.345 to 0.346 | 5 to 6 / 15 ms |
+| the same in groups of 100 | 0.650 to 0.663 | 0.732 to 0.739 | 0.695 to 0.700 | 0.733 to 0.739 | 4 / 7 to 8 ms |
+| 10,000 nodes, 3 links each, groups of 50 | 0.668 to 0.674 | 0.742 to 0.744 | 0.699 to 0.708 | 0.744 to 0.747 | 11 / 22 ms |
+| 10,000 nodes, 8 links each, groups of 200 | 0.762 to 0.763 | the same | 0.762 to 0.763 | the same | 15 / 29 ms |
+| 100,000 nodes, 5 links each | 0.779 | 0.798 | 0.789 | 0.799 | 198 / 397 ms |
+| 100,000 nodes, 1 link each | 0.993 | 0.994 | 0.994 | 0.994 | 40 / 61 ms |
+
+Whole detections on the GPU took 20 to 90 ms at 10,000 nodes and 390 to 610 ms at 100,000 nodes with about a
+million directed links. The real graph of 9,909 nodes, with its weights, went from modularity 0.5898 to
+0.5998, 12 communities both times (Leiden; 61 ms on a busy machine).
+
+**Consequences.** Community ids change once after the update; colours follow the usual matching. The run's
+`executionPath` says `cpu`. The bars of this record for Louvain are checked without a GPU
+(`matches_the_oracle`); what the *Decision* says of Louvain as a stochastic kernel no longer applies. The engine stays locked while a detection runs, as before.
+
+## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
+
+Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Amendment — 2026-12-24: the layout does not wait for a community search
+
+This supersedes "The engine stays locked while a detection runs" above. The engine copies its links and lets
+the layout go on.
+
+- **Cohesion force** (`follow_communities`): the search runs on a thread of its own and a later step takes
+  the result over. One search at a time: a thread cannot be stopped, so one that is given up keeps its place
+  until it is done and its result is thrown away. A result is used although weights or settings have moved on, and the
+  next search starts in the same step; otherwise a stream of changes would never get any groups. A changed
+  graph (`invalidate_node_indexed_state`) gives the search up, since its nodes may have other numbers.
+- **After a panic** the old groups stay, with one warning, until the next change or, after 3,600 steps, another try. An unchanged graph is not
+  searched again. The process can
+  end while a search runs.
+- **At rest:** the stability check does not skip steps while a search is under way.
+- **Detection route:** the actor lets go of the engine after copying the links and node ids. Runs take turns. If
+  the graph changed during a run it runs again on the new one, three times at most, then answers with an error;
+  an answer from an older graph is not published.
+- **K-means** works in the same label buffer. The cohesion force used to pull to its clusters until the next
+  search; now it rests until the communities are found again.
+
+Copying the links on the HP (RTX 6000 Ada): 0.25 ms with 9,909 nodes and 234,862 directed links, 1.0 to
+1.6 ms with 100,000 nodes and 999,624. The search itself takes the times above. The step at which new groups
+take effect now depends on the machine, so two runs with cohesion on can differ slightly in their layout.
