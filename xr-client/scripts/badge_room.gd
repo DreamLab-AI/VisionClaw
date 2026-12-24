@@ -141,7 +141,7 @@ func settle(asks: Array[Ask], eye: Vector3, taken: Array[Vector4], delta: float)
 		place.more = 0
 		place.front = ask.first > 0
 		var was: int = place.choice
-		_choose(ask, place, boxes, delta, fresh)
+		_choose(ask, place, _in_reach(ask, boxes), delta, fresh)
 		if place.choice == NONE:
 			out.append(ask)
 			continue
@@ -157,6 +157,23 @@ func settle(asks: Array[Ask], eye: Vector3, taken: Array[Vector4], delta: float)
 			place.goal = _lift(ask, place.choice)
 			boxes.append(_box_at(ask, place.choice, 0.0))
 			owners.append(place)
+
+
+# Those of `boxes` that one of the places for this badge could touch: in a crowd few of them, and
+# each place tried is held against them all.
+static func _in_reach(ask: Ask, boxes: Array[Vector4]) -> Array[Vector4]:
+	var whole: Vector4 = _box_at(ask, 0, MARGIN)
+	var name_low: Vector4 = _box_at(ask, FIRST_NAME, MARGIN)
+	var top: Vector4 = _box_at(ask, (NONE if ask.first > 0 else COMMON) - 1, MARGIN)
+	var full_top: Vector4 = _box_at(ask, FIRST_NAME - 1, MARGIN)
+	var low: float = minf(whole.y - whole.w, name_low.y - name_low.w)
+	var high: float = maxf(top.y + top.w, full_top.y + full_top.w)
+	var side: float = maxf(whole.z, name_low.z)
+	var out: Array[Vector4] = []
+	for box: Vector4 in boxes:
+		if box.y + box.w > low and box.y - box.w < high and absf(wrapf(ask.toward.x - box.x, -PI, PI)) < side + box.z:
+			out.append(box)
+	return out
 
 
 func _choose(ask: Ask, place: Place, boxes: Array[Vector4], delta: float, fresh: bool) -> void:
@@ -183,13 +200,18 @@ func _choose(ask: Ask, place: Place, boxes: Array[Vector4], delta: float, fresh:
 func _count_with(ask: Ask, boxes: Array[Vector4], owners: Array[Place]) -> bool:
 	var most: float = 0.0
 	var by: Place = null
+	var mine: Array[Vector4] = []
 	for choice: int in range(FIRST_NAME, COMMON):
-		var mine: Vector4 = _box_at(ask, choice, MARGIN)
-		for i: int in boxes.size():
-			var box: Vector4 = boxes[i]
-			if owners[i] == null or absf(mine.y - box.y) >= mine.w + box.w:
-				continue
-			var over: float = overlap(mine, box)
+		mine.append(_box_at(ask, choice, MARGIN))
+	# They are alike but for their height, the first the lowest.
+	var middle: float = (mine[0].y + mine[-1].y) * 0.5
+	var half: float = (mine[-1].y - mine[0].y) * 0.5 + mine[0].w
+	for i: int in boxes.size():
+		var box: Vector4 = boxes[i]
+		if absf(middle - box.y) >= half + box.w or owners[i] == null or absf(wrapf(mine[0].x - box.x, -PI, PI)) >= mine[0].z + box.z:
+			continue
+		for place: Vector4 in mine:
+			var over: float = overlap(place, box)
 			if over > most:
 				most = over
 				by = owners[i]

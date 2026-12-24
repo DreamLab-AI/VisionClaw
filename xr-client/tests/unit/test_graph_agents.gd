@@ -156,8 +156,7 @@ func test_badges_in_one_line_of_sight_make_room_for_each_other() -> void:
 	assert_ne(scene._badge_room.place_of("a0").choice, 0)
 	assert_true(agents[1].badge.no_depth_test, "and no node hides it")
 	assert_false(agents[0].badge.no_depth_test)
-	var rects: Array[Rect2] = scene._name_rects(cam.global_transform)
-	assert_between(rects.size(), 1, 2, "node titles keep clear of the badges on show")
+	assert_between(scene._other_texts().size(), 6, 12, "six floats each: node titles keep clear of the badges on show")
 	scene.queue_free()
 	await get_tree().process_frame
 
