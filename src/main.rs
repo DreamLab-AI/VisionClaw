@@ -515,7 +515,7 @@ async fn main() -> std::io::Result<()> {
     // this, admin/sync logged "GPUManagerActor address not registered" and the
     // 30k+ axioms were reasoned but never pushed to the live kernel.
     if let Some(gpu_manager) = app_state.gpu_manager_addr.clone() {
-        github_sync_service.set_gpu_manager_addr(gpu_manager);
+        github_sync_service.set_gpu_manager_addr(gpu_manager, app_state.node_numbers.clone());
         info!("[main] Wired GPUManagerActor to admin/sync GitHubSyncService for semantic constraint dispatch");
     } else {
         warn!("[main] GPUManagerActor unavailable — admin/sync will not push GPU constraints");

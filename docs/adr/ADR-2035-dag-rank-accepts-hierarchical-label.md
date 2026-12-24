@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 45242ca9af622d01b5cb192d3f79038345d07427
+verified_commit: 59841d38de772f1ea6b12b959d409e674be1e8a5
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -574,8 +574,18 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
 ## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
 
 A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
+
+Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
 
 **The decision holds.**

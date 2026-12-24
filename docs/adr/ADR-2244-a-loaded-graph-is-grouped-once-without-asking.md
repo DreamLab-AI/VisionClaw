@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
+verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -81,6 +81,10 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
+
+A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
+
 ## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
@@ -96,5 +100,17 @@ The host adds up community weights between Louvain passes, in node order (ADR-20
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4b0d4a351`, main taken in)
+
+Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
+
+Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
 **The decision holds.**
