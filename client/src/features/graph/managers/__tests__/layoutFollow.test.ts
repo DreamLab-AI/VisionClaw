@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * from `GET /graph/data`. One that arrives seconds after a server start shows a layout that has
  * barely begun, so it must not be the last one (ADR-2251).
  */
+const stored = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 vi.mock('../../../../store/settingsStore', () => ({
-  useSettingsStore: { getState: () => ({ settings: {} }), subscribe: vi.fn() },
+  useSettingsStore: { getState: () => stored, subscribe: vi.fn() },
 }));
 const placeNodes = vi.hoisted(() => vi.fn());
 vi.mock('../graphWorkerProxy', () => ({
@@ -221,5 +222,132 @@ describe('the layout is followed over REST while there is no stream', () => {
     await vi.advanceTimersByTimeAsync(all);
     expect(placed).toHaveBeenCalledTimes(1);
     window.removeEventListener(LAYOUT_PLACED_EVENT, placed);
+  });
+
+  /** Hold the next ask back, to let something else happen before its answer. */
+  const held = () => {
+    let reply!: (v: unknown) => void, fail!: (e: unknown) => void;
+    rest.mockReturnValueOnce(new Promise((ok, no) => { reply = ok; fail = no; }));
+    return { reply, fail };
+  };
+
+  it.each(['answer', 'failure'])('a late %s to a look of an earlier load changes nothing', async (end) => {
+    rest.mockResolvedValueOnce(answer(1, moving));
+    await graphDataManager.fetchInitialData();
+    const look = held();
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAYS_MS[0]);
+    rest.mockResolvedValue(answer(2, moving));
+    await graphDataManager.fetchInitialData();
+    placeNodes.mockClear();
+    if (end === 'answer') look.reply(answer(50, moving)); else look.fail(new Error('late'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(placeNodes).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('keeps one follow when two loads overlap', async () => {
+    rest.mockResolvedValue(answer(1, moving));
+    await Promise.all([graphDataManager.fetchInitialData(), graphDataManager.fetchInitialData()]);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('keeps one follow when the second of two overlapping loads fails', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValueOnce(new Error('503'));
+    await Promise.allSettled([graphDataManager.fetchInitialData(), graphDataManager.fetchInitialData()]);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('leaves no timer after disposal', async () => {
+    rest.mockResolvedValue(answer(1, moving));
+    await graphDataManager.fetchInitialData();
+    graphDataManager.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not place the nodes of a later load while the stream is up', async () => {
+    rest.mockResolvedValue(answer(1, moving));
+    live = true;
+    await graphDataManager.fetchInitialData();
+    await graphDataManager.fetchInitialData();
+    expect(placeNodes).not.toHaveBeenCalled();
+  });
+
+  it('does not follow an empty graph', async () => {
+    rest.mockResolvedValue({ nodes: [], edges: [], settlement: moving });
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1);
+  });
+
+  // nodes 100 either side of a centre far from the origin, moving 5% of that
+  it('measures movement against the spread of the graph, not its distance from the origin', async () => {
+    const around = (shift: number) => ({
+      nodes: [-100, 100].map((d, i) => ({ id: String(i), label: 'n', position: { x: 10_000 + d + shift, y: 0, z: 0 } })),
+      edges: [], settlement: moving,
+    });
+    rest.mockResolvedValueOnce(around(0)).mockResolvedValueOnce(around(5)).mockResolvedValue({ ...around(90), settlement: atRest });
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not stop on stillness that nothing measured', async () => {
+    rest.mockResolvedValueOnce(answer(90, notMeasured)).mockResolvedValue(answer(90.1, notMeasured));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1 + FOLLOW_DELAYS_MS.length);
+  });
+
+  it('follows for a signed-in user whose signer will not prompt', async () => {
+    Object.assign(signer, { signedIn: true, prompts: false });
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(2);
+    signer.signedIn = false;
+  });
+
+  it('does not wait for the network after an answer from the server', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValueOnce(Object.assign(new Error('busy'), { status: 503 }))
+      .mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(3);
+    online.mockRestore();
+  });
+
+  it('asks once when the tab is shown twice over', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rest).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
+  it('asks without the node filter even when one is on', async () => {
+    stored.settings = { nodeFilter: { enabled: true, serverRemove: true, filterByQuality: true, qualityThreshold: 0.5 } };
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(90, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    stored.settings = {};
+    expect(rest.mock.calls[0][3]).not.toBeNull();
+    expect(rest.mock.calls[1][3]).toBeNull();
+  });
+
+  it('does not look while another load is under way', async () => {
+    rest.mockResolvedValueOnce(answer(1, moving));
+    await graphDataManager.fetchInitialData();
+    const load = held();
+    const second = graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(2);
+    load.reply(answer(90, atRest));
+    await second;
   });
 });

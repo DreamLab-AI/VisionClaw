@@ -122,4 +122,11 @@ describe('useCameraAutoFit after a later layout is placed', () => {
     vi.advanceTimersByTime(5000);
     expect(moved(at)).toBe(false);
   });
+
+  it('stops listening when unmounted', () => {
+    const removed = vi.spyOn(window, 'removeEventListener');
+    mount().hook.unmount();
+    expect(removed.mock.calls.map(([type]) => type)).toContain(LAYOUT_PLACED_EVENT);
+    removed.mockRestore();
+  });
 });
