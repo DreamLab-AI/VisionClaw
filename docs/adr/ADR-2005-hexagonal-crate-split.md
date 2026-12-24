@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7daef001aee5760fb973e464039e43729485bc1
+verified_commit: 1ea005d09e368405039f88969ea531fda161f7bf
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -872,5 +872,11 @@ Main with the linear, repeatable community detection (#118) is in; it does not t
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
+
+Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
 
 **The decision holds.**

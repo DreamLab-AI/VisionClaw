@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b7daef001aee5760fb973e464039e43729485bc1
+verified_commit: 1ea005d09e368405039f88969ea531fda161f7bf
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -116,5 +116,11 @@ Main with the linear, repeatable community detection (#118) is in; it does not t
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
+
+Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
 
 **The decision holds.**
