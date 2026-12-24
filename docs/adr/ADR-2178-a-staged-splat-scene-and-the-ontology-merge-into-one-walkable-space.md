@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 44a83d8ad789abd525f1e4c54e8c5a52c16c4590
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -271,7 +271,7 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The switch, Enter, merge and scale of the scanned scene stand under Show › Boxes (`hud_show_pages.gd`), with the same actions and steps. `space_portals.gd` as in ADR-2166.
 

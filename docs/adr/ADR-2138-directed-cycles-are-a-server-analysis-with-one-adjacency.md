@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 44a83d8ad789abd525f1e4c54e8c5a52c16c4590
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -366,7 +366,7 @@ The merge joins two sides that were each verified above. The only file outside t
 
 `settings_routes.rs`: main's repair of stored detector settings, not the cycle analysis. `render_store.rs`: a blocked state and the wording of silence. The adjacency is untouched.
 
-## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The controls of decision 5 have moved: Planes and Radial are under Layout › Shape, cycles under Show › Colours (`hud_layout_pages.gd`, `hud_show_pages.gd`). `render_store.rs` changes comments only. The analysis and its one adjacency are untouched.
 

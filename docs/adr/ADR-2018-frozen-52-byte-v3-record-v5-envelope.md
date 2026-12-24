@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 44a83d8ad789abd525f1e4c54e8c5a52c16c4590
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -391,7 +391,7 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 `binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. Records and envelopes are untouched.
 
-## Re-verified 2026-12-24 (`44a83d8ad`, the headset's menus)
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `binary_protocol.rs`: a text message that pins a node joins the one that unpins it, and a comment. Records and envelopes are untouched.
 
