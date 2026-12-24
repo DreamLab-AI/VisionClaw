@@ -21,6 +21,9 @@ interface FollowDeps {
   place: (nodes: Node[]) => Promise<void>;
 }
 
+/** Nobody sees a hidden tab's picture, and an offline one cannot ask. */
+const able = () => !document.hidden && navigator.onLine !== false;
+
 /** Without physics telemetry the server may also say "settled", with nothing measured. */
 const measured = (s: Settlement | undefined): s is Settlement =>
   s !== undefined && (s.stableFrameCount > 0 || s.kineticEnergy > 0);
@@ -49,6 +52,8 @@ export class LayoutFollow {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Changes on every start and stop, so an answer to an earlier run is dropped. */
   private run = 0;
+  /** Stops waiting for the tab to be shown or the network to return. */
+  private unwait: (() => void) | null = null;
 
   constructor(private readonly deps: FollowDeps) {}
 
@@ -61,6 +66,23 @@ export class LayoutFollow {
     this.run++;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    this.unwait?.();
+  }
+
+  /** Look once the tab is shown and the network is there; the look is not used up meanwhile. */
+  private lookWhenAble(run: number, step: number, last: FetchedGraph): void {
+    const wake = () => {
+      if (!able()) return;
+      this.unwait?.();
+      void this.look(run, step, last);
+    };
+    this.unwait = () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      this.unwait = null;
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
   }
 
   private next(run: number, step: number, last: FetchedGraph): void {
@@ -70,6 +92,7 @@ export class LayoutFollow {
 
   private async look(run: number, step: number, last: FetchedGraph): Promise<void> {
     if (this.deps.streamLive()) return;
+    if (!able()) { this.lookWhenAble(run, step, last); return; }
     let latest = last;
     try {
       const answer = await this.deps.ask();
@@ -85,6 +108,7 @@ export class LayoutFollow {
       // Refused: the answer to the next ask would be the same.
       const status = (error as { status?: number }).status;
       if (status === 401 || status === 403) return;
+      if (!able()) { this.lookWhenAble(run, step, last); return; }
     }
     this.next(run, step + 1, latest);
   }

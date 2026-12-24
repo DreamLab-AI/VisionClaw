@@ -140,4 +140,43 @@ describe('the layout is followed over REST while there is no stream', () => {
     await vi.advanceTimersByTimeAsync(all * 3);
     expect(rest).toHaveBeenCalledTimes(2);
   });
+
+  it('waits while the tab is hidden, and asks when it is looked at again', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all * 3);
+    expect(rest).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rest).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
+  it('does not spend its looks while offline', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    rest.mockResolvedValueOnce(answer(1, moving)).mockResolvedValue(answer(50, atRest));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all * 3);
+    expect(rest).toHaveBeenCalledTimes(1);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(placeNodes).toHaveBeenCalledTimes(1);
+    online.mockRestore();
+  });
+
+  it('leaves no listener behind that could ask after disposal', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    rest.mockResolvedValue(answer(1, moving));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all);
+    graphDataManager.dispose();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(all);
+    expect(rest).toHaveBeenCalledTimes(1);
+    hidden.mockRestore();
+  });
 });
