@@ -223,6 +223,7 @@ mod tests {
                 status: "running".into(),
                 progress: 0.0,
                 started_at: 0,
+                numbering: 0,
                 clusters: None,
                 error: None,
             },

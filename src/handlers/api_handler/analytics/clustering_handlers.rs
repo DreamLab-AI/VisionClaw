@@ -1,6 +1,7 @@
 use actix_web::{web, HttpResponse, Result};
 use log::{info, warn};
 use std::collections::HashMap;
+use std::sync::PoisonError;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -36,6 +37,7 @@ pub async fn run_clustering(
         status: "running".to_string(),
         progress: 0.0,
         started_at: chrono::Utc::now().timestamp() as u64,
+        numbering: numbering_now(&app_state),
         clusters: None,
         error: None,
     };
@@ -104,19 +106,25 @@ pub async fn focus_cluster(
 
     let cluster = {
         let tasks = CLUSTERING_TASKS.lock().await;
+        // Cluster ids repeat from run to run: the newest one is meant.
         tasks
             .values()
-            .filter_map(|task| task.clusters.as_ref())
-            .flatten()
-            .find(|c| c.id == request.cluster_id)
-            .cloned()
+            .filter_map(|task| {
+                let clusters = task.clusters.as_ref()?;
+                let cluster = clusters.iter().find(|c| c.id == request.cluster_id)?;
+                Some((task.started_at, task.numbering, cluster))
+            })
+            .max_by_key(|&(started_at, numbering, _)| (numbering, started_at))
+            .map(|(_, numbering, cluster)| (cluster.clone(), numbering))
     };
     // ADR-060: the task store is shared, so the cluster is narrowed to this caller's view; a
     // cluster with no visible member answers as one that does not exist, and the centroid is
-    // taken over the visible members only. No graph means no decision: treat it as not found.
+    // taken over the visible members only. No graph, or one whose numbers mean other pages than at
+    // the run, means no decision: treat it as not found.
     let cluster = match cluster {
-        Some(c) => {
-            match caller_clusters(&app_state, &auth.pubkey, std::slice::from_ref(&c)).await {
+        Some((c, numbering)) => {
+            let one = std::slice::from_ref(&c);
+            match caller_clusters(&app_state, &auth.pubkey, one, numbering).await {
                 Some(Some((mut gated, _))) => gated.pop(),
                 Some(None) => Some(c),
                 None => None,
@@ -224,6 +232,7 @@ pub async fn run_dbscan_clustering(
     if let Some(gpu_manager) = app_state.gpu_manager_addr.as_ref() {
         use crate::actors::messages::{DBSCANParams, RunDBSCAN};
 
+        let numbering = numbering_now(&app_state);
         let msg = RunDBSCAN {
             params: DBSCANParams {
                 epsilon,
@@ -241,6 +250,7 @@ pub async fn run_dbscan_clustering(
                         status: "completed".to_string(),
                         progress: 1.0,
                         started_at: chrono::Utc::now().timestamp() as u64,
+                        numbering,
                         clusters: Some(result.clusters.clone()),
                         error: None,
                     };
@@ -250,12 +260,13 @@ pub async fn run_dbscan_clustering(
 
                 // ADR-060: the stored task keeps the full result (it is shared); what this
                 // caller receives is their view of it, and the counts are taken over that view.
-                let Some(view) = caller_clusters(&app_state, &auth.pubkey, &result.clusters).await
+                let Some(view) =
+                    caller_clusters(&app_state, &auth.pubkey, &result.clusters, numbering).await
                 else {
                     return ok_json!(serde_json::json!({
                         "success": false,
                         "method": "dbscan",
-                        "error": "Graph state not available"
+                        "error": "The graph is not available or changed during the run; try again"
                     }));
                 };
                 let (clusters, stats) = match view {
@@ -333,8 +344,14 @@ pub async fn run_dbscan_clustering(
     }
 }
 
-/// `clusters` as `pubkey` may see them. `None` when the graph cannot be read (no visibility
-/// decision is possible); `Some(None)` when the caller sees the whole graph (unchanged);
+/// The present `GraphData::numbering`.
+fn numbering_now(app_state: &AppState) -> u64 {
+    let table = app_state.node_analytics.read();
+    table.unwrap_or_else(PoisonError::into_inner).numbering()
+}
+
+/// `clusters` of a graph of this `numbering`, as `pubkey` may see them. `None` when the graph
+/// cannot be read or has other numbers by now (no visibility decision is possible); `Some(None)` when the caller sees the whole graph (unchanged);
 /// `Some(Some((clusters, visible node count)))` otherwise. Cluster members are node ids
 /// (DBSCAN translates GPU indices), so they are filtered by id ([`CallerGate::ids`]).
 ///
@@ -343,17 +360,16 @@ async fn caller_clusters(
     app_state: &web::Data<AppState>,
     pubkey: &str,
     clusters: &[Cluster],
+    numbering: u64,
 ) -> Option<Option<(Vec<Cluster>, usize)>> {
-    let gate =
-        crate::handlers::graph_access::caller_gate(&app_state.graph_service_addr, Some(pubkey))
-            .await
-            .map_err(|e| {
-                warn!(
-                    "clustering: graph unavailable for the visibility gate: {}",
-                    e
-                )
-            })
-            .ok()?;
+    let graph = crate::handlers::graph_access::current_graph(&app_state.graph_service_addr)
+        .await
+        .map_err(|e| warn!("clustering: graph unavailable for the visibility gate: {e}"))
+        .ok()?;
+    if graph.numbering != numbering {
+        return None;
+    }
+    let gate = crate::handlers::graph_access::gate_for_graph(&graph, Some(pubkey));
     Some(gate.map(|gate| {
         (
             super::visible_analytics::gate_clusters(clusters, &gate),
@@ -380,6 +396,7 @@ mod status_verdict_tests {
                 status: "completed".into(),
                 progress: 1.0,
                 started_at: 0,
+                numbering: 0,
                 clusters: Some(vec![Cluster {
                     id: "c0".into(),
                     label: "Private Page Cluster".into(),

@@ -30,6 +30,17 @@ fn insight_scope(
     }
 }
 
+/// The clusters of the last completed run, if they name their pages by the numbers of now.
+fn latest_clusters_in<'a>(
+    tasks: impl Iterator<Item = &'a super::ClusteringTask>,
+    numbering: u64,
+) -> Option<&'a [super::Cluster]> {
+    tasks
+        .filter(|t| t.status == "completed")
+        .max_by_key(|t| (t.numbering, t.started_at))?
+        .clusters_in(numbering)
+}
+
 /// What can be said from the caller's part of the graph, the latest clusters and the agent-health
 /// anomalies: `(insights, patterns, recommendations)`. Every sentence states a figure that was
 /// computed; with nothing computed there is nothing to say.
@@ -153,11 +164,9 @@ pub async fn get_ai_insights(
 
     let clustering_tasks = CLUSTERING_TASKS.lock().await;
     let anomaly_state = ANOMALY_STATE.lock().await;
-    let latest = clustering_tasks
-        .values()
-        .filter(|t| t.status == "completed")
-        .max_by_key(|t| t.started_at)
-        .and_then(|t| t.clusters.as_deref());
+    let latest = graph
+        .as_ref()
+        .and_then(|graph| latest_clusters_in(clustering_tasks.values(), graph.numbering));
     let (graph_data, latest_clusters) = if graph.is_some() {
         insight_scope(graph.as_ref(), latest, gate.as_ref())
     } else {
@@ -425,6 +434,27 @@ mod tests {
             compose_insights(None, None, &Default::default());
         assert!(insights.is_empty(), "{insights:?}");
         assert!(patterns.is_empty() && recommendations.is_empty());
+    }
+
+    #[test]
+    fn clusters_from_before_a_renumbering_are_not_the_latest() {
+        let task = |numbering, started_at, clusters: usize| super::super::ClusteringTask {
+            task_id: String::new(),
+            method: "dbscan".into(),
+            status: "completed".into(),
+            progress: 1.0,
+            started_at,
+            numbering,
+            clusters: Some(vec![cluster("a", vec![1]); clusters]),
+            error: None,
+        };
+        let found =
+            |tasks: &[_], numbering| latest_clusters_in(tasks.iter(), numbering).map(<[_]>::len);
+        let mut tasks = vec![task(0, 5, 1), task(0, 6, 2)];
+        assert_eq!(found(&tasks, 0), Some(2));
+        assert_eq!(found(&tasks, 1), None, "other pages have these numbers now");
+        tasks.push(task(1, 6, 3));
+        assert_eq!(found(&tasks, 1), Some(3));
     }
 
     #[test]

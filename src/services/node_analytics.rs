@@ -22,6 +22,11 @@ pub struct NodeAnalyticsTable {
 }
 
 impl NodeAnalyticsTable {
+    /// Taken before a run, it never makes the run's result look newer than it is.
+    pub fn numbering(&self) -> u64 {
+        self.numbering
+    }
+
     /// Whether results for a graph of this `GraphData::numbering` name the right pages now.
     pub fn is_numbered(&self, numbering: u64) -> bool {
         self.numbering == numbering
