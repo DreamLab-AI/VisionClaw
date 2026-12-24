@@ -5,7 +5,7 @@
 // isolation — no R3F canvas is mounted.
 
 import { describe, it, expect } from 'vitest';
-import { computeNameplateTier, type NameplateTierOpts, type NameplateTier } from '../../nameplateTier';
+import { computeNameplateTier, stackNameplates, NAMEPLATE_LINE_PX, type NameplateTierOpts, type NameplateTier } from '../../nameplateTier';
 
 // Defaults mirror AgentNameplate: D1 = 40, D2 = 40 × 2.25 = 90, h = 0.1.
 // ⇒ D1 band [36, 44), name band [44, 81), D2 band [81, 99).
@@ -97,5 +97,28 @@ describe('computeNameplateTier — priority overrides', () => {
   it('capName leaves already-reduced tiers untouched', () => {
     expect(computeNameplateTier(60, 'name', opts({ capName: true }))).toBe('name');
     expect(computeNameplateTier(200, 'hidden', opts({ capName: true }))).toBe('hidden');
+  });
+
+  it('keepName holds the name at any distance, and changes nothing nearer', () => {
+    expect(computeNameplateTier(5000, 'hidden', opts({ keepName: true }))).toBe('name');
+    expect(computeNameplateTier(10, 'full', opts({ keepName: true }))).toBe('full');
+  });
+});
+
+describe('stackNameplates', () => {
+  const box = (id: number, x: number, y: number, width = 60) => ({ id, x, y, width });
+  it('leaves names that do not touch where they are', () => {
+    expect([...stackNameplates([box(1, 0, 100), box(2, 61, 100), box(3, 0, 60)]).values()]).toEqual([0, 0, 0]);
+  });
+  it('raises what would cover another, the lowest keeping its place', () => {
+    const lift = stackNameplates([box(1, 0, 90), box(2, 10, 100), box(3, 20, 95)]);
+    expect(lift.get(2)).toBe(0);
+    const ys = [90 - lift.get(1)!, 100, 95 - lift.get(3)!].sort((a, b) => a - b);
+    expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(NAMEPLATE_LINE_PX);
+    expect(ys[2] - ys[1]).toBeGreaterThanOrEqual(NAMEPLATE_LINE_PX);
+  });
+  it('separates names that stand on the very same point', () => {
+    const lift = stackNameplates([box(1, 5, 5), box(2, 5, 5), box(3, 5, 5)]);
+    expect([...lift.values()].sort((a, b) => a - b)).toEqual([0, NAMEPLATE_LINE_PX, 2 * NAMEPLATE_LINE_PX]);
   });
 });

@@ -4,7 +4,8 @@
  * The anchor is the marker map's position and nothing else (`nameplateAnchor`), raised by the
  * marker's own radius so that the label stands clear of the sphere however near the camera is. The text is the
  * `/bots/data` record's name when the roster knows the agent, else the name the agent's state frame carried
- * (the registry), else its wire id. Level of detail by camera distance as before (`nameplateTier`).
+ * (the registry), else its wire id. Level of detail by camera distance (`nameplateTier`); while there are few
+ * agents each keeps its name at any distance, stacked so that no name covers another.
  */
 import React, { useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -15,10 +16,10 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
 import { nameplateText } from '../agentNames';
 import { agentState } from '../agentState';
-import { AGENT_MARKER_RADIUS } from '../virtualAgents';
+import { agentMarkerRadius, worldPerPxAtUnit } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
-  computeNameplateTier, tickNameplateDensity, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
+  computeNameplateTier, tickNameplateDensity, tickNameplateStack, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
   NAMEPLATE_NAME_DISTANCE_FACTOR, type NameplateTier,
 } from '../nameplateTier';
 import { useOverlayPortal } from '../../graph/utils/overlayHost';
@@ -38,6 +39,7 @@ export interface AgentNameplateProps {
 
 const _p = new THREE.Vector3();
 const _up = new THREE.Vector3();
+const _screen = new THREE.Vector3();
 
 export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, color }) => {
   const overlayPortal = useOverlayPortal();
@@ -50,6 +52,8 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
   const fullDistance = agentVisuals?.nameplateFullDistance ?? 40;
   const [tier, setTier] = useState<NameplateTier>('full');
   const tierRef = useRef<NameplateTier>('full');
+  const plateRef = useRef<HTMLDivElement>(null);
+  const few = useAgentTargetStore(s => s.seenAt.size <= NAMEPLATE_DENSITY_LIMIT);
 
   useFrame((state) => {
     const g = ref.current;
@@ -57,19 +61,28 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
     const ok = nameplateAnchor(wireId, _p);
     g.visible = ok;
     if (!ok) return;
-    g.position.copy(_p).addScaledVector(_up.set(0, 1, 0).applyQuaternion(camera.quaternion), AGENT_MARKER_RADIUS);
+    const dist = camera.position.distanceTo(_p);
+    const drawn = agentMarkerRadius(dist, worldPerPxAtUnit((camera as THREE.PerspectiveCamera).fov, state.size.height));
+    g.position.copy(_p).addScaledVector(_up.set(0, 1, 0).applyQuaternion(camera.quaternion), drawn);
     let next: NameplateTier = 'full';
     if (lod) {
-      const dist = camera.position.distanceTo(_p);
       const crowd = tickNameplateDensity(state.clock.elapsedTime, dist < fullDistance);
       next = computeNameplateTier(dist, tierRef.current, {
         fullDistance,
         nameDistance: fullDistance * NAMEPLATE_NAME_DISTANCE_FACTOR,
         hysteresis: NAMEPLATE_HYSTERESIS,
         capName: crowd > NAMEPLATE_DENSITY_LIMIT,
+        keepName: few,
       });
     }
     if (next !== tierRef.current) { tierRef.current = next; setTier(next); }
+    const plate = plateRef.current;
+    _screen.copy(g.position).project(camera);
+    const stands = next === 'name' && plate !== null && _screen.z < 1;
+    const lift = tickNameplateStack(state.clock.elapsedTime, wireId, stands
+      ? { id: wireId, x: (_screen.x + 1) * 0.5 * state.size.width, y: (1 - _screen.y) * 0.5 * state.size.height, width: plate.offsetWidth }
+      : null);
+    if (plate) plate.style.transform = stands && lift > 0 ? `translateY(${-lift}px)` : '';
   });
 
   const text = nameplateText(wireId, registryName, record);
@@ -78,7 +91,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
       {tier !== 'hidden' && (
         // drei's `center` is itself a transform, which this one would replace: centre here.
         <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translate(-50%, calc(-100% - 6px))' }}>
-          <div data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black', padding: '1px 5px', borderRadius: '4px', background: 'rgba(0, 0, 20, 0.72)' }}>
+          <div ref={plateRef} data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black', padding: '1px 5px', borderRadius: '4px', background: 'rgba(0, 0, 20, 0.72)' }}>
             <div>{text}</div>
             {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}
           </div>

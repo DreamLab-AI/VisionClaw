@@ -8,6 +8,10 @@ import {
   virtualWireId,
   VIRTUAL_ROLES,
   livePresence,
+  agentMarkerRadius,
+  worldPerPxAtUnit,
+  AGENT_MARKER_RADIUS,
+  AGENT_MARKER_MIN_PX,
 } from '../virtualAgents';
 
 const FLAG = 0x80000000;
@@ -61,5 +65,14 @@ describe('virtual agents (ADR-2142)', () => {
   it('is longer than the server keep-alive and the longest rest, so a resting agent stays', () => {
     expect(VIRTUAL_AGENT_TTL_MS).toBe(30_000);
     expect(VIRTUAL_AGENT_TTL_MS).toBeGreaterThan(26_000); // longest rest
+  });
+});
+
+describe('marker size', () => {
+  it('is its own radius near, and never under the least size on screen far away', () => {
+    const perPx = worldPerPxAtUnit(50, 768);
+    expect(agentMarkerRadius(100, perPx)).toBe(AGENT_MARKER_RADIUS);
+    expect(agentMarkerRadius(5000, perPx) / (5000 * perPx)).toBeCloseTo(AGENT_MARKER_MIN_PX);
+    expect(agentMarkerRadius(5000, worldPerPxAtUnit(undefined, 768))).toBe(AGENT_MARKER_RADIUS);
   });
 });

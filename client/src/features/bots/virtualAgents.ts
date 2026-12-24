@@ -92,6 +92,21 @@ export const VIRTUAL_HOVER_LIFT = 8;
 
 /** Radius of a marker's sphere, in world units. */
 export const AGENT_MARKER_RADIUS = 2.2;
+/** Least radius of a marker on screen, in CSS px: from the overview a world-sized one is under a pixel. */
+export const AGENT_MARKER_MIN_PX = 5;
+
+/**
+ * The radius to draw a marker at, in world units: its own, or whatever keeps it AGENT_MARKER_MIN_PX on screen.
+ * `worldPerPx` is the height of one pixel at unit distance (`worldPerPxAtUnit`).
+ */
+export function agentMarkerRadius(distance: number, worldPerPx: number, radius: number = AGENT_MARKER_RADIUS): number {
+  return Math.max(radius, distance * worldPerPx * AGENT_MARKER_MIN_PX);
+}
+
+/** World units per CSS px at unit distance, for a perspective camera; 0 when it cannot be told. */
+export function worldPerPxAtUnit(fovDeg: number | undefined, viewHeightPx: number): number {
+  return fovDeg && viewHeightPx > 0 ? (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewHeightPx : 0;
+}
 
 const FALLBACK_COLOURS = ['#4fc3f7', '#ffd54f', '#81c784', '#ba68c8', '#ff8a65', '#4db6ac', '#f06292', '#9575cd'];
 

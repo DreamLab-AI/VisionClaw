@@ -22,6 +22,8 @@ export interface NameplateTierOpts {
   /** Screen-density guard: cap a would-be 'full' tier at 'name' (never overrides
    *  forceFull). Set when too many agents crowd the near field. */
   capName?: boolean;
+  /** Few enough agents to name them all: at any distance the name stays (never 'hidden'). */
+  keepName?: boolean;
 }
 
 /**
@@ -61,6 +63,7 @@ export function computeNameplateTier(
   }
 
   if (opts.capName && tier === 'full') tier = 'name';
+  if (opts.keepName && tier === 'hidden') tier = 'name';
   return tier;
 }
 
@@ -92,4 +95,49 @@ export function tickNameplateDensity(frameTime: number, withinFull: boolean): nu
   }
   if (withinFull) nameplateDensity.accum += 1;
   return nameplateDensity.published;
+}
+
+/** A nameplate on screen: the point it stands on and its text width, in CSS px. */
+export interface NameplateBox { id: number; x: number; y: number; width: number }
+
+/** Every nameplate reports where it stands; the first of a frame stacks what the last frame reported. */
+const plates = { frameTime: -1, boxes: new Map<number, NameplateBox>(), lift: new Map<number, number>() };
+
+/** Report a nameplate's box (null: not drawn) and read how far to raise it. One frame stale, as the density tally is. */
+export function tickNameplateStack(frameTime: number, id: number, box: NameplateBox | null): number {
+  if (frameTime !== plates.frameTime) {
+    plates.frameTime = frameTime;
+    plates.lift = stackNameplates([...plates.boxes.values()]);
+    plates.boxes.clear();
+  }
+  if (box) plates.boxes.set(id, box);
+  return plates.lift.get(id) ?? 0;
+}
+
+/** Height of one name line with its padding, in CSS px. */
+export const NAMEPLATE_LINE_PX = 18;
+
+/**
+ * How far to raise each nameplate so that no two cover each other, in CSS px.
+ * From the overview, agents on neighbouring nodes share a few pixels. Lower ones
+ * keep their place and the ones above move up, so a stack reads from its marker.
+ */
+export function stackNameplates(boxes: readonly NameplateBox[]): Map<number, number> {
+  const placed: Array<NameplateBox & { top: number }> = [];
+  const lift = new Map<number, number>();
+  for (const b of [...boxes].sort((p, q) => q.y - p.y || p.id - q.id)) {
+    let y = b.y;
+    // Each pass clears one nameplate for good, so as many passes as there are placed ones suffice.
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const o of placed) {
+        const above = o.top - NAMEPLATE_LINE_PX;
+        // `above < y` as well: rounding may leave the two a hair under a line apart.
+        if (Math.abs(o.x - b.x) < (o.width + b.width) / 2 && Math.abs(o.top - y) < NAMEPLATE_LINE_PX && above < y) { y = above; moved = true; }
+      }
+    }
+    placed.push({ ...b, top: y });
+    lift.set(b.id, b.y - y);
+  }
+  return lift;
 }
