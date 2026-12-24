@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 27aab6e1c8e672214a7473ba901b3fbe4ebe467a
+verified_commit: 26581b0166d52dddc4564b825d1bf9c7e6390f6f
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -857,8 +857,8 @@ The community search runs on a copy of the links while the layout goes on (ADR-2
 
 **The decision holds.**
 
-## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
+## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
-Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
+A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
 
 **The decision holds.**

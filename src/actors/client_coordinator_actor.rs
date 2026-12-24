@@ -3268,7 +3268,13 @@ mod tests {
             actix::clock::sleep(Duration::from_millis(100)).await;
             assert!(frames.lock().unwrap().is_empty());
             *graph.lock().unwrap() = Ok(pages(0..=4, &[]));
-            actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(300)).await;
+            // On a busy machine the retry comes later than its timer says.
+            for _ in 0..100 {
+                actix::clock::sleep(SCOPE_RETRY / 5).await;
+                if !frames.lock().unwrap().is_empty() {
+                    break;
+                }
+            }
             assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
         }
     }

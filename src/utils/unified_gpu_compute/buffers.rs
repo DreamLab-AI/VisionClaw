@@ -304,7 +304,8 @@ impl UnifiedGPUCompute {
         self.compute_mask_len = 0;
         self.community_count_active = 0;
         self.last_cohesion_refresh_iter = None;
-        self.community_search = None;
+        self.community_search.give_up();
+        self.graph_epoch += 1;
         self.degree_weights_available = false;
         self.repulsion_uploaded = false;
         self.hold_overlay.invalidate();

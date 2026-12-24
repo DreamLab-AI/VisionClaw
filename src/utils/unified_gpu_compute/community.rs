@@ -3,7 +3,7 @@
 use super::clustering::{safe_download, safe_upload};
 use super::construction::UnifiedGPUCompute;
 use super::types::GpuCommunityOutput;
-use crate::utils::communities::{self, OwnedLinks, Search};
+use crate::utils::communities::{self, Communities, OwnedLinks, Search};
 use anyhow::{anyhow, Result};
 use cust::context::Context;
 use cust::launch;
@@ -388,49 +388,46 @@ impl UnifiedGPUCompute {
 
     /// Keep the communities that the cohesion force pulls together up to date, without waiting for
     /// them: take over what a finished search found, then start one if it is due (none yet for this
-    /// graph, its weights and these settings, or the last one is old).
+    /// graph, its weights and these settings, or the last one failed a while ago). A layout at rest
+    /// on an unchanged graph searches nothing.
     ///
     /// One search runs at a time. If weights or settings change meanwhile its result is still used,
     /// until the next search, which starts right after, brings a newer one: during a stream of
     /// changes the groups lag but never go missing. Only when nodes may have other numbers is a
     /// search given up (`invalidate_node_indexed_state`).
     pub(super) fn follow_communities(&mut self, cohesion: bool) -> Result<()> {
-        if self
-            .community_search
-            .as_ref()
-            .is_some_and(Search::is_finished)
-        {
-            if let Some(search) = self.community_search.take() {
-                self.take_over(search)?;
-            }
+        if let Some(found) = self.community_search.done() {
+            self.take_over(found)?;
         }
-        let due = self
-            .last_cohesion_refresh_iter
-            .is_none_or(|last| self.iteration - last >= self.cohesion_refresh_interval as i32);
-        if !cohesion || !due || self.community_search.is_some() {
+        let due = self.last_cohesion_refresh_iter.is_none_or(|last| {
+            self.community_search_failed
+                && self.iteration - last >= self.cohesion_refresh_interval as i32
+        });
+        if !cohesion || !due || self.community_search.is_searching() {
             return Ok(());
         }
         // Also when it fails: the next change or the next interval tries again, not every step.
         self.last_cohesion_refresh_iter = Some(self.iteration);
+        self.community_search_failed = true;
         if self.num_nodes == 0 || self.num_edges == 0 {
             self.community_count_active = 0;
+            self.community_search_failed = false;
             return Ok(());
         }
         let leiden = !self.clustering_algorithm.eq_ignore_ascii_case("louvain");
-        self.community_search = Some(Search::start(
+        let search = Search::start(
             self.links()?,
             self.clustering_resolution,
             leiden,
             self.clustering_iterations,
             self.last_communities.clone(),
-        )?);
+        )?;
+        self.community_search.begin(search);
         Ok(())
     }
 
-    fn take_over(&mut self, search: Search) -> Result<()> {
-        let same_settings = search.resolution == self.clustering_resolution
-            && search.leiden != self.clustering_algorithm.eq_ignore_ascii_case("louvain");
-        let Some(found) = search.finish() else {
+    pub(super) fn take_over(&mut self, found: Option<Communities>) -> Result<()> {
+        let Some(found) = found else {
             return Err(anyhow!(
                 "the community search panicked; the groups stay as they were"
             ));
@@ -438,17 +435,17 @@ impl UnifiedGPUCompute {
         if found.labels.len() != self.num_nodes {
             return Err(anyhow!("communities of another graph"));
         }
-        if same_settings {
-            self.last_communities.clone_from(&found.labels);
-        }
+        self.last_communities.clone_from(&found.labels);
         // A single community, or one per node, has nothing to pull together.
         let count = found.sizes.len();
         if count <= 1 || count == self.num_nodes {
             self.community_count_active = 0;
+            self.community_search_failed = false;
             return Ok(());
         }
         safe_upload(&mut self.cluster_assignments, &found.labels)?;
         self.community_count_active = count;
+        self.community_search_failed = false;
         info!(
             "[Cohesion] {count} communities, modularity {:.4}, {} rounds",
             found.modularity, found.rounds

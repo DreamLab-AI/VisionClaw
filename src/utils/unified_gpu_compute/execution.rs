@@ -1245,7 +1245,7 @@ impl UnifiedGPUCompute {
         // runs unconditionally. This prevents the check_system_stability_kernel from
         // skipping physics when the system was at equilibrium before a parameter change.
         // A step the check skips would not take over what a community search found.
-        if stability_bypass || self.community_search.is_some() {
+        if stability_bypass || self.community_search.is_searching() {
             sim_params.stability_threshold = 0.0;
         }
         if let Err(e) = self.follow_communities(sim_params.cluster_strength > 0.0001) {
@@ -4992,7 +4992,10 @@ mod adr_2204_repulsion_gpu_tests {
             g.execute_physics_step_with_bypass(&p, true).expect("step");
             searched(g);
             g.execute_physics_step_with_bypass(&p, true).expect("step");
-            assert!(g.community_search.is_none(), "taken over, and none due");
+            assert!(
+                !g.community_search.is_searching(),
+                "taken over, and none due"
+            );
             assert_eq!(g.community_count_active, 0, "one community is no cohesion");
             g.last_cohesion_refresh_iter.expect("detected")
         };
@@ -5008,11 +5011,7 @@ mod adr_2204_repulsion_gpu_tests {
 
     /// Wait until the search under way, if any, is done. The next step takes its result over.
     fn searched(g: &UnifiedGPUCompute) {
-        while g
-            .community_search
-            .as_ref()
-            .is_some_and(|s| !s.is_finished())
-        {
+        while !g.community_search.is_idle() {
             std::thread::yield_now();
         }
     }
@@ -5038,7 +5037,7 @@ mod adr_2204_repulsion_gpu_tests {
             w[0] += 0.25;
             g.upload_edges_csr(&ro, &ci, &w).expect("weights");
             cohesion_step(&mut g);
-            assert!(g.community_search.is_some(), "one search per change");
+            assert!(g.community_search.is_searching(), "one search per change");
             assert_eq!(g.community_count_active > 1, step > 0, "step {step}");
         }
         assert_eq!(
@@ -5052,7 +5051,52 @@ mod adr_2204_repulsion_gpu_tests {
             N,
             "and does so on the changed graph"
         );
-        assert!(g.community_search.is_none());
+        assert!(
+            g.community_search.is_searching(),
+            "the thread keeps its place"
+        );
+        assert!(
+            g.community_search.done().is_none(),
+            "and hands nothing over"
+        );
+        assert_eq!(g.community_count_active, 0);
+    }
+
+    /// The step that takes the groups over applies their forces although the layout is at rest.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_step_that_takes_the_groups_over_runs() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        let mut p = params();
+        p.cluster_strength = 0.02;
+        g.execute_physics_step_with_bypass(&p, false).expect("step");
+        searched(&g);
+        let before = g.get_node_positions().expect("positions");
+        g.execute_physics_step_with_bypass(&p, false).expect("step");
+        assert!(g.community_count_active > 1);
+        assert_ne!(before, g.get_node_positions().expect("positions"));
+    }
+
+    /// With cohesion off a finished search is still taken over, and a graph without links has
+    /// no groups.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn switching_cohesion_off_and_losing_the_links() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        cohesion_step(&mut g);
+        let mut off = params();
+        off.cluster_strength = 0.0;
+        g.execute_physics_step_with_bypass(&off, true)
+            .expect("step");
+        assert!(!g.community_search.is_searching());
+        assert!(g.community_count_active > 1);
+        g.num_edges = 0;
+        g.last_cohesion_refresh_iter = None;
+        let mut on = params();
+        on.cluster_strength = 0.02;
+        g.execute_physics_step_with_bypass(&on, true).expect("step");
         assert_eq!(g.community_count_active, 0);
     }
 
@@ -5071,10 +5115,10 @@ mod adr_2204_repulsion_gpu_tests {
             p.cluster_strength = strength;
             g.set_community_detector("leiden", 1.0 + strength, 50);
             g.execute_physics_step_with_bypass(&p, false).expect("step");
-            assert_eq!(g.community_search.is_some(), strength > 0.0);
+            assert_eq!(g.community_search.is_searching(), strength > 0.0);
             searched(&g);
             g.execute_physics_step_with_bypass(&p, false).expect("step");
-            assert!(g.community_search.is_none());
+            assert!(!g.community_search.is_searching());
             assert_eq!(g.community_count_active > 1, strength > 0.0);
         }
     }
@@ -5177,16 +5221,75 @@ mod adr_2204_repulsion_gpu_tests {
         assert!(cohesion_step(&mut g) > first);
     }
 
-    /// The periodic refresh still happens, and only when due.
+    /// An unchanged graph is not searched again, however long the layout runs. A search that failed
+    /// is, after a while.
     #[test]
     #[ignore = "needs CUDA device"]
-    fn detection_is_refreshed_on_the_cadence() {
+    fn only_a_failed_search_is_repeated() {
         let (_ctx, ptx) = gpu_or_skip!();
         let mut g = live_engine(&ptx).expect("engine");
         g.cohesion_refresh_interval = 3;
-        let seen: Vec<i32> = (0..7).map(|_| cohesion_step(&mut g)).collect();
-        let s = seen[0];
-        assert_eq!(seen, [s, s, s, s + 3, s + 3, s + 3, s + 6]);
+        let first = cohesion_step(&mut g);
+        for _ in 0..7 {
+            assert_eq!(cohesion_step(&mut g), first);
+            assert!(!g.community_search.is_searching());
+        }
+        let labels = g.community_count_active;
+        g.last_cohesion_refresh_iter = Some(g.iteration);
+        g.take_over(None).expect_err("a search that panicked");
+        g.community_search_failed = true;
+        let failed = g.iteration;
+        assert_eq!(cohesion_step(&mut g), failed, "not at every step");
+        assert_eq!(cohesion_step(&mut g), failed);
+        assert_eq!(cohesion_step(&mut g), failed);
+        assert_eq!(cohesion_step(&mut g), failed + 3);
+        assert_eq!(g.community_count_active, labels, "the old groups stay");
+        cohesion_step(&mut g);
+        assert!(!g.community_search_failed, "that one succeeded");
+    }
+
+    /// One community has nothing to pull together: the groups of before must not go on pulling.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_single_community_replaces_the_old_groups() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        cohesion_step(&mut g);
+        cohesion_step(&mut g);
+        assert!(g.community_count_active > 1);
+        let one = crate::utils::communities::Communities {
+            labels: vec![0; N],
+            sizes: vec![N as i32],
+            modularity: 0.0,
+            rounds: 1,
+            converged: true,
+        };
+        g.take_over(Some(one)).expect("an answer");
+        assert_eq!(g.community_count_active, 0);
+    }
+
+    /// K-means works in the buffer that holds the communities: the cohesion force never reads its
+    /// labels, and gets the communities back.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn k_means_does_not_take_the_communities_place() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let mut g = live_engine(&ptx).expect("engine");
+        cohesion_step(&mut g);
+        cohesion_step(&mut g);
+        let read = |g: &UnifiedGPUCompute| {
+            let mut labels = vec![0i32; g.cluster_assignments.len()];
+            g.cluster_assignments.copy_to(&mut labels).expect("labels");
+            labels.truncate(N);
+            labels
+        };
+        let communities = (g.community_count_active, read(&g));
+        g.run_kmeans_clustering(3, 5, 0.01, 7).expect("k-means");
+        assert_ne!(read(&g), communities.1);
+        assert_eq!(g.community_count_active, 0, "no pull to k-means clusters");
+        cohesion_step(&mut g);
+        cohesion_step(&mut g);
+        assert_eq!((g.community_count_active, read(&g)), communities);
     }
 
     /// Community cohesion pulls towards the mean position of each community, at the positions

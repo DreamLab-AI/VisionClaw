@@ -109,6 +109,11 @@ impl UnifiedGPUCompute {
             ));
         }
 
+        // K-means writes over the labels the cohesion force reads: no cohesion until the next step
+        // has the communities searched again.
+        self.community_count_active = 0;
+        self.last_cohesion_refresh_iter = None;
+
         let block_size = 256;
         let grid_size = (self.num_nodes as u32).div_ceil(block_size);
         self.seed_centroids(num_clusters, seed)?;

@@ -475,13 +475,19 @@ This supersedes "The engine stays locked while a detection runs" above. The engi
 the layout go on.
 
 - **Cohesion force** (`follow_communities`): the search runs on a thread of its own and a later step takes
-  the result over. One search at a time. A result is used although weights or settings have moved on, and the
+  the result over. One search at a time: a thread cannot be stopped, so one that is given up keeps its place
+  until it is done and its result is thrown away. A result is used although weights or settings have moved on, and the
   next search starts in the same step; otherwise a stream of changes would never get any groups. A changed
   graph (`invalidate_node_indexed_state`) gives the search up, since its nodes may have other numbers.
-- **After a panic** the old groups stay, with one warning, until the next change or interval. The process can
+- **After a panic** the old groups stay, with one warning, until the next change or, after 3,600 steps, another try. An unchanged graph is not
+  searched again. The process can
   end while a search runs.
 - **At rest:** the stability check does not skip steps while a search is under way.
-- **Detection route:** the actor lets go of the engine after copying the links and node ids.
+- **Detection route:** the actor lets go of the engine after copying the links and node ids. Runs take turns. If
+  the graph changed during a run it runs again on the new one, three times at most, then answers with an error;
+  an answer from an older graph is not published.
+- **K-means** works in the same label buffer. The cohesion force used to pull to its clusters until the next
+  search; now it rests until the communities are found again.
 
 Copying the links on the HP (RTX 6000 Ada): 0.25 ms with 9,909 nodes and 234,862 directed links, 1.0 to
 1.6 ms with 100,000 nodes and 999,624. The search itself takes the times above. The step at which new groups
@@ -506,7 +512,8 @@ away from what a fresh search finds; the widest gap seen was 0.004. It costs abo
 (real graph: 82 ms for 63 ms).
 
 - **Detection route:** starts from the communities on the wire, by node id, if algorithm and resolution are the same.
-- **Cohesion force:** starts from the engine's last communities, by index. New settings start from nothing.
+- **Cohesion force:** starts from the engine's last communities, by index. New settings start from nothing, unless a
+  search was under way; its groups are then the start.
 - **Callers with a restricted view** and label propagation start from nothing, as before.
 - **On the wire** `community_id` is the community's stable id (ADR-2206), no longer its rank by size.
 - A weight that is not finite counts as 0. Telemetry counts runs on the host as `cpu_runs`.
