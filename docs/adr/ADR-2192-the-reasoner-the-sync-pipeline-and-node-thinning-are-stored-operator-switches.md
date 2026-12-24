@@ -251,4 +251,8 @@ When a page leaves the corpus, its class now goes together with the record that 
 
 Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
 
+## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
+
+The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
+
 **The decision holds.**
