@@ -101,6 +101,11 @@ func before_each() -> void:
 	_voice.link = _link
 	_mic.answered.connect(_voice._on_permission)
 	_scene._nostr_secret_present = true
+	# The scene dialled a server that is not there. Its failure, arriving in the middle of a
+	# slow run, would take the connection away under a test that had set it up.
+	var client: Object = _scene._vc_conn.client
+	for c: Dictionary in client.get_signal_connection_list("connection_changed"):
+		client.disconnect("connection_changed", c["callable"])
 	_scene._vc_conn.ws_base = "wss://server.local:3001"
 	_scene._vc_conn._connected = true
 	(_scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true  # as in a session
