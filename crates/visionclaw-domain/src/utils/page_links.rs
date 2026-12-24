@@ -195,6 +195,7 @@ fn after_word(text: &str, at: usize) -> bool {
 
 fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
     let definitions = definitions(text, judge);
+    let mut index_end = None;
     let mut out = String::with_capacity(text.len());
     // The `[` still open, each with its place in the text and in `out`.
     let mut open: Vec<(usize, usize)> = Vec::new();
@@ -239,6 +240,8 @@ fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String
                     && open.last().is_some_and(|(outer, _)| outer + 1 == start);
                 let mut end = at + 1;
                 let mut gone = false;
+                // `m[i][j]`: the second bracket belongs to the word as well.
+                let index = !wiki && (after_word(text, start) || index_end == Some(start));
                 if wiki {
                     keep = open.pop().map_or(keep, |(_, place)| place);
                     end += 1;
@@ -262,7 +265,7 @@ fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String
                     // Without a definition it is no link, but it can still name the page.
                     let names =
                         || judge(label) == Some(true) || (plain && judge(inner) == Some(true));
-                    if known == Some(&true) || (known.is_none() && !wiki && names()) {
+                    if known == Some(&true) || (known.is_none() && !wiki && !index && names()) {
                         gone = true;
                         end += label.len() + 2;
                     }
@@ -277,7 +280,7 @@ fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String
                 } else if newest == start && !inner.starts_with('^') {
                     // `[label]` alone, or plain words in brackets; `[x]` is a ticked box.
                     gone = definitions.get(&label_key(inner)) == Some(&true)
-                        || (!after_word(text, start)
+                        || (!index
                             && !matches!(inner.trim(), "x" | "X")
                             && judge(inner) == Some(true));
                 }
@@ -290,6 +293,9 @@ fn cut_written_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String
                 } else {
                     out.push_str(&text[at..at + 1 + usize::from(wiki)]);
                     end = at + 1 + usize::from(wiki);
+                    if index {
+                        index_end = Some(end);
+                    }
                 }
                 at = end;
             }

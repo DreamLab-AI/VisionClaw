@@ -1201,6 +1201,7 @@ mod definition_scrub_tests {
             ("[Gone Leaf][], [Gone Leaf], [ ] [x]", ", , [ ] [x]"),
             ("[[ [[Gone Leaf]].", "[[ ."),
             ("\\[shown](Gone%20Leaf.md).", "\\[shown."),
+            ("a word [[Stays]][Gone Leaf] b", "a word [[Stays]] b"),
             // No link, but it names the page.
             ("a [it][gone leaf] b [Gone Leaf][1] c", "a  b  c"),
             ("a obsidian://open?vault=v&file=Gone%20Leaf, b", "a  b"),
@@ -1245,7 +1246,7 @@ mod definition_scrub_tests {
             "<a href=\"Stays.md\">it</a> <b class=\"gone-leaf\">x</b> <!-- c --> <br/>",
             "[it][s], [s][], [s], [S]: Stays.md \"Title\" and [[it]](Stays.md), ]( [ ]] [[",
             "m[i][j] = 0, see [the paper][12] and [1][2], [it][elsewhere], [it][^1], w[gone-leaf]",
-            "Vec<Gone> and Vec<gone-leaf>, <p data-kind=\"gone-leaf\" title='Gone Leaf'>t</p>",
+            "m[gone-leaf][gone-leaf] = m[0][gone-leaf], Vec<Gone> and Vec<gone-leaf>, <p data-kind=\"gone-leaf\" title='Gone Leaf'>t</p>",
             "[x](www.example.com/gone-leaf) [x](//example.com/gone-leaf) [x](doi:10.1/gone-leaf)",
             "[x](ftp://example.com/gone-leaf/a.txt) [x](zotero://select/gone-leaf) files/gone-leaf",
             "obsidian://open?vault=v&file=Stays, [x](files/gone-leaf.pdf) file:///etc/hosts",
