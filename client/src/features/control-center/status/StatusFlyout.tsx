@@ -38,6 +38,7 @@ import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { graphDataManager, type GraphData } from '../../graph/managers/graphDataManager';
+import { useOwnRole } from '../../../services/powerUserStatus';
 import { OPEN_AGENT_OPS_EVENT } from '../agents/AgentOpsSurface';
 import { useLayoutMotion, type WebSocketStatus } from './useConnectionTelemetry';
 import { usePhysicsState } from './usePhysicsState';
@@ -149,10 +150,8 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const metadataStatus = nodeCount > 0 ? 'loaded' : 'loading';
   const mcpStatus = botsData?.mcpConnected ? 'connected' : 'disconnected';
 
-  const typeCounts = useMemo<GraphTypeCounts>(() => {
-    const bucketed = bucketNodeTypes(graphData?.nodes);
-    return { ...bucketed, agent: botsData ? agentTotal : agentTotal || bucketed.agent };
-  }, [graphData, botsData, agentTotal]);
+  // Agents are not graph nodes (ADR-2142): they have their own section. A graph may still hold agent nodes.
+  const typeCounts = useMemo<GraphTypeCounts>(() => bucketNodeTypes(graphData?.nodes), [graphData]);
 
   const totalNodes = typeCounts.knowledge + typeCounts.ontology + typeCounts.agent;
   const showOntology = typeCounts.ontology > 0 || constraintStats.axiomsProcessed > 0 || inferredCount > 0;
@@ -215,7 +214,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       <div className="mb-2 grid gap-1">
         <MetricTile icon={<Boxes size={10} />} label="Knowledge" value={typeCounts.knowledge} color="#66BB6A" />
         <MetricTile icon={<GitBranch size={10} />} label="Ontology" value={typeCounts.ontology} color="#F2C14E" />
-        <MetricTile icon={<Bot size={10} />} label="Agents" value={typeCounts.agent} color="#4FC3F7" />
+        {typeCounts.agent > 0 && <MetricTile icon={<Bot size={10} />} label="Agent nodes" value={typeCounts.agent} color="#4FC3F7" />}
       </div>
 
       {/* Ontology rigour — only once there is ontology data to report */}
@@ -391,6 +390,20 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
 const SettingsSyncToggle: React.FC = () => {
   const syncEnabled = useSettingsStore((s) => s.settingsSyncEnabled);
   const setSyncEnabled = useSettingsStore((s) => s.setSettingsSyncEnabled);
+  const signedIn = useSettingsStore((s) => s.authenticated);
+  const user = useSettingsStore((s) => s.user);
+  const own = useOwnRole();
+  // The server takes settings from owners, admins and power users only.
+  const mayNot = !signedIn ? 'you are not signed in'
+    : user && !user.isPowerUser && own?.pubkey === user.pubkey.toLowerCase() && (own.role === 'viewer' || own.role === 'editor')
+      ? `the ${own.role} role cannot save them on the server` : null;
+  if (mayNot) {
+    return (
+      <p data-testid="status-sync-readonly" className="cc-helper-text rounded bg-foreground/5 px-2 py-1">
+        Settings you change stay in this browser: {mayNot}.
+      </p>
+    );
+  }
   return (
     <button
       type="button"

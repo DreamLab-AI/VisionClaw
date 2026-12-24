@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../api/UnifiedApiClient', () => ({ unifiedApiClient: { get } }));
 
-import { fetchPowerUserStatus } from '../powerUserStatus';
+import { fetchPowerUserStatus, useOwnRole } from '../powerUserStatus';
 
 const KEY = 'ab'.repeat(32);
 
@@ -19,6 +19,7 @@ describe('fetchPowerUserStatus', () => {
   it('reports false for an ordinary user', async () => {
     get.mockResolvedValue({ data: { pubkey: KEY, role: 'editor', is_power_user: false } });
     await expect(fetchPowerUserStatus(KEY)).resolves.toBe(false);
+    expect(useOwnRole.getState()).toEqual({ pubkey: KEY, role: 'editor' });
   });
 
   it('returns null when the request fails, so the caller keeps its value', async () => {
