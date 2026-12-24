@@ -507,7 +507,7 @@ async fn an_ordinary_sync_keeps_runtime_axioms_and_properties_in_a_store_without
         .unwrap();
     let held = || {
         let ask = "ASK { GRAPH <urn:ngm:graph:ontology:assert> { \
-                   ?a <https://narrativegoldmine.com/ns/v1#axiomSubject> \
+                   ?a <https://narrativegoldmine.com/ns/v1#subject> \
                    <urn:ngm:class:runtime-child> } }";
         matches!(
             h.onto_repo.store().query(ask).unwrap(),
@@ -518,7 +518,12 @@ async fn an_ordinary_sync_keeps_runtime_axioms_and_properties_in_a_store_without
 
     h.service.sync_graphs().await.expect("ordinary sync");
 
-    let property_kept = h.onto_repo.get_owl_property(&property).await.unwrap().is_some();
+    let property_kept = h
+        .onto_repo
+        .get_owl_property(&property)
+        .await
+        .unwrap()
+        .is_some();
     assert_eq!(
         (held(), property_kept),
         (true, true),
@@ -542,7 +547,58 @@ async fn a_runtime_class_does_not_keep_the_corpus_classes_out_of_a_new_install()
         .unwrap();
     h.service.sync_graphs().await.expect("first sync");
     let classes = h.onto_repo.get_classes().await.unwrap();
-    assert!(classes.len() > 1, "corpus classes missing: {}", classes.len());
+    assert!(
+        classes.len() > 1,
+        "corpus classes missing: {}",
+        classes.len()
+    );
+}
+
+/// The corpus classes come once. What the store already says of one of them stays, and one removed
+/// afterwards is not brought back by the next sync. A full sync counts as that once.
+#[actix_rt::test]
+async fn corpus_classes_are_added_once_and_leave_what_is_there() {
+    use visionclaw_domain::ports::ontology_repository::OwlClass;
+    let alpha = "urn:ngm:class:alpha";
+    let label = |classes: &[OwlClass]| {
+        let alpha = classes.iter().find(|c| c.iri == alpha);
+        alpha.map(|c| c.label.clone().unwrap_or_default())
+    };
+    let h = harness().await;
+    h.onto_repo
+        .add_owl_class(&OwlClass {
+            iri: alpha.to_string(),
+            label: Some("Named by hand".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.service.sync_graphs().await.expect("first sync");
+    let first = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(label(&first).as_deref(), Some("Named by hand"));
+    let labels = "SELECT ?l WHERE { GRAPH <urn:ngm:graph:ontology:assert> { \
+                  <urn:ngm:class:alpha> <http://www.w3.org/2000/01/rdf-schema#label> ?l } }";
+    let oxigraph::sparql::QueryResults::Solutions(rows) =
+        h.onto_repo.store().query(labels).unwrap()
+    else {
+        panic!("a SELECT")
+    };
+    assert!(rows.count() <= 1, "one label");
+
+    h.onto_repo.remove_owl_class(alpha).await.unwrap();
+    h.service.sync_graphs().await.expect("second sync");
+    let second = h.onto_repo.get_classes().await.unwrap();
+    assert_eq!(label(&second), None, "removed stays removed");
+    assert_eq!(second.len(), first.len() - 1);
+
+    let full = harness().await;
+    full.service
+        .sync_graphs_with(true)
+        .await
+        .expect("full sync");
+    full.onto_repo.remove_owl_class(alpha).await.unwrap();
+    full.service.sync_graphs().await.expect("ordinary sync");
+    assert_eq!(label(&full.onto_repo.get_classes().await.unwrap()), None);
 }
 
 /// The live store on 2 Oct held what every pre-fix process left behind: an

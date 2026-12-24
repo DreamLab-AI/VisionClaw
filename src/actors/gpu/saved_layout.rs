@@ -5,7 +5,8 @@
 //! of an arrangement: a missing, damaged or foreign file means the graph is laid out again.
 
 use std::collections::{HashMap, VecDeque};
-use std::io;
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
@@ -79,13 +80,23 @@ fn usable(p: &Vec3) -> bool {
     p.is_finite() && p.abs().max_element() <= MAX_COORDINATE
 }
 
-/// The file the server uses. Unit tests build supervisors without a data directory of their own.
+/// The file the server uses.
+#[cfg(not(test))]
 pub(crate) fn default_path() -> Option<PathBuf> {
-    if cfg!(test) {
-        return None;
-    }
     let dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
     Some(Path::new(&dir).join(FILE_NAME))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The data directory of the test on this thread. Without one its actors keep no layout.
+    pub(crate) static TEST_DATA_DIR: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn default_path() -> Option<PathBuf> {
+    TEST_DATA_DIR.with_borrow(|dir| dir.as_ref().map(|d| d.join(FILE_NAME)))
 }
 
 /// `Ok(None)`: nothing was saved. Errors never name a node.
@@ -109,12 +120,31 @@ pub(crate) fn read(path: &Path) -> io::Result<Option<SavedLayout>> {
 
 /// Replace the file in one step, so that a crash leaves the old layout or the new one.
 pub(crate) fn write(path: &Path, layout: &SavedLayout) -> io::Result<()> {
-    let part = path.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_vec(layout)?)?;
-    std::fs::rename(&part, path)
+    let part = part_of(path);
+    let written = File::create(&part)
+        .and_then(|mut file| {
+            file.write_all(&serde_json::to_vec(layout)?)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        // It names pages; the write that failed is the error to report.
+        let _ = remove_if_there(&part);
+    }
+    written
 }
 
+/// Remove the layout, and what a crash during `write` may have left of it.
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
+    let part = remove_if_there(&part_of(path));
+    remove_if_there(path).and(part)
+}
+
+fn part_of(path: &Path) -> PathBuf {
+    path.with_extension("json.part")
+}
+
+fn remove_if_there(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -201,6 +231,18 @@ mod tests {
         std::fs::write(path.with_extension("json.part"), "[\"a private page\"").unwrap();
         remove(&path).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// A write that fails leaves the layout that was there, and nothing beside it.
+    #[test]
+    fn a_failed_write_keeps_the_old_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let save = |x: f32| SavedLayout::capture(&nodes(&["a"]), &[at(x)], true).unwrap();
+        write(&path, &save(1.0)).unwrap();
+        std::fs::create_dir(part_of(&path)).unwrap();
+        assert!(write(&path, &save(2.0)).is_err());
+        assert_eq!(read(&path).unwrap(), Some(save(1.0)));
     }
 
     #[test]

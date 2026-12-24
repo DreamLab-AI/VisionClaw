@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::sparql_migrations::GRAPH_MIGRATIONS;
 use oxigraph::model::Term;
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
@@ -580,6 +581,8 @@ const P_DERIVATION: &str = "https://narrativegoldmine.com/ns/v1#derivation";
 const P_CONFIDENCE: &str = "https://narrativegoldmine.com/ns/v1#confidence";
 const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
 const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
+/// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
+const P_CORPUS_CLASSES_AT: &str = "https://narrativegoldmine.com/ns/v1#corpusClassesWrittenAt";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -736,6 +739,75 @@ impl OxigraphOntologyRepository {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
+    }
+
+    /// Whether the corpus classes were ever written to the assert graph of this store.
+    pub async fn corpus_classes_written(&self) -> RepoResult<bool> {
+        self.run_ask(format!(
+            "{PROLOGUE}\
+             ASK FROM <{GRAPH_MIGRATIONS}> {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_AT}> ?at }}\n"
+        ))
+        .await
+    }
+
+    /// Record that they were.
+    pub async fn mark_corpus_classes_written(&self) -> RepoResult<()> {
+        self.run_update(format!(
+            "{PROLOGUE}INSERT DATA {{\n{}}}\n",
+            corpus_classes_marker()
+        ))
+        .await
+    }
+
+    /// Add the classes of `graph` that the assert graph does not hold, with their relations, and
+    /// record that the corpus classes were written, in one transaction. Nothing is removed, and
+    /// what the store says of a class it already holds is left alone. Returns how many were added.
+    pub async fn add_missing_ontology_classes(&self, graph: &GraphData) -> RepoResult<usize> {
+        let (_v, rows) = self
+            .run_select(format!(
+                "{PROLOGUE}\
+                 SELECT ?class\n\
+                 FROM <{GRAPH_ONTOLOGY}>\n\
+                 WHERE {{ ?class a <{T_VC_ONTOLOGY_CLASS}> }}\n"
+            ))
+            .await?;
+        let held: std::collections::HashSet<String> = rows
+            .iter()
+            .filter_map(|r| r.first().and_then(|t| t.as_ref()).map(term_lexical))
+            .collect();
+        let missing: Vec<&Node> = graph
+            .nodes
+            .iter()
+            .filter(|n| !held.contains(&node_class_iri(n)))
+            .collect();
+        let missing_ids: std::collections::HashSet<u32> = missing.iter().map(|n| n.id).collect();
+        // The nodes at the other end only give the relations their IRIs.
+        let related = GraphData {
+            nodes: graph.nodes.clone(),
+            edges: graph
+                .edges
+                .iter()
+                .filter(|e| missing_ids.contains(&e.source) || missing_ids.contains(&e.target))
+                .cloned()
+                .collect(),
+            ..Default::default()
+        };
+        let mut update = String::with_capacity(8192);
+        update.push_str(PROLOGUE);
+        update.push_str(&format!("INSERT DATA {{\n  GRAPH <{GRAPH_ONTOLOGY}> {{\n"));
+        for (s, p, o) in ontology_graph_iri_triples(&related) {
+            if p != P_TYPE || !held.contains(&s) {
+                update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
+            }
+        }
+        for node in &missing {
+            push_class_literals(&mut update, node);
+        }
+        update.push_str("  }\n");
+        update.push_str(&corpus_classes_marker());
+        update.push_str("}\n");
+        self.run_update(update).await?;
+        Ok(missing.len())
     }
 
     /// The digest of the closure the inferred graph holds. It is written and cleared together with
@@ -1968,24 +2040,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
             update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
         }
         for node in &graph.nodes {
-            let iri = node_class_iri(node);
-            let label = if node.label.is_empty() {
-                node.metadata_id.clone()
-            } else {
-                node.label.clone()
-            };
-            update.push_str(&format!(
-                "    <{iri}> <{P_LABEL}> \"{}\" .\n",
-                escape_literal(&label)
-            ));
-            for (key, predicate) in [("source_domain", P_SOURCE_DOMAIN), ("maturity", P_MATURITY)] {
-                if let Some(value) = node.metadata.get(key) {
-                    update.push_str(&format!(
-                        "    <{iri}> <{predicate}> \"{}\" .\n",
-                        escape_literal(value)
-                    ));
-                }
-            }
+            push_class_literals(&mut update, node);
         }
         update.push_str("  }\n}\n");
         self.run_update(update).await
@@ -3356,6 +3411,36 @@ fn _force_imports() -> (HashSet<u32>, OntologyRepositoryError) {
 /// characters the IRIREF production forbids.
 /// The assert-graph IRI of a corpus node: its declared OWL class IRI, else the
 /// `ngm` class IRI minted from its metadata id.
+/// The label, domain and maturity of a corpus class, as triples inside a `GRAPH` block.
+fn push_class_literals(update: &mut String, node: &Node) {
+    let iri = node_class_iri(node);
+    let label = if node.label.is_empty() {
+        &node.metadata_id
+    } else {
+        &node.label
+    };
+    update.push_str(&format!(
+        "    <{iri}> <{P_LABEL}> \"{}\" .\n",
+        escape_literal(label)
+    ));
+    for (key, predicate) in [("source_domain", P_SOURCE_DOMAIN), ("maturity", P_MATURITY)] {
+        if let Some(value) = node.metadata.get(key) {
+            update.push_str(&format!(
+                "    <{iri}> <{predicate}> \"{}\" .\n",
+                escape_literal(value)
+            ));
+        }
+    }
+}
+
+/// The marker behind [`OxigraphOntologyRepository::corpus_classes_written`], as a `GRAPH` block.
+fn corpus_classes_marker() -> String {
+    format!(
+        "  GRAPH <{GRAPH_MIGRATIONS}> {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_AT}> \"{}\"^^xsd:dateTime }}\n",
+        chrono::Utc::now().to_rfc3339()
+    )
+}
+
 fn node_class_iri(node: &Node) -> String {
     node.owl_class_iri
         .clone()

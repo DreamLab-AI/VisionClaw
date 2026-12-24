@@ -1068,6 +1068,44 @@ mod tests {
         }
     }
 
+    /// The engine the server starts keeps its layout in the data directory, takes it up again in the
+    /// next process, and gives it up on a reset (ADR-2252).
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn the_servers_engine_keeps_its_layout_until_a_reset() {
+        use crate::actors::gpu::saved_layout::TEST_DATA_DIR;
+        use crate::actors::messages::{ResetPositions, UpdateGPUGraphData};
+        use visionclaw_domain::models::graph::GraphData;
+        use visionclaw_domain::models::node::Node;
+
+        let dir = tempfile::tempdir().unwrap();
+        TEST_DATA_DIR.set(Some(dir.path().to_path_buf()));
+        let mut graph = GraphData::new();
+        for i in 0..7 {
+            graph.nodes.push(Node::new(format!("n{i}")));
+        }
+        let engine = PhysicsSupervisor::new()
+            .start()
+            .send(GetForceComputeActor)
+            .await
+            .unwrap()
+            .unwrap();
+        engine
+            .send(UpdateGPUGraphData {
+                graph: Arc::new(graph),
+                correlation_id: None,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        actix::clock::sleep(Duration::from_millis(400)).await;
+        let files = || std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files(), 1, "saved");
+        engine.send(ResetPositions).await.unwrap().unwrap();
+        assert_eq!(files(), 0, "a reset gives it up");
+        TEST_DATA_DIR.set(None);
+    }
+
     /// After a restart the new ForceComputeActor must get the real graph back (so physics
     /// resumes on it, not on an empty one). The supervisor announces the replacement to its
     /// subscribers; the physics orchestrator re-sends its graph.

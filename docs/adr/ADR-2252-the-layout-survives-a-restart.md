@@ -37,15 +37,20 @@ node count.
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
 2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
    half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
-   The file is replaced by a rename, so a crash leaves the old layout or the new one.
+   The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
+   A step that was in flight while the graph or its layout was replaced is dropped: its positions
+   belong to other nodes.
 3. **The first graph after a start takes those places.** With physics on it runs on from there. With
    physics off it is laid out already if the saved layout was frozen; an unfinished one carries on.
    This replaces "a restarted GPU actor lays the graph out again" in ADR-2241 item 2.
+   If the first graph is only a part of the whole, the saved places of the others wait in memory until
+   their nodes come.
 4. **Every later graph keeps the places of the nodes it shares** with the one before, whether physics
    is on or off. A few new nodes start beside their neighbours.
 5. **A graph that is mostly new is laid out**, also when the layout was frozen. This replaces "if it
    keeps none" in ADR-2241 item 6: one kept page no longer leaves a large import on its seeds.
-6. **A layout reset removes the file.** A change of forces does not.
+6. **A layout reset removes the file**, and so does a graph that has become empty. A change of forces
+   does not. An empty graph before the first real one is a server still loading, and removes nothing.
 7. **The file is a cache.** One that is missing, damaged, from another version or out of range is
    ignored, and the graph is laid out as before. It is not backed up.
 8. **The graph store is flushed after each sync**, a failed one included. RocksDB keeps a log until
@@ -57,8 +62,13 @@ node count.
 ## Consequences
 
 - The file names every page, private ones included, as the graph store beside it does. It has the same
-  protection, no route serves it, and no log line names a node. A page that leaves the corpus leaves the
-  file at the next save.
+  protection, no route serves it, and no log line names a node. Git and the image build ignore it.
+- A page that leaves the graph of a running engine leaves the file at the next save. The file keeps the
+  name until then, and for longer where nothing saves: on a server without a GPU, after the divergence
+  breaker has tripped, and when `sync_corpus` removes the page while the server is stopped (until the
+  next start has loaded the graph and saved). To erase at once, delete `saved-layout.json` and
+  `saved-layout.json.part` while the server is stopped.
+- A server stopped while only a part of the graph was loaded keeps the places of that part only.
 - A crash loses at most 30 s of movement.
 - To get a fresh arrangement, reset the layout. A restart no longer gives one.
 
@@ -72,4 +82,7 @@ On a debug build with the full corpus (9,909 nodes, 151,044 edges) on an RTX A60
 - First answer after a restart: 1 to 2 s, where the same build answered in 18 to 23 s before.
 - `a_sync_leaves_nothing_that_only_the_log_holds` copies the store without its log and compares: all
   there with the flush, 0 of 804 quads without it.
+- `a_restart_in_pieces_keeps_the_layout`: a partial first graph, and a stored "physics off" that comes
+  after the graph, both keep a finished layout.
+- `the_servers_engine_keeps_its_layout_until_a_reset` runs the engine the supervisor starts.
 - `a_restart_keeps_the_layout` and `a_graph_change_leaves_a_frozen_layout_in_place` run on the GPU.
