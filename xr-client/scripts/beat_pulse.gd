@@ -235,6 +235,17 @@ func _stop_mic() -> void:
 		_mic_capture.clear_buffer()
 
 
+## Hold to talk needs the microphone for a moment (ADR-2262). There is one device, and
+## stopping it for one stops it for both, so the beat lets go and takes it up again.
+func yield_mic(on: bool) -> void:
+	if not _mic_on:
+		return
+	if on:
+		_stop_mic()
+	else:
+		_start_mic()
+
+
 func _process(delta: float) -> void:
 	_poll_tap_input()
 	if _bp != null:
