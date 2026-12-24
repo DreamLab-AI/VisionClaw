@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 40ec52979ac48f269e9c135f2c629d8e6caa1d22
+verified_commit: 7876af4839f3cebb2e8b8ed683c90f4ced23ac7d
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -215,5 +215,11 @@ A first ordinary sync adds the corpus classes the store lacks and clears nothing
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). No identifier is minted or parsed differently.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7876af483`, class record)
+
+When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). No identifier is minted or parsed differently.
 
 **The decision holds.**
