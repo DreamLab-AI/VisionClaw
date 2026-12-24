@@ -1,7 +1,7 @@
 // agents-4: the pill and the panel count what is on screen, and a clicked marker selects its agent.
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, within } from '@testing-library/react';
 
 vi.mock('../../../bots/agentDemo', () => ({ useAgentDemo: () => ({ running: true, error: null, busy: false, toggle: vi.fn() }) }));
 const roster = vi.hoisted(() => ({ agents: [] as unknown[] }));
@@ -68,5 +68,14 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     act(() => useAgentTargetStore.getState().clear());
     expect(screen.queryByTestId('detail')).toBeNull();
     expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('The selected agent has left');
+  });
+
+  it('puts who is at work and what they did before the figures, and keeps the graph out from under itself', () => {
+    render(<AgentOpsSurface />);
+    act(() => { screen.getByTestId('agent-ops-toggle').click(); });
+    const panel = screen.getByTestId('agent-ops-panel');
+    expect(panel).toHaveAttribute('data-scene-occluder');
+    const headings = within(panel).getAllByRole('heading', { level: 3 }).map(h => h.textContent);
+    expect(headings).toEqual(['At work (0 of 0)', 'Activity', 'Figures']);
   });
 });

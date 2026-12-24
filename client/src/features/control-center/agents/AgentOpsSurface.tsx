@@ -75,6 +75,7 @@ export const AgentOpsSurface: React.FC = () => {
         <GlassPanel
           elevation="overlay"
           data-testid="agent-ops-panel"
+          data-scene-occluder=""
           role="region"
           aria-label="Agent operations"
           className="cc-corner-raised__panel w-80 overflow-y-auto p-3 text-foreground"
@@ -114,14 +115,14 @@ export const AgentOpsSurface: React.FC = () => {
             </p>
           )}
 
-          <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow} />
-
-          {/* What agents did, to which node, narrowed to the selected agent. */}
-          <ActivityLogPanel
-            className="mb-3 pt-2 border-t border-white/10"
-            filter={selected?.wireId !== undefined ? { wireId: selected.wireId, name: selected.name } : undefined}
-            onShowAll={() => setSelectedKey(undefined)}
-          />
+          <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow}>
+            {/* What agents did, to which node, narrowed to the selected agent. */}
+            <ActivityLogPanel
+              className="mt-3 pt-2 border-t border-white/10"
+              filter={selected?.wireId !== undefined ? { wireId: selected.wireId, name: selected.name } : undefined}
+              onShowAll={() => setSelectedKey(undefined)}
+            />
+          </SwarmObservabilityPanel>
 
           {/* S5: sidechain payments between agents, with mirror links. */}
           <ChainPaymentsPanel className="mb-3 pt-2 border-t border-white/10" />

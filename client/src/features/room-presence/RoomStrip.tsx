@@ -241,6 +241,7 @@ export const RoomStrip: React.FC = () => {
           role="region"
           aria-label="Shared room"
           data-testid="room-panel"
+          data-scene-occluder=""
           // Pinned to the screen's edge, or beside the drawer, so the legend knows where it ends.
           className="cc-corner-raised__panel w-64 overflow-y-auto p-3 text-foreground"
           style={{

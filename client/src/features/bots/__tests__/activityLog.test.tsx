@@ -89,4 +89,17 @@ describe('agent activity feed', () => {
     const name = screen.getByRole('button', { name: /Architect updated/ }).getAttribute('aria-label');
     for (const part of ['demo', 'tidying', at.toLocaleTimeString()]) expect(name).toContain(part);
   });
+
+  it('counts a repeated action on one line instead of filling the list with it', () => {
+    const at = (s: number) => new Date(2026, 0, 2, 14, 5, s);
+    const { push: record } = useAgentActivityStore.getState();
+    for (const s of [1, 2, 3]) record([action(REAL)], at(s).getTime());
+    record([action(DEMO)], at(4).getTime());
+    render(<ActivityLogPanel />);
+    const rows = screen.getAllByTestId('activity-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent(`3 times since ${at(1).toLocaleTimeString()}`);
+    expect(rows[1]).toHaveTextContent(at(3).toLocaleTimeString());
+    expect(rows[0]).not.toHaveTextContent('times since');
+  });
 });
