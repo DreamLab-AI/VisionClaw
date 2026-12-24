@@ -1601,4 +1601,26 @@ mod child_health_tests {
             "{frames:?}"
         );
     }
+
+    /// The numbers the ontology mapper reads are the ones the graph actor gives: the supervisor
+    /// has to hand its own to the actor it starts.
+    #[actix_rt::test]
+    async fn the_graph_actor_numbers_into_the_supervisors_table() {
+        use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+        let repo = repo();
+        let mut page = visionclaw_domain::models::node::Node::new_with_id("a".into(), None);
+        page.id = 20;
+        repo.batch_add_nodes(vec![page]).await.unwrap();
+        let numbers = crate::actors::node_numbers::NodeNumbers::default();
+        let client = ClientCoordinatorActor::new().start();
+        let supervisor = GraphServiceSupervisor::new(repo, client)
+            .with_numbers(numbers.clone())
+            .start();
+        supervisor
+            .send(msgs::ReloadGraphFromDatabase)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(numbers.current().get(&20), Some(&0));
+    }
 }

@@ -86,9 +86,11 @@ node count.
     and use the same rule and the same earlier numbers (`src/actors/node_numbers.rs`). A restart numbers
     the nodes afresh, in the order of their stored ids.
     Not closed: a client that has not read the new graph yet and grabs or pins a page whose number went
-    to another page moves that other page. It takes a page removed in the same sync, or a graph that
-    shrank. Refusing such numbers for a few seconds was weighed and left out: it would not cover a
-    client that stays behind longer, and only a graph revision in the message would.
+    to another page moves that other page. It takes a page removed in the same sync, a graph that
+    shrank, or a restart: a page added while the server ran took the next free number, but may come first
+    in the order of the ids and move the others. Refusing such numbers for a few seconds was weighed and
+    left out: it would not cover a client that stays behind longer, and only a graph revision in the
+    message would.
 
 ## Consequences
 
@@ -111,8 +113,7 @@ node count.
 - A crash loses at most 30 s of movement.
 - A server without a GPU answers its first graph request 6 s later than it could.
 - A pin set by a client that has not yet read the changed graph still lands on the node that has that
-  number now. Numbers that never change would end this; the reasoner's constraints number the nodes
-  themselves and would have to follow first.
+  number now (point 15). Naming the page beside the number in those messages would end this.
 - "Unpin all" pressed after the server has renumbered and before the desktop has read the new graph
   sends the old numbers. A second tab does not hear of a pin released in the first.
 - A page added while the server runs is served at its stored place until the engine's next frame.

@@ -1389,6 +1389,55 @@ mod boot_gate_tests {
         assert_eq!(gate.wait(FIRST_FRAME_WAIT * 2).await, GraphLoad::Ready);
     }
 
+    /// After a load that failed the old graph is still served, so its numbers still hold.
+    #[actix_rt::test]
+    async fn a_failed_load_leaves_the_numbers_as_they_were() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let store = Arc::new(oxigraph::store::Store::new().expect("store"));
+        let repo = Arc::new(
+            crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository::from_store(store),
+        );
+        let save = |ids: &[u32]| {
+            let page = |id: &u32| {
+                let mut node = Node::new_with_id(format!("p{id}"), None);
+                node.id = *id;
+                node
+            };
+            let nodes = ids.iter().map(page).collect();
+            let repo = repo.clone();
+            async move {
+                let graph = GraphData {
+                    nodes,
+                    ..GraphData::default()
+                };
+                repo.save_graph(&graph).await.unwrap();
+            }
+        };
+        let numbers = NodeNumbers::default();
+        let addr = GraphStateActor::new(repo.clone())
+            .with_numbers(numbers.clone())
+            .start();
+        save(&[20, 30]).await;
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        let first = numbers.current();
+        assert_eq!(*first, HashMap::from([(20, 0), (30, 1)]));
+
+        save(&[10, 20, 30]).await;
+        repo.fail_loads.store(true, SeqCst);
+        addr.send(ReloadGraphFromDatabase)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(numbers.current(), first);
+
+        repo.fail_loads.store(false, SeqCst);
+        addr.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+        assert_eq!(
+            *numbers.current(),
+            HashMap::from([(20, 0), (30, 1), (10, 2)])
+        );
+    }
+
     /// The store has the positions of the last import. A reload serves those only for new nodes.
     #[actix_rt::test]
     async fn a_reload_leaves_the_nodes_where_the_layout_has_them() {

@@ -42,8 +42,8 @@ impl NodeNumbers {
 /// Sort the nodes, whose ids are persistent, so that each one's index is its number: the one it
 /// has in `before` where that is possible. Without numbers from before it is the order of the ids,
 /// whatever order the store yielded them in.
-/// The store cannot hold two nodes with one id; given such a pair, neither is lost, but they may
-/// swap numbers.
+/// No path produces two nodes with one identity: the sync derives the id from it. Given such a
+/// pair, neither is lost, but they may swap numbers.
 pub(super) fn arrange(graph: &mut GraphData, before: &HashMap<u32, u32>) {
     let mut nodes = std::mem::take(&mut graph.nodes);
     nodes.sort_by(|a, b| (a.id, &a.metadata_id).cmp(&(b.id, &b.metadata_id)));
@@ -130,5 +130,61 @@ mod tests {
     fn two_nodes_with_one_id_both_get_a_number() {
         let numbers = after(&[20, 30]);
         assert_eq!(arranged(&[30, 20, 30], &numbers), [20, 30, 30]);
+    }
+
+    /// Thousands of graphs in a row against the rule written out plainly: a node stays where it was
+    /// if that number still exists, every other one fills the free numbers in the order of the ids.
+    /// Every node also carries its row, so a lost or doubled node shows.
+    #[test]
+    fn random_sequences_of_graphs_follow_the_rule() {
+        use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+        for seed in 0..300u64 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let numbers = NodeNumbers::default();
+            let mut old: Vec<u32> = Vec::new();
+            let mut live: Vec<u32> = Vec::new();
+            for step in 0..40 {
+                let keep = rng.gen_range(0.0..=1.0);
+                live.retain(|_| rng.gen_bool(keep));
+                for _ in 0..rng.gen_range(0..12) {
+                    let id = rng.gen_range(1..60);
+                    if !live.contains(&id) {
+                        live.push(id);
+                    }
+                }
+                live.shuffle(&mut rng);
+
+                let n = live.len();
+                let mut want = vec![None; n];
+                let mut others = Vec::new();
+                let mut sorted = live.clone();
+                sorted.sort();
+                for &id in &sorted {
+                    match old.iter().position(|&o| o == id) {
+                        Some(k) if k < n => want[k] = Some(id),
+                        _ => others.push(id),
+                    }
+                }
+                let mut others = others.into_iter();
+                let want: Vec<u32> = want
+                    .into_iter()
+                    .map(|w| w.or_else(|| others.next()).unwrap())
+                    .collect();
+
+                let got = arranged(&live, &numbers);
+                assert_eq!(
+                    got, want,
+                    "seed {seed} step {step} old {old:?} live {live:?}"
+                );
+                numbers.record(&got);
+                live.reverse();
+                assert_eq!(
+                    arranged(&live, &numbers),
+                    got,
+                    "again: seed {seed} step {step}"
+                );
+                old = got;
+            }
+        }
     }
 }

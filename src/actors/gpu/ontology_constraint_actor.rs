@@ -882,6 +882,34 @@ mod tests {
         assert_eq!(named, [0, 1]);
     }
 
+    /// The pair above, New and Animal, holds numbers 0 and 2 with or without the earlier numbers,
+    /// so it cannot fail. New and Dog can: {1, 2} with them, {0, 1} without. Through the handler,
+    /// which is the way the sync sends them.
+    #[actix::test]
+    async fn the_mapper_is_given_the_numbers_of_the_loaded_graph() {
+        let mut graph = visionclaw_domain::models::graph::GraphData::new();
+        graph.nodes = vec![
+            class_node(10, "urn:vc:class:New", 0.0),
+            class_node(20, "urn:vc:class:Dog", 40.0),
+            class_node(30, "urn:vc:class:Animal", 80.0),
+        ];
+        let numbers = crate::actors::node_numbers::NodeNumbers::default();
+        numbers.record(&[30, 20]);
+        let addr = OntologyConstraintActor::new().start();
+        addr.send(ApplyMaterializedAxioms {
+            axioms: vec![sub_class_of("urn:vc:class:New", "urn:vc:class:Dog")],
+            graph_data: graph,
+            numbers: numbers.current(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let buffer = addr.send(GetConstraintBuffer).await.unwrap().unwrap();
+        let mut named = buffer[0].node_idx[..2].to_vec();
+        named.sort();
+        assert_eq!(named, [1, 2]);
+    }
+
     /// An axiom naming an IRI that is not in the graph yields no constraint (counted unresolved),
     /// never one pointing at another node.
     #[test]
