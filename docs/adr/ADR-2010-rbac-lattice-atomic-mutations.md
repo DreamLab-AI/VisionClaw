@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: b269d771092885beb23ba67704852888f2302245
+verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -314,5 +314,11 @@ Only comments, a profile description and tests changed. No server behaviour chan
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**

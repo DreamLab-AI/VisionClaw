@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b269d771092885beb23ba67704852888f2302245
+verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -578,5 +578,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**

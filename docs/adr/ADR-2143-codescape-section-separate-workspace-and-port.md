@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3bdb7a8666fc30d9dc00601d75730953a545619c
+verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -603,5 +603,11 @@ Drag, pin and unpin messages may name the page; it decides over the number (ADR-
 ## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
 
 Text only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
 **The decision holds.**
