@@ -144,8 +144,8 @@ fn drag_under_way(
     page: Option<&str>,
 ) -> Option<Target> {
     dragged
-        .get_key_value(&asked)
-        .filter(|(_, held)| page.is_none_or(|page| held.page == page))
+        .iter()
+        .find(|(_, held)| held.asked == asked && page.is_none_or(|page| held.page == page))
         .or_else(|| page.and_then(|page| dragged.iter().find(|(_, held)| held.page == page)))
         .map(|(&node, held)| Target {
             asked,

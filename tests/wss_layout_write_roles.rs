@@ -197,6 +197,22 @@ async fn only_pages_in_sight(state: &AppState, ws: &mut Ws) {
     assert_done(&ask("nodeDragStart", 3, None).await, "nodeDragStartAck");
     assert_done(&ask("nodeDragEnd", 3, None).await, "nodeDragEndAck");
 
+    // A hand that kept still so long that the server let go takes up the same page at its next
+    // movement. It sends the number it grabbed, 3, which is "page-11" by now.
+    replace(state, &[], &[HIDDEN + 1]).await;
+    let grabbed = ask("nodeDragStart", 3, Some("page-4")).await;
+    assert_done(&grabbed, "nodeDragStartAck");
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert!(ask("nodeDragUpdate", 3, None).await.is_empty());
+    // With the other hand full too, only a page that is held can be grabbed.
+    assert_done(&ask("nodeDragStart", 7, None).await, "nodeDragStartAck");
+    assert!(ask("nodeDragStart", 3, Some("page-11")).await.is_empty());
+    let held = ask("nodeDragStart", 3, Some("page-4")).await;
+    assert_done(&held, "nodeDragStartAck");
+    for node in [3, 7] {
+        assert_done(&ask("nodeDragEnd", node, None).await, "nodeDragEndAck");
+    }
+
     // One's own pin comes off, whether its page was hidden or removed meanwhile, and only once.
     for (gone, hidden) in [(vec![], vec![6, HIDDEN + 1]), (vec![6], vec![HIDDEN + 1])] {
         replace(state, &[], &[HIDDEN + 1]).await;
