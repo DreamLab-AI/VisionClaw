@@ -22,6 +22,8 @@ use std::collections::{HashMap, VecDeque};
 use std::thread::JoinHandle;
 
 /// A weighted graph in CSR form, with every link in both directions.
+/// A link should weigh the same both ways: only then does every move raise the modularity. With other
+/// weights a search still ends and never returns less than it started from, but finds less.
 #[derive(Clone, Copy)]
 pub struct Links<'a> {
     pub offsets: &'a [i32],
@@ -130,6 +132,10 @@ impl Tied {
     }
 }
 
+/// How often [`local_move`] looks at a node, on average, before it stops. Links that weigh the same in
+/// both directions need a few looks; with others one node can follow another round for ever.
+const LOOKS_PER_NODE: usize = 100;
+
 /// Move nodes one at a time until none gains. `scale` is the resolution over twice the total weight.
 fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usize]) {
     let n = community.len();
@@ -143,7 +149,10 @@ fn local_move(graph: Links<'_>, degree: &[f64], scale: f64, community: &mut [usi
     let mut open: VecDeque<usize> = (0..n).collect();
     let mut queued = vec![true; n];
     let mut tied = Tied::new(n);
-    while let Some(node) = open.pop_front() {
+    for _ in 0..n * LOOKS_PER_NODE {
+        let Some(node) = open.pop_front() else {
+            break;
+        };
         queued[node] = false;
         tied.clear();
         for (to, weight) in graph.of(node).filter(|&(to, _)| to != node) {
@@ -425,8 +434,9 @@ pub fn detect_near(
     }
 }
 
-/// Rounds from the groups in `place` until one gains nothing. Whatever a search left undone, the next
-/// one would do, and nodes would change groups on an unchanged graph.
+/// Rounds from the groups in `place` until one gains nothing; that one is not used. Every round starts
+/// from connected groups numbered by their first node, so it depends on the grouping alone: a search
+/// that starts from this answer runs the same last round again and stays with it.
 fn search(
     graph: Links<'_>,
     resolution: f32,
@@ -439,14 +449,18 @@ fn search(
         .collect();
     let twice_total: f64 = degree.iter().sum();
     let (mut rounds, mut converged) = (0, twice_total <= 0.0);
+    place = split_unconnected(graph, &place).0;
     let mut reached = modularity(graph, &numbered(&place).0, resolution);
     while !converged && rounds < max_rounds.max(1) {
         rounds += 1;
         let scale = f64::from(resolution) / twice_total;
-        place = round(graph, &degree, scale, leiden, place);
-        let now = modularity(graph, &numbered(&place).0, resolution);
+        let next = round(graph, &degree, scale, leiden, place.clone());
+        let next = split_unconnected(graph, &next).0;
+        let now = modularity(graph, &numbered(&next).0, resolution);
         converged = now <= reached;
-        reached = now;
+        if !converged {
+            (place, reached) = (next, now);
+        }
     }
     let (labels, sizes) = numbered(&place);
     Communities {
@@ -976,7 +990,67 @@ mod tests {
         links
     }
 
-    /// Asking again about the same graph moves nothing, however many groupings are about as good.
+    /// Nine classes under a root, eight children each, the children in a ring; a link weighs by its
+    /// place in the arrays, so not the same in both directions. The graph of the engine's GPU tests.
+    fn weighted_by_direction() -> OwnedLinks {
+        let mut rows = vec![Vec::new(); 90];
+        let mut link = |a: usize, b: usize| {
+            rows[a].push(b as i32);
+            rows[b].push(a as i32);
+        };
+        for class in 1..=9 {
+            link(class, 0);
+            (0..8).for_each(|child| link(10 + (class - 1) * 8 + child, class));
+        }
+        (10..90).for_each(|i| link(i, 10 + (i - 9) % 80));
+        let mut offsets = vec![0];
+        for row in &rows {
+            offsets.push(offsets[offsets.len() - 1] + row.len() as i32);
+        }
+        let indices = rows.concat();
+        let weights = (0..indices.len()).map(|i| 0.5 + (i % 4) as f32 / 2.0);
+        OwnedLinks {
+            offsets,
+            weights: weights.collect(),
+            indices,
+        }
+    }
+
+    /// Asking again about the same graph moves nothing, not even a node with two equal places.
+    #[test]
+    fn a_round_that_gains_nothing_is_not_used() {
+        let graph = weighted_by_direction();
+        for leiden in [false, true] {
+            let first = detect(graph.view(), 1.0, leiden, 50);
+            assert!(first.converged, "{leiden}");
+            let again = detect_near(graph.view(), 1.0, leiden, 50, &first.labels);
+            assert_eq!(
+                first,
+                Communities {
+                    rounds: first.rounds,
+                    ..again
+                },
+                "{leiden}"
+            );
+        }
+    }
+
+    /// Links that weigh more one way than the other: some node always gains by moving.
+    #[test]
+    fn a_search_ends_even_if_nodes_follow_each_other_round() {
+        let graph = OwnedLinks {
+            offsets: vec![0, 3, 5, 8, 10, 14],
+            indices: vec![2, 3, 4, 2, 4, 0, 1, 4, 0, 4, 0, 1, 2, 3],
+            weights: vec![
+                1.0, 10.0, 1.0, 0.1, 0.01, 0.1, 0.1, 10.0, 10.0, 1.0, 10.0, 10.0, 10.0, 0.1,
+            ],
+        };
+        let found = detect(graph.view(), 1.0, false, 50);
+        assert!(found.converged);
+        assert_eq!(found.labels.len(), 5);
+    }
+
+    /// The same on larger graphs, however many groupings are about as good.
     #[test]
     fn a_repeated_search_changes_nothing() {
         for (per_node, seed) in [(2, 1), (2, 9), (3, 2), (5, 3)] {

@@ -210,7 +210,7 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCG-08 | When the GPU manager is missing or returns an error, the live clustering route silently serves CPU spectral, k-means or Louvain results | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-01 | Two REST routes compute SSSP | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-10 | `build.rs` and `ptx_loader.rs` keep drifted PTX search lists, and both call the real production directory "legacy" | none | visionclaw | untriaged | open | 2026-12-21 |
-| VCG-09 | The opcode 0x43 broadcast envelope is hand-coded in `presence_actor` and mirrored by hand in xr-client, outside the presence crate, with no shared codec or fixture | xr-presence | visionclaw | untriaged | open | 2026-12-21 |
+| VCG-09 | The opcode 0x43 broadcast envelope is hand-coded in `presence_actor` and mirrored by hand in xr-client, outside the presence crate, with no shared codec or fixture. Done: `room_frame.rs` in the presence crate, golden bytes in `tests/golden/room_frame_0x43.bin` | xr-presence | visionclaw | engineering | fixed on an unmerged branch (revamp/headset-tidy) | 2026-12-24 |
 | VCG-05 | Two DAG depth computations with opposite parent direction and different depth rules feed two DAG force terms in one step | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-07 | The client binary position-write path survives but is dead | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-06 | A second client `MessageType` enum has no importer | none | visionclaw | untriaged | open | 2026-12-21 |
@@ -222,7 +222,7 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCX-16 | XR `settings_sync.rs` ports the desktop `settingsUpdated` and `nodeFilter` rules with no shared fixture | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCX-02 | VisionClaw: the headset client's sign-in | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-05 | The legacy agent position/state codec in `BinaryWebSocketProtocol` has only test callers, and `flushPositionUpdates` always returns null | none | visionclaw | untriaged | open | 2026-12-21 |
-| VCX-06 | XR `ingest_frame` is a dead second ingest wrapper without the freshness gate or ack | none | visionclaw | untriaged | open | 2026-12-20 |
+| VCX-06 | XR `ingest_frame` is a dead second ingest wrapper without the freshness gate or ack. Removed in 77358b7fc (ADR-2238) | none | visionclaw | engineering | closed | 2026-12-24 |
 | VCX-09 | GDScript keeps hand copies of Rust constants (status, beam and role colours, query K) | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-10 | There are two pocket-tts clients, VisionClaw `SpeechService` and codescape `TtsClient` | xr-presence | visionclaw, codescape | untriaged | open | 2026-12-21 |
 | VCX-11 | Browser `LiveKitVoiceService` has no importer, and `livekit-client` is not a dependency | xr-presence | visionclaw | untriaged | done | 2026-12-21 |

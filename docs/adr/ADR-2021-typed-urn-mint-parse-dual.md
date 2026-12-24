@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0be5e3dc460f1ecbeede2f3d0e36b8ec3b2c70a3
+verified_commit: 1f53ebeae2534787d6e19ff41377ec73aa67dbb7
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -245,5 +245,11 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
+
+Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
 **The decision holds.**

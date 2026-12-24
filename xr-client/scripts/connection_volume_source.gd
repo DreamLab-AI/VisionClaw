@@ -25,10 +25,7 @@ extends RefCounted
 ## first frames of a generation; a generation change re-reads at once.
 const ID_REFRESH_SEC := 0.25
 
-## Instance strides the gdext packers write (render_store NODE_STRIDE and the
-## typed edge stride): 12 transform floats + colour + custom for nodes, 12 +
-## custom for edges.
-const NODE_STRIDE := 20
+## Floats per edge instance as the gdext packers write it: 12 of transform and 4 of custom.
 const EDGE_STRIDE := 16
 
 ## MultiMesh roles this source draws, in draw order.

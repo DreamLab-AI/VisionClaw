@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
+verified_commit: 116afaf2908dd468790ec29e0ce47dc6edb4b499
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -104,3 +104,15 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. The extras and their budget are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+
+`eye_candy.gd` lost a signal nobody heard and a variable never read. Tiers, prices and the allowance are unchanged. The scene now counts one more draw call, the batched text, against the 48.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+
+`spatial_environment.gd`: only the links' breathing changed. `benchmark.gd` follows the hands and rays into their one draw call. Tiers, prices and the allowance are unchanged. Hands and both rays now cost the 48 calls one, not up to four.
+
+**The decision holds.** Checked by reading the diff.

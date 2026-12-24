@@ -444,7 +444,7 @@ pub fn parse_agent_identities(text: &str) -> Vec<(u32, String)> {
 /// Build the outbound `nodeUnpin` text envelope for `node_id`. Pure (no Godot
 /// deps) so the wire shape is unit-tested directly. Server contract:
 /// `{"type":"nodeUnpin","data":{"nodeId":<id>}}` — the explicit release for a node
-/// pinned by a drag (drag-end now pins persistently via fx/fy/fz).
+/// pinned on purpose. A drag leaves nothing pinned (ADR-2169).
 pub fn build_node_unpin_msg(node_id: u32) -> String {
     serde_json::json!({ "type": "nodeUnpin", "data": { "nodeId": node_id } }).to_string()
 }
@@ -761,7 +761,7 @@ pub enum Freshness {
         sequence: u64,
         previous: Option<u64>,
     },
-    /// Exactly the watermark: a re-delivery. Refused: a snapshot already applied adds nothing.
+    /// Exactly the watermark: a re-delivery. Refused: a chunk already applied adds nothing.
     RejectDuplicate { sequence: u64 },
     /// Older than the watermark: a genuinely stale frame from a slower producer
     /// or a reordered path. This is the case the closeout finding is about.
@@ -1025,6 +1025,9 @@ pub struct AgentAction {
     pub state: Option<String>,
     /// `name` from a state frame's payload (empty if none).
     pub name: String,
+    /// `quiet_s` from a state frame's payload: the agent's last action was this many seconds
+    /// ago, and nothing has been heard since (ADR-2266).
+    pub quiet_s: Option<u32>,
 }
 
 /// Apply one decoded `0x23` batch to the registry: the single agent ingest path for demo,
@@ -1038,7 +1041,7 @@ pub fn apply_agent_actions(
 ) {
     for a in actions {
         if let Some(state) = &a.state {
-            store.apply_agent_state_frame(
+            let applied = store.apply_agent_state_frame(
                 a.source_agent_id,
                 a.target_node_id,
                 state,
@@ -1046,6 +1049,9 @@ pub fn apply_agent_actions(
                 &a.name,
                 a.timestamp,
             );
+            if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
+                store.set_agent_silent(a.source_agent_id, quiet_s);
+            }
             continue;
         }
         let applied = store.record_agent_action(
@@ -1061,11 +1067,11 @@ pub fn apply_agent_actions(
     }
 }
 
-/// The `state` and `name` keys of a `0x23` payload, when it is a JSON object carrying a
+/// The `state`, `name` and `quiet_s` keys of a `0x23` payload, when it is a JSON object carrying a
 /// `state` string (a state frame from the server's real-agent producer). Never fails.
-fn extract_action_state(payload: &[u8]) -> (Option<String>, String) {
+fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>) {
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(payload) else {
-        return (None, String::new());
+        return (None, String::new(), None);
     };
     let state = val.get("state").and_then(|v| v.as_str()).map(str::to_owned);
     let name = val
@@ -1073,7 +1079,11 @@ fn extract_action_state(payload: &[u8]) -> (Option<String>, String) {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_owned();
-    (state, name)
+    let quiet_s = val
+        .get("quiet_s")
+        .and_then(|v| v.as_u64())
+        .map(|s| u32::try_from(s).unwrap_or(u32::MAX));
+    (state, name, quiet_s)
 }
 
 /// Best-effort extraction of a human task line from a `0x23` action payload. The
@@ -1142,7 +1152,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
         let timestamp = u32::from_le_bytes([ev[9], ev[10], ev[11], ev[12]]);
         // ev[13..15] = duration_ms (animation hint) — unused by the data plane.
         let task = extract_action_task(&ev[EV_HEADER..]);
-        let (state, name) = extract_action_state(&ev[EV_HEADER..]);
+        let (state, name, quiet_s) = extract_action_state(&ev[EV_HEADER..]);
         out.push(AgentAction {
             source_agent_id,
             target_node_id,
@@ -1151,6 +1161,7 @@ pub fn decode_agent_action_frame(bytes: &[u8]) -> Option<Vec<AgentAction>> {
             task,
             state,
             name,
+            quiet_s,
         });
     }
     Some(out)
@@ -1371,6 +1382,10 @@ impl BinaryProtocolClient {
             };
             q.drain(..).collect()
         };
+        // Attention heat decays, and agents fall silent, on a local clock. It is advanced before
+        // the frames are applied, so after a long pause they count as heard now.
+        self.store
+            .set_clock_ms(self.heat_epoch.elapsed().as_secs_f64() * 1000.0);
         for ev in drained {
             match ev {
                 GraphInbound::Connected => {
@@ -1453,13 +1468,7 @@ impl BinaryProtocolClient {
                 }
             }
         }
-        // ADR-2034: age agent evidence once per frame so a disconnected agent
-        // stops claiming to be working and its beam disappears, rather than
-        // hanging on the last action it ever sent.
-        let _ = self.expire_stale_agents(0);
-        // Attention heat decays on a local clock; advance it once per frame.
-        self.store
-            .set_clock_ms(self.heat_epoch.elapsed().as_secs_f64() * 1000.0);
+        self.age_agents();
         if self.last_heat_sweep.elapsed().as_millis() >= 1000 {
             self.last_heat_sweep = Instant::now();
             self.store.sweep_heat();
@@ -1513,15 +1522,13 @@ impl BinaryProtocolClient {
         self.send_drag(DRAG_UPDATE_TYPE, node_id, Some(position));
     }
 
-    /// End a drag: the server PINS the node in place until an explicit
-    /// `send_node_unpin` hands it back to physics.
+    /// End a drag: the server hands the node back to physics, pinned nowhere (ADR-2169).
     #[func]
     fn send_drag_end(&mut self, node_id: u32) {
         self.send_drag(DRAG_END_TYPE, node_id, None);
     }
 
-    /// Explicitly unpin a node pinned by a prior drag-end, handing it back to
-    /// physics. Sends `{"type":"nodeUnpin","data":{"nodeId":<id>}}` over the same
+    /// Hand a pinned node back to physics. Sends `{"type":"nodeUnpin","data":{"nodeId":<id>}}` over the same
     /// outbound graph-socket channel `send_drag_*` uses. Requires the
     /// NIP-98-authenticated connection (`nostr_secret_hex` in `connect_to_url`).
     #[func]
@@ -1870,7 +1877,7 @@ impl BinaryProtocolClient {
     }
 
     /// Derived status channel for an agent (`0` idle, `1` working, `2` blocked,
-    /// `3` done), or `-1` if unknown. Drives the status halo (P2) + roster dot (P5).
+    /// `3` done, `4` no word), or `-1` if unknown. Drives the status halo (P2) + roster dot (P5).
     #[func]
     fn agent_status(&self, agent_id: i64) -> i64 {
         match self.store.agent_rec(agent_id as u32) {
@@ -1879,14 +1886,12 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// Current task line for an agent (empty string if unknown or none). Rendered
+    /// Current task line for an agent, or how long nothing has been heard from it (empty
+    /// string if unknown or none). Rendered
     /// in the proximity label (P4) + Swarm roster (P5).
     #[func]
     fn agent_task(&self, agent_id: i64) -> GString {
-        match self.store.agent_rec(agent_id as u32) {
-            Some(rec) => GString::from(rec.task.as_str()),
-            None => GString::new(),
-        }
+        GString::from(self.store.agent_line(agent_id as u32).as_str())
     }
 
     /// Pack the work-beam MultiMesh buffer (Pillar 2, P3): one cylinder per active
@@ -1923,26 +1928,8 @@ impl BinaryProtocolClient {
     #[func]
     fn retire_agents(&mut self, ids: PackedInt32Array) -> i64 {
         let ids: Vec<u32> = ids.as_slice().iter().map(|&x| x as u32).collect();
-        for id in &ids {
-            if self.node_class.get(id) == Some(&2) {
-                self.node_class.remove(id);
-            }
-        }
+        self.forget_agent_class(&ids);
         self.store.retire_agents(&ids) as i64
-    }
-
-    /// Estimated current server-clock milliseconds (ADR-2034 anchor + locally
-    /// elapsed time), or `-1` before any `0x23` action has anchored the clock.
-    /// A client-side producer of synthetic actions would stamp its frames from
-    /// this clock so its evidence orders and expires coherently alongside live
-    /// agents' evidence instead of on an unrelated local clock. (The demo
-    /// director is server-side since ADR-2142 and has no caller here.)
-    #[func]
-    fn server_clock_ms(&self) -> i64 {
-        match self.estimated_server_now_ms() {
-            Some(ms) => ms as i64,
-            None => -1,
-        }
     }
 
     // --- hot-path render API (PRD-008): the store owns positions; GDScript calls
@@ -2481,16 +2468,6 @@ impl BinaryProtocolClient {
         PackedInt32Array::from(ids.as_slice())
     }
 
-    /// Case-insensitive label search: node ids whose label matches `query`,
-    /// prefix matches ranked before substring matches, ties by centrality desc,
-    /// capped at `max`. Drives the wand search overlay (Wave 1).
-    #[func]
-    fn search_labels(&self, query: String, max: u32) -> PackedInt32Array {
-        let ids = self.store.search_labels(&query, max as usize);
-        let out: Vec<i32> = ids.into_iter().map(|id| id as i32).collect();
-        PackedInt32Array::from(out.as_slice())
-    }
-
     /// The nodes a spoken name means (ADR-2262), among the classes in `class_mask`:
     /// `{ids, total, sure}`.
     #[func]
@@ -2635,49 +2612,6 @@ impl BinaryProtocolClient {
             .map(|(ts, at)| ts.wrapping_add(at.elapsed().as_millis().min(u32::MAX as u128) as u32))
     }
 
-    /// Sweep agent records whose evidence has gone stale (ADR-2034), demoting a
-    /// live `WORKING`/`BLOCKED` status to idle and dropping its beam. Called once
-    /// per `poll`; also exposed so a scene can force a sweep. `ttl_ms <= 0` uses
-    /// [`AGENT_EVIDENCE_TTL_MS`](crate::render_store::AGENT_EVIDENCE_TTL_MS).
-    /// Returns the number of agents demoted.
-    #[func]
-    fn expire_stale_agents(&mut self, ttl_ms: i64) -> i64 {
-        let Some(now) = self.estimated_server_now_ms() else {
-            return 0;
-        };
-        let ttl = if ttl_ms > 0 {
-            (ttl_ms as u64).min(u32::MAX as u64) as u32
-        } else {
-            crate::render_store::AGENT_EVIDENCE_TTL_MS
-        };
-        self.store.expire_stale_agents(now, ttl) as i64
-    }
-
-    /// Position frames refused by the freshness gate since connect, split by
-    /// reason: `[stale, duplicate, resyncs]` (ADR-2018). A
-    /// non-zero stale/duplicate count is the observable signal that the ordering
-    /// problem the ADR describes is real on this deployment.
-    #[func]
-    fn freshness_counters(&self) -> PackedInt64Array {
-        let s = self.freshness.stats();
-        PackedInt64Array::from(&[
-            s.rejected_stale as i64,
-            s.rejected_duplicate as i64,
-            s.resyncs as i64,
-        ])
-    }
-
-    /// Agent evidence counters `[actions_dropped_stale, states_dropped_stale,
-    /// expiries]` (ADR-2034 precedence/expiry diagnostics).
-    #[func]
-    fn agent_evidence_counters(&self) -> PackedInt64Array {
-        PackedInt64Array::from(&[
-            self.store.agent_actions_stale() as i64,
-            self.store.agent_states_stale() as i64,
-            self.store.agent_expiries_total() as i64,
-        ])
-    }
-
     /// Additively merge expansion edges into the topology (Wave 2, Feature 1 —
     /// GraphDBViewerWeb additive-merge principle: no rebuild, no re-fit). The
     /// returned nodes are already in the position stream, so this only extends the
@@ -2729,6 +2663,25 @@ impl BinaryProtocolClient {
     /// The hot-path store, for the cross-volume link pack ([`crate::link_packer`]).
     pub(crate) fn render_store(&self) -> &crate::render_store::RenderStore {
         &self.store
+    }
+
+    /// End what has stopped: an agent with no news of work for 30 s is shown at rest (ADR-2034),
+    /// and one that nothing has named for a minute is taken away (ADR-2266).
+    fn age_agents(&mut self) {
+        if let Some(now) = self.estimated_server_now_ms() {
+            self.store
+                .expire_stale_agents(now, crate::render_store::AGENT_EVIDENCE_TTL_MS);
+        }
+        let gone = self.store.retire_silent_agents();
+        self.forget_agent_class(&gone);
+    }
+
+    fn forget_agent_class(&mut self, ids: &[u32]) {
+        for id in ids {
+            if self.node_class.get(id) == Some(&2) {
+                self.node_class.remove(id);
+            }
+        }
     }
 
     fn send_drag(&mut self, msg_type: &str, node_id: u32, position: Option<Vector3>) {
@@ -2969,8 +2922,9 @@ mod tests {
         assert_eq!(store.agent_count(), 0);
     }
 
-    /// F2: a done real agent stays in the registry however long the clock runs and however many
-    /// expiry passes see it; only the `retired` frame (the roster departure) removes it.
+    /// F2: a done real agent stays while the server's keep-alives name it, however long the
+    /// clock runs and however many expiry passes see it; the `retired` frame (the roster
+    /// departure) removes it at once.
     #[test]
     fn a_done_real_agent_is_held_until_a_retired_frame() {
         use crate::render_store::{RenderStore, AGENT_DONE, AGENT_EVIDENCE_TTL_MS};
@@ -2982,7 +2936,10 @@ mod tests {
         assert_eq!(store.agent_rec(wire).unwrap().status, AGENT_DONE);
         for pass in 1..=720u32 {
             let now_ms = 7_000 + pass * 5_000; // an hour of 5 s steps
+            store.set_clock_ms(f64::from(now_ms));
+            apply_agent_actions(&mut store, &done, f64::from(now_ms) / 1000.0);
             store.expire_stale_agents(now_ms, AGENT_EVIDENCE_TTL_MS);
+            store.retire_silent_agents();
             assert_eq!(
                 store.agent_rec(wire).map(|r| r.status),
                 Some(AGENT_DONE),
@@ -3013,6 +2970,33 @@ mod tests {
         let work = build_agent_action_frame(&[(0x8200_0009, 42, 1, 1_001, b"")]);
         apply_agent_actions(&mut store, &decode_agent_action_frame(&work).unwrap(), 0.1);
         assert!(store.heat_of(42) > 0.0);
+    }
+
+    /// The frames as `RosterFeed::heard_event` writes them.
+    #[test]
+    fn a_keep_alive_that_says_quiet_shows_the_agent_as_silent_and_an_action_wakes_it() {
+        use crate::render_store::{RenderStore, AGENT_NO_WORD, AGENT_WORKING};
+        let mut store = RenderStore::new();
+        store.set_clock_ms(9_000_000.0);
+        let mut send = |ts: u32, payload: &[u8]| {
+            let frame = build_agent_action_frame(&[(0x8000_0007, 42, 0, ts, payload)]);
+            apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            let rec = store.agent_rec(7).unwrap();
+            (rec.status, rec.target_node_id, store.agent_line(7))
+        };
+        let quiet = br#"{"intent":"Which gate?","quiet_s":725,"state":"working"}"#;
+        let silent = (AGENT_NO_WORD, 42, "no word for 12 min".to_owned());
+        assert_eq!(send(1_000, quiet), silent, "a headset that has just joined");
+        let act = br#"{"intent":"Gate 3"}"#;
+        let at_work = (AGENT_WORKING, 42, "Gate 3".to_owned());
+        assert_eq!(send(2_000, act), at_work);
+        assert_eq!(
+            send(1_500, quiet),
+            at_work,
+            "an older frame changes nothing"
+        );
+        let alive = br#"{"intent":"Gate 3","state":"working"}"#;
+        assert_eq!(send(3_000, alive), at_work);
     }
 
     #[test]

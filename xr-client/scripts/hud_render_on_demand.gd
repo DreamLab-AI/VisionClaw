@@ -15,7 +15,7 @@ var _vp: SubViewport = null
 var _requests: int = 0
 
 
-## Attach to `vp` (HUD.tscn's HudViewport). Called once from hud.gd _ready.
+## Attach to `vp`: HUD.tscn's HudViewport or the radial menu's. Called once from its _ready.
 static func attach(vp: SubViewport) -> Node:
 	var od: Node = (load("res://scripts/hud_render_on_demand.gd") as GDScript).new()
 	od.name = "HudRenderOnDemand"

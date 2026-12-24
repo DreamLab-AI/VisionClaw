@@ -123,10 +123,6 @@ func ring_count() -> int:
 	return _rings.size()
 
 
-func burst_count() -> int:
-	return _bursts.size()
-
-
 func _process(delta: float) -> void:
 	_time += delta
 	var alive: Array = []
