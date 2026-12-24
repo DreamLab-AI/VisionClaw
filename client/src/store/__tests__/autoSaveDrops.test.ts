@@ -76,6 +76,15 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     expect(httpStatus(new Error('x'))).toBeUndefined();
   });
 
+  it('a write the role does not allow (403) stays in this browser and is not retried', async () => {
+    m.setInitialized(true);
+    mockUpdateSettingsByPaths.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    m.queueChange(OPACITY, 0.1);
+    await m.forceFlush();
+    expect(mockAddFailedUpdate).not.toHaveBeenCalled();
+    expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBe('failed');
+  });
+
   it('a failed write is flagged until a later write of that path succeeds', async () => {
     m.setInitialized(true);
     mockUpdateSettingsByPaths.mockRejectedValueOnce(new Error('HTTP 500'));

@@ -55,6 +55,12 @@ export const LAYOUT_MODES = [
   'clustered',
 ] as const;
 
+/**
+ * The modes placed once by the server, which answers the request with the positions. The engine
+ * runs every other mode itself (`LayoutMode::is_gpu_resident`), so there is nothing to ask for.
+ */
+export const isPlacedOnce = (mode: string): boolean => mode === 'spectral' || mode === 'temporal';
+
 // ============================================================================
 // API Client
 // ============================================================================

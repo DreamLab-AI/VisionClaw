@@ -137,6 +137,9 @@ export class AutoSaveManager {
         return;
       }
       this.markUnsaved(updates.map((u) => u.path), 'failed');
+      // This person's role may not write these: the change stays in this browser, shown as
+      // unsaved. Asking again would only be refused again.
+      if (httpStatus(error) === 403) return;
 
       // Delegate all failed updates to the centralized retry manager
       for (const { path, value } of updates) {

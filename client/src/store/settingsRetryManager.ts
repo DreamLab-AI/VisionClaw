@@ -98,6 +98,7 @@ export class SettingsRetryManager {
 
         updates.forEach(update => {
           update.lastAttempt = Date.now();
+          update.attempts++;
           update.error = error instanceof Error ? error.message : 'Unknown error';
         });
       }
@@ -111,6 +112,7 @@ export class SettingsRetryManager {
         logger.info(`Successfully retried update for path: ${update.path}`);
       } catch (error) {
         update.lastAttempt = Date.now();
+        update.attempts++;
         update.error = error instanceof Error ? error.message : 'Unknown error';
         logger.error(`Retry failed for path ${update.path}:`, error);
       }

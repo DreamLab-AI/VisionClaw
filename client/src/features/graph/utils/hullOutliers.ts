@@ -10,8 +10,12 @@
  */
 export type Point3 = [number, number, number];
 
-/** A member further than this many median distances from the centre is a stray. */
-export const OUTLIER_FACTOR = 4;
+/**
+ * A member further than this many median distances from the centre is a stray. A convex hull
+ * reaches out to every point, so one stray makes a spike. On the live graph (9,909 nodes, the ten
+ * largest communities) 90% of the members lie within 1.4 to 2.3, and strays at 2.7 to 3.9.
+ */
+export const OUTLIER_FACTOR = 2.5;
 /** Below this many points there is no meaningful spread to judge against. */
 const MIN_POINTS_TO_TRIM = 8;
 

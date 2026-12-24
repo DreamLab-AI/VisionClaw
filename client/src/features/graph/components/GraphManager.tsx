@@ -30,7 +30,7 @@ import { useGraphFiltering } from '../hooks/useGraphFiltering'
 import { useFpsMonitor } from '../hooks/useFpsMonitor'
 import { useCameraAutoFit, CAMERA_FIT_EVENT } from '../hooks/useCameraAutoFit'
 import { InstancedLabels } from './InstancedLabels'
-import { layoutApi, type LayoutPosition } from '../../../api/layoutApi'
+import { isPlacedOnce, layoutApi, type LayoutPosition } from '../../../api/layoutApi'
 import { type GraphData } from '../managers/graphDataManager'
 import { useGraphDataSubscription } from '../hooks/useGraphDataSubscription'
 import { useGraphSelection } from '../hooks/useGraphSelection'
@@ -292,9 +292,9 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   useEffect(() => { void physicsFingerprint }, [physicsFingerprint])
 
   // layoutMode → layoutApi.setMode
-  // The stored mode is physics.layoutMode (ADR-2140). The POST writes through the server's one
-  // physics write path and writes nothing when the mode is already stored, so repeating it on
-  // mount is safe; it is still needed to receive the one-shot positions of spectral/temporal.
+  // The stored mode is physics.layoutMode (ADR-2140); whoever changes it also tells the server
+  // (settingWrites.ts). Here only the one-shot positions of spectral/temporal are asked for: any
+  // other request on page load would be a write that does nothing, refused for a Viewer.
   const layoutMode = useSettingsStore(s =>
     s.settings?.visualisation?.graphs?.knowledge?.physics?.layoutMode as string | undefined
   )
@@ -304,6 +304,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     prevLayoutModeRef.current = layoutMode
     const TRANSITION_MS = 800
     setActiveLayoutMode(layoutMode)
+    if (!isPlacedOnce(layoutMode)) return
     setLayoutTransitioning(true)
     layoutApi.setMode(layoutMode, TRANSITION_MS).then(response => {
       const { data } = response

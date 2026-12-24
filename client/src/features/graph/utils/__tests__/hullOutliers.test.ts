@@ -23,6 +23,12 @@ describe('keepHullPoints', () => {
     expect(Math.max(...kept.map((p) => p[0]))).toBeLessThan(100);
   });
 
+  it('drops a single near stray, which would draw a spike', () => {
+    // The body reaches about 1.5 median distances; the stray is at about 3.
+    const kept = keepHullPoints([...cloud(400, 0, 60), [118, 0, 0]]);
+    expect(kept.length).toBe(400);
+  });
+
   it('keeps every member of a compact community', () => {
     const body = cloud(300, 50, 40);
     expect(keepHullPoints(body).length).toBe(300);
