@@ -82,6 +82,9 @@ export class LayoutFollow {
     } catch (error) {
       logger.warn('Asking for the layout again failed:', createErrorMetadata(error));
       if (run !== this.run) return;
+      // Refused: the answer to the next ask would be the same.
+      const status = (error as { status?: number }).status;
+      if (status === 401 || status === 403) return;
     }
     this.next(run, step + 1, latest);
   }

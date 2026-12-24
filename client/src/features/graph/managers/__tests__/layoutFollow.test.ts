@@ -133,4 +133,11 @@ describe('the layout is followed over REST while there is no stream', () => {
     const [, filter, excludeLinkedPages, nodeFilter, positionsOnly] = rest.mock.calls[1];
     expect([filter, excludeLinkedPages, nodeFilter, positionsOnly]).toEqual([null, true, null, true]);
   });
+
+  it.each([401, 403])('stops asking when refused with %i', async (status) => {
+    rest.mockResolvedValueOnce(answer(1, moving)).mockRejectedValue(Object.assign(new Error('refused'), { status }));
+    await graphDataManager.fetchInitialData();
+    await vi.advanceTimersByTimeAsync(all * 3);
+    expect(rest).toHaveBeenCalledTimes(2);
+  });
 });
