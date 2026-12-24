@@ -18,7 +18,6 @@ import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSo
 import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
 import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
-import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotifications';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
 import { OnboardingWizard } from '../components/OnboardingWizard';
@@ -38,8 +37,6 @@ function App() {
   const { authenticated, isLoading: isAuthLoading, user } = useNostrAuth();
 
   useBotsWebSocketIntegration();
-
-  useAutoBalanceNotifications();
 
   // What agents did belongs to the session that watched it. These stores outlive the graph's components, so
   // they are emptied when the person changes, not on every renewal of the same sign-in.
