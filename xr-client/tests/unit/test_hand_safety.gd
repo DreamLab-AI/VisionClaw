@@ -9,7 +9,11 @@ class DragSpy:
 	extends RefCounted
 	var calls: Array = []
 	var pos: Dictionary = {}
+	var real: RefCounted = null
 
+	# The volumes read their ids again every 0.25 s: with no answer here, a slow run
+	# would lose its nodes half way through a test.
+	func node_ids_for_mask(mask: int) -> PackedInt32Array: return real.node_ids_for_mask(mask)
 	func send_drag_start(id: int, p: Vector3) -> void: calls.append(["start", id, p])
 	func send_drag_update(id: int, p: Vector3) -> void: calls.append(["update", id, p])
 	func send_drag_end(id: int) -> void: calls.append(["end", id])
@@ -27,6 +31,7 @@ func _spied(scene: Node3D) -> Array:
 	var at := _seed(scene)
 	var spy := DragSpy.new()
 	spy.pos = {5: scene._vc_conn.node_position(5), 7: scene._vc_conn.node_position(7)}
+	spy.real = scene._vc_conn.client
 	scene._vc_conn.client = spy
 	return [at, spy]
 

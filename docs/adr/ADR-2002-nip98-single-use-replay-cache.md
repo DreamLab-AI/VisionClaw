@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6249f865393037e3cfb953151e12ce4395b1fd34
+verified_commit: 0f716a7e3d85a3c39cd6a12b9d29dfbfa56b10a3
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -394,5 +394,11 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
 
 `docs/SECURITY-profiles.md` gains a line on what people in a room are told of each other's selections. What it says of replay and signed requests is unchanged, and a desk joins a room with no signature of its own.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
+
+`docs/SECURITY-profiles.md` gains a line on finding a node by voice. What it says of replay and signed requests is unchanged. The voice socket signs its upgrade as the graph socket does, with a new event each time.
 
 **The decision holds.** Checked by reading the diff.
