@@ -135,6 +135,18 @@ describe('pin controls', () => {
     expect(usePinStore.getState()).toMatchObject({ pinned: new Set(['loom']), pending: new Map() });
   });
 
+  it('gives a late answer to the page it was asked about, and ignores one to nothing asked here', () => {
+    vi.useFakeTimers();
+    act(() => { pinNode('7'); pinNode('8'); });
+    answer('nodePinAck', { nodeId: 8 });
+    act(() => { vi.advanceTimersByTime(ACK_TIMEOUT_MS); });
+    graphIs('model', 'loom');
+    answer('nodePinAck', { nodeId: 7 });
+    expect(usePinStore.getState()).toMatchObject({ pinned: new Set(['model', 'loom']), problems: new Map() });
+    answer('nodeUnpinAck', { nodeId: 7 });
+    expect(usePinStore.getState().pinned.size).toBe(2);
+  });
+
   it('no longer vouches for the pin of a page that was missing for a while, but can release it', () => {
     render(<PinControls nodeId="7" />);
     click('Pin');

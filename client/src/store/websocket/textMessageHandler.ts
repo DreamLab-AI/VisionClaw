@@ -299,6 +299,7 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
     const n = node as Record<string, unknown>;
     return {
       id: String(n.id),
+      metadataId: n.metadata_id as string | undefined,
       label: String(n.label || n.name || n.id),
       type: (n.node_type ?? n.nodeType ?? n.type) as string | undefined,
       position: (n.position as { x: number; y: number; z: number }) || { x: Number(n.x) || 0, y: Number(n.y) || 0, z: Number(n.z) || 0 },
