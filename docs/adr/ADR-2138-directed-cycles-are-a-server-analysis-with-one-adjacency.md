@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c954fd445b09404612d63136414aeb9bfa5a3deb
+verified_commit: 1cf321348e7973ddc78182450b380ca5373b3789
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -265,3 +265,9 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 The headset's server panel and certificate checks (ADR-2246) meet main, where `layoutApi.ts` goes through the one HTTP client. The cycles control, its request and the server's analysis are untouched.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-24 (`1cf321348`, merged with #101 and #103)
+
+The client fixes meet main. The governed statements of this record are untouched by the merge; the client suite passes on the merged tree (2,689 tests).
+
+**The decision holds.**
