@@ -71,7 +71,7 @@ func test_the_letters_stand_where_label3d_stands_them() -> void:
 func test_a_label_that_moves_or_fades_is_followed_without_a_new_layout() -> void:
 	var l := _label("Gate")
 	batch._process(0.0)
-	var laid: Array = batch._laid[l]
+	var laid: RefCounted = batch._laid[l]
 	l.global_position = Vector3(1, 2, 3)
 	l.modulate = Color(1, 0, 0, 0.25)
 	batch._process(0.0)
@@ -101,7 +101,10 @@ func test_a_text_the_font_cannot_write_draws_itself() -> void:
 	var l := _label("港の門")
 	batch._process(0.0)
 	assert_eq(l.layers, TextBatch.LAYERS_OWN)
-	assert_eq(batch.draw_calls(), 0)
+	assert_eq(batch.draw_calls(), 2, "outline and letters")
+	l.outline_size = 0
+	batch._process(0.0)
+	assert_eq(batch.draw_calls(), 1)
 	l.text = "Gate"
 	batch._process(0.0)
 	assert_eq(l.layers, 0)
@@ -183,7 +186,7 @@ func test_a_long_text_gives_way_in_width_but_stays_readable() -> void:
 		l.pixel_size = 0.0011
 	batch._process(0.0)
 	assert_lt(_size(1).x, _size(0).x)
-	assert_almost_eq(batch._laid[long][2] * _size(1).x / 0.3, TextBatch.WIDE_RAD, 0.001)
+	assert_almost_eq(batch._laid[long].wide * _size(1).x / 0.3, TextBatch.WIDE_RAD, 0.001)
 	assert_almost_eq(deg_to_rad(_angle(endless, 2)), TextBatch.READABLE_RAD, 0.001, "never too small to read")
 
 
@@ -237,3 +240,257 @@ func test_a_text_that_draws_itself_is_limited_too() -> void:
 	l.global_position.z = -3.0
 	batch._process(0.0)
 	assert_almost_eq(l.scale.x, 1.0, 0.0001)
+
+
+# --- added by review -----------------------------------------------------------
+
+func _letters(i := -1) -> Array:
+	var out: Array = []
+	var buf: PackedFloat32Array = batch.multimesh.buffer
+	for n: int in batch.multimesh.instance_count:
+		var at: int = n * TextBatch.STRIDE
+		if i < 0 or int(buf[at + 11]) == i:
+			out.append(buf.slice(at, at + TextBatch.STRIDE))
+	return out
+
+
+# FAILS on efcb9b836: Godot reports a letter the font lacks by an invalid font, not glyph 0.
+func test_no_letter_is_silently_lost() -> void:
+	for text: String in ["✓ ok", "⚙ go", "Gate 港"]:
+		var l := _label(text)
+		batch._process(0.0)
+		var drawn: int = batch.multimesh.instance_count
+		assert_true(l.layers != 0 or drawn == 2 * text.replace(" ", "").length(),
+			"%s: batched with %d rectangles" % [text, drawn])
+		l.free()
+
+
+# FAILS on efcb9b836: the order is only worked out again when a text or the set changes.
+func test_the_nearer_label_is_drawn_last_after_the_wearer_walks_round() -> void:
+	_label("near", Vector3(0, 0, -1))
+	_label("far", Vector3(0, 0, -3))
+	batch._process(0.0)
+	assert_eq(int(_letters()[-1][11]), 0)
+	eye.global_position = Vector3(0, 0, -4)
+	batch._process(0.0)
+	assert_eq(int(_letters()[-1][11]), 1, "now the second label is the nearer")
+
+
+func test_a_change_of_size_alone_is_laid_out_again() -> void:
+	var l := _label("Gate")
+	batch._process(0.0)
+	var was: float = _letters()[0][0]
+	l.pixel_size *= 2.0
+	batch._process(0.0)
+	assert_almost_eq(float(_letters()[0][0]), was * 2.0, 0.0001)
+
+
+func test_each_label_keeps_its_own_outline_colour() -> void:
+	var l := _label("Gate")
+	l.outline_modulate = Color(1, 0, 0, 0.5)
+	batch._process(0.0)
+	var edge: Color = (batch._mat.get_shader_parameter("edges") as PackedColorArray)[0]
+	assert_almost_eq(edge.r, 1.0, 0.01)
+	assert_almost_eq(edge.g, 0.0, 0.01)
+	assert_almost_eq(edge.a, 0.5, 0.01)
+
+
+func test_vertical_alignment_and_line_spacing_move_the_letters() -> void:
+	var l := _label("a\nb")
+	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	batch._process(0.0)
+	for one: PackedFloat32Array in _letters():
+		assert_lt(one[7], 0.0, "top aligned text hangs below its point")
+	var apart := func() -> float:
+		var ys: Array = _letters().map(func(a: PackedFloat32Array) -> float: return a[7])
+		return float(ys.max()) - float(ys.min())
+	var before: float = apart.call()
+	l.line_spacing = 100.0
+	batch._process(0.0)
+	assert_almost_eq(float(apart.call()) - before, 100.0 * l.pixel_size, 0.002)
+
+
+func test_a_label_let_back_under_the_limit_is_no_longer_drawn_by_itself() -> void:
+	var all: Array[Label3D] = []
+	for i: int in TextBatch.MAX_LABELS + 1:
+		all.append(_label("N%d" % i))
+	batch._process(0.0)
+	var last: Array = all.filter(func(l: Label3D) -> bool: return l.layers != 0)
+	assert_eq(last.size(), 1)
+	all[0 if last[0] != all[0] else 1].visible = false
+	batch._process(0.0)
+	assert_eq((last[0] as Label3D).layers, 0)
+
+
+func test_a_new_letter_reaches_the_shader() -> void:
+	var l := _label("Gate")
+	batch._process(0.0)
+	var known: int = batch._cells.size()
+	l.text = "Привет"
+	batch._process(0.0)
+	assert_eq(l.layers, 0)
+	assert_eq(batch._cells.size(), known, "drawing one takes milliseconds, which the frame has not got")
+	assert_eq(_letters(), [], "so the text waits")
+	_wait()
+	assert_eq(_letters().size(), 12)
+	for cell: Array in batch._cells.values().slice(known):
+		var layer: Image = batch._sheets[int(cell[0]) / 16]
+		assert_gt(layer.get_region(Rect2i(cell[1])).get_used_rect().size.x, 4, "it is in the atlas")
+	assert_same(batch._mat.get_shader_parameter("atlas"), batch._atlas)
+
+
+func test_the_shipped_labels_are_batched_and_counted() -> void:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await wait_process_frames(1)
+	assert_not_null(scene._text_batch)
+	assert_true(scene._text_batch.is_inside_tree(), "the batch is in the scene")
+	for anchor: Node in scene._label_pool:
+		for l: Node in anchor.find_children("*", "Label3D", false, false):
+			assert_true(l.is_in_group(TextBatch.GROUP), "%s %s" % [anchor.name, l.name])
+	for conn: Node in scene._conns.values():
+		conn.close()
+	scene._presence_client.close()
+	scene.queue_free()
+	await wait_process_frames(1)
+
+
+func test_the_gate_takes_the_worst_view_whatever_comes_after() -> void:
+	var verdict: Dictionary = Shipping.verdict({"a": _view(51, 1000), "b": _view(10, 1000)})
+	assert_false(verdict.get("pass"))
+
+
+func test_the_labels_offset_moves_its_letters() -> void:
+	var l := _label("Gate")
+	batch._process(0.0)
+	var was := Vector2(_letters()[0][3], _letters()[0][7])
+	l.offset = Vector2(10, 20)
+	l.line_spacing = 1.0   # offset alone is not in the layout key; one line does not move for this
+	batch._process(0.0)
+	var now := Vector2(_letters()[0][3], _letters()[0][7])
+	assert_almost_eq(now.x - was.x, 10.0 * l.pixel_size, 0.0005)
+	assert_almost_eq(now.y - was.y, 20.0 * l.pixel_size, 0.0005)
+
+
+func test_the_label_budget_measures_a_near_title_as_it_is_drawn() -> void:
+	var budget := preload("res://scripts/label_budget.gd")
+	var far: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -2.0), 20, 1.0)
+	var near: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -0.1), 20, 1.0)
+	assert_lt(near.size.x, far.size.x * 8.0, "a title stops growing, and so does its rectangle")
+
+
+func test_the_farthest_label_is_drawn_first() -> void:
+	_label("near", Vector3(0, 0, -1))
+	_label("far", Vector3(0, 0, -3))
+	batch._process(0.0)
+	assert_eq(int(_letters()[0][11]), 1)
+
+
+func test_a_batched_label_that_must_now_draw_itself_is_shown_again() -> void:
+	var l := _label("Gate")
+	batch._process(0.0)
+	assert_eq(l.layers, 0)
+	l.text = "港の門"
+	batch._process(0.0)
+	assert_eq(l.layers, TextBatch.LAYERS_OWN)
+
+
+# --- letters the font lacks, the atlas, and labels over everything ------------------------------
+
+# Frames until every text has its letters.
+func _wait() -> void:
+	for i: int in 20_000:
+		batch._process(0.0)
+		if batch._task < 0:
+			return
+		OS.delay_msec(1)
+	fail_test("the letters never came")
+
+
+func test_the_marks_the_scene_writes_are_in_the_batch() -> void:
+	for text: String in ["✓ 3f9a1c…7be2", "⚙ Reading · 3", "Knowledge → Code"]:
+		var l := _label(text)
+		batch._process(0.0)
+		assert_eq(l.layers, 0, text)
+		assert_eq(batch.multimesh.instance_count, 2 * text.replace(" ", "").length(), text)
+		l.free()
+
+
+func test_the_batch_writes_as_the_labels_own_font_does() -> void:
+	# The HUD's font is Godot's own with symbols added; if either changes, so do all the names.
+	var ts: TextServer = TextServerManager.get_primary_interface()
+	for code: int in range(33, 127):
+		var g: int = batch._font.get_glyph_index(32, code, 0)
+		assert_almost_eq(ts.font_get_glyph_advance(batch._rid, 32, g).x,
+			ThemeDB.fallback_font.get_char_size(code, 32).x, 0.6, String.chr(code))
+
+
+func test_a_label_over_everything_is_in_the_same_call_and_last() -> void:
+	var over := _label("Gate", Vector3(0, 0, -3))
+	over.no_depth_test = true
+	var near := _label("Wall", Vector3(0, 0, -1))
+	batch._process(0.0)
+	assert_eq(batch.draw_calls(), 1)
+	assert_eq(_place(0).w, 1.0)
+	assert_eq(_place(1).w, 0.0)
+	assert_eq(int(_letters()[-1][11]), 0, "it is drawn after the nearer one")
+	assert_eq(near.layers, 0)
+
+
+func test_standing_still_makes_no_new_buffer() -> void:
+	_label("near", Vector3(0, 0, -1.001))
+	_label("nearly", Vector3(0, 0, -1.0))
+	batch._process(0.0)
+	var order: PackedInt32Array = batch._order
+	eye.global_position.z = -2.0
+	eye.global_position.z = -0.0
+	batch._drawn[0].global_position.z = -0.999
+	batch._process(0.0)
+	assert_eq(batch._order, order, "a head's sway does not swap two side by side")
+
+
+func test_the_atlas_makes_room_for_new_letters() -> void:
+	var shown := _label("Ж")
+	_wait()
+	var glyph: int = batch._laid[shown].glyphs[0]
+	var l := _label("a")
+	# Every letter from Latin-1 to Cyrillic: some four times what is free.
+	for from: int in range(0xC0, 0x530, 8):
+		l.text = ""
+		for code: int in range(from, from + 8):
+			if batch._font.has_char(code):
+				l.text += String.chr(code)
+		_wait()
+		if l.text != "":
+			assert_eq(l.layers, 0, l.text)
+			assert_true(batch._laid[l].ready, l.text)
+	assert_true(batch._cells.has(glyph), "a letter on show is never thrown out")
+	assert_eq(_letters(0).size(), 2)
+	l.text = "a gate"
+	batch._process(0.0)
+	assert_eq(_letters(1).size(), 10, "nor are the plain ones")
+
+
+func test_more_different_letters_than_the_atlas_holds_draw_themselves() -> void:
+	var all: Array[Label3D] = []
+	for from: int in range(0xC0, 0x530, 16):
+		var text := ""
+		for code: int in range(from, from + 16):
+			if batch._font.has_char(code):
+				text += String.chr(code)
+		if text != "":
+			all.append(_label(text))
+	_wait()
+	for l: Label3D in all:
+		assert_true(l.layers != 0 or batch._laid[l].ready, "%s is drawn one way or the other" % l.text)
+	assert_true(all.any(func(l: Label3D) -> bool: return l.layers != 0))
+	assert_eq(batch.draw_calls(), 1 + 2 * all.filter(func(l: Label3D) -> bool: return l.layers != 0).size())
+
+
+func test_a_long_text_that_draws_itself_is_held_in_width_too() -> void:
+	var l := _label("Gate 港 of the long harbour wall", Vector3(0, 0, -0.3))
+	l.pixel_size = 0.0011
+	batch._process(0.0)
+	assert_eq(l.layers, TextBatch.LAYERS_OWN)
+	assert_almost_eq(batch._laid[l].wide * l.scale.x / 0.3, TextBatch.WIDE_RAD, 0.001)
+	assert_gt(batch._laid[l].wide, 0.3)
