@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
+verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -445,3 +445,9 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 `src/app_state.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No store is opened or closed differently.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
+
+Main merged; the cited code is unchanged in substance.
+
+**The decision holds.**

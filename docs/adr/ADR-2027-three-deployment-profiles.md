@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 77a5d2b56888104b3b734a8090382218544d4de5
+verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -598,3 +598,9 @@ A drag under way is found by the number the client used for it.
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
+
+Main merged; the cited code is unchanged in substance.
+
+**The decision holds.**
