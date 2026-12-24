@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: d6d762b0017a20fe77081fb087b6d5751beb017f
+verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -35,8 +35,9 @@ node count.
 
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
-2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+2. **When:** as the layout freezes, as the server is told to stop and as it ends, and every 30 s if a node has moved more than
+   half a unit. A stop saves first and then waits about 5 s for open
+   connections. Before, it waited 30 s and saved last, and with one page open it was killed before that. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -69,8 +70,10 @@ node count.
 13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
     number, so on another page. A pin or hold ends when its page leaves the graph or is renamed, and does
     not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
-    by who may see them. Whoever set the pin can still take it off, by name or by the number they used, and gets
-    the same answer as for a page that is gone; so can everybody who sees the page. While a hand holds a node, its client may go on using the
+    by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
+    take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
+    page that is gone; a pin that somebody else has set on it stays. An unpin that frees nothing does not
+    stir the layout, so nobody can tell the two apart by that either. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
@@ -103,7 +106,10 @@ node count.
     count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
     A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
     kept PageRank result is not given out after such a load, nor are the clusters kept for the insights and for
-    "focus on cluster". Both say that the graph has changed since the last run.
+    "focus on cluster". Both say that the graph has changed since the last run. What a caller may see of
+    a run's result is decided after the run, by the graph of that moment, and only if its numbers are those from
+    before the run. This holds for outliers, communities, centrality, paths, distances and components. A caller
+    from whom a page was hidden during the run gets the answer over their own view.
 
 ## Consequences
 
@@ -281,5 +287,27 @@ Clusters kept from earlier runs are used only for the graph numbering they were 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
 
 **The decision holds.**

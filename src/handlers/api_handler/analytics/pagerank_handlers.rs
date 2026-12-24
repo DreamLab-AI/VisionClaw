@@ -9,11 +9,13 @@ use actix_web::{web, HttpResponse, Result};
 use log::{error, info};
 use serde::{Deserialize, Serialize};
 
+use super::caller::Caller;
 use super::gpu_routes::GpuAnalyticsRoutes;
 use crate::actors::gpu::pagerank_actor::{PageRankParams, PageRankResult};
 use crate::actors::messages::analytics_messages::{
     ClearPageRankCache, ComputePageRank, GetPageRankResult,
 };
+use crate::handlers::graph_access::{caller_pubkey, node_gate_for_graph};
 use crate::{error_json, ok_json, AppState};
 
 /// PageRank computation request payload
@@ -133,40 +135,15 @@ pub async fn compute_pagerank(
         "API: Computing PageRank (damping={:?}, maxIter={:?}, eps={:?})",
         payload.damping_factor, payload.max_iterations, payload.epsilon
     );
+    let caller = Caller::of(&data, caller_pubkey(&caller), node_gate_for_graph);
+    answer_compute(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
+}
 
-    // ADR-060: a caller whose view hides nodes is answered over that view on the CPU, keyed by
-    // visible node id; the shared actor (and its cache) only ever serves whole-graph callers.
-    match crate::handlers::graph_access::caller_node_gate(
-        &data.graph_service_addr,
-        crate::handlers::graph_access::caller_pubkey(&caller),
-    )
-    .await
-    {
-        Ok(Some(gate)) => {
-            return ok_json!(PageRankResponse {
-                success: true,
-                result: Some(PageRankPayload::Visible(
-                    super::visible_analytics::visible_pagerank(
-                        &gate,
-                        payload.damping_factor.unwrap_or(0.85),
-                        payload.max_iterations.unwrap_or(100).clamp(1, 1000),
-                        payload.epsilon.unwrap_or(1e-6),
-                        VISIBLE_TOP_K,
-                    )
-                )),
-                error: None,
-            });
-        }
-        Ok(None) => {}
-        Err(e) => {
-            return error_json!(PageRankResponse {
-                success: false,
-                result: None,
-                error: Some(e),
-            })
-        }
-    }
-
+pub(super) async fn answer_compute(
+    caller: &Caller,
+    routes: Option<&GpuAnalyticsRoutes>,
+    payload: &PageRankRequest,
+) -> Result<HttpResponse> {
     let params = PageRankParams {
         damping_factor: payload.damping_factor,
         max_iterations: payload.max_iterations,
@@ -174,9 +151,36 @@ pub async fn compute_pagerank(
         normalize: payload.normalize,
         use_optimized: payload.use_optimized,
     };
-    match whole_graph_pagerank(GpuAnalyticsRoutes::of(&data).as_ref(), params).await {
-        Ok(r) => ok_json!(r),
-        Err(r) => error_json!(r),
+    // ADR-060: a caller whose view hides nodes is answered over that view on the CPU, keyed by
+    // visible node id; the shared actor (and its cache) only ever serves whole-graph callers.
+    let answer = caller
+        .whole_or_view(
+            |gate| {
+                Ok(PageRankResponse {
+                    success: true,
+                    result: Some(PageRankPayload::Visible(
+                        super::visible_analytics::visible_pagerank(
+                            gate,
+                            payload.damping_factor.unwrap_or(0.85),
+                            payload.max_iterations.unwrap_or(100).clamp(1, 1000),
+                            payload.epsilon.unwrap_or(1e-6),
+                            VISIBLE_TOP_K,
+                        ),
+                    )),
+                    error: None,
+                })
+            },
+            whole_graph_pagerank(routes, params),
+        )
+        .await;
+    match answer {
+        Ok(Ok(r)) => ok_json!(r),
+        Ok(Err(r)) => error_json!(r),
+        Err(e) => error_json!(PageRankResponse {
+            success: false,
+            result: None,
+            error: Some(e),
+        }),
     }
 }
 
@@ -194,38 +198,39 @@ pub async fn get_pagerank_result(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Getting cached PageRank result");
+    let caller = Caller::of(&data, caller_pubkey(&caller), node_gate_for_graph);
+    answer_cached(&caller, GpuAnalyticsRoutes::of(&data).as_ref()).await
+}
 
+pub(super) async fn answer_cached(
+    caller: &Caller,
+    routes: Option<&GpuAnalyticsRoutes>,
+) -> Result<HttpResponse> {
     // ADR-060: the cache holds a whole-graph run. A caller whose view hides nodes has no cached
     // result of their own (POST /compute answers them over their view), so they get exactly the
     // "nothing cached" reply; an unreadable graph fails closed.
-    match crate::handlers::graph_access::caller_node_gate(
-        &data.graph_service_addr,
-        crate::handlers::graph_access::caller_pubkey(&caller),
-    )
-    .await
-    {
-        Ok(None) => {}
-        Ok(Some(_)) => {
-            return ok_json!(PageRankCacheResponse {
-                success: true,
-                cached: false,
-                result: None,
-                error: None,
-            })
-        }
-        Err(e) => {
-            return error_json!(PageRankCacheResponse {
-                success: false,
-                cached: false,
-                result: None,
-                error: Some(e),
-            })
-        }
-    }
-
-    match whole_graph_cached_pagerank(GpuAnalyticsRoutes::of(&data).as_ref()).await {
-        Ok(r) => ok_json!(r),
-        Err(r) => error_json!(r),
+    let answer = caller
+        .whole_or_view(
+            |_| {
+                Ok(PageRankCacheResponse {
+                    success: true,
+                    cached: false,
+                    result: None,
+                    error: None,
+                })
+            },
+            whole_graph_cached_pagerank(routes),
+        )
+        .await;
+    match answer {
+        Ok(Ok(r)) => ok_json!(r),
+        Ok(Err(r)) => error_json!(r),
+        Err(e) => error_json!(PageRankCacheResponse {
+            success: false,
+            cached: false,
+            result: None,
+            error: Some(e),
+        }),
     }
 }
 

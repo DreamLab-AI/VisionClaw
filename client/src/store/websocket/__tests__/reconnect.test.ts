@@ -12,7 +12,7 @@ vi.mock('../../settingsStore', () => ({
   settingsStoreUtils: { getSectionPaths: () => [] },
 }));
 vi.mock('../../../features/graph/managers/graphDataManager', () => ({
-  graphDataManager: { getGraphType: () => 'knowledge', updateNodePositions: vi.fn().mockResolvedValue(0) },
+  graphDataManager: { nodeIdMap: new Map(), isRestLoadInFlight: () => false, getGraphType: () => 'knowledge', updateNodePositions: vi.fn().mockResolvedValue(0) },
 }));
 const { signing } = vi.hoisted(() => ({
   signing: { devMode: true, prompts: false, sign: vi.fn<() => Promise<string[]>>().mockResolvedValue([]) },

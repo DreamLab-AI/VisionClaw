@@ -8,6 +8,8 @@ import {
 import { graphDataManager, type Node, type Edge } from '../managers/graphDataManager';
 import { pinNode, unpinAll, unpinNode, useNodePin } from '../pins/pinStore';
 import { SHARED_LAYOUT_NOTE } from '../pins/PinControls';
+import { onSettledGraph } from '../utils/hiddenPages';
+import { sessionEpoch } from '../../../services/session';
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 
 const logger = createLogger('NodeContextMenu');
@@ -103,6 +105,14 @@ export const NodeContextMenu: React.FC = () => {
     return () => window.removeEventListener('visionclaw:node-contextmenu', handler);
   }, []);
 
+  // The menu names its page: it goes with it, or when another page has its number.
+  useEffect(() => {
+    if (!detail) return undefined;
+    return onSettledGraph(({ nodes }) => {
+      if (nodes.find((n) => String(n.id) === detail.nodeId)?.label !== detail.label) close();
+    });
+  }, [detail, close]);
+
   const menuItems = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   // Start on the first item; again when the relations arrive, if there was none before.
@@ -146,12 +156,14 @@ export const NodeContextMenu: React.FC = () => {
     const key = `${item.direction}:${item.edgeType}`;
     setBusyKey(key);
     setNotice(null);
+    const epoch = sessionEpoch();
     try {
       const res = await expandNode(detail.nodeId, {
         edgeType: item.edgeType,
         direction: item.direction,
         limit: EXPAND_LIMIT,
       });
+      if (epoch !== sessionEpoch()) return; // asked by the former person
 
       // Map the expansion payload (numeric ids) onto the string-keyed topology.
       const nodes: Node[] = res.nodes.map(n => ({

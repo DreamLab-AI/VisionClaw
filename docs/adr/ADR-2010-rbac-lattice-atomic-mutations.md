@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 77a5d2b56888104b3b734a8090382218544d4de5
+verified_commit: de2c48f75a7eaaed064fb0a2dd5e7fd5175b9483
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -311,6 +311,10 @@ Only comments, a profile description and tests changed. No server behaviour chan
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
+
+The cited tests hide the card unless the run asks for it; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
@@ -326,5 +330,21 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 ## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
 
 A drag under way is found by the number the client used for it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
+
+## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`de2c48f75`, the second candidate)
+
+The cited code holds.
 
 **The decision holds.**

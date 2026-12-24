@@ -2,6 +2,7 @@ import { createLogger, createErrorMetadata } from '../../../../utils/loggerConfi
 import { debugState } from '../../../../utils/clientDebugState';
 import { unifiedApiClient } from '../../../../services/api/UnifiedApiClient';
 import { ensureNodeHasValidPosition } from './nodeUtils';
+import { refusalOf, sessionEpoch } from '../../../../services/session';
 import { graphNotReadyCode } from '../graphLoadStatus';
 import type { GraphData, Node, Edge } from '../graphWorkerProxy';
 
@@ -71,6 +72,7 @@ export async function fetchGraphData(
   const qs = params.toString();
   const requestUrl = qs ? `/graph/data?${qs}` : '/graph/data';
 
+  const epoch = sessionEpoch();
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       if (debugState.isEnabled()) {
@@ -168,7 +170,7 @@ export async function fetchGraphData(
     } catch (error) {
       logger.error(`Attempt ${attempt} failed:`, createErrorMetadata(error));
       // The server said what state its graph is in; asking again at once changes nothing.
-      if (graphNotReadyCode(error)) throw error;
+      if (graphNotReadyCode(error) || refusalOf(error) !== null) throw error;
       if (attempt === maxRetries) {
         logger.error('All attempts to fetch initial graph data failed.');
         throw error;
@@ -176,6 +178,7 @@ export async function fetchGraphData(
       const delay = initialDelay * Math.pow(2, attempt - 1);
       if (debugState.isEnabled()) logger.debug(`Retrying in ${delay}ms...`);
       await new Promise(resolve => setTimeout(resolve, delay));
+      if (epoch !== sessionEpoch()) throw error; // it was the former person's question
     }
   }
 
@@ -281,6 +284,7 @@ export async function fetchStateAt(
  *
  * @param attempt   Current retry number (1-based).
  * @param onSuccess Called when >0 nodes are received; caller re-runs full load.
+ * @param mayAsk    Asked before each request and each new wait; false ends the checks.
  * @returns The timer handle so the orchestrator can cancel it via clearTimeout.
  */
 export function scheduleEmptyDataRetry(
@@ -289,6 +293,7 @@ export function scheduleEmptyDataRetry(
   onSuccess: () => Promise<unknown>,
   onReschedule: (handle: number) => void,
   graphTypeFilter: GraphTypeFilter = null,
+  mayAsk: () => boolean = () => true,
 ): void {
   const MAX_ATTEMPTS = 20;
   const INTERVAL_MS  = 15_000;
@@ -307,20 +312,23 @@ export function scheduleEmptyDataRetry(
   }
 
   const handle = window.setTimeout(async () => {
+    if (!mayAsk()) return;
     console.info(`[GraphDataManager] T6 empty-data retry attempt ${attempt}/${MAX_ATTEMPTS}`);
     try {
       const response = await unifiedApiClient.get(retryUrl, { timeout: 10000 });
+      if (!mayAsk()) return;
       const responseData = response.data.data || response.data;
       const nodes = Array.isArray(responseData?.nodes) ? responseData.nodes : [];
       if (nodes.length > 0) {
         console.info(`[GraphDataManager] T6 empty-data retry: received ${nodes.length} nodes on attempt ${attempt}. Triggering full load.`);
         await onSuccess();
       } else {
-        scheduleEmptyDataRetry(attempt + 1, null, onSuccess, onReschedule, graphTypeFilter);
+        scheduleEmptyDataRetry(attempt + 1, null, onSuccess, onReschedule, graphTypeFilter, mayAsk);
       }
     } catch (err) {
       logger.warn(`T6 empty-data retry attempt ${attempt} failed:`, createErrorMetadata(err));
-      scheduleEmptyDataRetry(attempt + 1, null, onSuccess, onReschedule, graphTypeFilter);
+      if (!mayAsk() || refusalOf(err) !== null) return;
+      scheduleEmptyDataRetry(attempt + 1, null, onSuccess, onReschedule, graphTypeFilter, mayAsk);
     }
   }, INTERVAL_MS) as unknown as number;
 

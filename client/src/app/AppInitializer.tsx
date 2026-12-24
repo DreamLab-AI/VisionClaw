@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createLogger, createErrorMetadata } from '../utils/loggerConfig';
 import { debugState } from '../utils/clientDebugState';
 import { useSettingsStore } from '../store/settingsStore';
+import { sessionEpoch } from '../services/session';
 import { useWorkerErrorStore } from '../store/workerErrorStore';
 import { webSocketService } from '../store/websocketStore';
 import { graphWorkerProxy } from '../features/graph/managers/graphWorkerProxy';
@@ -20,6 +21,9 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
   useEffect(() => {
     const initApp = async () => {
       const t0 = performance.now();
+      // The person can change during the start: what follows is then the next mount's to do.
+      const epoch = sessionEpoch();
+      const ended = () => sessionEpoch() !== epoch;
 
       // Set up retry handler for worker initialization
       const initializeWorker = async (): Promise<boolean> => {
@@ -69,7 +73,9 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
         logger.debug(`+${((performance.now() - t0) / 1000).toFixed(1)}s  worker ready`);
 
         logger.info('Step 2: graphWorkerProxy initialized, calling settings initialize');
+        if (ended()) return;
         await initialize();
+        if (ended()) return;
         logger.debug(`+${((performance.now() - t0) / 1000).toFixed(1)}s  settings initialized`);
 
         // Apply debug settings
@@ -119,12 +125,14 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
 
         // Wait for BOTH, but neither blocks the other
         await Promise.all([wsPromise, dataPromise]);
+        if (ended()) return; // the next person's start says so for them
 
         logger.debug(`+${((performance.now() - t0) / 1000).toFixed(1)}s  initialization complete`);
         onInitialized();
         logger.info('onInitialized called successfully');
 
       } catch (error) {
+        if (ended()) return;
         logger.error('Failed to initialize application components:', createErrorMetadata(error as Error));
         onError(error as Error);
       }

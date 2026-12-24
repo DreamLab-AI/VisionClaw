@@ -1,6 +1,7 @@
 /** `buildAgentRows` over the live stores. */
 import { useEffect, useMemo, useState } from 'react';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
+import { useGraphDoubt } from '../../../store/websocket/graphDoubt';
 import { useBotsDataOptional } from '../contexts/BotsDataContext';
 import { useAgentActivityStore } from '../agentActivityStore';
 import { buildAgentRows, type AgentRow } from '../agentRows';
@@ -18,9 +19,12 @@ function currentRows(roster: readonly BotsAgent[] | undefined): AgentRow[] {
   const { targets, seenAt, agents } = useAgentTargetStore.getState();
   const { entries } = useAgentActivityStore.getState();
   const now = Date.now();
-  const inputs = [roster, targets, seenAt, agents, entries, Math.floor(now / 1000)];
+  // Between the server's word that its graph changed and the load of it, a number can be either graph's.
+  const { changed } = useGraphDoubt.getState();
+  const inputs = [roster, targets, seenAt, agents, entries, changed, Math.floor(now / 1000)];
   if (!built || inputs.some((v, i) => v !== built!.inputs[i])) {
-    built = { inputs, rows: buildAgentRows(roster ?? [], { targets, seenAt, agents }, entries, now) };
+    const rows = buildAgentRows(roster ?? [], { targets, seenAt, agents }, entries, now);
+    built = { inputs, rows: changed ? rows.map((r) => ({ ...r, targetNodeId: undefined })) : rows };
   }
   return built.rows;
 }
@@ -41,7 +45,7 @@ export function useAgentRows(): AgentRow[] {
     };
     const offs = [useAgentTargetStore.subscribe(onChange), useAgentActivityStore.subscribe((s, p) => {
       if (s.entries !== p.entries) onChange();
-    })];
+    }), useGraphDoubt.subscribe((s, p) => { if (s.changed !== p.changed) refresh(); })];
     const id = window.setInterval(refresh, EXPIRY_CHECK_MS);
     refresh(); // anything that arrived between the first render and here
     return () => { offs.forEach(off => off()); window.clearInterval(id); window.clearTimeout(pending); };

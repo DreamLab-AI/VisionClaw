@@ -18,6 +18,8 @@ vi.mock('../AppInitializer', () => ({ default: () => null }));
 import App from '../App';
 import { useAgentActivityStore } from '../../features/bots/agentActivityStore';
 import { useAgentTargetStore } from '../../store/agentTargetStore';
+import { dispatchAgentActions } from '../../store/websocket/agentActionDispatch';
+import { doubtMark, raiseDoubt, settleDoubt } from '../../store/websocket/graphDoubt';
 import { toast } from '../../features/design-system/components/Toast';
 
 describe('the application root shows toasts', () => {
@@ -62,6 +64,17 @@ describe('agent records and sign-out', () => {
     heard(); // the socket may still deliver before it closes
     auth.state = user('cd'.repeat(32));
     rerender(<App />);
+    expect(held()).toEqual([0, 0]);
+  });
+
+  it('does not release to the next person what was held back while the graph was in doubt', () => {
+    auth.state = user('ab'.repeat(32));
+    const { rerender } = render(<App />);
+    act(() => raiseDoubt());
+    act(() => dispatchAgentActions([{ sourceAgentId: 0x82000005, targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]));
+    auth.state = user('cd'.repeat(32));
+    rerender(<App />);
+    act(() => settleDoubt(doubtMark()));
     expect(held()).toEqual([0, 0]);
   });
 });

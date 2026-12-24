@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: da419449ed704d5cb749090c3d814cf963246caf
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -213,3 +213,9 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 `rbac_gate.rs`: exporting a graph now needs a signed-in caller rather than an Editor (ADR-2245). Both sign-in realms are unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
+
+`authInterceptor.ts`: when a signature cannot be had, the request still goes out without one, as before; it is now marked, so that the client does not take a 401 to it for a refusal of the person. Both sign-in realms and the headers are unchanged.
+
+**The decision holds.** Checked by reading the diff.

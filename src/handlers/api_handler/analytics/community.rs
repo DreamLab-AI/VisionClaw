@@ -8,7 +8,6 @@ use crate::actors::messages::{
     CommunityDetectionAlgorithm, CommunityDetectionParams, RunCommunityDetection,
 };
 use crate::utils::result_helpers::safe_json_number;
-use crate::AppState;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,13 +51,12 @@ pub struct CommunityDetectionResponse {
 }
 
 #[cfg(feature = "gpu")]
-pub async fn run_gpu_community_detection(
-    app_state: &actix_web::web::Data<AppState>,
+pub(crate) async fn run_gpu_community_detection(
+    routes: Option<&super::gpu_routes::GpuAnalyticsRoutes>,
     request: &CommunityDetectionRequest,
 ) -> Result<CommunityDetectionResponse, String> {
-    let routes = super::gpu_routes::GpuAnalyticsRoutes::of(app_state)
-        .ok_or_else(|| "GPU analytics not available".to_string())?;
-    run_community_detection_via(&routes, request).await
+    let routes = routes.ok_or_else(|| "GPU analytics not available".to_string())?;
+    run_community_detection_via(routes, request).await
 }
 
 /// Whole-graph community detection for a full-access caller: `RunCommunityDetection` goes to
@@ -301,8 +299,8 @@ pub fn get_community_statistics(communities: &[Community]) -> HashMap<String, se
 }
 
 #[cfg(not(feature = "gpu"))]
-pub async fn run_gpu_community_detection(
-    _app_state: &actix_web::web::Data<crate::AppState>,
+pub(crate) async fn run_gpu_community_detection(
+    _routes: Option<&super::gpu_routes::GpuAnalyticsRoutes>,
     _request: &CommunityDetectionRequest,
 ) -> Result<CommunityDetectionResponse, String> {
     Err("GPU features not enabled in this build".to_string())

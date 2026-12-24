@@ -83,6 +83,10 @@ describe('RightDrawer', () => {
     expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A renamed');
     update({ nodeId: '2', label: 'Other' });
     expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A renamed');
+    // The same page under another number.
+    update({ nodeId: '5', previousNodeId: '1', label: 'A again' });
+    update({ nodeId: '1', label: 'Other' });
+    expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A again');
   });
 
   it('closing the Node tab deselects the node and returns to the tab shown before it', () => {

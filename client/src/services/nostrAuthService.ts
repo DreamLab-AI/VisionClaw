@@ -241,6 +241,10 @@ function isLoopbackHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
 }
 
+const storedPubkey = (json: string | null): string | undefined => {
+  try { return (JSON.parse(json ?? 'null') as { pubkey?: string } | null)?.pubkey; } catch { return undefined; }
+};
+
 class NostrAuthService {
   private static instance: NostrAuthService;
   private currentUser: SimpleNostrUser | null = null;
@@ -260,6 +264,10 @@ class NostrAuthService {
     marginMs: number;
   } | null = null;
   private bindInFlight: Promise<boolean> | null = null;
+  /** Rises when the person signs out or changes: a bind or a signature begun before is not the next one's. */
+  private stay = 0;
+  /** The person was taken from, or given to, the sign-in that all tabs share. A development tab has its own. */
+  private shared = false;
   /**
    * After a refused bind, requests sign per request (one real signature each)
    * and do not retry the bind until this time: otherwise every request would
@@ -269,7 +277,12 @@ class NostrAuthService {
   private authStateListeners: AuthStateListener[] = [];
   private initialized = false;
 
-  private constructor() {}
+  private constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', this.followOtherTabs);
+      window.addEventListener('focus', this.followOtherTabs);
+    }
+  }
 
   public static getInstance(): NostrAuthService {
     if (!NostrAuthService.instance) {
@@ -325,6 +338,7 @@ class NostrAuthService {
    * Prefers local passkey-derived key, falls back to NIP-07 extension.
    */
   public async signRequest(target: string, method: string, body?: string): Promise<string> {
+    if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
     // The server refuses a signature that does not name the host it is for.
     const url = new URL(target, window.location.origin).href;
     // Prefer local key (passkey-derived) over NIP-07 extension
@@ -340,10 +354,12 @@ class NostrAuthService {
     // ADR-2205: requests the server refuses a session key stay on the real
     // signer; everything else rides the bound session key.
     const realSignerOnly = requiresRealSigner(url, method);
+    const { stay } = this;
     if (!realSignerOnly && !this.isDevMode()) {
       if (await this.ensureSessionKey()) {
         return this.signWithSessionKey(url, method, body);
       }
+      if (stay !== this.stay) throw new Error('The person signed in has changed.');
       // Bind refused or unavailable: degrade to a per-request signature.
     }
 
@@ -367,6 +383,8 @@ class NostrAuthService {
     if (this.isDevMode()) {
       throw new Error('Dev mode has no signing key: sign in with a passkey or a NIP-07 extension to decide.');
     }
+    if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
+    const expected = this.currentUser?.pubkey; // the prompt can outlast their stay
     let signed: NostrEvent;
     if (this.localPrivateKey) {
       signed = finalizeEvent(template, this.localPrivateKey);
@@ -376,10 +394,10 @@ class NostrAuthService {
     } else {
       throw new Error('No signer available: sign in with a passkey or a NIP-07 extension to decide.');
     }
-    const expected = this.currentUser?.pubkey;
     if (expected && signed.pubkey !== expected) {
       throw new Error("The signer's key is not the signed-in user's key.");
     }
+    if (expected !== this.currentUser?.pubkey) throw new Error('The person signed in has changed.');
     return signed;
   }
 
@@ -419,7 +437,8 @@ class NostrAuthService {
       return Promise.resolve(false);
     }
     if (Date.now() < this.bindSuspendedUntil) return Promise.resolve(false);
-    this.bindInFlight = (async () => {
+    const { stay } = this;
+    const bind = (async () => {
       let secret: Uint8Array | null = null;
       try {
         secret = generateSecretKey();
@@ -455,6 +474,10 @@ class NostrAuthService {
           headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${token}` },
           body,
         });
+        if (stay !== this.stay) {
+          secret.fill(0);
+          return false;
+        }
         if (!response.ok) {
           logger.warn(`Session key bind refused (HTTP ${response.status}); signing per request`);
           secret.fill(0);
@@ -480,25 +503,30 @@ class NostrAuthService {
         return true;
       } catch (error) {
         secret?.fill(0);
+        if (stay !== this.stay) return false;
         this.bindSuspendedUntil = Date.now() + SESSION_KEY_RETRY_COOLDOWN_MS;
         logger.warn('Session key bind failed; signing per request', createErrorMetadata(error));
         return false;
       }
     })().finally(() => {
-      this.bindInFlight = null;
+      if (this.bindInFlight === bind) this.bindInFlight = null;
     });
-    return this.bindInFlight;
+    this.bindInFlight = bind;
+    return bind;
   }
 
-  /** Ask the server to drop the held key's binding, signed by that key (no extension prompt). */
-  private async revokeSessionKey(): Promise<void> {
-    if (!this.sessionKey || this.sessionKey.expiresAt <= Date.now()) return;
+  /** The request that drops the held key's binding, signed by that key (no extension prompt). */
+  private async prepareRevoke(): Promise<(() => Promise<void>) | null> {
+    if (!this.sessionKey || this.sessionKey.expiresAt <= Date.now()) return null;
+    const failed = (error: unknown) =>
+      logger.warn('Session key revoke failed; it will expire on its own', createErrorMetadata(error));
     try {
       const url = new URL('/api/auth/nostr/session-key', window.location.origin).href;
       const token = await this.signWithSessionKey(url, 'DELETE');
-      await fetch(url, { method: 'DELETE', headers: { Authorization: `Nostr ${token}` } });
+      return () => fetch(url, { method: 'DELETE', headers: { Authorization: `Nostr ${token}` } }).then(() => undefined, failed);
     } catch (error) {
-      logger.warn('Session key revoke failed; it will expire on its own', createErrorMetadata(error));
+      failed(error);
+      return null;
     }
   }
 
@@ -627,6 +655,7 @@ class NostrAuthService {
     if (storedUserJson) {
       try {
         this.currentUser = JSON.parse(storedUserJson);
+        this.shared = true;
         logger.info(`Restored user from localStorage: ${this.currentUser?.pubkey}`);
       } catch (e) {
         logger.error('Failed to parse stored user data:', createErrorMetadata(e));
@@ -656,7 +685,8 @@ class NostrAuthService {
             'Stale session confirmed: no NIP-07 extension after 5s. Clearing session.'
           );
           this.currentUser = null;
-          localStorage.removeItem('nostr_user');
+          this.shared = false;
+          // Stays stored: another tab may hold a passkey, and would take the removal for a sign-out.
           try {
             sessionStorage.removeItem('nostr_passkey_pubkey');
           } catch { /* sessionStorage unavailable */ }
@@ -686,13 +716,14 @@ class NostrAuthService {
       }
       logger.info(`Got pubkey via NIP-07: ${pubkey}`);
 
-      this.currentUser = {
+      this.arrive({
         pubkey,
         npub: this.hexToNpub(pubkey),
         isPowerUser: false, // Server determines this per-request from power user list
-      };
+      }, null);
 
       this.storeCurrentUser();
+      this.shared = true;
       // ADR-2205: one real signature now, none per request afterwards.
       this.bindSuspendedUntil = 0; // a new sign-in is a new session
       await this.ensureSessionKey();
@@ -712,19 +743,52 @@ class NostrAuthService {
     }
   }
 
-  public async logout(): Promise<void> {
+  public logout(): Promise<void> {
     logger.info('Logging out...');
-    // ADR-2205: revoke the binding server-side while the key can still sign.
-    // An exported key (XSS) is otherwise live until expiry. Failure is fine:
-    // the binding then simply runs to its TTL.
-    await this.revokeSessionKey();
-    this.clearSession();
-    this.notifyListeners({ authenticated: false });
+    return this.leave();
   }
+
+  private async leave(alsoStored = true): Promise<void> {
+    // ADR-2205: revoke the binding server-side. An exported key (XSS) is otherwise live until
+    // expiry. Failure is fine: the binding then simply runs to its TTL. Signed while the key is
+    // held, sent once it is gone: a slow server must not keep the graph on screen.
+    const revoke = await this.prepareRevoke();
+    this.clearSession(alsoStored);
+    this.notifyListeners({ authenticated: false });
+    await revoke?.();
+  }
+
+  /**
+   * The sign-in this tab shares may have ended or changed in another: then it ends here too, and the person
+   * signs in again. A tab busy drawing hears of it a second or more late, so it also looks before it signs.
+   * Returns whether it has ended.
+   */
+  private readonly followOtherTabs = (): boolean => {
+    const mine = this.currentUser?.pubkey;
+    if (!mine || !this.shared) return false;
+    let stored: string | null;
+    try { stored = localStorage.getItem('nostr_user'); } catch { return false; }
+    if (storedPubkey(stored) === mine) return false;
+    void this.leave(false);
+    return true;
+  };
 
   /** @deprecated No session token in NIP-98 mode. Returns null. */
   public getSessionToken(): string | null {
     return null;
+  }
+
+  /** Somebody signs in, perhaps over somebody else: nothing is signed with the former one's keys. */
+  private arrive(user: SimpleNostrUser, privateKey: Uint8Array | null): void {
+    if (this.currentUser?.pubkey !== user.pubkey) {
+      this.stay++;
+      this.bindInFlight = null;
+      this.discardSessionKey();
+      this.localPrivateKey = null;
+      _localKeyHex = null;
+    }
+    if (privateKey) this.localPrivateKey = privateKey;
+    this.currentUser = user;
   }
 
   private storeCurrentUser(): void {
@@ -735,7 +799,10 @@ class NostrAuthService {
     }
   }
 
-  private clearSession(): void {
+  private clearSession(alsoStored: boolean): void {
+    this.stay++;
+    this.shared = false;
+    this.bindInFlight = null;
     this.currentUser = null;
     this.discardSessionKey();
     this.bindSuspendedUntil = 0;
@@ -747,7 +814,8 @@ class NostrAuthService {
       _localKeyHex = '';
     }
     _localKeyHex = null;
-    localStorage.removeItem('nostr_user');
+    // Another tab's sign-in is not this one's to remove.
+    if (alsoStored) localStorage.removeItem('nostr_user');
     // Clean up legacy key if present
     localStorage.removeItem('nostr_session_token');
     // Clear legacy sessionStorage entries
@@ -824,17 +892,11 @@ class NostrAuthService {
    */
   public async loginWithPasskey(pubkey: string, privateKey: Uint8Array): Promise<AuthState> {
     logger.info('Passkey login...');
-    this.localPrivateKey = privateKey;
+    this.arrive({ pubkey, npub: this.hexToNpub(pubkey), isPowerUser: false }, privateKey);
 
     // Keep hex form in module closure for signing
     const hexKey = Array.from(privateKey).map(b => b.toString(16).padStart(2, '0')).join('');
     _localKeyHex = hexKey;
-
-    this.currentUser = {
-      pubkey,
-      npub: this.hexToNpub(pubkey),
-      isPowerUser: false,
-    };
 
     // Persist the (non-sensitive) pubkey so an in-session restorePasskeySession()
     // can verify the in-memory key derives to the same identity. The private key
@@ -845,6 +907,7 @@ class NostrAuthService {
 
     // Persist user in localStorage for cross-reload
     this.storeCurrentUser();
+    this.shared = true;
 
     const newState = this.getCurrentAuthState();
     this.notifyListeners(newState);
@@ -955,6 +1018,7 @@ class NostrAuthService {
     };
 
     this.storeCurrentUser();
+    this.shared = false;
     const newState = this.getCurrentAuthState();
     this.notifyListeners(newState);
     logger.info(`[DEV MODE] Logged in as power user: ${devPowerUserPubkey}`);

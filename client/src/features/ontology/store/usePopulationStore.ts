@@ -6,6 +6,7 @@
  * the filter stays visible after the Ontology tab is closed.
  */
 import { create } from 'zustand';
+import { sessionEpoch } from '../../../services/session';
 import { graphDataManager } from '../../graph/managers/graphDataManager';
 import type { GraphTypeFilter } from '../../graph/managers/dataManager/restClient';
 import { createLogger } from '../../../utils/loggerConfig';
@@ -37,13 +38,17 @@ export const usePopulationStore = create<PopulationState>((set, get) => ({
   setPopulation: async (population) => {
     if (get().loading) return false;
     const previous = get().population;
+    // The next person starts with the whole graph, however this load ends.
+    const epoch = sessionEpoch();
     set({ loading: true, error: null });
     graphDataManager.setGraphTypeFilter(population);
     try {
       await graphDataManager.fetchInitialData();
+      if (epoch !== sessionEpoch()) return false;
       set({ population, loading: false });
       return true;
     } catch (err) {
+      if (epoch !== sessionEpoch()) return false;
       // The graph on screen is still the previous one, so the filter must be too.
       graphDataManager.setGraphTypeFilter(previous);
       logger.warn('Population load failed:', err);

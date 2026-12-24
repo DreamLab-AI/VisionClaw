@@ -9,6 +9,7 @@ import { agentState, agentStateText, stateColour } from '../agentState';
 import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
+import { sessionEpoch } from '@/services/session';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('AgentDetailPanel');
@@ -355,7 +356,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                         });
 
                         
+                        const epoch = sessionEpoch();
                         const pollInterval = setInterval(async () => {
+                          if (epoch !== sessionEpoch()) { clearInterval(pollInterval); return; }
                           try {
                             const statusApiResponse = await unifiedApiClient.get(`/bots/task-status/${response.taskId}`);
                             const statusRes = statusApiResponse.data;
