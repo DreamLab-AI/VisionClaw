@@ -770,6 +770,21 @@ func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -
 	assert_false(_voice.card_visible())
 
 
+# The card is put away on the next step; a press in between must not count either.
+func test_no_decision_counts_while_the_voice_card_shows() -> void:
+	_ready_to_hear()
+	_hold(5)
+	_scene.hud.show_case("case-1", "An agent asks")
+	assert_true(_voice.card_visible(), "not put away yet")
+	assert_string_contains(_scene._decision_blocked(), "voice card")
+	_scene.hud._card_shown_ms = -100000  # long settled
+	_scene.hud._on_approve_pressed()
+	assert_eq(_scene.hud._confirm_outcome, "", "the press armed nothing")
+	_voice.step(DT, true)
+	assert_false(_voice.card_visible())
+	assert_false(_scene._decision_blocked().contains("voice card"))
+
+
 func test_a_wearer_holding_a_node_is_told_they_were_not_moved() -> void:
 	_load_graph(["Harbour", "Agent Swarm", "Agent Registry"])
 	_ready_to_hear()

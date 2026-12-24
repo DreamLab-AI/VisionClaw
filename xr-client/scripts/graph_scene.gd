@@ -3844,6 +3844,8 @@ func _decision_blocked() -> String:
 		return "Close the node menu before you decide."
 	if _portals != null and _portals.is_transitioning():
 		return "Wait until the view has changed before you decide."
+	if _voice != null and _voice.card_visible():
+		return "Wait until the voice card has gone before you decide."
 	var cam: XRCamera3D = _find_xr_camera()
 	if cam == null:
 		return ""
