@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -78,5 +78,23 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
 **The decision holds.**

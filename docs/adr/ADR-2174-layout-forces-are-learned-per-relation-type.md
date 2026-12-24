@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 37953a88638c54c5a6dd62ccdf2a948e1cd9d69e
+verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -106,5 +106,29 @@ Since the last stamp, `execution.rs` changed in one test comment only. The relat
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
+
+The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
 **The decision holds.**

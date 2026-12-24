@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 45242ca9af622d01b5cb192d3f79038345d07427
+verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -204,6 +204,22 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
+
+The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
 ## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
@@ -213,5 +229,11 @@ Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-
 ## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
 
 A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
 **The decision holds.**

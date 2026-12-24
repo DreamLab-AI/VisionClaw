@@ -383,65 +383,20 @@ __global__ void compute_zscore_kernel(
 // REAL Louvain Community Detection Implementation
 // =============================================================================
 
-// Initialize communities (each node in its own community)
-__global__ void init_communities_kernel(
-    int* __restrict__ node_communities,
-    float* __restrict__ community_weights,
-    const float* __restrict__ node_weights,
-    const int num_nodes)
+// The weight that ties one node to each community around it: an open-addressing table with two slots
+// per edge, so it is never more than half full. Every node has its own part of the two scratch
+// buffers, [2 * edge_offsets[node], 2 * edge_offsets[node + 1]), so no thread touches another's.
+__device__ __forceinline__ unsigned int community_slot(
+    const int community,
+    const int* __restrict__ slots,
+    const unsigned int capacity)
 {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-
-    node_communities[idx] = idx;
-    community_weights[idx] = node_weights[idx];
-}
-
-// Compute modularity gain for community reassignment
-__device__ float compute_modularity_gain_device(
-    const int node,
-    const int current_community,
-    const int target_community,
-    const float* __restrict__ edge_weights,
-    const int* __restrict__ edge_indices,
-    const int* __restrict__ edge_offsets,
-    const int* __restrict__ node_communities,
-    const float* __restrict__ node_weights,
-    const float* __restrict__ community_weights,
-    const float total_weight,
-    const float resolution)
-{
-    if (current_community == target_community) return 0.0f;
-
-    float ki = node_weights[node];
-    float ki_in_current = 0.0f;
-    float ki_in_target = 0.0f;
-
-    // Sum weights to current and target communities
-    int start = edge_offsets[node];
-    int end = edge_offsets[node + 1];
-
-    for (int e = start; e < end; e++) {
-        int neighbor = edge_indices[e];
-        float weight = edge_weights[e];
-        int neighbor_community = node_communities[neighbor];
-
-        if (neighbor_community == current_community && neighbor != node) {
-            ki_in_current += weight;
-        } else if (neighbor_community == target_community) {
-            ki_in_target += weight;
-        }
+    unsigned int slot =
+        (unsigned int)(((unsigned long long)((unsigned int)community * 2654435761u) * capacity) >> 32);
+    while (slots[slot] != community && slots[slot] != -1) {
+        slot = slot + 1 == capacity ? 0 : slot + 1;
     }
-
-    float sigma_current = community_weights[current_community] - ki;
-    float sigma_target = community_weights[target_community];
-
-    // Modularity gain formula (Blondel et al.). total_weight == m, so the
-    // expected-weight penalty uses 2m^2 in the denominator.
-    float delta_q = (ki_in_target - ki_in_current) / total_weight;
-    delta_q -= resolution * ki * (sigma_target - sigma_current) / (2.0f * total_weight * total_weight);
-
-    return delta_q;
+    return slot;
 }
 
 // Louvain local optimization pass.
@@ -456,10 +411,15 @@ __device__ float compute_modularity_gain_device(
 //     snapshot for sigma_tot, a state mismatch that drove the partition to
 //     modularity ~0.07 (a correct Louvain reaches ~0.48 on the same graph).
 //   * `community_weights_snapshot` is the matching frozen sigma_tot aggregate.
-//   * accepted moves are written to a SEPARATE `node_communities_out` buffer
-//     and their weight deltas accumulate into `community_weights_next` via
-//     atomicAdd. The host seeds out==in and next==snapshot before launch and
-//     copies out->in / next->snapshot between passes.
+//   * accepted moves are written to a SEPARATE `node_communities_out` buffer.
+//     Between passes the host copies out->in and adds up the community weights
+//     again, in the order of the nodes. Threads adding their own deltas did it
+//     in any order, so the rounding, and with it equal gains, differed from run
+//     to run: the same graph got other communities.
+//
+// `slot_community` and `slot_weight` are scratch, two entries per edge each; what they hold before or
+// after a pass means nothing. They make a node's cost linear in its edges. Reading all its edges again
+// for each neighbouring community cost the square: on a real graph with hubs, seconds per detection.
 __global__ void louvain_local_pass_kernel(
     const float* __restrict__ edge_weights,
     const int* __restrict__ edge_indices,
@@ -468,8 +428,9 @@ __global__ void louvain_local_pass_kernel(
     int* __restrict__ node_communities_out,                // WRITE target
     const float* __restrict__ node_weights,
     const float* __restrict__ community_weights_snapshot,  // READ-ONLY this pass
-    float* __restrict__ community_weights_next,            // delta accumulator
     bool* __restrict__ improvement_flag,
+    int* __restrict__ slot_community,                      // scratch, 2 per edge
+    float* __restrict__ slot_weight,                       // scratch, 2 per edge
     const int num_nodes,
     const float total_weight,
     const float resolution,
@@ -494,6 +455,30 @@ __global__ void louvain_local_pass_kernel(
     // Check all neighboring communities
     int start = edge_offsets[node];
     int end = edge_offsets[node + 1];
+    if (start == end) {
+        node_communities_out[node] = current_community;
+        return;
+    }
+
+    int* slots = slot_community + 2 * (size_t)start;
+    float* tied = slot_weight + 2 * (size_t)start;
+    const unsigned int capacity = 2u * (unsigned int)(end - start);
+    for (unsigned int s = 0; s < capacity; s++) slots[s] = -1;
+    for (int e = start; e < end; e++) {
+        if (edge_indices[e] == node) continue;  // a self-loop ties the node to nothing
+        const int community = node_communities_in[edge_indices[e]];
+        const unsigned int slot = community_slot(community, slots, capacity);
+        if (slots[slot] == -1) {
+            slots[slot] = community;
+            tied[slot] = edge_weights[e];
+        } else {
+            tied[slot] += edge_weights[e];
+        }
+    }
+    const unsigned int own = community_slot(current_community, slots, capacity);
+    const float ki = node_weights[node];
+    const float ki_in_current = slots[own] == -1 ? 0.0f : tied[own];
+    const float sigma_current = community_weights_snapshot[current_community] - ki;
 
     for (int e = start; e < end; e++) {
         int neighbor = edge_indices[e];
@@ -505,12 +490,11 @@ __global__ void louvain_local_pass_kernel(
         if (!prefer_lower && neighbor_community <= current_community) continue;
 
         // Gain is computed entirely against the frozen snapshot — no race.
-        float gain = compute_modularity_gain_device(
-            node, current_community, neighbor_community,
-            edge_weights, edge_indices, edge_offsets,
-            node_communities_in, node_weights, community_weights_snapshot,
-            total_weight, resolution
-        );
+        // Blondel et al.; total_weight == m, so the expected weight has 2m^2 below the line.
+        const float ki_in_target = tied[community_slot(neighbor_community, slots, capacity)];
+        const float sigma_target = community_weights_snapshot[neighbor_community];
+        float gain = (ki_in_target - ki_in_current) / total_weight;
+        gain -= resolution * ki * (sigma_target - sigma_current) / (2.0f * total_weight * total_weight);
 
         if (gain > best_gain) {
             best_gain = gain;
@@ -519,76 +503,18 @@ __global__ void louvain_local_pass_kernel(
     }
 
     // Write the (possibly unchanged) assignment to the OUT buffer. Movers also
-    // accumulate their weight delta into the NEXT-pass aggregate, never the
-    // snapshot, and raise the improvement flag.
+    // raise the improvement flag.
     if (best_community != current_community && best_gain > 1e-6f) {
         node_communities_out[node] = best_community;
-
-        float node_weight = node_weights[node];
-        atomicAdd(&community_weights_next[best_community], node_weight);
-        atomicAdd(&community_weights_next[current_community], -node_weight);
-
         *improvement_flag = true;
     } else {
         node_communities_out[node] = current_community;
     }
 }
 
-// =============================================================================
-// Louvain graph aggregation / contraction (D1 part b)
-//
-// After a level's local-move passes converge, contract every community into a
-// single super-node. The contracted graph's edge between super-communities C
-// and D carries the summed weight of all original edges between members of C
-// and D (self-loops carry intra-community weight). Running local-move again on
-// the contracted graph lets Louvain escape the first local optimum — the step
-// the single-pass kernel was missing, which is why modularity sat near zero.
-//
-// These kernels build the contracted adjacency as a dense num_comm x num_comm
-// accumulator the host then compacts to CSR for the next level. num_communities
-// at a level is <= num_nodes and shrinks every level, so the dense buffer is
-// bounded and transient (host frees it between levels).
-// =============================================================================
-
-// Relabel raw community ids to a contiguous [0, num_communities) range.
-// `remap` maps old community id -> dense id (host-built); writes the dense id.
-__global__ void louvain_relabel_nodes_kernel(
-    const int* __restrict__ node_communities,   // raw community id per node
-    const int* __restrict__ remap,               // [num_nodes] old id -> dense id
-    int* __restrict__ node_dense_community,      // out: dense id per node
-    const int num_nodes)
-{
-    const int node = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node >= num_nodes) return;
-    node_dense_community[node] = remap[node_communities[node]];
-}
-
-// Accumulate the contracted (community x community) weighted adjacency.
-// One thread per ORIGINAL node scatters that node's incident edge weights into
-// agg[c_src * num_comm + c_dst]. Edges internal to a community land on the
-// diagonal (self-loop weight). The host reads `agg` and compacts to CSR.
-__global__ void louvain_aggregate_edges_kernel(
-    const float* __restrict__ edge_weights,
-    const int* __restrict__ edge_indices,
-    const int* __restrict__ edge_offsets,
-    const int* __restrict__ node_dense_community,
-    float* __restrict__ agg,            // [num_comm * num_comm] zeroed by host
-    const int num_nodes,
-    const int num_comm)
-{
-    const int node = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node >= num_nodes) return;
-
-    const int c_src = node_dense_community[node];
-    const int start = edge_offsets[node];
-    const int end = edge_offsets[node + 1];
-
-    for (int e = start; e < end; e++) {
-        const int nbr = edge_indices[e];
-        const int c_dst = node_dense_community[nbr];
-        atomicAdd(&agg[(long)c_src * num_comm + c_dst], edge_weights[e]);
-    }
-}
+// Between levels the host contracts every community to one node and starts again on that graph,
+// which is what lets Louvain leave its first local optimum (`contract` in community.rs). It adds in
+// the order of the nodes; threads adding into shared cells made the result depend on their order.
 
 // =============================================================================
 // DBSCAN Clustering Kernels

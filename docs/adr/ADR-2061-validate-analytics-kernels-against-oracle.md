@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e7ffc80ad3d92e2f08c749e3e011ab00ecbf1b20
+verified_commit: eaf3fd247754dc6eae5bfe6531a79d2aa734552e
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -352,3 +352,76 @@ Since the last stamp, the conformance suite changed in a comment only and `GPU-w
 ## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
 
 Since the last stamp, `GPU-wire-abi.md` gained one source entry. Decision unaffected.
+
+## Amendment — 2026-12-24: a Louvain pass is linear in the links
+
+`louvain_local_pass_kernel` read all links of a node again for each neighbouring community, so a hub cost
+the square of its links, and the layout stands still while it runs. Each node now adds up its links per
+community once, in an open-addressing table in two scratch buffers the host passes in (`slot_community`,
+`slot_weight`: two entries for each directed link, 16 bytes together). A node has at most as many neighbouring
+communities as links, so its table is never more than half full and cannot overflow.
+
+Measured on an RTX A6000, old and new kernel started from the same state at every pass:
+
+| Graph | Passes | Choices that differ | Old, per pass | New, per pass |
+|---|---|---|---|---|
+| 1,000 nodes, 20 graphs | 960 | 0 of 847,483 | 17 to 20 ms | 2 ms |
+| 10,000 nodes, 20 graphs | 785 | 0 of 7,255,286 | 49 to 55 ms | 1.7 to 1.8 ms |
+| 100,000 nodes, 6 graphs | 807 | 0 of 31,011,254 | 84 to 106 ms | 3.0 to 3.6 ms |
+| 10,000 nodes with one hub of 5,000 links, 4 graphs, first passes only | 92 | 0 of 557,680 | 449 to 510 ms | 5.7 ms |
+| the real 9,909-node graph, largest hub 1,801 links | 228 | 0 of 1,011,416 | 20 to 24 ms | 1.0 to 1.2 ms |
+
+Half the runs had weighted links. In a server with that graph, one whole detection while the layout ran took
+0.25 s instead of 7.9 s on a shared GPU (about 4 s when it was quiet), with the same 12 communities, modularity 0.5898 and 224 passes.
+
+Two things made the communities of an unchanged graph differ from run to run:
+
+- Leiden's refinement settled equal gains in the random order of a hash map. The lowest id wins now.
+- The threads of a pass added up the community weights in any order. The rounding differed, and with it the
+  choice between equal gains: with all links at 0.7, up to 2,939 of 3,000 nodes changed community. The host
+  adds them up between passes now, in the order of the nodes (`community_weights`). On made-up graphs of
+  10,000 nodes that takes 3.1 to 4.3 ms per pass, where it took 3.4 to 4.8 ms, since two copies fall away.
+
+- The threads added up the links between two communities in any order when a level was contracted. On a
+  sparse graph of 3,000 nodes with all links at 0.1, up to 2,738 nodes changed community (RTX 6000 Ada). The
+  host contracts now, in the order of the nodes (`contract`). It needs no matrix of all pairs of
+  communities, so the limit of 512 MB, at which a large graph stopped early, is gone too.
+  `louvain_relabel_nodes_kernel` and `louvain_aggregate_edges_kernel` are removed (ADR-2238).
+
+`leiden_finds_the_same_communities_every_time`, `a_weighted_graph_has_the_same_communities_every_time` and
+`a_sparse_weighted_graph_has_the_same_communities_every_time` check all three, 20 runs per case.
+
+**Open:** a community that Leiden returns can consist of parts that no link joins. The labels come from the
+last local move, not from the refinement, so what the module's name promises holds only between levels.
+
+On 40
+unweighted graphs the mean modularity was 0.5054, and 0.5062 with the random order: 5 better, 6 worse, 29
+the same.
+
+**New link weights detect the communities again.** Switching the weighting mode or hub damping gave the
+links other weights and kept the old groups for up to 3,600 steps. The engine now compares links and
+weights with those it has (`links_fingerprint`); the same graph uploaded again keeps its groups.
+
+## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
+
+Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`191e3d227`, a kernel without a caller removed)
+
+init_communities_kernel, which only a test called, is removed. Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
+
+The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
+
+Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
+
+**The decision holds.**

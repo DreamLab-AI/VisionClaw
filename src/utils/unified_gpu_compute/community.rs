@@ -94,6 +94,75 @@ pub(super) fn modularity_at_resolution(
     q as f32
 }
 
+/// The summed node weight of every community, added up in the order of the nodes: the same input
+/// gives the same bits every time.
+pub(super) fn community_weights(communities: &[i32], node_weights: &[f32]) -> Vec<f32> {
+    let mut sums = vec![0f32; node_weights.len()];
+    for (&community, &weight) in communities.iter().zip(node_weights) {
+        sums[community as usize] += weight;
+    }
+    sums
+}
+
+/// A graph whose nodes are the communities of another one: links as CSR, both directions, columns
+/// in order, with the links inside a community as a link to itself; a node weighs the sum of its row.
+pub(super) struct Contracted {
+    pub offsets: Vec<i32>,
+    pub indices: Vec<i32>,
+    pub weights: Vec<f32>,
+    pub node_weights: Vec<f32>,
+}
+
+/// Contract each community to one node. `communities` holds ids from 0 to `count`. The links
+/// between two communities are added up in the order of the nodes and their links: the same input
+/// gives the same bits every time.
+pub(super) fn contract(
+    communities: &[i32],
+    count: usize,
+    offsets: &[i32],
+    indices: &[i32],
+    weights: &[f32],
+) -> Contracted {
+    let mut members = vec![Vec::new(); count];
+    for (node, &community) in communities.iter().enumerate() {
+        members[community as usize].push(node);
+    }
+    let mut out = Contracted {
+        offsets: vec![0],
+        indices: Vec::new(),
+        weights: Vec::new(),
+        node_weights: Vec::with_capacity(count),
+    };
+    let mut sums = vec![0f32; count];
+    let mut seen = vec![false; count];
+    let mut row = Vec::new();
+    for nodes in &members {
+        for &node in nodes {
+            for link in offsets[node] as usize..offsets[node + 1] as usize {
+                let to = communities[indices[link] as usize] as usize;
+                if !std::mem::replace(&mut seen[to], true) {
+                    row.push(to);
+                }
+                sums[to] += weights[link];
+            }
+        }
+        row.sort_unstable();
+        let mut total = 0f32;
+        for to in row.drain(..) {
+            seen[to] = false;
+            let weight = std::mem::take(&mut sums[to]);
+            if weight != 0.0 {
+                out.indices.push(to as i32);
+                out.weights.push(weight);
+                total += weight;
+            }
+        }
+        out.node_weights.push(total);
+        out.offsets.push(out.indices.len() as i32);
+    }
+    out
+}
+
 impl UnifiedGPUCompute {
     pub fn run_community_detection(
         &mut self,
@@ -342,8 +411,8 @@ impl UnifiedGPUCompute {
     /// Parallel local-move modularity optimisation over the CSR graph. Uses the
     /// same proven CSR buffers and GPU modularity kernel as the label-propagation
     /// path. node_weights are weighted degrees (k_i); community_weights track the
-    /// total degree of each community (sigma_tot) and are kept consistent via
-    /// atomic updates inside `louvain_local_pass_kernel`.
+    /// total degree of each community (sigma_tot), added up here between passes. Communities are
+    /// contracted here too, so the order of the threads decides nothing.
     pub fn run_louvain_community_detection(
         &mut self,
         max_iterations: u32,
@@ -366,8 +435,7 @@ impl UnifiedGPUCompute {
         let grid_size = (self.num_nodes as u32).div_ceil(block_size);
         let stream = &self.stream;
 
-        // louvain_local_pass_kernel, louvain_aggregate_edges_kernel live in the
-        // clustering PTX module; compute_node_degrees_kernel lives in the main
+        // louvain_local_pass_kernel lives in the clustering PTX module; compute_node_degrees_kernel lives in the main
         // unified PTX module. Modularity is computed on the host (modularity_csr).
         let clust_mod = self
             .clustering_module
@@ -376,7 +444,6 @@ impl UnifiedGPUCompute {
         let unified_mod = &self._module;
 
         let louvain_kernel = clust_mod.get_function("louvain_local_pass_kernel")?;
-        let aggregate_kernel = clust_mod.get_function("louvain_aggregate_edges_kernel")?;
         let compute_degrees_kernel = unified_mod.get_function("compute_node_degrees_kernel")?;
 
         // 1. Weighted node degrees (k_i) of the ORIGINAL graph -> self.community_degrees.
@@ -419,6 +486,8 @@ impl UnifiedGPUCompute {
         let mut cur_weights = DeviceBuffer::from_slice(&weights_host0)?;
         let mut cur_node_weights = DeviceBuffer::from_slice(&degrees_host0)?;
         let mut cur_n = n0;
+        // The same level on the host, for the contraction; level 0 is the graph itself.
+        let mut contracted: Option<Contracted> = None;
 
         // orig_to_super[orig_node] = super-node id at the current level (the
         // composition of every level's relabeling).
@@ -429,11 +498,7 @@ impl UnifiedGPUCompute {
         let mut total_iterations = 0u32;
         let mut any_converged = false;
 
-        // Bound the transient dense (num_comm x num_comm) aggregation buffer
-        // (NFR-7): if a level fails to coarsen enough, stop rather than allocate
-        // an O(n^2) matrix.
         const MAX_LEVELS: usize = 20;
-        const MAX_AGG_BYTES: u64 = 512 * 1024 * 1024;
 
         for level in 0..MAX_LEVELS {
             let grid = (cur_n as u32).div_ceil(block_size);
@@ -446,10 +511,16 @@ impl UnifiedGPUCompute {
             // d_comm -> d_comm_in before each pass so every thread's gain sees the
             // same consistent partition (the D1 race fix).
             let mut d_comm_in = DeviceBuffer::from_slice(&comm_host)?;
-            let mut cw_host = safe_download(&cur_node_weights, cur_n)?;
-            let mut d_cw_snapshot = DeviceBuffer::from_slice(&cw_host)?;
-            let mut d_cw_next = DeviceBuffer::from_slice(&cw_host)?;
+            let node_weights = safe_download(&cur_node_weights, cur_n)?;
+            let mut d_community_weights = DeviceBuffer::from_slice(&node_weights)?;
             let mut d_improve = DeviceBuffer::from_slice(&[false])?;
+            // SAFETY: scratch. The kernel writes each entry before it reads it.
+            let (d_slot_community, d_slot_weight) = unsafe {
+                (
+                    DeviceBuffer::<i32>::uninitialized(2 * cur_indices.len())?,
+                    DeviceBuffer::<f32>::uninitialized(2 * cur_indices.len())?,
+                )
+            };
 
             // The kernel alternates move direction by iteration parity, so a
             // single no-improvement pass may just mean "no moves in this
@@ -458,21 +529,12 @@ impl UnifiedGPUCompute {
             let mut quiet = 0u32;
             for iteration in 0..max_iterations {
                 total_iterations += 1;
-                // Freeze the start-of-pass partition: snapshot d_comm -> d_comm_in
-                // so the kernel's gain reads a consistent partition even as other
-                // threads write their moves into d_comm during this pass.
-                comm_host = safe_download(&d_comm, cur_n)?;
-                d_comm_in.copy_from(&comm_host)?;
-                // Double-buffer sigma_tot: snapshot is read-only this pass, next
-                // accumulates deltas. Both seed = current aggregate (cw_host).
-                d_cw_snapshot.copy_from(&cw_host)?;
-                d_cw_next.copy_from(&cw_host)?;
                 d_improve.copy_from(&[false])?;
 
                 // SAFETY: arg order matches louvain_local_pass_kernel:
                 // (edge_weights, edge_indices, edge_offsets, node_communities_in,
                 //  node_communities_out, node_weights, community_weights_snapshot,
-                //  community_weights_next, improvement_flag, num_nodes,
+                //  improvement_flag, slot_community, slot_weight, num_nodes,
                 //  total_weight, resolution, iteration).
                 unsafe {
                     launch!(
@@ -483,9 +545,10 @@ impl UnifiedGPUCompute {
                             d_comm_in.as_device_ptr(),
                             d_comm.as_device_ptr(),
                             cur_node_weights.as_device_ptr(),
-                            d_cw_snapshot.as_device_ptr(),
-                            d_cw_next.as_device_ptr(),
+                            d_community_weights.as_device_ptr(),
                             d_improve.as_device_ptr(),
+                            d_slot_community.as_device_ptr(),
+                            d_slot_weight.as_device_ptr(),
                             cur_n as i32,
                             total_weight,
                             resolution,
@@ -495,13 +558,14 @@ impl UnifiedGPUCompute {
                 }
                 self.stream.synchronize()?;
 
-                // d_cw_next now holds the updated aggregate for the next pass.
-                cw_host = safe_download(&d_cw_next, cur_n)?;
-
                 let mut improved = vec![false];
                 d_improve.copy_to(&mut improved)?;
                 if improved[0] {
                     quiet = 0;
+                    // The next pass starts from the partition this one left.
+                    comm_host = safe_download(&d_comm, cur_n)?;
+                    d_comm_in.copy_from(&comm_host)?;
+                    d_community_weights.copy_from(&community_weights(&comm_host, &node_weights))?;
                 } else {
                     quiet += 1;
                     if quiet >= 2 {
@@ -512,7 +576,7 @@ impl UnifiedGPUCompute {
             }
 
             // Compact this level's raw community ids -> dense [0, num_comm).
-            let raw = safe_download(&d_comm, cur_n)?;
+            let raw = comm_host;
             let mut remap: std::collections::HashMap<i32, i32> = std::collections::HashMap::new();
             let mut dense_of_level_node = vec![0i32; cur_n];
             for (i, &c) in raw.iter().enumerate() {
@@ -559,65 +623,28 @@ impl UnifiedGPUCompute {
                 break;
             }
 
-            // NFR-7 guard on the transient dense aggregation buffer.
-            let agg_bytes = (num_comm as u64) * (num_comm as u64) * 4;
-            if agg_bytes > MAX_AGG_BYTES {
-                log::warn!(
-                    "Louvain: level {} has {} communities ({} MB dense agg) — stopping coarsening (NFR-7 cap)",
-                    level, num_comm, agg_bytes / (1024 * 1024)
-                );
-                break;
-            }
-
-            // Contract: scatter every original-edge weight into the dense
-            // (community x community) adjacency, then compact to CSR for the
-            // next level. The dense buffer is transient (freed at end of scope).
-            let d_node_dense = DeviceBuffer::from_slice(&dense_of_level_node)?;
-            let agg_len = num_comm * num_comm;
-            let d_agg: DeviceBuffer<f32> = DeviceBuffer::zeroed(agg_len)?;
-            // SAFETY: arg order matches louvain_aggregate_edges_kernel:
-            // (edge_weights, edge_indices, edge_offsets, node_dense_community,
-            //  agg, num_nodes, num_comm). agg is zeroed and sized num_comm^2.
-            unsafe {
-                launch!(
-                    aggregate_kernel<<<grid, block_size, 0, stream>>>(
-                        cur_weights.as_device_ptr(),
-                        cur_indices.as_device_ptr(),
-                        cur_offsets.as_device_ptr(),
-                        d_node_dense.as_device_ptr(),
-                        d_agg.as_device_ptr(),
-                        cur_n as i32,
-                        num_comm as i32
-                    )
-                )?;
-            }
-            self.stream.synchronize()?;
-            let agg_host = safe_download(&d_agg, agg_len)?;
-
-            // Dense -> CSR (drop zero entries); new node weights = row sums.
-            let mut new_offsets = vec![0i32; num_comm + 1];
-            let mut new_indices: Vec<i32> = Vec::new();
-            let mut new_weights: Vec<f32> = Vec::new();
-            let mut new_node_weights = vec![0f32; num_comm];
-            for r in 0..num_comm {
-                let mut row_sum = 0.0f32;
-                for c in 0..num_comm {
-                    let w = agg_host[r * num_comm + c];
-                    if w != 0.0 {
-                        new_indices.push(c as i32);
-                        new_weights.push(w);
-                        row_sum += w;
-                    }
-                }
-                new_node_weights[r] = row_sum;
-                new_offsets[r + 1] = new_indices.len() as i32;
-            }
-
-            cur_offsets = DeviceBuffer::from_slice(&new_offsets)?;
-            cur_indices = DeviceBuffer::from_slice(&new_indices)?;
-            cur_weights = DeviceBuffer::from_slice(&new_weights)?;
-            cur_node_weights = DeviceBuffer::from_slice(&new_node_weights)?;
+            let next = match &contracted {
+                None => contract(
+                    &dense_of_level_node,
+                    num_comm,
+                    &offsets_host0,
+                    &indices_host0,
+                    &weights_host0,
+                ),
+                Some(level) => contract(
+                    &dense_of_level_node,
+                    num_comm,
+                    &level.offsets,
+                    &level.indices,
+                    &level.weights,
+                ),
+            };
+            cur_offsets = DeviceBuffer::from_slice(&next.offsets)?;
+            cur_indices = DeviceBuffer::from_slice(&next.indices)?;
+            cur_weights = DeviceBuffer::from_slice(&next.weights)?;
+            cur_node_weights = DeviceBuffer::from_slice(&next.node_weights)?;
             cur_n = num_comm;
+            contracted = Some(next);
         }
 
         // Finalise from the best-modularity labeling: recompact to contiguous ids.
@@ -1064,5 +1091,48 @@ mod tests {
                 "CSR {csr} vs oracle {oracle} for labels {labels:?}"
             );
         }
+    }
+
+    /// Against the plain matrix of all pairs, bit for bit, with links inside a community, repeated
+    /// links, a community without links and one whose links cancel out.
+    #[test]
+    fn a_contraction_adds_up_the_links_between_communities_in_node_order() {
+        let communities = [2, 0, 2, 1, 0, 3, 4];
+        let count = 5;
+        let rows: [&[(usize, f32)]; 7] = [
+            &[(1, 0.1), (2, 0.7), (3, 0.3)],
+            &[(0, 0.1), (4, 0.2), (4, 0.2), (2, 0.6)],
+            &[(0, 0.7), (1, 0.6)],
+            &[(0, 0.3), (5, 1.0), (5, -1.0)],
+            &[(1, 0.2), (1, 0.2)],
+            &[(3, 1.0), (3, -1.0)],
+            &[],
+        ];
+        let (mut offsets, mut indices, mut weights) = (vec![0], Vec::new(), Vec::new());
+        let mut matrix = vec![vec![0f32; count]; count];
+        for (node, row) in rows.iter().enumerate() {
+            for &(to, weight) in *row {
+                indices.push(to as i32);
+                weights.push(weight);
+                matrix[communities[node] as usize][communities[to] as usize] += weight;
+            }
+            offsets.push(indices.len() as i32);
+        }
+        let got = super::contract(&communities, count, &offsets, &indices, &weights);
+        for (c, expected) in matrix.iter().enumerate() {
+            let links = got.offsets[c] as usize..got.offsets[c + 1] as usize;
+            let row: Vec<(usize, u32)> = links
+                .map(|l| (got.indices[l] as usize, got.weights[l].to_bits()))
+                .collect();
+            let want: Vec<(usize, u32)> = expected
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| **w != 0.0)
+                .map(|(to, w)| (to, w.to_bits()))
+                .collect();
+            assert_eq!(row, want, "community {c}");
+            assert_eq!(got.node_weights[c], expected.iter().sum::<f32>());
+        }
+        assert_eq!(got.offsets.len(), count + 1);
     }
 }

@@ -164,6 +164,8 @@ pub struct UnifiedGPUCompute {
     /// whose counts and fingerprint match the previous one is not a graph change, so the
     /// node-indexed state other uploads set is kept (two actors upload the same graph).
     pub(crate) graph_fingerprint: Option<u64>,
+    /// `graph_fingerprint` with the links' weights: what the communities depend on.
+    pub(crate) links_fingerprint: Option<u64>,
     /// Test hook: makes the next growing `resize_buffers` fail while carrying positions, after
     /// the fresh buffers are allocated, to prove a failed resize leaves the engine intact.
     #[cfg(test)]
@@ -529,6 +531,7 @@ impl UnifiedGPUCompute {
             sssp_available: false,
             sssp_edge_weight_range: (0.0, 0.0),
             graph_fingerprint: None,
+            links_fingerprint: None,
             #[cfg(test)]
             inject_resize_carry_failure: false,
             sssp_device_distances: None,

@@ -705,9 +705,13 @@ async fn apply_ontology_constraint_policy(
     }
 }
 
-/// Detector settings that were stored before the route refused bad ones become what the engine runs
-/// for them. Otherwise they would make every later edit of another setting fail validation.
-fn repair_stored_detector(stored: &mut PhysicsSettings) {
+/// `patch` on top of the stored settings, not yet validated. Detector settings that were stored
+/// before the route refused bad ones become what the engine runs for them. Otherwise they would
+/// make every later edit of another setting fail validation.
+fn patched_physics(
+    mut stored: PhysicsSettings,
+    patch: serde_json::Value,
+) -> Result<PhysicsSettings, serde_json::Error> {
     let (algorithm, resolution, iterations) = crate::actors::gpu::physics_bounds::usable_detector(
         &stored.clustering_algorithm,
         stored.clustering_resolution,
@@ -716,6 +720,8 @@ fn repair_stored_detector(stored: &mut PhysicsSettings) {
     stored.clustering_algorithm = algorithm.to_string();
     stored.clustering_resolution = resolution;
     stored.clustering_iterations = iterations;
+    let merged = merge_physics_patch(serde_json::to_value(&stored).unwrap_or_default(), patch)?;
+    Ok(merged.unwrap_or(stored))
 }
 
 /// The one physics write path (ADR-2140 decision 3): deep-merge `patch` onto the stored
@@ -753,14 +759,11 @@ pub(crate) async fn apply_physics_patch(
     };
 
     // Merge partial patch onto current physics from the same snapshot
-    let current_physics = &mut full_settings.visualisation.graphs.knowledge.physics;
-    repair_stored_detector(current_physics);
-    let current_json = serde_json::to_value(&*current_physics).unwrap_or_default();
+    let stored = full_settings.visualisation.graphs.knowledge.physics.clone();
     let asks_for_policy = patch_touches_ontology_policy(&patch);
 
-    let new_physics = match merge_physics_patch(current_json, patch) {
-        Ok(Some(merged)) => merged,
-        Ok(None) => full_settings.visualisation.graphs.knowledge.physics.clone(),
+    let new_physics = match patched_physics(stored, patch) {
+        Ok(merged) => merged,
         Err(e) => {
             warn!("Physics settings merge failed: {}", e);
             return Err(PhysicsPatchError::BadRequest(format!(
@@ -2402,7 +2405,7 @@ mod tests {
         ] {
             assert!(validate_physics_settings(&good).is_ok());
         }
-        for (mut bad, field) in [
+        for (bad, field) in [
             (with("bogus", 1.0, 50), "clustering_algorithm"),
             (with("", 1.0, 50), "clustering_algorithm"),
             (with("leiden", -5.0, 50), "clustering_resolution"),
@@ -2413,8 +2416,44 @@ mod tests {
         ] {
             let err = validate_physics_settings(&bad).unwrap_err();
             assert!(err.contains(field), "{err}");
-            repair_stored_detector(&mut bad);
-            assert!(validate_physics_settings(&bad).is_ok());
+            // Stored earlier, it does not stand in the way of another setting; sent now, it is
+            // refused.
+            let edited = patched_physics(bad, serde_json::json!({"repelK": 77.0})).unwrap();
+            assert_eq!(edited.repel_k, 77.0);
+            assert!(validate_physics_settings(&edited).is_ok());
+        }
+    }
+
+    /// Every value the Physics panel can send is accepted, and a refusal names the field, the
+    /// value and the range.
+    #[test]
+    fn the_panel_detector_values_are_accepted_and_refusals_say_why() {
+        for algorithm in ["leiden", "louvain"] {
+            // The resolution slider: 0.1 to 5.0 in steps of 0.1, accumulated as a browser does.
+            let mut value = 0.1f64;
+            while value <= 5.0 + 1e-9 {
+                let p = PhysicsSettings {
+                    clustering_algorithm: algorithm.into(),
+                    clustering_resolution: value as f32,
+                    ..PhysicsSettings::default()
+                };
+                assert!(validate_physics_settings(&p).is_ok(), "{algorithm} {value}");
+                value += 0.1;
+            }
+        }
+        let bad = PhysicsSettings {
+            clustering_algorithm: "spectral".into(),
+            clustering_resolution: 12.5,
+            clustering_iterations: 2000,
+            ..PhysicsSettings::default()
+        };
+        let err = validate_physics_settings(&bad).unwrap_err();
+        for part in [
+            "clustering_resolution must be between 0.1 and 10 (got 12.5)",
+            "clustering_iterations must be between 1 and 1000 (got 2000)",
+            "clustering_algorithm must be one of leiden, louvain (got \"spectral\")",
+        ] {
+            assert!(err.contains(part), "{err}");
         }
     }
 
