@@ -39,6 +39,10 @@ interface AgentTargetState {
   actedAt: Map<number, number>;
   /** Ingest a batch of 0x23 events (action and state frames); `now` is wall-clock ms. */
   pushActions: (events: AgentActionEvent[], now?: number) => void;
+  /** Take the page numbers of agents that are still here. */
+  setTargets: (targets: ReadonlyMap<number, number>) => void;
+  /** Forget the pages that `gone` picks, or all: numbers of a graph that has changed. The next keep-alive names them anew. */
+  forgetTargets: (gone?: (targetNodeId: number) => boolean) => void;
   /** Remove an agent at once (a `retired` state frame, or a despawn). */
   retire: (agentId: number) => void;
   /** Drop the shared-demo agents (reserved ids) when the demo stops. */
@@ -85,6 +89,16 @@ export const useAgentTargetStore = create<AgentTargetState>((set) => ({
       return { targets, seenAt: seen, agents, actedAt: acted };
     });
   },
+
+  setTargets: (named) => set((state) => {
+    const here = [...named].filter(([id]) => state.seenAt.has(id));
+    return here.length === 0 ? state : { targets: new Map([...state.targets, ...here]) };
+  }),
+
+  forgetTargets: (gone = () => true) => set((state) => {
+    const kept = [...state.targets].filter(([, target]) => !gone(target));
+    return kept.length === state.targets.size ? state : { targets: new Map(kept) };
+  }),
 
   retire: (agentId) => {
     const id = agentWireId(agentId);

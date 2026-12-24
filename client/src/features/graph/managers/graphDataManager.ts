@@ -3,6 +3,7 @@ import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { nostrAuth } from '../../../services/nostrAuthService';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
+import { doubtMark, settleDoubt } from '../../../store/websocket/graphDoubt';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
 import { graphWorkerProxy } from './graphWorkerProxy';
 import type { GraphData, Node, Edge } from './graphWorkerProxy';
@@ -221,8 +222,11 @@ class GraphDataManager {
     this.stopServerLoadingPoll();
     if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
     let failure: { error: unknown } | null = null;
+    const mark = doubtMark();
     try {
-      return await this._fetchInitialDataInner();
+      const data = await this._fetchInitialDataInner();
+      settleDoubt(mark);
+      return data;
     } catch (error) {
       failure = { error };
       throw error;

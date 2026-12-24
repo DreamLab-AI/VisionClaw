@@ -158,7 +158,7 @@ broadcasts a debounced JSON text frame to every connected client over the
   `ontology_axiom_added` / `ontology_axiom_removed` (REST axiom writes), or
   `inference_results_stored` (fresh Whelk inferences landed).
 
-The client (`textMessageHandler.ts`) responds with a trailing-debounced
+The client (`graphReload.ts`) responds with a trailing-debounced
 (750 ms) refetch of REST `GET /api/graph/data` plus a refresh of the
 inferred-axioms overlay (`/ontology/inferred`). The topology hash in
 `graphDataManager` collapses no-change deliveries to a no-op, so
@@ -166,6 +166,14 @@ over-signalling is cheap. A sampling self-heal in
 `graphDataManager.updateNodePositions` backstops missed signals: if the binary
 position stream references node ids the client has never learned, it refetches
 topology (30 s cooldown).
+
+Signals sent while a client is away are lost, so the desktop also doubts its graph
+whenever the socket opens. If the `topologyRevision` in the answer to its
+`filter_update` names the graph it holds, it loads nothing. In every other case
+(another graph, a smaller one that it left out, no name within 10 s) it loads the
+graph once over REST, after a random 0.5 to 3 s. A load that fails is tried again
+with growing pauses, up to 30 s, and a notice says that the graph may be out of
+date. Until the graph is in, agent actions are held back: they name pages by number.
 
 ```mermaid
 sequenceDiagram

@@ -7,6 +7,7 @@ import { BotsDataProvider } from '../features/bots/contexts/BotsDataContext';
 import { useAgentActivityStore } from '../features/bots/agentActivityStore';
 import { useForgetPages } from '../features/bots/useForgetPages';
 import { useAgentTargetStore } from '../store/agentTargetStore';
+import { dropHeldActions } from '../store/websocket/agentActionDispatch';
 import { CommandPalette } from '../features/command-palette/components/CommandPalette';
 import { initializeCommandPalette } from '../features/command-palette/defaultCommands';
 import { registerSettingsCommands } from '../features/control-center/registry/paletteCommands';
@@ -18,6 +19,7 @@ import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
 import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
+import { GraphStaleNotice } from '../components/GraphStaleNotice';
 import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotifications';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -50,6 +52,7 @@ function App() {
   useEffect(() => {
     useAgentActivityStore.getState().clear();
     useAgentTargetStore.getState().clear();
+    dropHeldActions();
   }, [pubkey]);
 
   // Update settings store with auth state and connect Solid WebSocket
@@ -171,6 +174,7 @@ function App() {
               {initializationState === 'initialized' && (
                 <>
                   <ConnectionWarning />
+                  <GraphStaleNotice />
                   <LayoutRefusalNotice />
                   <CommandPalette />
                   <DebugControlPanel />
