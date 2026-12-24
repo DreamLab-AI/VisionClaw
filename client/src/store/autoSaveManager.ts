@@ -14,6 +14,8 @@ const logger = createLogger('AutoSaveManager');
 
 export class AutoSaveManager {
   private pendingChanges: Map<string, any> = new Map();
+  /** The last value chosen for each path, sent or not. */
+  private latest: Map<string, any> = new Map();
   private saveDebounceTimer: NodeJS.Timeout | null = null;
   private isInitialized: boolean = false;
   private _syncEnabled: boolean = true;
@@ -70,6 +72,8 @@ export class AutoSaveManager {
   queueChanges(changes: Map<string, any>) {
     const paths = [...changes.keys()].filter((path) => !this.isClientOnlyPath(path));
     if (paths.length === 0) return;
+    for (const path of paths) this.latest.set(path, changes.get(path));
+    settingsRetryManager.forget(paths);
     if (!this._syncEnabled) {
       this.markUnsaved(paths, 'sync-off');
       return;
@@ -108,8 +112,9 @@ export class AutoSaveManager {
   private async flushPendingChanges(): Promise<void> {
     if (this.pendingChanges.size === 0) return;
 
-    const updates: BatchOperation[] = Array.from(this.pendingChanges.entries())
+    const sent: BatchOperation[] = Array.from(this.pendingChanges.entries())
       .map(([path, value]) => ({ path, value }));
+    let updates = sent;
 
     // Clear pending immediately to avoid re-sending on next flush
     this.pendingChanges.clear();
@@ -121,6 +126,9 @@ export class AutoSaveManager {
       logger.debug(`[SETTINGS-DIAG] autoSaveManager.flush SUCCESS: ${updates.length} updates sent to server`);
       useSettingsSyncStatus.getState().markSaved(updates.map((u) => u.path));
     } catch (error) {
+      // A path changed again while this was in flight is the newer change's business.
+      updates = sent.filter(({ path, value }) => Object.is(this.latest.get(path), value));
+      if (updates.length === 0) return;
       // ADR-2192: the server refused the values (validation, HTTP 400). Retrying would resend
       // a value it will always refuse while the control keeps showing it, so revert the store
       // to what the server holds instead.

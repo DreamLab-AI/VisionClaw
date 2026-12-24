@@ -8,7 +8,7 @@ vi.mock('../../api/settingsApi', () => ({
 }));
 const mockAddFailedUpdate = vi.fn();
 vi.mock('../settingsRetryManager', () => ({
-  settingsRetryManager: { addFailedUpdate: (...a: unknown[]) => mockAddFailedUpdate(...a) },
+  settingsRetryManager: { addFailedUpdate: (...a: unknown[]) => mockAddFailedUpdate(...a), forget: vi.fn() },
 }));
 
 const mockReloadFromServer = vi.fn();
@@ -94,6 +94,20 @@ describe('autoSaveManager: changes that do not reach the server', () => {
     expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBe('failed');
     m.queueChange(OPACITY, 0.12);
     await vi.runAllTimersAsync();
+    expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBeUndefined();
+  });
+
+  it('a write that fails after the setting was changed again leaves the newer change alone', async () => {
+    m.setInitialized(true);
+    let fail: (e: Error) => void = () => undefined;
+    mockUpdateSettingsByPaths.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    m.queueChange(OPACITY, 0.1);
+    await vi.advanceTimersByTimeAsync(600);
+    m.queueChange(OPACITY, 0.2);
+    await vi.advanceTimersByTimeAsync(600);
+    fail(new Error('HTTP 503'));
+    await vi.runAllTimersAsync();
+    expect(mockAddFailedUpdate).not.toHaveBeenCalled();
     expect(useSettingsSyncStatus.getState().unsaved[OPACITY]).toBeUndefined();
   });
 

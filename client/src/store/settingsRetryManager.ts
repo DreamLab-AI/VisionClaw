@@ -3,11 +3,6 @@ import { settingsApi } from '../api/settingsApi';
 import { SettingsPath } from '../features/settings/config/settings';
 import { useSettingsSyncStatus } from './settingsSyncStatus';
 
-interface BatchOperation {
-  path: SettingsPath;
-  value: any;
-}
-
 const logger = createLogger('SettingsRetryManager');
 
 interface RetryableUpdate {
@@ -21,7 +16,7 @@ interface RetryableUpdate {
 export class SettingsRetryManager {
   private retryQueue: Map<SettingsPath, RetryableUpdate> = new Map();
   private retryInterval: number | null = null;
-  /** With the back-off below, about ten minutes: longer than a restart or a rate limit. */
+  /** With the back-off below, about nine minutes: longer than a restart or a rate limit. */
   private maxRetries = 20;
   private baseRetryDelay = 1000;
   private maxRetryDelay = 30000;
@@ -79,50 +74,22 @@ export class SettingsRetryManager {
     logger.info(`Processing ${updates.length} retryable updates`);
 
 
-    if (updates.length > 1) {
-      const batchOps: BatchOperation[] = updates.map(u => ({
-        path: u.path,
-        value: u.value
-      }));
-
-      try {
-        // Use updateSettingsByPaths instead of non-existent batchUpdateSettings
-        await settingsApi.updateSettingsByPaths(batchOps.map(op => ({ path: op.path, value: op.value })));
-
-        // On success, remove all paths from retry queue
-        useSettingsSyncStatus.getState().markSaved(batchOps.map((op) => op.path));
-        batchOps.forEach(({ path }: { path: SettingsPath }) => {
-          this.retryQueue.delete(path);
-          logger.info(`Successfully retried update for path: ${path}`);
-        });
-
-      } catch (error: any) {
-        logger.error('Batch retry failed:', error);
-
-        updates.forEach(update => {
-          update.lastAttempt = Date.now();
-          update.attempts++;
-          update.error = error instanceof Error ? error.message : 'Unknown error';
-        });
-      }
+    if (updates.length === 1) {
+      await this.sendAlone(updates[0]);
     } else {
-
-      const update = updates[0];
       try {
-        await settingsApi.updateSettingByPath(update.path, update.value);
-        this.retryQueue.delete(update.path);
-        useSettingsSyncStatus.getState().markSaved([update.path]);
-        logger.info(`Successfully retried update for path: ${update.path}`);
+        await settingsApi.updateSettingsByPaths(updates.map(({ path, value }) => ({ path, value })));
+        this.saved(updates);
       } catch (error) {
-        update.lastAttempt = Date.now();
-        // The value (400) or the role (403) was refused: the same request gets the same answer.
-        const status = (error as { status?: unknown } | null)?.status;
-        update.attempts = status === 400 || status === 403 ? this.maxRetries : update.attempts + 1;
-        update.error = error instanceof Error ? error.message : 'Unknown error';
-        logger.error(`Retry failed for path ${update.path}:`, error);
+        logger.error('Batch retry failed:', error);
+        if (isRefusal(error)) {
+          // One refused setting must not hold back the others.
+          for (const update of updates) await this.sendAlone(update);
+        } else {
+          updates.forEach((update) => this.failed(update, error));
+        }
       }
     }
-
 
     this.retryQueue.forEach((update, path) => {
       if (update.attempts >= this.maxRetries) {
@@ -135,6 +102,44 @@ export class SettingsRetryManager {
         }));
       }
     });
+  }
+
+
+  /** A newer value for these paths is on its way: an older one, or one inside them, must not follow it. */
+  forget(paths: string[]) {
+    for (const queued of [...this.retryQueue.keys()]) {
+      if (paths.some((path) => queued === path || queued.startsWith(`${path}.`))) this.retryQueue.delete(queued);
+    }
+  }
+
+
+  private async sendAlone(update: RetryableUpdate) {
+    // Forgotten while the ones before it were sent.
+    if (this.retryQueue.get(update.path) !== update) return;
+    try {
+      await settingsApi.updateSettingByPath(update.path, update.value);
+      this.saved([update]);
+    } catch (error) {
+      logger.error(`Retry failed for path ${update.path}:`, error);
+      this.failed(update, error);
+    }
+  }
+
+
+  private saved(updates: RetryableUpdate[]) {
+    // One that was forgotten or replaced meanwhile says nothing about the newer value.
+    const current = updates.filter((update) => this.retryQueue.get(update.path) === update);
+    current.forEach(({ path }) => this.retryQueue.delete(path));
+    useSettingsSyncStatus.getState().markSaved(current.map(({ path }) => path));
+    logger.info(`Retried and saved: ${current.map(({ path }) => path).join(', ')}`);
+  }
+
+
+  private failed(update: RetryableUpdate, error: unknown) {
+    update.lastAttempt = Date.now();
+    // Asking again for what was refused only gets the same answer.
+    update.attempts = isRefusal(error) ? this.maxRetries : update.attempts + 1;
+    update.error = error instanceof Error ? error.message : 'Unknown error';
   }
 
 
@@ -182,32 +187,12 @@ export class SettingsRetryManager {
       items
     };
   }
+}
 
-
-  clearRetryQueue() {
-    this.retryQueue.clear();
-    logger.info('Retry queue cleared');
-  }
-
-
-  async retryPath(path: SettingsPath): Promise<boolean> {
-    const update = this.retryQueue.get(path);
-    if (!update) return false;
-
-    try {
-      await settingsApi.updateSettingByPath(update.path, update.value);
-      this.retryQueue.delete(path);
-      useSettingsSyncStatus.getState().markSaved([path]);
-      logger.info(`Successfully retried update for path: ${path}`);
-      return true;
-    } catch (error) {
-      update.lastAttempt = Date.now();
-      update.attempts++;
-      update.error = error instanceof Error ? error.message : 'Unknown error';
-      logger.error(`Immediate retry failed for path ${path}:`, error);
-      return false;
-    }
-  }
+/** The value (400) or the role (403) was refused, as opposed to a server that could not answer. */
+function isRefusal(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 400 || status === 403;
 }
 
 // Export singleton instance

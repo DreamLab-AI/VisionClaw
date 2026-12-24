@@ -6,7 +6,9 @@ vi.mock('../../api/settingsApi', () => ({
   settingsApi: { updateSettingByPath: one, updateSettingsByPaths: many },
 }));
 
-import { SettingsRetryManager } from '../settingsRetryManager';
+import { AutoSaveManager } from '../autoSaveManager';
+import { SettingsRetryManager, settingsRetryManager } from '../settingsRetryManager';
+import { useSettingsSyncStatus } from '../settingsSyncStatus';
 
 const MINUTE = 60_000;
 let manager: SettingsRetryManager;
@@ -20,12 +22,14 @@ afterEach(() => vi.useRealTimers());
 
 it('outlasts a server that is away for five minutes', async () => {
   const back = Date.now() + 5 * MINUTE;
-  one.mockImplementation(async () => {
+  const stored = vi.fn();
+  one.mockImplementation(async (path: string, value: unknown) => {
     if (Date.now() < back) throw new Error('HTTP 503');
+    stored(path, value);
   });
   manager.addFailedUpdate('a', 1);
   await vi.advanceTimersByTimeAsync(6 * MINUTE);
-  expect(one).toHaveBeenLastCalledWith('a', 1);
+  expect(stored.mock.calls).toEqual([['a', 1]]);
   expect(manager.getRetryStatus().queueSize).toBe(0);
   expect(one.mock.calls.length).toBeLessThan(16); // it backs off
 });
@@ -46,6 +50,52 @@ it('does not repeat a write the server refuses', async () => {
   manager.addFailedUpdate('a', 1);
   await vi.advanceTimersByTimeAsync(10 * MINUTE);
   expect(one).toHaveBeenCalledTimes(1);
+});
+
+it('sends the settings of a refused batch one by one, so the valid ones are saved', async () => {
+  const refused = Object.assign(new Error('Bad Request'), { status: 400 });
+  many.mockRejectedValue(refused);
+  one.mockImplementation(async (path: string) => {
+    if (path === 'bad') throw refused;
+  });
+  manager.addFailedUpdate('bad', 1);
+  manager.addFailedUpdate('good', 2);
+  await vi.advanceTimersByTimeAsync(10 * MINUTE);
+  expect(many).toHaveBeenCalledTimes(1);
+  expect(one.mock.calls).toEqual([['bad', 1], ['good', 2]]);
+  expect(manager.getRetryStatus().queueSize).toBe(0);
+});
+
+it('never sends an old value after a newer one was saved', async () => {
+  const stored: Record<string, unknown> = {};
+  const back = Date.now() + 100_000;
+  const write = (path: string, value: unknown) => {
+    if (Date.now() < back) throw new Error('HTTP 503');
+    stored[path] = value;
+  };
+  one.mockImplementation(async (path: string, value: unknown) => write(path, value));
+  many.mockImplementation(async (all: { path: string; value: unknown }[]) => all.forEach((u) => write(u.path, u.value)));
+  const saver = new AutoSaveManager();
+  saver.setInitialized(true);
+  saver.queueChange('a', 'old');
+  await vi.advanceTimersByTimeAsync(101_000);
+  saver.queueChange('a', 'new');
+  await vi.advanceTimersByTimeAsync(10 * MINUTE);
+  expect(stored).toEqual({ a: 'new' });
+  settingsRetryManager.stopRetryProcessor();
+});
+
+it('a retry in flight does not mark a newer value as saved', async () => {
+  let answer: () => void = () => undefined;
+  one.mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
+  useSettingsSyncStatus.getState().markUnsaved(['a'], 'failed');
+  manager.addFailedUpdate('a', 1);
+  await vi.advanceTimersByTimeAsync(5_000);
+  manager.addFailedUpdate('a', 2);
+  answer();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(useSettingsSyncStatus.getState().unsaved.a).toBe('failed');
+  expect(manager.getRetryStatus().queueSize).toBe(1);
 });
 
 it('a new value starts with all its attempts', () => {
