@@ -209,8 +209,8 @@ fn filtered_nodes_keep_greyed_edges_and_drop_search_hits() {
     assert_eq!(e.len(), 16, "edge to a greyed node is drawn");
     assert_eq!(e[12], 1.0, "and greyed");
     assert!(
-        s.search_labels("hidden", 5).is_empty(),
-        "filtered-out nodes are not search hits (a filter outranks search)"
+        !s.on_screen(2),
+        "a spoken name does not find a filtered-out node (a filter outranks search)"
     );
 }
 
