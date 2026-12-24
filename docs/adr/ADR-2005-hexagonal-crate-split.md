@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 31a4379bca8ae03b8dc62dc4cf73b3b16b0aa7c7
+verified_commit: 261b929221834f53a783ea9097560489801ddab6
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -940,5 +940,11 @@ The merge joins two sides that were each verified above. The only file outside t
 ## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
 
 Main taken in after #125, which changes the headset client only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
+
+Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
 **The decision holds.**
