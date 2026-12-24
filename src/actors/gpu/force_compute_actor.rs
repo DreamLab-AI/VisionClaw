@@ -7045,6 +7045,36 @@ mod freeze_tests {
         assert_eq!(resident.iter().map(|p| p.1).collect::<Vec<_>>(), places);
     }
 
+    /// Review: a restored layout must not count as the layout of a much larger graph that replaces
+    /// it before the stored "physics off" arrives: that one has never been laid out.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_mostly_new_graph_before_the_stored_settings_is_still_laid_out() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let saved =
+            SavedLayout::capture(&named(&["a", "b"]).nodes, &[Vec3::X, Vec3::Y], true).unwrap();
+        saved_layout::write(&file, &saved).unwrap();
+
+        let mut actor = ForceComputeActor::new();
+        actor.layout_file = Some(file);
+        actor.initialize_own_gpu_context();
+        for names in [
+            &["a", "b"][..],
+            &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"][..],
+        ] {
+            actor.pending_graph_data = Some(named(names));
+            actor.try_upload_pending_graph_data();
+            assert!(actor.pending_graph_data.is_none(), "uploaded");
+        }
+        actor.receive_params(params(false)).unwrap();
+        assert!(
+            actor.is_arranging(),
+            "eight of ten nodes are on their seeds and the graph is frozen"
+        );
+    }
+
     fn named(names: &[&str]) -> Arc<visionclaw_domain::models::graph::GraphData> {
         use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
         let mut graph = GraphData::new();

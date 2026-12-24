@@ -601,6 +601,28 @@ async fn corpus_classes_are_added_once_and_leave_what_is_there() {
     assert_eq!(label(&full.onto_repo.get_classes().await.unwrap()), None);
 }
 
+/// Review: a first sync that could not read one ontology page has not written the corpus classes.
+/// The next sync reads the page again, and its class must reach the assert graph.
+#[actix_rt::test]
+async fn a_page_unread_at_the_first_sync_still_gets_its_class_later() {
+    let h = harness().await;
+    let page = h.vault.path().join("knowledge/Delta.md");
+    let good = std::fs::read(&page).unwrap();
+    std::fs::write(&page, [0xff, 0xfe, 0x00]).unwrap();
+    let first = h.service.sync_graphs().await.expect("first sync");
+    assert!(!first.errors.is_empty(), "the page was not read");
+
+    std::fs::write(&page, good).unwrap();
+    let second = h.service.sync_graphs().await.expect("second sync");
+    assert_no_stage_failed(&second);
+    let classes = h.onto_repo.get_classes().await.unwrap();
+    assert!(
+        classes.iter().any(|c| c.iri == "urn:ngm:class:delta"),
+        "urn:ngm:class:delta never written; the store holds {} classes",
+        classes.len()
+    );
+}
+
 /// The live store on 2 Oct held what every pre-fix process left behind: an
 /// older root at a process-counter id with `hierarchical` spokes and no
 /// provenance. A sync must replace that state, not add a second root beside it.
