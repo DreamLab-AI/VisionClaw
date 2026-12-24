@@ -79,9 +79,13 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
     // Single batched server write
     const paths = updates.map(u => u.path as string)
     autoSaveManager.supersede(new Map(updates.map(u => [u.path as string, u.value])));
-    inOrder(() => settingsApi.updateSettingsByPaths(updates.map(u => ({ path: u.path, value: u.value })))).then(() => recordWrite(paths, true)).catch(error => {
+    return inOrder(() => settingsApi.updateSettingsByPaths(updates.map(u => ({ path: u.path, value: u.value })))).then(() => {
+      recordWrite(paths, true)
+      return true
+    }, error => {
       recordWrite(paths, false)
       logger.error('Failed to batch update settings:', createErrorMetadata(error));
+      return false
     });
   },
 
@@ -91,8 +95,11 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
 
   resetSettings: async (): Promise<void> => {
     try {
-      autoSaveManager.discardAll();
-      await inOrder(() => settingsApi.resetSettings());
+      // In the same turn, so nothing chosen before can follow the reset; if it fails, all is kept.
+      await inOrder(async () => {
+        await settingsApi.resetSettings();
+        autoSaveManager.discardAll();
+      });
 
       set({
         partialSettings: {},
@@ -144,7 +151,9 @@ export const createPersistenceSlice: StateCreator<SettingsState, [], [], Persist
         }
       }
 
-      get().batchUpdate(updates);
+      // The caller reloads the page next, which would cut the write off.
+      // The caller reloads the page next, which would cut the write off.
+      if (!(await get().batchUpdate(updates))) throw new Error('the server did not save them');
 
       logger.info(`Successfully imported ${updates.length} settings using path-based updates`);
     } catch (error) {

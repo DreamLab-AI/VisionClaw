@@ -148,7 +148,7 @@ export function registerDefaultCommands() {
               await useSettingsStore.getState().importSettings(text);
               window.location.reload();
             } catch (error) {
-              alert('Failed to import settings. Please check the file format.');
+              alert(`Settings not imported: ${error instanceof Error ? error.message : 'check the file format'}`);
             }
           }
         };

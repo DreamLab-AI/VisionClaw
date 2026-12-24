@@ -104,6 +104,7 @@ export class AutoSaveManager {
     this.pendingChanges.clear();
     this.latest.clear();
     settingsRetryManager.clear();
+    useSettingsSyncStatus.getState().clear();
   }
 
 
