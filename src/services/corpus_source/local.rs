@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use log::{debug, info};
 use std::path::{Path, PathBuf};
 
+use vault_core::roster::Roster;
 use vault_core::vocabulary::Vocabulary;
 
 use super::{CorpusPage, CorpusSource, SourceDescriptor};
@@ -338,6 +339,12 @@ impl CorpusSource for LocalDirectorySource {
         Vocabulary::from_yaml_str(&text)
             .map(Some)
             .map_err(|e| format!("Invalid vocabulary {}: {}", path.display(), e))
+    }
+
+    /// `<root>/ontology/attribution.yaml`, read as `vault verify` reads it; a
+    /// vault without one has an empty roster.
+    async fn roster(&self) -> Result<Option<Roster>, String> {
+        Roster::load(&self.root).map(Some)
     }
 
     /// One `git log` over the vault; the vault is a git checkout in the default deployment. No

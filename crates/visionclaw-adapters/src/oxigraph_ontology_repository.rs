@@ -1722,7 +1722,7 @@ impl OxigraphOntologyRepository {
         // Vec<String> semantic-relationship fields. Targets stay as
         // string-literals when they don't look like IRIs (callers often
         // pass `[[wikilink]]`-style labels); the resolution back to
-        // OntologyClass IRIs happens in the OntologyMutationService.
+        // OntologyClass IRIs is left to the reader.
         let vec_predicates: [(&str, &Vec<String>); 8] = [
             (P_HAS_PART, &c.has_part),
             (P_IS_PART_OF, &c.is_part_of),
@@ -2117,8 +2117,8 @@ impl OntologyRepository for OxigraphOntologyRepository {
         }
 
         // Materialise edges. Drop those whose target IRI was never seen
-        // in the assert graph — they are dangling references (resolved
-        // by name in OntologyMutationService at higher level).
+        // in the assert graph — they are dangling references and are
+        // left out.
         let mut edges: Vec<Edge> = Vec::with_capacity(pending_edges.len());
         for (src, tgt, etype) in pending_edges {
             let src_id = node_ids.get(&src).copied();

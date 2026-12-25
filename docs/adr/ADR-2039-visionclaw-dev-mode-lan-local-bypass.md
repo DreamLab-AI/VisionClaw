@@ -398,3 +398,21 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 The mark is noted before the record is read, and a test holds it there. The refusal over HTTP and the socket says that the classes changed and to ask again.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. The bypass is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The bypass and its conditions are as before.
+
+**The decision holds.** Checked by reading the diff to main.

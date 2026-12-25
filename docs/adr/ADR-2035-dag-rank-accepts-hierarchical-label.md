@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d16542da5e7750cdd3adea9b14ea170b9a832941
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -730,3 +730,27 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. Ranks and labels are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. Edges and their labels are made as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Ranks and labels are untouched.
+
+**The decision holds.** Checked by reading the diff to main.

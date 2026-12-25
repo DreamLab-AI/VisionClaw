@@ -282,3 +282,27 @@ Its parts together; no decision changed.
 The slug of a cut title now leaves a view (ADR-2040). What this record decides does not touch views.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
+
+`docs/DATA-authority-erasure.md`: the row on authored content names the corpus sync as the one ingest path, and the markdown mirror is described as a copy. No invariant changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+`docs/DATA-authority-erasure.md` joins main's text on withdrawn pages with this branch's, that the graph is never built from the mirror. Who may see a node has not changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`DATA-authority-erasure.md` says that the mirror is a copy and no source. Nothing this record decides changed.
+
+**The decision holds.** Checked by reading the diff to main.

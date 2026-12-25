@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7e56bc533e531f31c434e1de46e8172eae29fb00
-verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
 repo: visionclaw
@@ -581,3 +581,40 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 Merged branches; the decisions are those of their records.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
+
+Governed changes (ADR-2267):
+
+- `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone.
+- That loop held older code that removed a page from the mirror, and nothing called it. A withdrawn page leaves the mirror by the rule above, in the note on `21c4d32b0`.
+- `src/services/github_sync_service.rs`: reports each page's approval state; the gate is unchanged.
+- `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
+
+**The gate holds** on the one path that builds the graph. Checked by reading the diff.
+
+`docs/VAULT-corpus-format.md` names the corpus sync among the readers of the decision stamp. The format does not change.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The gate and the rule for the mirror are main's, unchanged.
+
+**The gate holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The gate holds.** Checked by comparing the changes of each side.
+
+## Amended 2026-12-24 (`b29d9c6ac`, a full sync that was stopped)
+
+A full sync empties the graph but keeps the recorded page markers. If the server stopped before the end, the next sync took the pages as unchanged and left the graph empty or with holes until another full sync. Now the sync records `corpus_full_sync_unfinished` before it empties the store, and does not empty it if that fails. The note goes when the outcome of a sync is recorded; as long as it stands, every sync is a full one. A full sync over an incomplete listing does not empty the store. If it follows one that was stopped, it also reads the known pages the listing left out, by their path; one that cannot be read then is read again when it is listed.
+
+Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff to main.

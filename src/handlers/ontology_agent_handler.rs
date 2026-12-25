@@ -1,6 +1,6 @@
 //! HTTP handler for ontology agent tools.
 //!
-//! Exposes the OntologyQueryService and OntologyMutationService as REST endpoints
+//! Exposes the OntologyQueryService as REST endpoints
 //! that agents call via MCP tool routing. Each endpoint mirrors an MCP tool:
 //!   POST /ontology-agent/discover
 //!   POST /ontology-agent/read
@@ -20,10 +20,6 @@
 //! pages hidden from them) and answers as if those classes had never been stored. Each route
 //! is a thin extractor wrapper over an `answer_*` function that holds the logic.
 
-// ADR-2116: `OntologyMutationService` and its error prefixes are no longer
-// imported HERE — the retired `/propose` is the only route that ever called
-// them. The service itself is untouched and still used by `decision_handler.rs`
-// and `decision_service.rs`; only this handler's dependency on it is gone.
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::handlers::graph_access::caller_hidden_classes;
 use crate::services::ontology_query_service::OntologyQueryService;
@@ -95,9 +91,8 @@ pub struct CheckRequest {
 
 // ADR-2116: `ProposeRequest` — the body of the retired `/propose` — is deleted
 // rather than left parked. It had exactly one reader, and a DTO that nothing
-// deserialises is a claim that the route still accepts something. `ProposeInput`
-// and `AgentContext` are NOT deleted: they are `visionclaw-domain` types that
-// `decision_service.rs` still uses.
+// deserialises is a claim that the route still accepts something. ADR-2267 removes
+// `OntologyMutationService`, which this route once called.
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -299,9 +294,6 @@ pub async fn answer_traverse(
 /// it. A 401 on a route that can only refuse would tell a caller its
 /// credentials were the problem, which is false, and would invite exactly the
 /// retry loop the 410 exists to stop.
-///
-/// `OntologyMutationService` and its three error prefixes are NOT removed:
-/// `decision_handler.rs` and `decision_service.rs` share them.
 pub async fn propose() -> Result<HttpResponse, Error> {
     Ok(HttpResponse::Gone().json(serde_json::json!({
         "success": false,

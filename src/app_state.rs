@@ -208,9 +208,6 @@ pub struct GraphQueryHandlers {
     pub get_node_map: Arc<GetNodeMapHandler>,
     pub get_physics_state: Arc<GetPhysicsStateHandler>,
     pub get_auto_balance_notifications: Arc<GetAutoBalanceNotificationsHandler>,
-    pub get_constraints: Arc<GetConstraintsHandler>,
-    pub get_equilibrium_status: Arc<GetEquilibriumStatusHandler>,
-    pub compute_shortest_paths: Arc<ComputeShortestPathsHandler>,
 }
 
 // Phase 7: GPU Subsystem Decomposition
@@ -903,13 +900,6 @@ impl AppState {
             get_node_map: Arc::new(GetNodeMapHandler::new(graph_repository.clone())),
             get_physics_state: Arc::new(GetPhysicsStateHandler::new(graph_repository.clone())),
             get_auto_balance_notifications: Arc::new(GetAutoBalanceNotificationsHandler::new(
-                graph_repository.clone(),
-            )),
-            get_constraints: Arc::new(GetConstraintsHandler::new(graph_repository.clone())),
-            get_equilibrium_status: Arc::new(GetEquilibriumStatusHandler::new(
-                graph_repository.clone(),
-            )),
-            compute_shortest_paths: Arc::new(ComputeShortestPathsHandler::new(
                 graph_repository.clone(),
             )),
         };

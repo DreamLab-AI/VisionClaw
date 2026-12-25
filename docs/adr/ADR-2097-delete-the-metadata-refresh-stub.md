@@ -61,3 +61,7 @@ removing the message from the shared crate and its re-exports breaks nothing.
 `UpdateMetadata` as the sole write path.
 Verification ran on the uncommitted working tree above commit
 `b0bc275f6501aae7751b85a72ce15fe1e730e7e8`.
+
+## Note 2026-12-24 (ADR-2267)
+
+`FileService` no longer rebuilds the metadata store: it only writes `metadata.json` when it fills the mirror. The graph and its metadata come from the corpus sync, so `POST /api/admin/sync` is the refresh.
