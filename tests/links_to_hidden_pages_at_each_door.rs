@@ -260,6 +260,39 @@ async fn an_iri_made_of_a_link_to_a_part_of_a_hidden_page_is_hidden() {
     assert_eq!(left, others.map(iri));
 }
 
+/// A known limit (ADR-2040), in a store that an older `load_ontology` filled: a name without ASCII
+/// letters or digits has no slug, so the IRI of a link to its heading is of the heading alone.
+#[tokio::test]
+async fn a_heading_of_a_page_without_a_slug_is_not_known_as_hidden() {
+    use vault_core::slug::slugify;
+    let repo =
+        OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()));
+    let note = "秘密の計画";
+    assert_eq!(slugify(note), "");
+    let iri = format!(
+        "urn:ngm:class:{}",
+        slugify(&format!("{note}#First heading"))
+    );
+    assert_eq!(iri, "urn:ngm:class:first-heading");
+    let company = OwlClass {
+        iri: "mv:Company".into(),
+        parent_classes: vec![iri.clone()],
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&company).await.unwrap();
+    let names = WithheldNames::complete([&WithheldPage {
+        path: format!("working/{note}.md"),
+        ..WithheldPage::default()
+    }]);
+    let links = HiddenLinks::for_caller_without(&GraphData::new(), None, true, Arc::new(names));
+    let hidden = HiddenClasses::none()
+        .with_links(links)
+        .with_only_named(&repo)
+        .await;
+    let left = hidden.unwrap().class(Some(company)).unwrap().parent_classes;
+    assert_eq!(left, [iri]);
+}
+
 /// Nothing the store said is kept: a class made at run time, one deleted and a new relation all
 /// count for the next reader, and so does a new record of the private notes.
 #[tokio::test]
