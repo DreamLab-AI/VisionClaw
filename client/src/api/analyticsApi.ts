@@ -2,6 +2,7 @@ import { createLogger } from '../utils/loggerConfig';
 import { createErrorMetadata } from '../utils/loggerConfig';
 import { debugState } from '../utils/clientDebugState';
 import { unifiedApiClient, isApiError } from '../services/api/UnifiedApiClient';
+import { sessionEpoch } from '../services/session';
 import { nostrAuth } from '../services/nostrAuthService';
 import { signedWebSocketProtocols } from '../services/signedWebSocketProtocols';
 
@@ -472,8 +473,10 @@ export class AnalyticsAPI {
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${wsProtocol}//${window.location.host}${ANALYTICS_WS_PATH}`;
 
+    const epoch = sessionEpoch();
     // A development session has no key to sign with.
     const protocols = nostrAuth.isDevMode() ? [] : await signedWebSocketProtocols(wsUrl, nostrAuth);
+    if (epoch !== sessionEpoch()) return; // signed by the former person
     if (this.taskSubscriptions.size === 0) return; // unsubscribed while signing
 
     logger.debug('Connecting to analytics WebSocket:', wsUrl);

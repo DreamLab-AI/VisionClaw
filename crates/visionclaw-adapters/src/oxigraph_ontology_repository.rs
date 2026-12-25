@@ -760,6 +760,21 @@ impl OxigraphOntologyRepository {
         .await
     }
 
+    /// The classes that the recorded history knows and the ontology no longer has: their pages were
+    /// withdrawn or deleted.
+    pub async fn withdrawn_classes(&self) -> RepoResult<HashSet<String>> {
+        self.select_iris(format!(
+            "{PROLOGUE}\
+             SELECT DISTINCT ?class WHERE {{\n\
+               GRAPH <{GRAPH_PROVENANCE}> {{\n\
+                 ?version rdf:subject ?class ; rdf:predicate rdf:type ; rdf:object owl:Class .\n\
+               }}\n\
+               FILTER NOT EXISTS {{ GRAPH <{GRAPH_ONTOLOGY}> {{ ?class a ?type }} }}\n\
+             }}\n"
+        ))
+        .await
+    }
+
     async fn select_iris(&self, query: String) -> RepoResult<HashSet<String>> {
         let (_v, rows) = self.run_select(query).await?;
         Ok(rows

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4cccd2b9595f35523967d0f69d06b9c052906540
+verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -82,6 +82,10 @@ The speech handler and its tests are as main left them, apart from what ADR-2264
 
 **The decision holds.** Checked by reading the diff; the file's 69 tests pass.
 
+## Re-verified 2026-12-24 (`95f22d017`, outliers and their graph)
+
+Only when a caller's view is taken changed; the cited code holds.
+
 ## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
 
 The cited tests hide the card unless the run asks for it; the cited code is unchanged.
@@ -98,7 +102,17 @@ Only a test cited here changed: missing and hidden pages are not announced, visi
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
 ## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 

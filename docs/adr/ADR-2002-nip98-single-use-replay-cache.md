@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a205453067c30de8ecf291b0486b714d2a264d44
+verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -415,6 +415,10 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.
 
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
 ## Re-verified 2026-12-24 (`084473eb5`, release build refusals are tested)
 
 A release build is started with each development setting and refuses.
@@ -424,5 +428,21 @@ A release build is started with each development setting and refuses.
 ## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
 
 **The decision holds.**

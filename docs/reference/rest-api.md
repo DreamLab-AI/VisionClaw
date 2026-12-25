@@ -1170,6 +1170,8 @@ Three older routes run the same sync and reload for a power user and keep their 
 
 `GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. An edited page is 404 until a sync has read it; the sync then puts its new text in the mirror. A page the mirror lacks because it failed at the first fill comes with the next sync that reads it: after an edit, or a full sync.
 
+`unread_pages` in the statistics is the number of pages that no sync could ever read. While it is not 0, every view leaves out links to pages the reader cannot see, also to pages that do not exist, because one of them may be an unread page (ADR-2040).
+
 One sync runs at a time. A request that comes while another sync runs waits for it, then runs its own.
 
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.

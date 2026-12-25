@@ -14,7 +14,8 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::graph_export::ExportFormat;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_where};
+use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_without};
+use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
 use crate::services::page_claims::FILE_TOKEN_KEY;
 
@@ -349,9 +350,11 @@ fn in_doubt(stored: &GraphData, spare: u32, today: &Today) -> InDoubt {
         return InDoubt::default();
     }
     let present: HashSet<u32> = pairs.iter().map(|(_, now)| *now).collect();
-    let cleaned = subgraph_where(&Arc::new(both), |node| {
-        present.contains(&node.id) || today.keeps_node(node)
-    });
+    let cleaned = subgraph_without(
+        &Arc::new(both),
+        |node| present.contains(&node.id) || today.keeps_node(node),
+        withheld_names_ever(),
+    );
     let by_id: HashMap<u32, &Node> = cleaned.nodes.iter().map(|n| (n.id, n)).collect();
     let (same, other) = pairs.into_iter().partition::<Vec<_>, _>(|(then, now)| {
         let texts = by_id.get(then).zip(by_id.get(now));
@@ -403,9 +406,11 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
         .iter()
         .map(|n| (n.id, n.metadata_id.clone()))
         .collect();
-    let kept = subgraph_where(&Arc::new(stored), |node| {
-        today.keeps_node(node) && !in_doubt.other_words.contains(&node.id)
-    });
+    let kept = subgraph_without(
+        &Arc::new(stored),
+        |node| today.keeps_node(node) && !in_doubt.other_words.contains(&node.id),
+        withheld_names_ever(),
+    );
     let held_links = kept.edges.len();
     let links: Vec<&Edge> = kept
         .edges

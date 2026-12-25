@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 628f51b633ca1eabbfee1810f15c89c87fbbba2d
+verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -447,6 +447,18 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 ## Re-verified 2026-12-24 (`628f51b63`)
 
 `MacroBar.tsx`: the Fit button shows in words what it frames, and its menu uses the same names; what it does is unchanged. `RightDrawer.tsx`: the title of a selected demo agent says so. Sections, order and placement are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+`RightDrawer.tsx`: an update may say that the selected page has another number now. Tabs, sections and what opens the drawer are unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
+
+`RightDrawer.tsx`: the text read out is cleared when a node is closed, and the tab's title when its page is no longer shown. The sections, their order and the keys are the same.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
 
 ## Note — 2026-12-24: the headset gets places of its own (ADR-2270, proposed)
 

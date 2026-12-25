@@ -9,6 +9,7 @@ import { createLogger, createErrorMetadata } from '../../utils/loggerConfig';
 import { debugState } from '../../utils/clientDebugState';
 import { useSettingsStore } from '../settingsStore';
 import { nostrAuth } from '../../services/nostrAuthService';
+import { webSocketRegistry } from '../../services/WebSocketRegistry';
 import type {
   ConnectionState,
   QueuedMessage,
@@ -163,6 +164,7 @@ export async function processMessageQueue(
   get: () => { isConnected: boolean; socket: WebSocket | null; messageQueue: QueuedMessage[] },
   set: (partial: Record<string, unknown> | ((s: { messageQueue: QueuedMessage[] }) => { messageQueue: QueuedMessage[] })) => void,
 ) {
+  if (nostrAuth.followOtherTabs()) return;
   const state = get();
   if (!state.isConnected || !state.socket || state.messageQueue.length === 0) {
     return;
@@ -208,6 +210,7 @@ export function startHeartbeat(
 }
 
 export function stopHeartbeat() {
+  onPong = null;
   if (heartbeatInterval) {
     window.clearInterval(heartbeatInterval);
     heartbeatInterval = null;
@@ -243,7 +246,21 @@ function sendHeartbeat(
   }
 }
 
+/** Waiting for the next pong. */
+let onPong: (() => void) | null = null;
+
+/** Send a ping now; `answered` runs when the pong comes, unless the connection ends first. */
+export function probeConnection(answered: () => void): void {
+  const socket = webSocketRegistry.get('graph');
+  if (socket?.readyState !== WebSocket.OPEN) return;
+  onPong = answered;
+  socket.send('ping');
+}
+
 export function handleHeartbeatResponse() {
+  const answered = onPong;
+  onPong = null;
+  answered?.();
   if (heartbeatTimeout) {
     window.clearTimeout(heartbeatTimeout);
     heartbeatTimeout = null;

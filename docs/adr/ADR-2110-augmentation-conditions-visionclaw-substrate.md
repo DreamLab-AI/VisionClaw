@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -501,3 +501,15 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`04e751249`)
 
 `kpi_compute.rs`: a summary is computed and saved at most once in five minutes, and reads in between get the last one; the definitions of the measures are unchanged. `broker_inbox_handler.rs`: one more read route, `GET /decisions/unsigned-writes`. `/api/trace` reports the same fields but now needs a power user, and the activation check signs its requests. The decision holds. Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`2faff63d8`, half-written work at sign-out)
+
+`AcspCaseQueue.tsx`: a case with a reason typed but not sent is reported, without its words, as unsaved work when the person signs out. What is shown, signed and sent for a decision is unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/handlers/broker_inbox_handler.rs` leaves links to pages the reader may not see out of the excerpt of the source page, and the excerpt itself when the graph cannot be read. The proposal, its reasons and the decision path are as before.
+
+**The decision holds.** Checked by reading the diff.

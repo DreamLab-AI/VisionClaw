@@ -476,3 +476,38 @@ The merge joins two sides that were each verified above. In the files this recor
 The cited code holds.
 
 **The decision holds.**
+
+## Amended 2026-12-25 (the names of pages that are not published)
+
+A page the gate refuses is not in the store. The visibility filter therefore could not tell a link to it from a link to a page nobody has written yet, and left the link in the text of public pages. The rule now:
+
+- **The sync keeps a record of every page that is not public**: path, file name, title, aliases and IRIs, in the table `withheld_pages` of the settings database. A page whose frontmatter is broken counts as not public. Of the files the sync does not read (journals, templates, files outside the base paths) the path is recorded, as far as the source gives it. The names stay in the server; the log gives numbers only.
+- **A link to a name on record goes**, like a link to a hidden page in the graph. If a page the reader sees has the same name, the link stays; the other names of the page on record stay hidden.
+- **Without a complete record only links to visible pages stay.** The record is complete once every page has been read for it, the listing was complete, and no page is left that was never read. A page that was read before and cannot be read now keeps its names and does not count.
+- **A page that is published leaves the record.** The names of a deleted one count only for shares and exports, which may be older than its deletion.
+- `PUBLICATION_RULE` has a new name and an empty record also makes the sync read every page, so the first sync after the update fills it.
+
+One file that can never be read keeps the record incomplete, so links to pages that do not exist yet are missing from every view until it is repaired or removed. The answer of `POST /api/admin/sync` gives the number of such pages (`unread_pages`), and the log warns.
+
+Limits: a tag or parent that has the name of a page on record goes too, because the graph hides those by name (ADR-060). A folder that no source lists stays unknown. With the fallback listing of GitHub the record does not become complete.
+
+Tests: `tests/links_to_private_notes.rs`, `tests/an_incomplete_listing_removes_nothing.rs`, `src/services/withheld_pages.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
+
+## Amended 2026-12-25 (text that does not come from the graph)
+
+The rule for links holds for every text of a page the server gives to a reader, with that reader's sight:
+
+- The ontology reads (`read`, `discover`, `traverse`, class lists, a class, the derived graphs): page text, description, properties and summaries. A search does not find a page by a link the reader may not see.
+- The markdown mirror: links as an anonymous reader may see them, whoever asks. The copy itself keeps its text, because the sync compares it with the page.
+- The broker inbox: the excerpt of the source page. The proposed content stays, because it is what the reader decides on. Through the agentbox bridge the reader is the bridge's own identity; the server does not know the person behind it.
+- History (`state-at`, `provenance`): a class whose page was withdrawn or deleted is left out, as in shares.
+
+Left as they are: what agents write (their messages, proposals and reasons). It is their own text and not that of a page.
+
+Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_corpus.rs`, `src/handlers/broker_inbox_handler.rs`.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+The two amendments of 2026-12-25 above. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff.

@@ -23,6 +23,7 @@ import {
   TooltipContent,
 } from '@/features/design-system/components/Tooltip';
 import { cn } from '@/utils/classNameUtils';
+import { useUnsavedWork } from '../../../services/unsavedWork';
 import { createLogger } from '../../../utils/loggerConfig';
 import { useSolidResource, ResourceMetadata } from '../hooks/useSolidResource';
 
@@ -148,6 +149,7 @@ export const ResourceEditor: React.FC<ResourceEditorProps> = ({
   const [content, setContent] = useState('');
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  useUnsavedWork(isDirty ? 'a pod file' : null);
   const [validation, setValidation] = useState<ValidationResult>({
     valid: true,
     errors: [],

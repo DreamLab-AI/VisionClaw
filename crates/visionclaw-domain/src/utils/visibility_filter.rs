@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 use crate::models::graph::GraphData;
 use crate::models::node::Node;
 use crate::utils::page_links;
+use crate::utils::withheld_names::{withheld_names, WithheldNames};
 
 /// Node metadata key carrying the ADR-050 public flag (`"true"`, case-insensitive, means public).
 pub const PUBLIC_METADATA_KEY: &str = "public";
@@ -183,6 +184,15 @@ pub fn visible_subgraph(
 /// The part of `graph` whose nodes satisfy `keep`, without the names of the others: the rules of
 /// [`visible_subgraph`] for a reader who decides differently which nodes stay.
 pub fn subgraph_where(graph: &Arc<GraphData>, keep: impl Fn(&Node) -> bool) -> Arc<GraphData> {
+    subgraph_without(graph, keep, withheld_names())
+}
+
+/// [`subgraph_where`] with the names of the pages that are not in the graph passed in.
+pub fn subgraph_without(
+    graph: &Arc<GraphData>,
+    keep: impl Fn(&Node) -> bool,
+    withheld: Arc<WithheldNames>,
+) -> Arc<GraphData> {
     let kept: Vec<&Node> = graph.nodes.iter().filter(|n| keep(n)).collect();
     let kept_metadata_ids: HashSet<&str> = kept.iter().map(|n| n.metadata_id.as_str()).collect();
     let nothing_removed = kept.len() == graph.nodes.len()
@@ -194,12 +204,19 @@ pub fn subgraph_where(graph: &Arc<GraphData>, keep: impl Fn(&Node) -> bool) -> A
             .id_to_metadata
             .values()
             .all(|m| kept_metadata_ids.contains(m.as_str()));
-    if nothing_removed {
+    if nothing_removed && withheld.is_empty() {
         return Arc::clone(graph);
     }
 
     let kept_ids: HashSet<u32> = kept.iter().map(|n| n.id).collect();
-    let names = PageNames::new(graph, &kept, &kept_metadata_ids);
+    let names = PageNames::new(graph, &kept, &kept_metadata_ids, withheld);
+    // The same graph again where no text changes either: callers take that for the whole view.
+    if nothing_removed
+        && graph.nodes.iter().all(|n| names.changes(n).is_empty())
+        && !graph.metadata.values().any(|row| names.changes_row(row))
+    {
+        return Arc::clone(graph);
+    }
     Arc::new(GraphData {
         numbering: graph.numbering,
         nodes: kept
@@ -233,6 +250,48 @@ pub fn subgraph_where(graph: &Arc<GraphData>, keep: impl Fn(&Node) -> bool) -> A
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
     })
+}
+
+/// Takes the links to pages a caller may not see out of text that is not in the graph: a page as
+/// written, a class description. The same rule as in [`visible_subgraph`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenLinks(PageNames);
+
+impl HiddenLinks {
+    /// The rule for a caller of `graph`; `None` when nothing is hidden from them.
+    pub fn for_caller(
+        graph: &GraphData,
+        session_pubkey: Option<&str>,
+        filter_on: bool,
+    ) -> Option<Self> {
+        Self::for_caller_without(graph, session_pubkey, filter_on, withheld_names())
+    }
+
+    /// [`Self::for_caller`] with the names of the pages that are not in the graph passed in.
+    pub fn for_caller_without(
+        graph: &GraphData,
+        session_pubkey: Option<&str>,
+        filter_on: bool,
+        withheld: Arc<WithheldNames>,
+    ) -> Option<Self> {
+        if !filter_on {
+            return None;
+        }
+        let kept: Vec<&Node> = graph
+            .nodes
+            .iter()
+            .filter(|n| node_is_visible(n, session_pubkey))
+            .collect();
+        let kept_metadata_ids = kept.iter().map(|n| n.metadata_id.as_str()).collect();
+        let names = PageNames::new(graph, &kept, &kept_metadata_ids, withheld);
+        let any = !names.hidden.full.is_empty() || !names.withheld.is_empty();
+        any.then_some(Self(names))
+    }
+
+    /// `text` without the links to hidden pages.
+    pub fn cut(&self, text: &str) -> String {
+        self.0.scrub_links(text)
+    }
 }
 
 /// Node metadata key with the page's other names (frontmatter `aliases`), a JSON list.
@@ -289,6 +348,37 @@ fn scheme_of(target: &str) -> Option<String> {
     is_scheme.then(|| scheme.to_ascii_lowercase())
 }
 
+/// What may name a page in an address of the vault: `Page` in `obsidian://open?file=Page` and
+/// `file:///vault/Page.md`, each part of the path and each value.
+fn address_parts(address: &str) -> Vec<String> {
+    let address = address.split_once(':').map_or("", |(_, rest)| rest);
+    let address = address.strip_prefix("//").map_or(address, |rest| {
+        rest.find(['/', '?']).map_or("", |end| &rest[end..])
+    });
+    let mut parts = Vec::new();
+    for part in address.split(['/', '?', '#']) {
+        parts.push(part.to_string());
+        let mut value: Option<String> = None;
+        for pair in part.split('&') {
+            match (pair.split_once('='), &mut value) {
+                (Some((_, new)), _) => parts.extend(value.replace(new.to_string())),
+                // `file=R&D`: no key of its own, so it may belong to the value before.
+                (None, Some(value)) => {
+                    parts.extend([pair.to_string(), value.clone()]);
+                    value.push('&');
+                    value.push_str(pair);
+                }
+                (None, None) => parts.push(pair.to_string()),
+            }
+        }
+        parts.extend(value);
+    }
+    parts
+}
+
+/// Schemes without `//` that lead out of the vault whatever its pages are called.
+const OUTSIDE_SCHEMES: [&str; 6] = ["mailto", "tel", "data", "doi", "urn", "javascript"];
+
 /// Whether `target` starts with a host: `www.…` or `//host.tld`.
 fn has_host(target: &str) -> bool {
     let host = target.strip_prefix("//").unwrap_or(target);
@@ -303,8 +393,8 @@ fn has_host(target: &str) -> bool {
 const MAX_FOLDERS: usize = 32;
 
 /// The names of a set of pages, as [`page_key`]s.
-#[derive(Default)]
-struct Names {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Names {
     /// Identities, titles and IRIs.
     full: HashSet<String>,
     /// What several pages can easily share: file name without its folder, slug, alias.
@@ -318,19 +408,23 @@ impl Names {
         names.extend([key, blanks].into_iter().filter(|k| !k.is_empty()));
     }
 
-    fn add(&mut self, name: &str) {
+    pub(super) fn is_empty(&self) -> bool {
+        self.full.is_empty() && self.short.is_empty()
+    }
+
+    pub(super) fn add(&mut self, name: &str) {
         let key = page_key(name);
         self.short.extend(slug_of(&key));
         Self::insert(&mut self.full, key);
     }
 
-    fn add_short(&mut self, name: &str) {
+    pub(super) fn add_short(&mut self, name: &str) {
         let key = page_key(name);
         self.short.extend(slug_of(&key));
         Self::insert(&mut self.short, key);
     }
 
-    fn add_path(&mut self, path: &str) {
+    pub(super) fn add_path(&mut self, path: &str) {
         self.add(path);
         for end in path_ends(&page_key(path)).skip(1) {
             self.add_short(end);
@@ -360,13 +454,21 @@ impl Names {
 
 /// The page names a caller may and may not see, for scrubbing references inside visible
 /// rows and nodes (ADR-060 M1), in every form a page can be named by.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct PageNames {
     visible: Names,
     hidden: Names,
+    /// Of the pages that are not in the graph at all.
+    withheld: Arc<WithheldNames>,
 }
 
 impl PageNames {
-    fn new(graph: &GraphData, kept: &[&Node], kept_metadata_ids: &HashSet<&str>) -> Self {
+    fn new(
+        graph: &GraphData,
+        kept: &[&Node],
+        kept_metadata_ids: &HashSet<&str>,
+        withheld: Arc<WithheldNames>,
+    ) -> Self {
         let mut visible = Names::default();
         let mut hidden = Names::default();
         let kept_ids: HashSet<u32> = kept.iter().map(|n| n.id).collect();
@@ -385,7 +487,11 @@ impl PageNames {
                 hidden.add_path(&row.file_name);
             }
         }
-        Self { visible, hidden }
+        Self {
+            visible,
+            hidden,
+            withheld,
+        }
     }
 
     /// Whether `key` is a removed page's name; `None` if it is nobody's. A name that a visible
@@ -395,8 +501,10 @@ impl PageNames {
         [
             (&self.visible.full, false),
             (&self.hidden.full, true),
+            (&self.withheld.names.full, true),
             (&self.visible.short, false),
             (&self.hidden.short, true),
+            (&self.withheld.names.short, true),
         ]
         .into_iter()
         .find_map(|(names, hidden)| names.contains(key).then_some(hidden))
@@ -430,26 +538,48 @@ impl PageNames {
             .as_deref()
             .is_some_and(|scheme| page_links::VAULT_SCHEMES.contains(&scheme));
         if (scheme.is_some() && !into_vault) || has_host(target) {
-            // Somewhere else, unless it is the page's own IRI.
-            let is_iri = target.len() <= page_links::MAX_TARGET
-                && self.hides(&page_key(target)) == Some(true);
-            return Some(is_iri);
+            // Somewhere else, unless it is a page's own IRI or a page is called `Re:Plan`.
+            if target.len() > page_links::MAX_TARGET {
+                return Some(false);
+            }
+            let whole = page_links::decode(target).unwrap_or_else(|| target.to_string());
+            let page = whole.split(['#', '^', '?']).next().unwrap_or(&whole);
+            let names = [target, &whole, page].map(page_key);
+            if names.iter().any(|key| self.hides(key) == Some(true)) {
+                return Some(true);
+            }
+            let outside = whole.contains("//")
+                || has_host(&whole)
+                || scheme.is_some_and(|scheme| OUTSIDE_SCHEMES.contains(&scheme.as_str()));
+            if outside {
+                return Some(false);
+            }
+            let known = names.iter().find_map(|key| self.hides_spelt(key));
+            return known.or(self.withheld.is_complete().then_some(false));
         }
         if target.len() > page_links::MAX_TARGET {
             return None;
         }
         let whole = page_links::decode(target)?;
         if into_vault {
-            // `obsidian://open?file=Page`, `file:///vault/Page.md`: what comes after the action.
-            let address = whole.split_once(':').map_or("", |(_, rest)| rest);
-            let address = address.strip_prefix("//").map_or(address, |rest| {
-                rest.find(['/', '?']).map_or("", |end| &rest[end..])
-            });
-            let mut parts = address.split(['/', '&', '?', '#']);
-            return Some(parts.any(|part| {
-                let value = part.rsplit('=').next().unwrap_or(part);
-                self.hides_spelt(&page_key(value)) == Some(true)
-            }));
+            // Judged as it is written, part by part, and decoded: a page may have `&` or `=` in
+            // its name.
+            let parts = page_links::decode(target)
+                .into_iter()
+                .chain([target.to_string()])
+                .flat_map(|address| address_parts(&address));
+            let verdicts: Vec<Option<bool>> = parts
+                .filter_map(|part| page_links::decode(&part))
+                .map(|part| {
+                    // The full stop after an address in a sentence.
+                    let ended = part.trim_end_matches(['.', ',', ';', ':', '!']);
+                    self.hides_spelt(&page_key(&part))
+                        .or_else(|| self.hides_spelt(&page_key(ended)))
+                })
+                .collect();
+            let hidden = verdicts.contains(&Some(true));
+            let known = hidden || verdicts.contains(&Some(false)) || self.withheld.is_complete();
+            return known.then_some(hidden);
         }
         let page = whole.split(['#', '^', '?']).next().unwrap_or(&whole);
         let key = page_key(page);
@@ -473,7 +603,22 @@ impl PageNames {
             .and_then(|name| self.hides_spelt(name));
         known
             .or(image)
-            .or((folders <= MAX_FOLDERS).then_some(false))
+            // Without a complete record a page nobody knows may be a private one. No page at all
+            // (`#heading`) is this one.
+            .or(
+                (folders == 0 || (folders <= MAX_FOLDERS && self.withheld.is_complete()))
+                    .then_some(false),
+            )
+    }
+
+    /// Whether [`Self::scrub_row`] changes anything.
+    fn changes_row(&self, row: &crate::models::metadata::Metadata) -> bool {
+        let mut scrubbed = row.clone();
+        self.scrub_row(&mut scrubbed);
+        scrubbed.topic_counts.len() != row.topic_counts.len()
+            || scrubbed.is_subclass_of.len() != row.is_subclass_of.len()
+            || scrubbed.belongs_to_domain.len() != row.belongs_to_domain.len()
+            || scrubbed.definition != row.definition
     }
 
     fn scrub_row(&self, row: &mut crate::models::metadata::Metadata) {
@@ -491,39 +636,48 @@ impl PageNames {
     /// authored text about the hidden page), in every way a link can be written ([`page_links`]).
     /// Plain words are left alone, for the reason `domain` is (N3). A link to a page that does not
     /// exist stays, as written, exactly as a link to a page that is hidden would if it did not
-    /// exist. A link that cannot be judged goes.
+    /// exist. A link that cannot be judged goes; without a complete record of the pages that are
+    /// not published that is every link to a page nobody can see.
     fn scrub_links(&self, text: &str) -> String {
-        if self.hidden.full.is_empty() {
+        if self.hidden.full.is_empty() && self.withheld.is_empty() {
             return text.to_string();
         }
         page_links::cut_links(text, &|target| self.leads_to_hidden(target))
     }
 
-    /// Scrub only node keys whose values are page references (N3): `is_subclass_of`
+    /// What [`Self::scrub_node`] changes: the new value of a key, or `None` for a key that goes.
+    /// Only keys whose values are page references (N3): `is_subclass_of`
     /// (`[[Parent]]` links, joined ","), `tags` (`#tag` / `tags::`, joined ", ") and the
     /// wikilinks inside the authored `definition` (the leading paragraph). Plain
     /// frontmatter text such as `domain` / `source_domain` is left alone, because removing a
     /// value that merely shares a hidden page's name would itself reveal that page.
-    fn scrub_node(&self, node: &mut Node) {
+    fn changes(&self, node: &Node) -> Vec<(&'static str, Option<String>)> {
+        let mut changes = Vec::new();
         if let Some(def) = node.metadata.get("definition") {
             let scrubbed = self.scrub_links(def);
-            node.metadata.insert("definition".to_string(), scrubbed);
+            if scrubbed != *def {
+                changes.push(("definition", Some(scrubbed)));
+            }
         }
         for (key, sep) in [("is_subclass_of", ","), ("tags", ", ")] {
             let Some(list) = node.metadata.get(key) else {
                 continue;
             };
-            let kept: Vec<&str> = list
-                .split(',')
-                .map(str::trim)
-                .filter(|v| !v.is_empty() && !self.is_hidden(v))
-                .collect();
-            if kept.is_empty() {
-                node.metadata.remove(key);
-            } else {
-                let joined = kept.join(sep);
-                node.metadata.insert(key.to_string(), joined);
+            let values = || list.split(',').map(str::trim).filter(|v| !v.is_empty());
+            let kept: Vec<&str> = values().filter(|v| !self.is_hidden(v)).collect();
+            if kept.len() < values().count() {
+                changes.push((key, (!kept.is_empty()).then(|| kept.join(sep))));
             }
+        }
+        changes
+    }
+
+    fn scrub_node(&self, node: &mut Node) {
+        for (key, value) in self.changes(node) {
+            match value {
+                Some(value) => node.metadata.insert(key.to_string(), value),
+                None => node.metadata.remove(key),
+            };
         }
     }
 }
@@ -811,6 +965,25 @@ mod tests {
     }
 }
 
+/// The views with a complete record in which no page is withheld.
+#[cfg(test)]
+fn view(graph: &Arc<GraphData>, pubkey: Option<&str>, filter_on: bool) -> Arc<GraphData> {
+    view_with(graph, pubkey, filter_on, WithheldNames::complete([]))
+}
+
+#[cfg(test)]
+fn view_with(
+    graph: &Arc<GraphData>,
+    pubkey: Option<&str>,
+    filter_on: bool,
+    withheld: WithheldNames,
+) -> Arc<GraphData> {
+    if !filter_on {
+        return Arc::clone(graph);
+    }
+    subgraph_without(graph, |n| node_is_visible(n, pubkey), Arc::new(withheld))
+}
+
 #[cfg(test)]
 mod subgraph_tests {
     use super::*;
@@ -865,7 +1038,7 @@ mod subgraph_tests {
 
     #[test]
     fn anonymous_caller_gets_the_public_subgraph_and_its_metadata_only() {
-        let v = visible_subgraph(&graph(), None, true);
+        let v = view(&graph(), None, true);
         assert_eq!(ids(&v), vec![1]);
         assert!(edges(&v).is_empty(), "edges touching dropped nodes go");
         assert_eq!(metadata_keys(&v), vec!["public.md".to_string()]);
@@ -874,14 +1047,14 @@ mod subgraph_tests {
 
     #[test]
     fn a_non_owner_sees_what_an_anonymous_caller_sees() {
-        let v = visible_subgraph(&graph(), Some(OTHER), true);
+        let v = view(&graph(), Some(OTHER), true);
         assert_eq!(ids(&v), vec![1]);
         assert_eq!(metadata_keys(&v), vec!["public.md".to_string()]);
     }
 
     #[test]
     fn the_owner_also_sees_their_private_node_and_its_edges() {
-        let v = visible_subgraph(&graph(), Some(OWNER), true);
+        let v = view(&graph(), Some(OWNER), true);
         assert_eq!(ids(&v), vec![1, 2]);
         assert_eq!(edges(&v), vec![(1, 2), (2, 2)]);
         assert_eq!(
@@ -898,7 +1071,7 @@ mod subgraph_tests {
             .insert("public.md".to_string(), Metadata::default());
         g.metadata
             .insert("orphan.md".to_string(), Metadata::default());
-        let v = visible_subgraph(&Arc::new(g), None, true);
+        let v = view(&Arc::new(g), None, true);
         assert_eq!(metadata_keys(&v), vec!["public.md".to_string()]);
     }
 
@@ -909,13 +1082,13 @@ mod subgraph_tests {
         g.metadata
             .insert("public.md".to_string(), Metadata::default());
         let g = Arc::new(g);
-        assert!(Arc::ptr_eq(&visible_subgraph(&g, None, true), &g));
+        assert!(Arc::ptr_eq(&view(&g, None, true), &g));
     }
 
     #[test]
     fn filter_off_is_the_explicit_opt_out_and_passes_everything() {
         let g = graph();
-        assert!(Arc::ptr_eq(&visible_subgraph(&g, None, false), &g));
+        assert!(Arc::ptr_eq(&view(&g, None, false), &g));
     }
 
     #[test]
@@ -969,7 +1142,7 @@ mod subgraph_tests {
         row.belongs_to_domain = vec!["Unowned Secret".into(), "ai".into()];
         let g = Arc::new(g);
 
-        let out = visible_subgraph(&g, None, true);
+        let out = view(&g, None, true);
         let row = &out.metadata["public.md"];
         let topics: Vec<&String> = row.topic_counts.keys().collect();
         assert_eq!(
@@ -996,7 +1169,7 @@ mod subgraph_tests {
         assert_eq!(n.get("source_domain").map(String::as_str), Some("ai"));
 
         // The owner sees their own page named; the unowned one is still scrubbed.
-        let owner = visible_subgraph(&g, Some(OWNER), true);
+        let owner = view(&g, Some(OWNER), true);
         assert!(!owner.metadata["public.md"]
             .topic_counts
             .contains_key("unowned"));
@@ -1054,7 +1227,7 @@ mod definition_scrub_tests {
     /// definition that links a hidden page named it to every caller.
     #[test]
     fn a_definition_never_names_a_hidden_page() {
-        let out = visible_subgraph(&graph(true), None, true);
+        let out = view(&graph(true), None, true);
         let row = out.metadata["Public.md"].definition.clone().unwrap();
         let node = out.nodes[0].metadata["definition"].clone();
         assert!(!row.contains("Secret"), "row definition: {row}");
@@ -1113,7 +1286,7 @@ mod definition_scrub_tests {
         for (i, (identity, title)) in also.iter().enumerate() {
             g.nodes.push(page(10 + i as u32, identity, title, true));
         }
-        visible_subgraph(&Arc::new(g), None, true).nodes[0].metadata["definition"].clone()
+        view(&Arc::new(g), None, true).nodes[0].metadata["definition"].clone()
     }
 
     /// Every spelling of a target that leads to the page.
@@ -1232,7 +1405,7 @@ mod definition_scrub_tests {
             "[[caf\u{e9} z\u{fc}rich]][a](Cafe%CC%81%20Zu%CC%88rich.md)[a](CAF%C3%89_Z%C3%9CRICH)[[Caf]]"
                 .into(),
         );
-        let out = visible_subgraph(&Arc::new(g), None, true);
+        let out = view(&Arc::new(g), None, true);
         assert_eq!(out.nodes[0].metadata["definition"], "[[Caf]]");
     }
 
@@ -1329,12 +1502,179 @@ mod definition_scrub_tests {
     fn a_link_to_a_page_that_does_not_exist_is_left_as_written() {
         // Nothing hidden, so the input is returned unchanged.
         let g = graph(false);
-        let out = visible_subgraph(&g, None, true);
+        let out = view(&g, None, true);
         assert!(out.metadata["Public.md"]
             .definition
             .as_deref()
             .unwrap()
             .contains("[[Secret Plan]]"));
+    }
+}
+
+#[cfg(test)]
+mod withheld_tests {
+    use super::*;
+    use crate::utils::withheld_names::WithheldPage;
+
+    fn only_page(definition: &str) -> Arc<GraphData> {
+        let mut node = Node::new_with_id("Ns/Stays".into(), None);
+        node.id = 1;
+        node.label = "Stays".into();
+        node.metadata.insert("public".into(), "true".into());
+        node.metadata
+            .insert("definition".into(), definition.to_string());
+        Arc::new(GraphData {
+            nodes: vec![node],
+            ..GraphData::default()
+        })
+    }
+
+    fn note() -> WithheldPage {
+        WithheldPage {
+            path: "working/Diary/My Plan.md".into(),
+            identity: Some("Diary/My Plan".into()),
+            title: Some("What I want".into()),
+            aliases: vec!["Second, Name".into()],
+            ..WithheldPage::default()
+        }
+    }
+
+    fn read(definition: &str, withheld: WithheldNames) -> String {
+        let out = view_with(&only_page(definition), None, true, withheld);
+        out.nodes[0].metadata["definition"].clone()
+    }
+
+    #[test]
+    fn a_note_that_is_not_in_the_graph_is_not_named_by_any_link() {
+        for target in [
+            "My Plan",
+            "my-plan",
+            "my_plan.md",
+            "Diary/My Plan",
+            "working/Diary/My Plan.md",
+            "../working/Diary/My%20Plan.md",
+            "What I want",
+            "what-i-want",
+            "Second, Name",
+            "My%2520Plan",
+            "My&#32;Plan",
+        ] {
+            for link in [
+                format!("[[{target}]]"),
+                format!("[[{target}|shown]]"),
+                format!("[shown]({target})"),
+                format!("<a href=\"{target}\">shown</a>"),
+            ] {
+                let left = read(&format!("See {link}."), WithheldNames::complete(&[note()]));
+                assert_eq!(left, "See .", "{link}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_nobody_wrote_stays_named_and_a_visible_one_wins() {
+        let text = "[[Not written yet]], [x](files/a.pdf), [[Stays]]";
+        assert_eq!(read(text, WithheldNames::complete(&[note()])), text);
+        let twin = WithheldPage {
+            path: "working/Other/Stays.md".into(),
+            ..WithheldPage::default()
+        };
+        assert_eq!(
+            read("[[Stays]]", WithheldNames::complete(&[twin])),
+            "[[Stays]]"
+        );
+    }
+
+    #[test]
+    fn a_note_that_shares_a_name_with_a_visible_page_keeps_its_other_names_hidden() {
+        let namesake = WithheldPage {
+            path: "working/Ns/Stays.md".into(),
+            identity: Some("Ns/Stays".into()),
+            title: Some("Stays".into()),
+            aliases: vec!["Second name".into()],
+            ..WithheldPage::default()
+        };
+        assert_eq!(
+            read(
+                "[[Stays]], [[Ns/Stays]], [[Second name]], [x](working/Ns/Stays.md)",
+                WithheldNames::complete(&[namesake])
+            ),
+            "[[Stays]], [[Ns/Stays]], , "
+        );
+    }
+
+    #[test]
+    fn without_a_complete_record_only_links_to_visible_pages_stay() {
+        assert_eq!(
+            read(
+                "[[Stays]], [[#Part]], [web](https://example.org/a), [[Not written yet]], \
+                 [n](Nobody.md), obsidian://open?file=Nobody, [a]: My Plan",
+                WithheldNames::unknown()
+            ),
+            "[[Stays]], [[#Part]], [web](https://example.org/a), , ,  "
+        );
+    }
+
+    #[test]
+    fn the_same_graph_comes_back_when_no_text_changes() {
+        let g = only_page("See [[Stays]].");
+        let out = view_with(&g, None, true, WithheldNames::complete(&[note()]));
+        assert!(Arc::ptr_eq(&g, &out));
+        assert!(Arc::ptr_eq(
+            &g,
+            &view_with(&g, None, true, WithheldNames::unknown())
+        ));
+    }
+
+    /// What a view costs with many private notes. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn cost_with_a_hundred_thousand_names() {
+        let pages: Vec<WithheldPage> = (0..100_000)
+            .map(|i| WithheldPage {
+                path: format!("working/Diary/Private note number {i}.md"),
+                identity: Some(format!("Diary/Private note number {i}")),
+                title: Some(format!("Title of private note {i}")),
+                aliases: vec![format!("Alias {i}")],
+                ..WithheldPage::default()
+            })
+            .collect();
+        let mut g = GraphData::default();
+        for i in 0..10_000u32 {
+            let mut node = Node::new_with_id(format!("Ns/Page {i}"), None);
+            node.id = i + 1;
+            node.label = format!("Page {i}");
+            node.metadata.insert("public".into(), "true".into());
+            node.metadata.insert(
+                "definition".into(),
+                format!(
+                    "About [[Page {}]] and [[Nobody {i}]], [web](https://example.org).",
+                    i / 2
+                ),
+            );
+            g.nodes.push(node);
+        }
+        let g = Arc::new(g);
+        let time = |what: &str, run: &dyn Fn()| {
+            let start = std::time::Instant::now();
+            run();
+            println!("{what}: {:?}", start.elapsed());
+        };
+        time("build the set", &|| {
+            WithheldNames::complete(&pages);
+        });
+        let many = Arc::new(WithheldNames::complete(&pages));
+        let none = Arc::new(WithheldNames::complete([]));
+        for _ in 0..3 {
+            for (what, names) in [("view, 100,000 notes", &many), ("view, no notes", &none)] {
+                time(what, &|| {
+                    subgraph_without(&g, |n| node_is_visible(n, None), Arc::clone(names));
+                });
+                time(&format!("{what}, one page of the graph hidden"), &|| {
+                    subgraph_without(&g, |n| n.id != 1, Arc::clone(names));
+                });
+            }
+        }
     }
 }
 

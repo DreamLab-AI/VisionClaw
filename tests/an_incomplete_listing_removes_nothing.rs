@@ -15,6 +15,7 @@ use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepos
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::corpus_source::{CorpusPage, CorpusSource, SourceDescriptor};
 use visionclaw_server::services::github_sync_service::{GitHubSyncService, SyncStatistics};
+use visionclaw_server::services::withheld_pages::Reach;
 
 const PRIVATE: &str = "---\npublic: false\n---\n\nHeld back.\n";
 const CLASS: &str =
@@ -33,6 +34,8 @@ struct FakeGitHub {
     incomplete: AtomicU64,
     /// Pages that cannot be read now.
     unreadable: Mutex<BTreeSet<String>>,
+    /// Files it does not list because they are no pages; `None` if it cannot say.
+    no_pages: Mutex<Option<Vec<String>>>,
 }
 
 #[async_trait::async_trait]
@@ -61,6 +64,10 @@ impl CorpusSource for FakeGitHub {
                 ..self.page_at(path).unwrap()
             })
             .collect())
+    }
+    async fn files_left_out(&self) -> Result<Vec<String>, String> {
+        let no_pages = self.no_pages.lock().unwrap().clone();
+        no_pages.ok_or_else(|| "not known".into())
     }
     fn incomplete_listings(&self) -> u64 {
         self.incomplete.load(Ordering::SeqCst)
@@ -323,4 +330,47 @@ async fn an_unlisted_file_keeps_its_node_from_another_one_of_the_same_name() {
     h.delete(stored);
     h.complete_sync().await;
     assert_eq!(tag(h.node("Page").await).as_deref(), Some("newfile"));
+}
+
+/// The names of the pages that are not published are all known only after a complete listing. Until
+/// then the record holds what there is, and once complete a short listing takes nothing off it.
+#[actix_rt::test]
+async fn the_record_of_unpublished_pages_is_complete_after_a_complete_listing() {
+    let h = Harness::synced(&[
+        ("knowledge/Alpha.md", PRIVATE),
+        ("working/Beta.md", PRIVATE),
+    ])
+    .await;
+    let on_record = || async {
+        let mut paths: Vec<String> = h
+            .settings
+            .withheld_pages()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|row| !row.gone && !row.unread)
+            .map(|row| row.page.path)
+            .collect();
+        paths.sort();
+        (paths, h.settings.withheld_reach().await.unwrap())
+    };
+    let both = ["knowledge/Alpha.md", "working/Beta.md"].map(String::from);
+    // The source does not say which files are no pages.
+    assert_eq!(on_record().await, (both.to_vec(), Some(Reach::Listed)));
+
+    let journal = "working/journals/2026-12-24.md".to_string();
+    *h.source.no_pages.lock().unwrap() = Some(vec![journal.clone()]);
+    let all = [both.as_slice(), &[journal]].concat();
+    h.sync_without(&["working/Beta.md"], false).await;
+    assert_eq!(on_record().await, (all.clone(), Some(Reach::Listed)));
+    let stats = h.sync_without(&[], false).await;
+    assert_eq!(on_record().await, (all.clone(), Some(Reach::All)));
+    assert_eq!(stats.kg_files_processed, 0, "nothing is read again for it");
+
+    h.sync_without(&["working/Beta.md"], false).await;
+    assert_eq!(on_record().await, (all, Some(Reach::All)));
+    h.delete("working/Beta.md");
+    *h.source.no_pages.lock().unwrap() = Some(Vec::new());
+    h.complete_sync().await;
+    assert_eq!(on_record().await, (vec![both[0].clone()], Some(Reach::All)));
 }

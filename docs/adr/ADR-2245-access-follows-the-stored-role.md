@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6581f38526ef65480b24fdc06b8f5bd88ed6961d
+verified_commit: e6e9cdf85d8096664de86a9e99f81a33170ff3b7
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -67,3 +67,9 @@ refuses an Owner by default, and the reads, queries and reloads beside them do n
 The REST routes that pinned a node went with the unused `/api/physics` group (ADR-2247), so pinning is on `/wss` only, under the same role rule.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+**The decision holds.**

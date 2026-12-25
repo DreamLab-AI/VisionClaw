@@ -97,6 +97,8 @@ export async function authRequestInterceptor(config: RequestConfig, url: string)
         logger.debug(`[${requestId}] NIP-98 signed request for ${method} ${url}`);
       }
     } catch (e) {
+      // A server open to all still answers. If it does not, that is no refusal of this person.
+      finalConfig.unsigned = true;
       logger.error(`[${requestId}] NIP-98 signing failed:`, e);
     }
   } else {

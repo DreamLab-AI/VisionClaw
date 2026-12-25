@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -519,6 +519,20 @@ Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
 `src/adapters/sqlite_settings_repository.rs` gains a query for the sync records of one file name and a lock that lets one corpus sync run at a time. No settings row, default, bound or migration changes.
@@ -534,5 +548,17 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched.
 
 **The decision holds.** Checked by reading the diff.

@@ -417,7 +417,12 @@ fn definition(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> (bool, usize)
         Some(end) => &body[..end + 2],
         None => &line[..line.find(char::is_whitespace).unwrap_or(line.len())],
     };
-    if judge(target_of(word)) != Some(false) {
+    let verdict = judge(target_of(word));
+    if verdict.is_none() && !word.starts_with('<') && judge(target_of(line)).is_none() {
+        // The word may be the first of a longer name.
+        return (true, blanks + line.len());
+    }
+    if verdict != Some(false) {
         let after = &body[word.len()..];
         let quoted = after.trim_start();
         let title = quoted
@@ -490,7 +495,8 @@ fn holds_address(name: &str) -> bool {
     let last = name.rsplit([':', '-']).next().unwrap_or(name);
     let known = ["href", "src", "srcset", "cite", "poster", "action", "data"];
     known.contains(&last)
-        || (name.starts_with("data-") && ["path", "page", "file", "link"].contains(&last))
+        || (name.starts_with("data-")
+            && ["path", "page", "file", "link", "wikilink"].contains(&last))
 }
 
 /// Whether an address in the tag `inside` leads to a hidden page.

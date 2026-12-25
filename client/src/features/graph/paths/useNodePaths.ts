@@ -1,6 +1,6 @@
 /** Works out the asked-for distances and path whenever the graph or the selection changes. */
-import { useEffect, useMemo } from 'react';
-import type { GraphIndex } from '../utils/graphIndex';
+import { useEffect, useMemo, useRef } from 'react';
+import { idOfPage, pageIdFrom, type GraphIndex } from '../utils/graphIndex';
 import { linkDistances, shortestPath } from './linkPaths';
 import { usePathStore, type NodeDistances, type NodePath } from './pathStore';
 
@@ -30,9 +30,15 @@ export function useNodePaths(index: GraphIndex, selectedNodeId: string | null): 
 
   const shown = selectedNodeId === null ? null : distances;
   useEffect(() => { usePathStore.setState({ distances: shown, path }); }, [shown, path]);
-  // A start node that has left the graph is forgotten, not brought back by a later load.
+  // A start node that has left the graph is forgotten, not brought back by a later load. One whose page
+  // has another number now is followed.
+  const before = useRef(index);
   useEffect(() => {
     if (index.nodeById.size === 0) return;
+    const nowIs = (id: string | null) => id && idOfPage(index.nodeById, id, pageIdFrom(before.current.nodeById.get(id)));
+    const next = { distanceFrom: nowIs(distanceFrom), pathFrom: nowIs(pathFrom) };
+    before.current = index;
+    if (next.distanceFrom !== distanceFrom || next.pathFrom !== pathFrom) { usePathStore.setState(next); return; }
     if (distanceFrom !== null && !index.nodeById.has(distanceFrom)) usePathStore.setState({ distanceFrom: null });
     if (pathFrom !== null && !index.nodeById.has(pathFrom)) usePathStore.setState({ pathFrom: null });
   }, [index, distanceFrom, pathFrom]);

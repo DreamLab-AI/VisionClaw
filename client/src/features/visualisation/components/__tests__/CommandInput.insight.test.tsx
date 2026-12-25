@@ -19,6 +19,7 @@ vi.mock('../../../control-center/registry/settingsRegistry', () => ({ ALL_PATHS:
 const followUp = vi.fn(async () => 'CLIENT-SIDE ANSWER');
 vi.mock('../insightRunner', () => ({ runInsightFollowUp: (...a: unknown[]) => followUp(...a) }));
 
+import { graphDataManager } from '../../../graph/managers/graphDataManager';
 import { CommandInput } from '../CommandInput';
 
 function submit(text: string) {
@@ -68,6 +69,19 @@ describe('CommandInput insight intents', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('takes an answer away with a concept it names, and keeps it in a graph that still has them', async () => {
+    const graph = (...labels: string[]) => act(async () => { await graphDataManager.setGraphData({ nodes: labels.map((label, i) => ({ id: String(i + 1), label, position: { x: 1, y: 1, z: 1 } })), edges: [] }); });
+    await graph('Gate', 'Private plan');
+    request.mockResolvedValue({});
+    followUp.mockResolvedValueOnce({ text: 'It is joined by Private plan.', ids: ['2'], nodes: [{ id: '2', label: 'Private plan' }] } as never);
+    submit('what connects blockchain and robotics?');
+    expect(await screen.findByText(/It is joined by/)).toBeTruthy();
+    await graph('Gate', 'Private plan', 'More');
+    expect(screen.getByText(/It is joined by/)).toBeTruthy();
+    await graph('Gate');
+    expect(document.body.innerHTML).not.toContain('Private plan');
   });
 
   it('view commands still work: show hulls', async () => {

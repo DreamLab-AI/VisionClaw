@@ -21,6 +21,7 @@ interface WebGPURendererInstance extends THREE.WebGLRenderer {
     adapter?: { info?: GPUAdapterInfo } & GPUAdapterInfo;
   };
   init: () => Promise<void>;
+  dispose: () => Promise<void>;
   renderObject: (object: THREE.Object3D, ...rest: unknown[]) => void;
   onDeviceLost?: (info: DeviceLossInfo) => void;
   __resizeObserver?: ResizeObserver;
@@ -119,7 +120,55 @@ const INIT_TIMEOUT_MS = 5000;
  * hears the outcome through reportStart.
  */
 export function createGemRenderer(defaultProps: Record<string, unknown>) {
-  return reportStart(defaultProps.canvas as HTMLCanvasElement, () => buildGemRenderer(defaultProps));
+  const canvas = defaultProps.canvas as HTMLCanvasElement;
+  return reportStart(canvas, async () => {
+    const renderer = await buildGemRenderer(defaultProps);
+    renderers.set(canvas, renderer);
+    // The canvas went while the renderer was starting: whoever took it away found nothing to release.
+    if (!canvas.isConnected) void releaseRenderer(canvas);
+    return renderer;
+  });
+}
+
+const renderers = new WeakMap<HTMLCanvasElement, WebGPURendererInstance>();
+
+/**
+ * Let go of the renderer of a canvas that has left the page. React Three Fiber does not dispose of this
+ * kind of renderer: three's own frame loop and the listeners on shared textures would then keep it, its
+ * canvas and its WebGL context for good, and a browser gives a page only 16 of those.
+ */
+export async function releaseRenderer(canvas: HTMLCanvasElement): Promise<void> {
+  const renderer = renderers.get(canvas);
+  // StrictMode rehearses an unmount and keeps the canvas.
+  if (!renderer || canvas.isConnected) return;
+  renderers.delete(canvas);
+  renderer.__resizeObserver?.disconnect();
+  const gl = renderer.backend?.isWebGLBackend ? renderer.backend.gl : undefined;
+  try {
+    await renderer.dispose();
+  } catch (err) {
+    logger.warn('[GemRenderer] Disposing of a renderer failed:', err);
+  }
+  if (gl) giveBackContext(gl);
+}
+
+const DRAINED_POLL_MS = 250;
+
+/**
+ * three leaves the context of a canvas it was given alone, so it would wait for the garbage collector.
+ * `loseContext` holds the page until every frame already queued is drawn, which took the software renderer
+ * up to 30 s: ask for it once the queue is empty.
+ */
+function giveBackContext(gl: WebGL2RenderingContext): void {
+  if (gl.isContextLost()) return;
+  const queued = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  const look = () => {
+    if (gl.isContextLost()) return;
+    if (queued && gl.getSyncParameter(queued, gl.SYNC_STATUS) !== gl.SIGNALED) { setTimeout(look, DRAINED_POLL_MS); return; }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+  setTimeout(look, 0);
 }
 
 async function buildGemRenderer(defaultProps: Record<string, unknown>) {

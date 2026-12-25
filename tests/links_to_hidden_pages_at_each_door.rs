@@ -1,0 +1,150 @@
+//! Text that does not come from the graph loses the links to pages the reader may not see, as the
+//! graph views do. At each door the text of a public page names a hidden one by its alias.
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::models::node::Node;
+use visionclaw_domain::ports::ontology_repository::{
+    AxiomType, OntologyRepository, OwlAxiom, OwlClass,
+};
+use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
+use visionclaw_server::adapters::oxigraph_ontology_repository::{
+    OxigraphOntologyRepository, GRAPH_PROVENANCE,
+};
+use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
+use visionclaw_server::handlers::graph_access::hidden_classes;
+use visionclaw_server::services::ontology_query_service::OntologyQueryService;
+use visionclaw_server::services::schema_service::SchemaService;
+use visionclaw_server::test_helpers::create_test_ontology_repo;
+
+const OWNER: &str = "aa";
+const TEXT: &str = "A robot. See [[Second name]], [[Note alias|it]] and [[Company]].";
+const CUT: &str = "A robot. See ,  and [[Company]].";
+
+/// `Company` is public. `Plan`, alias `Second name`, is its owner's class. The note with the alias
+/// `Note alias` is not in the graph.
+fn graph() -> Arc<GraphData> {
+    let page = |id: u32, name: &str| {
+        let mut node = Node::new_with_id(name.to_string(), Some(id));
+        node.label = name.to_string();
+        node.owl_class_iri = Some(format!("mv:{name}"));
+        node
+    };
+    let mut company = page(1, "Company");
+    company.metadata.insert("public".into(), "true".into());
+    let mut plan = page(2, "Plan");
+    plan.metadata
+        .insert("aliases".into(), r#"["Second name"]"#.into());
+    plan.metadata.insert("owner_pubkey".into(), OWNER.into());
+    let mut graph = GraphData::new();
+    graph.nodes = vec![company, plan];
+    let names = Arc::new(WithheldNames::complete([&WithheldPage {
+        path: "working/Note.md".into(),
+        aliases: vec!["Note alias".into()],
+        ..WithheldPage::default()
+    }]));
+    set_withheld_names(names.clone(), names);
+    Arc::new(graph)
+}
+
+#[tokio::test]
+async fn read_note_and_discover_do_not_name_a_hidden_page() {
+    let repo = create_test_ontology_repo();
+    let mut company: OwlClass = repo.get_owl_class("mv:Company").await.unwrap().unwrap();
+    company.markdown_content = Some(TEXT.into());
+    company.description = Some(TEXT.into());
+    company.properties.insert("comment".into(), TEXT.into());
+    repo.add_owl_class(&company).await.unwrap();
+    repo.add_axiom(&OwlAxiom {
+        id: None,
+        axiom_type: AxiomType::SubClassOf,
+        subject: "mv:Company".into(),
+        object: "mv:Organization".into(),
+        annotations: Default::default(),
+    })
+    .await
+    .unwrap();
+    let service = OntologyQueryService::new(
+        repo,
+        Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+        Arc::new(SchemaService::new()),
+    );
+
+    let hidden = hidden_classes(&graph(), None);
+    let note = service.read_note("mv:Company", &hidden).await.unwrap();
+    assert_eq!(note.markdown_content, CUT);
+    // A search for the name does not find the page that links to it.
+    for name in ["Second", "alias"] {
+        let found = service.discover(name, 10, None, &hidden).await.unwrap();
+        assert!(!found.iter().any(|r| r.iri == "mv:Company"), "{name}");
+    }
+    let found = service.discover("robot", 10, None, &hidden).await.unwrap();
+    let texts = serde_json::to_string(&found).unwrap();
+    assert!(!found.is_empty() && !texts.contains("Second") && !texts.contains("alias"));
+
+    let class = hidden.class(Some(company.clone())).unwrap();
+    assert_eq!(class.description.as_deref(), Some(CUT));
+    assert_eq!(class.properties["comment"], CUT);
+    let listed = hidden.classes(vec![company]);
+    assert_eq!(listed[0].markdown_content.as_deref(), Some(CUT));
+
+    // The summary of a related note.
+    let related = service.read_note("mv:Organization", &hidden).await;
+    let texts = serde_json::to_string(&related.unwrap().related_notes).unwrap();
+    assert!(texts.contains("A robot. See ,  and"), "{texts}");
+
+    // The owner of the class sees it, and still not the note.
+    let own = hidden_classes(&graph(), Some(OWNER));
+    let note = service.read_note("mv:Company", &own).await.unwrap();
+    assert_eq!(
+        note.markdown_content,
+        "A robot. See [[Second name]],  and [[Company]]."
+    );
+}
+
+#[test]
+fn a_derived_summary_does_not_name_a_hidden_page() {
+    let triple = |o: &str| serde_json::json!({"s": "mv:Company", "p": "vc:summary", "o": o});
+    let read = hidden_classes(&graph(), None)
+        .triples_json(serde_json::json!({"triples": [triple(TEXT), triple("mv:Company")]}));
+    let left: BTreeMap<usize, &str> = read["triples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["o"].as_str().unwrap())
+        .enumerate()
+        .collect();
+    assert_eq!(left, BTreeMap::from([(0, CUT), (1, "mv:Company")]));
+}
+
+/// What the history says of a class whose page was withdrawn or deleted is hidden with it.
+#[tokio::test]
+async fn a_class_that_was_withdrawn_is_known_from_the_history() {
+    let store = Arc::new(oxigraph::store::Store::new().unwrap());
+    let repo = OxigraphOntologyRepository::from_store(store.clone());
+    for name in ["Company", "Gone"] {
+        let update = format!(
+            "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+             INSERT DATA {{ GRAPH <{GRAPH_PROVENANCE}> {{ <urn:v:{name}> rdf:subject <mv:{name}> ;
+               rdf:predicate rdf:type ; rdf:object <http://www.w3.org/2002/07/owl#Class> }} }}"
+        );
+        store.update(&update).unwrap();
+    }
+    let company = OwlClass {
+        iri: "mv:Company".into(),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&company).await.unwrap();
+
+    let withdrawn = repo.withdrawn_classes().await.unwrap();
+    assert_eq!(withdrawn, HashSet::from(["mv:Gone".to_string()]));
+    let hidden = hidden_classes(&graph(), None).with_withdrawn(withdrawn);
+    let row = |iri: &str| serde_json::json!({"subject": {"type": "uri", "value": iri}});
+    let results = |rows: Vec<serde_json::Value>| serde_json::json!({"results": {"bindings": rows}});
+    assert_eq!(
+        hidden.sparql_json(results(vec![row("mv:Company"), row("mv:Gone")])),
+        results(vec![row("mv:Company")])
+    );
+}

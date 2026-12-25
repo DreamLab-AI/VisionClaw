@@ -9,7 +9,6 @@ import { createLogger, createErrorMetadata } from '../../utils/loggerConfig';
 import { debugState } from '../../utils/clientDebugState';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
 import { useSettingsStore, settingsStoreUtils } from '../settingsStore';
-import { useInferredEdgesStore } from '../../features/ontology/store/useInferredEdgesStore';
 import { nostrAuth } from '../../services/nostrAuthService';
 import { settingsApi } from '../../api/settingsApi';
 import type { WebSocketMessage } from '../../types/websocketTypes';
@@ -18,6 +17,7 @@ import { emit, notifyMessageHandlers } from './connectionManager';
 import { handleErrorFrame } from './binaryProtocol';
 import { isFilterResponseExpected, clearFilterResponseExpectation } from './filterSync';
 import { offerSharedFilter } from './sharedFilterOffer';
+import { graphChanged, serverCannotNameGraph, serverNamedGraph } from './graphReload';
 import { noteServerLoad, noteTopologyRevision } from './topologyRevision';
 import { useNodeFilterCountStore, parseFilterCounts } from '../../features/graph/explore/nodeFilterCountStore';
 
@@ -26,56 +26,6 @@ const logger = createLogger('WebSocketStore');
 // ADR-2047: last applied settingsUpdated timestamp per category, used to
 // drop a stale/out-of-order broadcast (see handleSettingsUpdated below).
 const lastAppliedSettingsTimestamp = new Map<string, number>();
-
-// Live linkage (graphUpdated): trailing debounce so a burst of server-side
-// mutation signals costs one refetch. The refetch itself is cheap when nothing
-// changed — graphDataManager's topology hash turns a no-change delivery into a
-// no-op — so the client can afford to trust every signal.
-let graphUpdatedRefetchTimer: ReturnType<typeof setTimeout> | null = null;
-const GRAPH_UPDATED_REFETCH_DEBOUNCE_MS = 750;
-
-function scheduleGraphRefetch(revision: number | undefined, reason: string | undefined) {
-  if (graphUpdatedRefetchTimer !== null) clearTimeout(graphUpdatedRefetchTimer);
-  graphUpdatedRefetchTimer = setTimeout(() => {
-    graphUpdatedRefetchTimer = null;
-    logger.info(
-      `[LiveLinkage] graphUpdated rev=${revision ?? '?'} reason=${reason ?? '?'} — refetching topology`,
-    );
-    graphDataManager.fetchInitialData()
-      .then(() => {
-        // REST returns the UNFILTERED graph; if the user opted in to server-side
-        // removal, re-assert it so the refetch doesn't silently expand a
-        // filtered view back to the full graph. (Grey-out is client-side.)
-        const nf = useSettingsStore.getState().settings?.nodeFilter;
-        if (nf?.enabled && nf.serverRemove && (nf.filterByQuality || nf.filterByAuthority)) {
-          reassertFilter(nf);
-        }
-      })
-      .catch((error) => {
-        logger.error('[LiveLinkage] topology refetch failed:', createErrorMetadata(error));
-      });
-    // The reasoned layer: pull fresh Whelk inferences so InferredEdges tracks
-    // the evolving ontology, not just the asserted topology.
-    useInferredEdgesStore.getState().refresh().catch(() => {
-      /* refresh() is internally empty-safe; nothing further to do */
-    });
-  }, GRAPH_UPDATED_REFETCH_DEBOUNCE_MS);
-}
-
-function reassertFilter(nf: { enabled?: boolean; filterByQuality?: boolean; filterByAuthority?: boolean; qualityThreshold?: number; authorityThreshold?: number; filterMode?: string; includeLinkedPages?: boolean; serverRemove?: boolean }) {
-  import('./index').then(({ useWebSocketStore }) => {
-    useWebSocketStore.getState().sendFilterUpdate({
-      enabled: nf.enabled,
-      qualityThreshold: nf.qualityThreshold,
-      authorityThreshold: nf.authorityThreshold,
-      filterByQuality: nf.filterByQuality,
-      filterByAuthority: nf.filterByAuthority,
-      filterMode: nf.filterMode,
-      includeLinkedPages: nf.includeLinkedPages,
-      serverRemove: nf.serverRemove,
-    });
-  }).catch(() => { /* store unavailable — next user change re-syncs */ });
-}
 
 /**
  * Process a parsed JSON WebSocket message, dispatching to the appropriate
@@ -122,6 +72,7 @@ export function handleTextMessage(
     const reason = typeof message.data?.error === 'string' ? message.data.error : 'unknown error';
     useNodeFilterCountStore.getState().setError(reason);
     graphDataManager.noteServerLoadError(`The server could not read the graph: ${reason}`);
+    serverCannotNameGraph();
   }
 
   if (message.type === 'filter_update_success') {
@@ -132,6 +83,7 @@ export function handleTextMessage(
     const counts = parseFilterCounts(message.data);
     if (counts) useNodeFilterCountStore.getState().setCounts(counts.visible, counts.total);
     noteTopologyRevision(message.data?.topologyRevision);
+    serverNamedGraph(message.data?.topologyRevision);
     emit('filterApplied', {
       visibleNodes: message.data?.visible_nodes,
       totalNodes: message.data?.total_nodes
@@ -147,13 +99,12 @@ export function handleTextMessage(
     emit('memoryFlash', (message as unknown as Record<string, unknown>).data);
   }
 
-  // Live linkage: the server's reasoned graph changed shape (GitHub sync
-  // reload, runtime node/edge mutation, ontology write). Refetch topology
-  // (debounced) and rebroadcast on the event bus for other consumers.
+  // The server's graph changed shape (GitHub sync reload, runtime node/edge
+  // mutation, ontology write): load it again and tell the event bus.
   if (message.type === 'graphUpdated') {
     const m = message as unknown as { revision?: number; reason?: string };
     emit('graphUpdated', { revision: m.revision, reason: m.reason });
-    scheduleGraphRefetch(m.revision, m.reason);
+    graphChanged();
   }
 
   // ADR-2047 (vc-core): live settings-change broadcast — the actual event
@@ -265,9 +216,13 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
     if (isFilterResponse) clearFilterResponseExpectation();
   } else {
     const existingNodeCount = graphDataManager.nodeIdMap.size;
-    if (existingNodeCount > 0 && nodes.length < existingNodeCount) {
-      // Shrink-guard: the connect-time initialGraphLoad is capped (3,000 nodes)
-      // and must not clobber a full REST load. BUT a smaller payload arriving
+    // The socket knows nothing of the population chosen here, so its loads would widen the view.
+    const population = graphDataManager.getGraphTypeFilter() ?? 'all';
+    if (existingNodeCount > 0 && (nodes.length < existingNodeCount || population !== 'all')) {
+      // Shrink-guard: every connection starts with a load capped at 3,000 nodes, and nothing in it
+      // says whether it is the whole graph. A smaller one is therefore left out. If the graph did
+      // shrink, the server names one that is not held here, and graphReload.ts loads it.
+      // BUT a smaller payload arriving
       // right after WE sent a filter_update is the server's FILTERED graph —
       // the authoritative answer to the user's quality gates — and must land.
       // Without this exception every filter response was silently discarded
@@ -281,8 +236,7 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
         );
       } else {
         logger.info(
-          `[WebSocket] Skipping initialGraphLoad setGraphData: REST already loaded ${existingNodeCount} nodes, ` +
-          `WS only has ${nodes.length}. Positions will arrive via binary stream.`
+          `[WebSocket] Skipping initialGraphLoad of ${nodes.length} nodes: ${existingNodeCount} held (population ${population})`
         );
         noteServerLoad(false);
         emit('graphDataUpdated', {

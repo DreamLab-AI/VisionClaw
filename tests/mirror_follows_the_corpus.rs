@@ -427,6 +427,26 @@ async fn an_edited_or_returning_page_is_mirrored_by_the_sync_that_reads_it() {
 }
 
 /// The start fills an empty mirror, and would not if a sync put a page in it.
+/// The answer is cut, not the copy: a sync compares the copy with its page.
+#[actix_rt::test]
+async fn a_copy_is_read_without_the_links_to_hidden_pages() {
+    let h = Harness::new(true).await;
+    let class = "---\ntype: Class\npublic: false\nowl-class: \"urn:t:Plan\"\naliases: [Second name]\n---\n\nMine.\n";
+    let text = public("See [[Second name]] and [[Stays]].");
+    h.publish("knowledge/Plan.md", class);
+    h.publish("knowledge/Linker.md", &text);
+    h.mirror("knowledge/Linker.md");
+    h.sync().await;
+    assert_eq!(
+        h.read("Linker.md").await,
+        (200, public("See  and [[Stays]]."))
+    );
+    let copy = || std::fs::read_to_string(h.pages().join("Linker.md")).unwrap();
+    assert_eq!(copy(), text);
+    h.sync().await;
+    assert_eq!(copy(), text);
+}
+
 #[actix_rt::test]
 async fn a_sync_does_not_begin_a_mirror() {
     let h = Harness::new(true).await;

@@ -592,6 +592,11 @@ impl AppState {
             ontology_inference_engine.clone(),
         ));
 
+        // Before anything is served. A failure hides more, not less.
+        if let Err(e) = github_sync_service.load_withheld_names().await {
+            warn!("Links to unpublished pages: {}", e);
+        }
+
         info!("[AppState::new] Starting GitHub data sync in background (non-blocking)...");
 
         let sync_service_clone = github_sync_service.clone();

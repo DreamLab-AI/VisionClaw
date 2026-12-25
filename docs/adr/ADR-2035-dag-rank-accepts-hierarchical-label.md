@@ -640,6 +640,20 @@ Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Edges and their labels are made as before.
@@ -663,3 +677,15 @@ The merge joins two sides that were each verified above. In the files this recor
 The cited code holds.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before.
+
+**The decision holds.** Checked by reading the diff.

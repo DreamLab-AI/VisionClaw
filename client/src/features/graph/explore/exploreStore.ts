@@ -172,6 +172,15 @@ export class ExploreStore {
     this.bump();
   }
 
+  /** Forget the graph and everything asked of it: the person has changed. */
+  reset(): void {
+    this.clearAll();
+    this.setGraphSelection(null);
+    this._table = null;
+    this._xf = null;
+    this.bump();
+  }
+
   private writeMask(widget: string): void {
     const ids = this._xf?.idsPassingClause(widget) ?? null;
     // Before a table exists, a clause cannot be resolved to ids: leave the mask alone.

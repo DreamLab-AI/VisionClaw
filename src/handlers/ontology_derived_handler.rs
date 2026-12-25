@@ -24,8 +24,10 @@ use std::collections::HashSet;
 
 use crate::adapters::oxigraph_ontology_repository::DerivedQuad as SummaryQuad;
 use crate::adapters::OxigraphOntologyRepository;
+use crate::handlers::graph_access::caller_hidden_classes;
 use crate::middleware::RequireAuth;
-use crate::settings::auth_extractor::AuthenticatedUser;
+use crate::services::ontology_visibility::HiddenClasses;
+use crate::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
 use crate::AppState;
 
 /// Forbidden graphs — mirrored locally for the early 400. Must match
@@ -378,12 +380,23 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
 
 /// `GET /api/ontology/derived/{which}` — read a derived graph (summary|observed).
 async fn read_derived(
-    _auth: AuthenticatedUser,
+    auth: AuthenticatedUser,
     state: web::Data<AppState>,
     which: web::Path<String>,
+) -> Result<HttpResponse, actix_web::Error> {
+    let caller = OptionalAuth(Some(auth));
+    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    Ok(answer_read_derived(&state.ontology_repository, &which, &hidden).await)
+}
+
+/// [`read_derived`] for a caller from whom `hidden` is hidden.
+async fn answer_read_derived(
+    repo: &OxigraphOntologyRepository,
+    which: &str,
+    hidden: &HiddenClasses,
 ) -> HttpResponse {
-    match state.ontology_repository.read_derived_graph(&which).await {
-        Ok(v) => HttpResponse::Ok().json(v),
+    match repo.read_derived_graph(which).await {
+        Ok(v) => HttpResponse::Ok().json(hidden.triples_json(v)),
         Err(e) => HttpResponse::BadRequest().json(json!({
             "success": false,
             "error": e.to_string(),
