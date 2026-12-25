@@ -358,4 +358,8 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 `hud.gd` passes the words of the new Room size row to its page. No visual mapping changes.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
+
 **The decision holds.** Checked by reading the diff.

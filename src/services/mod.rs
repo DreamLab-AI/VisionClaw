@@ -72,6 +72,7 @@ pub mod semantic_type_registry;
 pub mod speech_recogniser;
 pub mod speech_service;
 mod speech_upload;
+pub mod spoken_reply;
 pub mod standing;
 pub mod voice_authority;
 pub mod voice_clarification;

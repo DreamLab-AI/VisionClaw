@@ -892,6 +892,10 @@ func set_voice_state(on: bool, ready_to_hear: bool, line: String) -> void:
 	settings_pages.set_voice(on, ready_to_hear, line)
 
 
+func set_spoken_replies(on: bool, why_not: String) -> void:
+	settings_pages.set_spoken_replies(on, why_not)
+
+
 func voice_button_held() -> bool:
 	return settings_pages.voice_held()
 

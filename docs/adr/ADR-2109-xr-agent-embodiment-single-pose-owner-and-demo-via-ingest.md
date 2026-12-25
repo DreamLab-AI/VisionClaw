@@ -522,4 +522,14 @@ Checked by reading the diff.
 
 `graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Agents and people are placed as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
 **The decision holds.** Checked by reading the diff.

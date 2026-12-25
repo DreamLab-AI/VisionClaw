@@ -134,4 +134,20 @@ Its parts together; no decision changed.
 
 `speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+`speech_socket_handler.rs` bounds the sound kept for one socket, the older `tts` sound included. Nothing that was withdrawn comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
+
+`speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
+
 **The decision holds.** Checked by reading the diff.

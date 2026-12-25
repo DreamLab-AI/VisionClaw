@@ -13,9 +13,12 @@ use tungstenite::http::Request;
 // use crate::config::Settings;
 use crate::actors::voice_commands::{SwarmIntent, VoiceCommand};
 use crate::errors::{SpeechError as VisionSpeechError, VisionClawError, VisionClawResult};
-use crate::services::integration_config::{process_env, speech_recogniser_url};
+use crate::services::integration_config::{
+    process_env, speech_recogniser_url, speech_voice, SpeechVoice,
+};
 use crate::services::speech_recogniser::{Patience, Recogniser};
 use crate::services::speech_upload;
+use crate::services::spoken_reply::{self, Silent, MAX_REPLY_TIME};
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
     TranscriptionOptions,
@@ -103,6 +106,21 @@ pub struct SpeechService {
     recogniser: Recogniser,
 }
 
+/// The client for the speech services. None may hold a request for ever: a stream may be
+/// long, but not silent for half a minute. What people say or have said to them goes only to
+/// the address the operator set, so a redirect is an answer that cannot be used, and a proxy
+/// named in the environment is not asked.
+fn speech_client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        // The default client would follow redirects, and fails for the same reason.
+        .expect("the TLS library is there")
+}
+
 impl SpeechService {
     pub fn new(settings: Arc<RwLock<AppFullSettings>>) -> Self {
         let (tx, rx) = mpsc::channel(100);
@@ -110,15 +128,7 @@ impl SpeechService {
 
         let (audio_tx, _) = broadcast::channel(100);
 
-        // Neither service may hold a request for ever: a stream may be long, but not
-        // silent for half a minute.
-        let http_client = Arc::new(
-            Client::builder()
-                .connect_timeout(Duration::from_secs(5))
-                .read_timeout(Duration::from_secs(30))
-                .build()
-                .unwrap_or_default(),
-        );
+        let http_client = Arc::new(speech_client());
 
         let (transcription_tx, _) = broadcast::channel(100);
 
@@ -348,18 +358,24 @@ impl SpeechService {
                         match provider {
                             TTSProvider::PocketTts => {
                                 info!("Processing TextToSpeech command with PocketTts provider");
-                                let config =
-                                    settings.read().await.pocket_tts.clone().unwrap_or_default();
-                                let base = config
-                                    .api_url
-                                    .filter(|url| !url.is_empty())
+                                let service = speech_voice(
+                                    process_env,
+                                    settings.read().await.pocket_tts.as_ref(),
+                                );
+                                let base = service
+                                    .url
                                     .unwrap_or_else(|| "http://pocket-tts:8000".to_string());
+                                let voice = if options.voice.is_empty() {
+                                    service.voice
+                                } else {
+                                    options.voice
+                                };
                                 let request = http_client
-                                    .post(format!("{}/v1/audio/speech", base.trim_end_matches('/')))
+                                    .post(format!("{base}/v1/audio/speech"))
                                     .json(&json!({
                                         "model": "pocket-tts",
                                         "input": text,
-                                        "voice": options.voice,
+                                        "voice": voice,
                                         "response_format": "pcm",
                                         "speed": 1.0,
                                         "stream": true
@@ -532,6 +548,10 @@ impl SpeechService {
             error!("PocketTts answered {}", response.status());
             return Err(FAILED);
         }
+        if !spoken_reply::is_raw_sound(&response) {
+            error!("PocketTts answered with something else than raw sound");
+            return Err(FAILED);
+        }
         let mut stream = Box::pin(response.bytes_stream());
         while let Some(item) = stream.next().await {
             let bytes = item.map_err(|_| {
@@ -600,6 +620,24 @@ impl SpeechService {
     /// never onto the transcript stream, whose listeners act on what they read.
     pub fn recogniser(&self) -> &Recogniser {
         &self.recogniser
+    }
+
+    /// The speech service as it is configured now.
+    pub async fn voice(&self) -> SpeechVoice {
+        speech_voice(process_env, self.settings.read().await.pocket_tts.as_ref())
+    }
+
+    /// Have `text` said for one listener ([`spoken_reply::speak`]).
+    pub async fn reply(
+        &self,
+        text: &str,
+        piece: impl AsyncFnMut(Vec<u8>) -> bool,
+    ) -> Result<(), Silent> {
+        let voice = self.voice().await;
+        let said = spoken_reply::speak(&self.http_client, &voice, text, piece);
+        tokio::time::timeout(MAX_REPLY_TIME, said)
+            .await
+            .unwrap_or(Err(Silent::Unusable))
     }
 
     pub async fn initialize(&self) -> VisionClawResult<()> {
@@ -1028,6 +1066,78 @@ impl SpeechService {
 mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// The environment is the whole process's, so this runs once more in one of its own, where
+    /// the proxy is an address at which nobody listens.
+    #[tokio::test]
+    async fn no_proxy_of_the_environment_is_given_the_words() {
+        use crate::services::voice_intent_client::VoiceIntentClient;
+        const INSIDE: &str = "VISIONCLAW_TEST_BEHIND_A_PROXY";
+        if std::env::var_os(INSIDE).is_none() {
+            let mut again = tokio::process::Command::new(std::env::current_exe().unwrap());
+            again.args([
+                "no_proxy_of_the_environment_is_given_the_words",
+                "--nocapture",
+            ]);
+            for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
+                again.env_remove(name);
+            }
+            for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+                again.env(name, "http://127.0.0.1:1");
+            }
+            let ran = again.env(INSIDE, "1").output().await.unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+            assert!(ran.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let service = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", service.local_addr().unwrap());
+        assert!(Client::new().get(&url).send().await.is_err(), "no proxy");
+        let voice = SpeechVoice {
+            url: Some(url.clone()),
+            voice: "v".into(),
+        };
+        let client = speech_client();
+        tokio::select! {
+            r = spoken_reply::speak(&client, &voice, "Hello.", async |_| true) => panic!("{r:?}"),
+            asked = service.accept() => drop(asked.unwrap()),
+        }
+        let intents = VoiceIntentClient::new(url, nostr_sdk::Keys::generate(), None);
+        let did = format!("did:nostr:{}", "1".repeat(64));
+        tokio::select! {
+            r = intents.dispatch("find it", &did, &did, 1000) => panic!("{:?}", r.is_ok()),
+            asked = service.accept() => drop(asked.unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn no_speech_service_can_send_the_words_on_to_another_address() {
+        use tokio::net::TcpListener;
+        for status in [301, 302, 303, 307, 308] {
+            let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let to = format!("http://{}/v1/audio/speech", elsewhere.local_addr().unwrap());
+            let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let voice = SpeechVoice {
+                url: Some(format!("http://{}", service.local_addr().unwrap())),
+                voice: "v".into(),
+            };
+            tokio::spawn(async move {
+                let (mut sock, _) = service.accept().await.unwrap();
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut [0; 4096]).await;
+                let answer = format!(
+                    "HTTP/1.1 {status} Elsewhere\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n"
+                );
+                let _ = sock.write_all(answer.as_bytes()).await;
+            });
+            let client = speech_client();
+            let said = spoken_reply::speak(&client, &voice, "Hello.", async |_| true);
+            tokio::select! {
+                said = said => assert_eq!(said, Err(Silent::Unusable), "{status}"),
+                _ = elsewhere.accept() => panic!("{status} was followed"),
+            }
+        }
+    }
 
     const SENTENCE: &str = "Remind Marguerite that the zirconium invoice is overdue";
     const SPAWN: &str = "Spawn agent Marguerite";

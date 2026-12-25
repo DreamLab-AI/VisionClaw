@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.42
+version: 0.1.43
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.43 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
   - "0.1.42 (2026-12-25): `challenge` on `/ws/speech` (ADR-2075, amended), additive; an event with a `challenge` tag is refused wherever that challenge was not set. A socket signed in with one takes held speech only."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
   - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."
@@ -280,16 +281,19 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
-| `utterance_status` | client → server | none | answered with the same type: `configured`, `maxSeconds` (12) |
+| `utterance_status` | client → server | none | answered with the same type: `configured`, `speaks` (a speech service is set), `maxSeconds` (12) |
 | `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
 | `utterance_end` | client → server | `id` | only now does audio go to the recogniser |
 | `utterance_cancel` | client → server | `id` | the audio is dropped |
 | `challenge` | client → server | none | allowed before the sign-in (ADR-2075, amended 2026-12-25); answered with the same type: `challenge`, 64 hex. The next `authenticate` event must carry it in a `challenge` tag. A headset without encryption signs in this way only. The socket is then good for held speech only: any other `type` is answered with `error` |
 | `utterance` | server → client | `id`, `state`: `listening`, `recognising`, `heard`, `failed`, `cancelled`; `text` with `heard`; `code` and `message` with `failed` | only to the socket that sent the speech |
+| `speak` | client → server | `id`, `text` (600 characters at most) | has a sentence spoken to this socket. It takes the place of the one before |
+| `speak_stop` | client → server | none needed | ends the one being spoken |
+| `spoken` | server → client | `id`, `state`: `audio`, `end`, `failed`; `audio` with `audio` (base64 of 24 kHz mono `pcm_s16le`, a fifth of a second); `code` with `failed`. Sound is followed by pings with content; at most 256 KB of it is sent before the pong that answers them, as every WebSocket client does by itself | only to the socket that asked, unlike the binary frames of `tts`, which go to every socket of the user |
 | `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
 
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
-`too_many`, `too_long`, `bad_format`. The words are only returned: no command, agent or graph is reached by them.
+`too_many`, `too_long`, `bad_format`. Of `spoken`: `not_configured`, `bad_text`, `unreachable`, `unusable`. The words are only returned: no command, agent or graph is reached by them.
 After its first `utterance_start`, `utterance_end` or `utterance_cancel`, readable or not, a socket's binary frames outside an utterance are dropped. The socket's frame allowance (200 frames or 4 MiB in 10 s) covers this audio too, so a client sends it in pieces of 100 ms or more.
 
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)

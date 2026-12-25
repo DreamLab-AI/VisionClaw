@@ -157,4 +157,14 @@ The range of a ray is given to the picking instead of fixed at 30 m, and the gri
 
 `graph_scene.gd` and `hud_decisions.gd` sign a write for the text of its body and send that text. When something is written is untouched.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Nothing is sent to the shared graph by it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
 **The decision holds.** Checked by reading the diff.

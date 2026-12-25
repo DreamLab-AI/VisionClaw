@@ -336,3 +336,9 @@ One rule for the values of a page changed. What this record decides does not tou
 All seven reviewed branches are in.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
+
+**The decision holds.** Checked by reading the diff.

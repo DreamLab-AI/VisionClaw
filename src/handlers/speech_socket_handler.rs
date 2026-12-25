@@ -6,17 +6,21 @@ use crate::services::nostr_service::NostrService;
 use crate::services::speech_recogniser::{
     Permit, Unheard, MAX_UTTERANCE, MAX_UTTERANCE_BYTES, SAMPLE_RATE,
 };
+use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
 use actix::prelude::*;
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use log::{debug, error, info, warn};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 // DEPRECATED: HybridHealthManager removed - use TaskOrchestratorActor instead
@@ -43,6 +47,9 @@ const FRAME_WINDOW: Duration = Duration::from_secs(10);
 /// How long after its start an utterance is given up if its end does not come: the
 /// longest one, and some for the network.
 const UTTERANCE_DEADLINE: Duration = Duration::from_secs(MAX_UTTERANCE.as_secs() + 3);
+/// How long a piece of a spoken reply waits before it is offered again to a client that has
+/// not read what came before.
+const NO_ROOM_WAIT: Duration = Duration::from_millis(50);
 /// The one form of audio an utterance is taken in.
 const UTTERANCE_FORMAT: &str = "pcm_s16le";
 /// All that a socket signed in by the answer to a challenge may send, besides `challenge`,
@@ -130,6 +137,15 @@ struct UtteranceRequest {
     sample_rate: Option<usize>,
 }
 
+/// Asks for a sentence as speech, for this socket alone, or stops it (ADR-2262).
+#[derive(Debug, Deserialize)]
+struct SpeakRequest {
+    /// The client's own number for it, given back with every piece.
+    id: u64,
+    #[serde(default)]
+    text: String,
+}
+
 /// Held speech of which the end has not come. Dropping it frees its user to begin again.
 struct OpenUtterance {
     id: u64,
@@ -197,6 +213,52 @@ impl FrameBudget {
     }
 }
 
+/// Sound on its way to one client, as far as is known. A client that does not read makes the
+/// server keep what it is sent, so sound is followed by pings, and what a ping comes after has
+/// been read once its pong is here. Their content cannot be guessed.
+#[derive(Default)]
+struct Untaken {
+    bytes: usize,
+    /// Since the last ping.
+    unmarked: usize,
+    pings: VecDeque<([u8; 16], usize)>,
+}
+
+impl Untaken {
+    /// The most sound of a spoken reply kept for one socket: some four seconds as sent.
+    const ROOM: usize = 256 * 1024;
+    /// The same for the older way, which cannot be made to wait: what has no room is left out.
+    const BROADCAST_ROOM: usize = 4 * 1024 * 1024;
+    const PING_AFTER: usize = 64 * 1024;
+
+    fn has_room(&self, bytes: usize, room: usize) -> bool {
+        self.bytes + bytes <= room
+    }
+
+    /// Count what is sent; answers the content of a ping to send after it, if one is due.
+    fn sent(&mut self, bytes: usize) -> Option<[u8; 16]> {
+        self.bytes += bytes;
+        self.unmarked += bytes;
+        if self.unmarked < Self::PING_AFTER {
+            return None;
+        }
+        let ping = uuid::Uuid::new_v4().into_bytes();
+        self.pings
+            .push_back((ping, std::mem::take(&mut self.unmarked)));
+        Some(ping)
+    }
+
+    fn pong(&mut self, content: &[u8]) {
+        if let Some(at) = self.pings.iter().position(|(ping, _)| ping == content) {
+            self.bytes -= self
+                .pings
+                .drain(..=at)
+                .map(|(_, bytes)| bytes)
+                .sum::<usize>();
+        }
+    }
+}
+
 pub struct SpeechSocket {
     id: String,
     app_state: Arc<AppState>,
@@ -214,6 +276,9 @@ pub struct SpeechSocket {
     utterance: Option<OpenUtterance>,
     /// The utterance being recognised, which its id cancels.
     recognising: Option<(u64, SpawnHandle)>,
+    /// The reply being spoken; another takes its place.
+    speaking: Option<SpawnHandle>,
+    untaken: Untaken,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
@@ -251,6 +316,8 @@ impl SpeechSocket {
             holds_to_talk: false,
             utterance: None,
             recognising: None,
+            speaking: None,
+            untaken: Untaken::default(),
             connection_url,
             challenge: None,
             standing,
@@ -498,6 +565,57 @@ impl SpeechSocket {
             ctx.cancel_future(task);
         }
         Self::answer_utterance(ctx, id, "cancelled");
+    }
+
+    /// Have a sentence spoken to this socket and no other of its user.
+    fn speak(&mut self, asked: SpeakRequest, ctx: &mut ws::WebsocketContext<Self>) {
+        self.stop_speaking(ctx);
+        let id = asked.id;
+        let speech = self.app_state.speech_service.clone();
+        let socket = ctx.address();
+        let task = ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                let Some(speech) = speech else {
+                    return Err(Silent::NotConfigured);
+                };
+                speech
+                    .reply(&asked.text, async |pcm| {
+                        let mut waiting = Some(pcm);
+                        // Read no faster than the client does. `MAX_REPLY_TIME` ends it.
+                        while let Some(pcm) = waiting.take() {
+                            match socket.send(SpokenPiece { id, pcm }).await {
+                                Ok(Some(back)) => {
+                                    waiting = Some(back);
+                                    tokio::time::sleep(NO_ROOM_WAIT).await;
+                                }
+                                Ok(None) => {}
+                                Err(_) => return false,
+                            }
+                        }
+                        true
+                    })
+                    .await
+            })
+            .map(move |said, act, ctx| {
+                act.speaking = None;
+                ctx.text(
+                    match said {
+                        Ok(()) => json!({"type": "spoken", "id": id, "state": "end"}),
+                        Err(why) => json!({
+                            "type": "spoken", "id": id, "state": "failed", "code": why.code()
+                        }),
+                    }
+                    .to_string(),
+                );
+            }),
+        );
+        self.speaking = Some(task);
+    }
+
+    fn stop_speaking(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        if let Some(task) = self.speaking.take() {
+            ctx.cancel_future(task);
+        }
     }
 
     /// Handle one command frame from a signed-in speaker.
@@ -755,16 +873,29 @@ impl SpeechSocket {
             }
             // Whether holding to talk can work here, for a client to say beforehand.
             Some("utterance_status") => {
-                let speech = self.app_state.speech_service.as_ref();
-                ctx.text(
-                    json!({
-                        "type": "utterance_status",
-                        "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
-                        "maxSeconds": MAX_UTTERANCE.as_secs()
+                let speech = self.app_state.speech_service.clone();
+                ctx.spawn(
+                    actix::fut::wrap_future::<_, Self>(async move {
+                        let speaks = match speech.as_ref() {
+                            Some(speech) => speech.voice().await.url.is_some(),
+                            None => false,
+                        };
+                        json!({
+                            "type": "utterance_status",
+                            "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
+                            "speaks": speaks,
+                            "maxSeconds": MAX_UTTERANCE.as_secs()
+                        })
                     })
-                    .to_string(),
+                    .map(|status, _, ctx| ctx.text(status.to_string())),
                 );
             }
+            Some("speak") => match serde_json::from_value::<SpeakRequest>(msg) {
+                Ok(asked) => self.speak(asked, ctx),
+                Err(_) => ctx
+                    .text(json!({"type": "error", "message": "Invalid speak format"}).to_string()),
+            },
+            Some("speak_stop") => self.stop_speaking(ctx),
             Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
                 let kind = kind.to_string();
                 match serde_json::from_value::<UtteranceRequest>(msg) {
@@ -940,16 +1071,13 @@ impl SpeechSocket {
                 .map_err(|e| format!("Failed to get settings: {}", e))?;
             let pocket_tts_config = settings.pocket_tts.as_ref();
 
-            let default_voice = pocket_tts_config
-                .and_then(|k| k.default_voice.clone())
-                .unwrap_or_else(|| "alba".to_string());
             let default_speed = pocket_tts_config
                 .and_then(|k| k.default_speed)
                 .unwrap_or(1.0);
             let default_stream = pocket_tts_config.and_then(|k| k.stream).unwrap_or(true);
 
             let options = SpeechOptions {
-                voice: req.voice.unwrap_or(default_voice),
+                voice: req.voice.unwrap_or_default(),
                 speed: req.speed.unwrap_or(default_speed),
                 stream: req.stream.unwrap_or(default_stream),
                 format: "opus".to_string(),
@@ -1178,7 +1306,15 @@ impl Handler<Streamed<SpeechAudio>> for SpeechSocket {
 
     fn handle(&mut self, Streamed(audio): Streamed<SpeechAudio>, ctx: &mut Self::Context) {
         if self.is_for_our_user(&audio.listener) {
+            // A little for the frame itself: the pieces may be tiny.
+            let size = audio.bytes.len() + 64;
+            if !self.untaken.has_room(size, Untaken::BROADCAST_ROOM) {
+                return;
+            }
             ctx.binary(audio.bytes);
+            if let Some(ping) = self.untaken.sent(size) {
+                ctx.ping(&ping);
+            }
         }
     }
 }
@@ -1203,6 +1339,39 @@ impl Handler<Streamed<Transcript>> for SpeechSocket {
             }
         });
         ctx.text(message.to_string());
+    }
+}
+
+/// A fifth of a second of a spoken reply. Tagged text and not a binary frame, for those
+/// carry what every socket of the user is sent. Answers with the samples when the client has
+/// not read enough of what came before.
+#[derive(Message)]
+#[rtype(result = "Option<Vec<u8>>")]
+struct SpokenPiece {
+    id: u64,
+    pcm: Vec<u8>,
+}
+
+impl Handler<SpokenPiece> for SpeechSocket {
+    type Result = Option<Vec<u8>>;
+
+    fn handle(&mut self, piece: SpokenPiece, ctx: &mut Self::Context) -> Self::Result {
+        let frame = json!({
+            "type": "spoken",
+            "id": piece.id,
+            "state": "audio",
+            "audio": BASE64.encode(&piece.pcm)
+        })
+        .to_string();
+        if !self.untaken.has_room(frame.len(), Untaken::ROOM) {
+            return Some(piece.pcm);
+        }
+        let ping = self.untaken.sent(frame.len());
+        ctx.text(frame);
+        if let Some(ping) = ping {
+            ctx.ping(&ping);
+        }
+        None
     }
 }
 
@@ -1239,7 +1408,8 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 self.heartbeat = Instant::now();
                 ctx.pong(&msg);
             }
-            Ok(ws::Message::Pong(_)) => {
+            Ok(ws::Message::Pong(content)) => {
+                self.untaken.pong(&content);
                 self.heartbeat = Instant::now();
             }
             Ok(ws::Message::Text(text)) => {
@@ -1384,5 +1554,25 @@ mod tests {
         assert!(!b.admit(1, start));
         assert!(b.admit(MAX_BYTES_PER_WINDOW, start + FRAME_WINDOW));
         assert!(!b.admit(1, start + FRAME_WINDOW));
+    }
+
+    #[test]
+    fn only_the_pong_of_what_was_read_makes_room() {
+        let mut u = Untaken::default();
+        let mut pings = vec![];
+        while u.has_room(16 * 1024, Untaken::ROOM) {
+            pings.extend(u.sent(16 * 1024));
+        }
+        assert_eq!((u.bytes, pings.len()), (Untaken::ROOM, 4));
+        // The heartbeat's, an invented one, and one twice.
+        u.pong(b"");
+        u.pong(&[0; 16]);
+        assert_eq!(u.bytes, Untaken::ROOM);
+        for _ in 0..2 {
+            u.pong(&pings[1]);
+            assert_eq!(u.bytes, Untaken::ROOM / 2);
+        }
+        u.pong(&pings[3]);
+        assert_eq!((u.bytes, u.pings.len()), (0, 0));
     }
 }

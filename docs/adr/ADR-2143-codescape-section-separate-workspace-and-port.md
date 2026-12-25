@@ -676,4 +676,14 @@ The registry gains the approval state (ADR-2267). Nothing about Codescape change
 
 `PROTOCOL-registry.md` gains the `challenge` frame of `/ws/speech`. Nothing of Codescape changes. `PROTOCOL-registry.md` says that a socket signed in with one takes held speech only.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
+
 **The decision holds.** Checked by reading the diff.

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.65
+version: 0.1.66
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.66 (2026-12-25): spoken replies (ADR-2262, proposed): what a spoken command did is said aloud to this wearer, by the operator's own speech service, never while the microphone is open. Invariant 10 gains that. Rust and headless GUT evidence only, no headset."
   - "0.1.65 (2026-12-25, allowed by the owner): hold to talk also works unencrypted with a server on a home network, judged by the address the connection reached, and says while Voice is on that others on the network could listen (ADR-2246 rule 5, ADR-2262 decision 3). There it signs only an answer to a challenge of that one connection (ADR-2075), which needs a server from the same day. No invariant changed. Local sockets, headless GUT and software-GL evidence only, no headset."
   - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
   - "0.1.63 (2026-12-25): every signed write of the headset names the hash of its body, which the server compares (ADR-2002, amended)."
@@ -494,6 +495,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
 - **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
+- **Spoken replies.** What the card says came of a command is also said aloud, if the server has a speech service (`VISIONCLAW_TTS_URL`): the outcome, never what was heard. It is plain stereo and reaches this headset only (`voice_reply.gd`). **Spoken replies** on the same page turns it off, and that is kept (`spoken_replies`). It is silent while muted and while a case is open, and whatever drops a press also stops it. The microphone and the reply never run together: a press ends the reply before the microphone opens, nothing is said during a press, and the beat's microphone is closed until the reply is over. The last tenth of a second or so may still be in the headset's own output when the microphone opens. Without a speech service everything else works as before.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **A microphone that loses sound** is named on the card, also when words came back: "The microphone is losing sound. Check its USB connection." `mic_tally.gd` counts the frames of a press against a real clock and speaks up below 85 % over at least a second. A read that comes later than the device's buffer lasts (85 ms on Linux) is left out, so that a slow picture is not blamed on the microphone. Tracking on the same USB line can crowd out the sound; another USB controller or a separate microphone helps. Only the two numbers are printed.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
@@ -1538,7 +1540,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
     two uses. Beat sync (Hear the beat) analyses in memory and transmits nothing (ADR-2134).
     Hold to talk (Voice toggle) captures only while its control is held, at most ten
     seconds, and sends the audio only to the server the graph comes from (ADR-2262).
-    The two never capture at once, and while Mute is on neither captures at all.
+    The two never capture at once, neither captures while a reply is spoken, and while Mute is on neither captures at all.
 11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
     A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
     role or by list, unless its operator has opened it (ADR-2236, ADR-2237).

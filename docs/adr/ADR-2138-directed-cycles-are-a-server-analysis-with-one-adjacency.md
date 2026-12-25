@@ -404,4 +404,8 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 `settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
+
 **The decision holds.** Checked by reading the diff.

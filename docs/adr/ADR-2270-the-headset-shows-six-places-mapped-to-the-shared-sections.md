@@ -89,4 +89,8 @@ All others were rewritten for the new places.
 
 The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
+
 **The decision holds.** Checked by reading the diff.

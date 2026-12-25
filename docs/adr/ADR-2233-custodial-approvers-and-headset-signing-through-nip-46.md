@@ -888,4 +888,8 @@ All seven reviewed branches are in.
 
 `hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
+
 **The decision holds.** Checked by reading the diff.
