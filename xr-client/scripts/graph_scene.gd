@@ -1185,7 +1185,7 @@ var _last_known_nodes: int = -1
 var _physics_state_text: String = ""
 # Runtime visual factors (client-side only, no HTTP).
 var _node_size_factor: float = 1.0
-var _out_of_sight: bool = false     # further out than poses are sent for
+var _told_out_of_sight: int = 0     # how many people were there when it was last looked at
 # The room size stored on the server for everybody, 0 until it is known or when there is none.
 var _server_room_width: float = 0.0
 # Hierarchy / view physics state (server-routed via _physics_http, same one-in-flight
@@ -4109,9 +4109,10 @@ func _fly(delta: float) -> float:
 	else:
 		_stick.stop()
 	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null or not controller.get_is_active() or (stick and controller == right_controller):
+		# The push of a hand that is not tracked is only its last one.
+		if not _hand_tracked(controller) or (stick and controller == right_controller):
 			continue
-		var v: Vector2 = controller.get_vector2("primary")
+		var v: Vector2 = controller.get_vector2("primary").limit_length(1.0)  # a corner is no faster
 		if v.length() > move.length():
 			move = v
 	if move.length() < LOCOMOTION_DEADZONE:
@@ -4122,7 +4123,7 @@ func _fly(delta: float) -> float:
 	var right: Vector3 = camera.global_transform.basis.x
 	right.y = 0.0
 	right = right.normalized()
-	var push: float = minf(move.length(), 1.0)
+	var push: float = move.length()
 	var speed: float = RoomSize.flight(_room_width_now(), push)
 	origin.global_position += (fwd * move.y + right * move.x) * speed * delta
 	return speed * push
@@ -6150,10 +6151,10 @@ func _send_own_pose() -> void:
 
 # Poses this far out are not sent (pose_pacer.rs), so the others still see the last one that was.
 func _tell_when_out_of_sight(head: Vector3) -> void:
-	var out: bool = not RoomSize.is_shared(head)
-	if out and not _out_of_sight and not _avatars.is_empty():
+	var watching: int = 0 if RoomSize.is_shared(head) else _avatars.size()
+	if watching > _told_out_of_sight:
 		_say_in_view("You are too far out for the others to see you move.\nCome back towards the middle.")
-	_out_of_sight = out
+	_told_out_of_sight = watching
 
 
 # --- people at desks, and what everybody points at (ADR-2260) ---

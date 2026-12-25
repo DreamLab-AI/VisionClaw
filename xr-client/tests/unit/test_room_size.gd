@@ -206,8 +206,17 @@ func test_out_of_the_others_sight_one_is_told_once() -> void:
 	scene._hud_cue.visible = false
 	scene._tell_when_out_of_sight(Vector3(61.0, 1.6, 0.0))
 	assert_eq(cue.call(), "", "once")
+	var later := Node3D.new()
+	scene._avatars["y"] = later
+	scene._tell_when_out_of_sight(Vector3(61.0, 1.6, 0.0))
+	assert_string_contains(cue.call(), "too far out", "somebody came who cannot see it either")
+	scene._hud_cue.visible = false
 	scene._avatars.erase("x")
+	scene._tell_when_out_of_sight(Vector3(61.0, 1.6, 0.0))
+	assert_eq(cue.call(), "", "not when somebody goes")
+	scene._avatars.erase("y")
 	other.free()
+	later.free()
 	await _free(scene)
 
 
@@ -392,6 +401,39 @@ func test_a_full_push_crosses_every_room_in_the_same_time_and_a_light_one_stays_
 		assert_almost_eq(origin.global_position.distance_to(from), float(spec[1]) * 0.1, 0.001, "%.0f m" % spec[0])
 		(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2.ZERO)
 		await _free(scene)
+
+
+func test_a_push_into_the_corner_is_no_faster() -> void:
+	var scene: Node3D = await _at(60.0)
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	var from: Vector3 = origin.global_position
+	_aim(scene, LEFT, Vector3(0.0, 1.2, 0.0), Vector3(0.0, 9.0, 0.5))
+	(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2(1.0, 1.0))
+	assert_almost_eq(scene._fly(0.1), 15.0, 0.001)
+	assert_almost_eq(origin.global_position.distance_to(from), 1.5, 0.001)
+	(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2.ZERO)
+	await _free(scene)
+
+
+func test_a_hand_that_is_lost_with_its_stick_pushed_flies_nobody() -> void:
+	var scene: Node3D = await _at(60.0)
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	_aim(scene, LEFT, Vector3(0.0, 1.2, 0.0), Vector3(0.0, 9.0, 0.5))
+	var hand: XRControllerTracker = _trackers[LEFT]
+	hand.set_input(&"primary", Vector2(0.0, 1.0))
+	assert_almost_eq(scene._fly(0.1), 15.0, 0.001, "precondition")
+	var from: Vector3 = origin.global_position
+	# As OpenXR says it: the pose stays where it was, without tracking.
+	var pose: XRPose = hand.get_pose(&"aim")
+	hand.set_pose(&"aim", pose.transform, Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_NONE)
+	assert_true(scene.left_controller.get_is_active(), "the controller still counts as there")
+	assert_eq(scene.left_controller.get_vector2("primary"), Vector2(0.0, 1.0), "and its push stands")
+	assert_eq(scene._fly(0.1), 0.0)
+	assert_eq(origin.global_position, from)
+	_aim(scene, LEFT, Vector3(0.0, 1.2, 0.0), Vector3(0.0, 9.0, 0.5))
+	assert_almost_eq(scene._fly(0.1), 15.0, 0.001, "found again, it flies on")
+	hand.set_input(&"primary", Vector2.ZERO)
+	await _free(scene)
 
 
 func test_the_edge_of_the_view_darkens_only_in_fast_flight() -> void:
