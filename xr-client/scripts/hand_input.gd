@@ -243,7 +243,8 @@ func _update_palm_hint() -> void:
 		add_child(_palm_hint)
 	var steps: int = 5
 	var full: int = clampi(int(ceil(charge * steps)), 1, steps)
-	_palm_hint.text = "Hold for the panel\n%s%s" % ["●".repeat(full), "○".repeat(steps - full)]
+	# Both signs are in the app's own font: one that is not brings another font and two more draw calls.
+	_palm_hint.text = "Hold for the panel\n%s%s" % ["●".repeat(full), "·".repeat(steps - full)]
 	_palm_hint.position = _gestures.aim(hand).origin + Vector3.UP * 0.12
 	_palm_hint.visible = true
 
