@@ -88,7 +88,7 @@ var _held_sec: float = 0.0
 var _waited: float = 0.0
 var _utterance: int = 0        # 0 until the microphone has given its first samples
 var _hearing: bool = false     # the microphone gives sound in this press
-var _tally := MicTally.new()   # how much of it, in this press or the last
+var _tally := MicTally.new()   # how much of it, until the card has said what came of the press
 # The first moments of a press, not sent yet: a mere touch of the control is not one.
 var _early := PackedVector2Array()
 var _earlier: int = 0          # what was still being recognised when this press began
@@ -225,6 +225,7 @@ func set_muted(on: bool) -> void:
 func turn_off(why: String) -> void:
 	_hush()
 	_drop()
+	_tally.reset()
 	_speaks = false
 	link.close()
 	_dialled = false
@@ -287,6 +288,7 @@ func _dial() -> void:
 
 func _connection_lost() -> void:
 	_hush()
+	_tally.reset()
 	link.close()
 	_dialled = false
 	state = State.CONNECTING
@@ -369,6 +371,7 @@ func _case_open() -> bool:
 func _make_way() -> void:
 	_hush()
 	_drop()
+	_tally.reset()
 	_forget_choices()
 	card_away()
 
@@ -842,6 +845,9 @@ static func _short(label: String) -> String:
 # --- what the wearer sees -------------------------------------------------------------
 
 func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC) -> void:
+	var losing: bool = state != State.LISTENING and _tally.is_losing(mic.rate())
+	if state != State.LISTENING and state != State.RECOGNISING:
+		_tally.reset()  # this card ends the press; a later one is about something else
 	var cam: XRCamera3D = _scene._find_xr_camera()
 	if cam == null or _case_open():
 		return
@@ -854,7 +860,7 @@ func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC)
 	if _muted and not (title + body).contains(MUTED_TITLE):
 		body += ("\n" if body != "" else "") + MUTED_TITLE
 	# Also when words came back: they are what was left of what was said.
-	if state != State.LISTENING and _tally.is_losing(mic.rate()):
+	if losing:
 		body += ("\n" if body != "" else "") + LOSING + (LOSING_CABLE if mic.on_a_cable() else "")
 	card.show_text(title, body, colour, seconds)
 	_place_card()

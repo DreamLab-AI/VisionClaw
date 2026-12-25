@@ -1381,6 +1381,59 @@ func test_nothing_said_and_a_failure_name_it_too() -> void:
 	assert_true(_card().contains("Nothing was heard.\n" + LOSING), _card())
 
 
+func _lose_and_hear(text: String) -> void:
+	_talk_for(2.0, 0.57)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": text}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_card().contains(LOSING), _card())
+
+
+func test_only_the_cards_of_the_press_itself_name_it() -> void:
+	_load_graph(["Agent Swarm", "Agent Registry"])
+	_ready_to_hear()
+	_lose_and_hear("find agent")
+	_scene._radial.close()
+	_scene._on_radial_item_selected("voice_choice:0")
+	assert_string_contains(_card(), "Chosen")
+	assert_false(_card().contains("losing"), "a name was pointed at")
+	_lose_and_hear("Help.")
+	_mute(true)
+	_hold(3)
+	_voice.step(DT, false)
+	assert_string_contains(_card(), "Press Unmute on the panel")
+	assert_false(_card().contains("losing"), "nothing was recorded")
+
+
+func test_a_press_that_ends_without_a_card_leaves_no_warning_behind() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	_link.events = [{"kind": "refused", "text": "Not here."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_string_contains(_card(), "Voice is off")
+	assert_false(_card().contains("losing"), _card())
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	_link.events = [{"kind": "failed", "problem": "{}"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.CONNECTING)
+	_hold(1)
+	assert_string_contains(_card(), "Not yet")
+	assert_false(_card().contains("losing"), _card())
+
+
+func test_a_press_that_a_case_ends_leaves_no_warning_behind() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	_scene.hud.intervention_panel.visible = true
+	_voice.step(DT, false)
+	_scene.hud.intervention_panel.visible = false
+	_voice.step(DT, false)
+	_mute(true)
+	_hold(1)
+	assert_string_contains(_card(), "Press Unmute on the panel")
+	assert_false(_card().contains("losing"), _card())
+
+
 func test_a_headset_with_its_own_microphone_is_told_of_no_cable() -> void:
 	_mic.cable = false
 	_ready_to_hear()

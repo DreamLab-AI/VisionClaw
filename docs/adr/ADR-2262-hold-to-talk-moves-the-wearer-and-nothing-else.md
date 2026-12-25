@@ -55,7 +55,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 
 ## A microphone that loses sound (added 2026-12-25)
 
-The card names it. The microphone of a Vive Pro stated 48,000 frames a second and gave about 27,400 while its tracking ran on the same USB line, and 48,200 without: the words came back wrong and nothing said why. The frames of a press are counted against a real clock. Below 85 % over at least a second the card says so and names the USB connection, whatever the recogniser made of it. The first piece only starts the clock, and time in which the device's buffer may have gone round is not counted, so neither a slow start nor a slow picture raises it. The sound is not mended by assuming another rate, because what is missing is gone.
+The card names it. The microphone of a Vive Pro stated 48,000 frames a second and gave about 27,400 while its tracking ran on the same USB line, and 48,200 without: the words came back wrong and nothing said why. The frames of a press are counted against a real clock. Below 85 % over at least a second the cards of that press say so and name the USB connection, whatever the recogniser made of it. Once a card has said what came of the press, or voice has gone off, the count is over: later cards are about something else. The first piece only starts the clock, and time in which the device's buffer may have gone round is not counted, so neither a slow start nor a slow picture raises it. The sound is not mended by assuming another rate, because what is missing is gone.
 
 ## Verification
 At `1cec30460`, on 2026-12-24:
