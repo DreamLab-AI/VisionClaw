@@ -2358,6 +2358,21 @@ mod withheld_tests {
         // A page the reader sees has the slug, or the name.
         assert!(!links(&["TCP IP"], &["IP"], &written).hides_slug("tcp-ip"));
         assert!(!links(&["IP"], &["IP"], &written).hides_slug("tcp-ip"));
+        // The link leads to the hidden page and the slug is that of a visible one as well.
+        let mut seen = Node::new_with_id("Net/IP".into(), Some(1));
+        seen.metadata.insert("public".into(), "true".into());
+        let graph = GraphData {
+            nodes: vec![seen],
+            ..GraphData::new()
+        };
+        let note = WithheldPage {
+            title: Some("IP".into()),
+            ..WithheldPage::default()
+        };
+        let names = WithheldNames::complete([&note]).with_written(["IP".to_string()]);
+        let both = HiddenLinks::for_caller_without(&graph, None, true, Arc::new(names)).unwrap();
+        assert_eq!(both.cut("[[IP]]"), "");
+        assert!(!both.hides_slug("ip"));
     }
 
     /// Such a link is a list in JSON as well.
@@ -2380,6 +2395,14 @@ mod withheld_tests {
             "[[]]",
         ] {
             assert_eq!(hidden.cut_value(value), None, "{value}");
+        }
+        // Every link to a page nobody sees goes, and these are still no links.
+        let unknown = Arc::new(WithheldNames::unknown());
+        let unknown =
+            HiddenLinks::for_caller_without(&GraphData::new(), None, true, unknown).unwrap();
+        assert_eq!(unknown.cut_value("[[2024]]").as_deref(), Some(""));
+        for value in ["[[1, 2]]", "[2024]", "[[1], [2]]", "[[{}]]"] {
+            assert_eq!(unknown.cut_value(value), None, "{value}");
         }
     }
 
