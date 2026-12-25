@@ -332,7 +332,7 @@ impl KeptView {
 struct Texts {
     names: Arc<PageNames>,
     /// By the place of the node in the graph.
-    nodes: Arc<HashMap<usize, Vec<(TextField, Option<String>)>>>,
+    nodes: Arc<HashMap<usize, Vec<Change>>>,
     /// The keys of the metadata rows that change.
     rows: Arc<HashSet<String>>,
 }
@@ -973,7 +973,7 @@ impl PageNames {
     /// `tags` (joined ", "), a bare name counts as well. A plain word such as the `domain` of a page
     /// is left alone, because removing a value that merely shares a hidden page's name would
     /// itself reveal that page (N3).
-    fn changes(&self, node: &Node) -> Vec<(TextField, Option<String>)> {
+    fn changes(&self, node: &Node) -> Vec<Change> {
         // No `..`: a new field of a node has to be put on one side or the other.
         let Node {
             label,
@@ -1062,7 +1062,10 @@ enum TextField {
     UserData(String),
 }
 
-fn apply(node: &mut Node, changes: &[(TextField, Option<String>)]) {
+/// The new value of a text, `None` if it goes.
+type Change = (TextField, Option<String>);
+
+fn apply(node: &mut Node, changes: &[Change]) {
     for (field, value) in changes {
         let (map, key) = match field {
             TextField::Label => {
