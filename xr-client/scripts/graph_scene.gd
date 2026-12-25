@@ -178,6 +178,14 @@ func _release_grab(vid: StringName = &"") -> void:
 			_end_grab(hand, false)
 
 
+# The server ended or refused this drag and drops the rest of it, so the hand holds nothing.
+func _let_go_of_refused(node_id: int) -> void:
+	for hand: int in 2:
+		if _grab_id[hand] == node_id and _shares_ids(_grab_vol[hand]):
+			_end_grab(hand, false)
+			_pulse(_ctrl_at(hand), 0.2, 0.15)
+
+
 # The node id held by any hand (the left first), or -1 when both are free. Reads
 # that only need "is a node held" (fold, two-hand eligibility) use this.
 func _any_grab_id() -> int:
@@ -1074,6 +1082,9 @@ const LABEL_VISIBLE_MIN_A: float = 0.05
 var _label_pool: Array = []                   # Array[Node3D] anchors, each Title+Detail
 var _text_batch: MultiMeshInstance3D = null   # draws the labels, badges and names in one call
 var _crowd: CrowdView = null                  # draws the people's and agents' bodies, one call a part
+var _title_picker: RefCounted = ClassDB.instantiate(&"TitlePicker")
+var _chores: Array[Callable] = []             # what is still to do of the last label refresh
+var _badges_placed: bool = false              # in this step
 var _pinned_anchors: Array[Node3D] = []       # labels of the held, selected and hovered nodes
 var _label_accum: float = 0.0
 
@@ -1118,6 +1129,7 @@ const DOUBLE_CLICK_SEC: float = 0.45
 # defeat each other's double-click, and handing a node over is not one (ADR-2172 F6).
 var _dc_last_id: Array[int] = [-1, -1]
 var _dc_last_time: Array[float] = [0.0, 0.0]
+var _dc_clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
 
 # Movable world-anchored HUD state.
 var _hud_grab_controller: XRController3D = null
@@ -2288,7 +2300,7 @@ func _label_volumes() -> Array[StringName]:
 		if out.has(vid) or not VolumePicker.pickable(_volumes.get(vid, null), _sources.get(vid, null)):
 			continue
 		var client: RefCounted = _sources[vid].conn.client
-		if client != null and client.has_method("nodes_near_masked"):
+		if client != null:
 			out.append(vid)
 	return out
 
@@ -2304,31 +2316,10 @@ func _volume_of_node(node_id: int) -> StringName:
 	return OVERLAY_VOLUME
 
 
-# One refresh's label candidates. A wire id names a node only within its connection, so
-# the budget ranks rows of this table rather than ids.
-class LabelRows:
-	extends RefCounted
-	var vols: Array[StringName] = []
-	var ids := PackedInt32Array()
-	var _index: Dictionary = {}      # [volume, id] -> row
-
-	func row(vid: StringName, id: int) -> int:
-		var key: Array = [vid, id]
-		if not _index.has(key):
-			_index[key] = ids.size()
-			vols.append(vid)
-			ids.append(id)
-		return _index[key]
-
-
-# Priority-ranked label budget (ADR-2188 D5, ADR-2186): the held, selected and
-# hovered nodes are pinned (always labelled, with their detail line); query
-# variables come next; then, for each visible volume, the candidates in front of the
-# eye within LabelBudget.LABEL_REACH_M, ranked by Rust (centrality, then degree;
-# greyed-out and unlabelled nodes dropped). The focused volume's come first, the
-# others take turns. One overlap test and one budget (LabelBudget.DEFAULT_BUDGET)
-# cover all volumes. Runs at LABEL_UPDATE_SEC cadence,
-# not per frame; reuses the pool. Ranked labels show a title only (one draw call each).
+# Which nodes have a title, and where (ADR-2188 D5, ADR-2186): the held, selected and hovered
+# ones are pinned and get their detail line too; then the query's variables; then, for each visible
+# volume, the nodes near the eye by rank, up to the budget. title_pick.rs chooses. A node's id
+# names it only within its connection, so nodes are given as (index of the volume, id).
 func _update_proximity_labels() -> void:
 	if _label_pool.is_empty():
 		return
@@ -2339,74 +2330,57 @@ func _update_proximity_labels() -> void:
 		return
 	_sync_query_highlight()
 	var cam_xf: Transform3D = cam.global_transform
-	var rows := LabelRows.new()
-	var by_volume: Array = []       # one ranked PackedInt32Array of rows per volume
+	var clients: Array = []
+	var xfs: Array = []
+	var masks := PackedInt64Array()
+	var radii := PackedFloat32Array()
 	for vid: StringName in vols:
-		by_volume.append(_ranked_rows(vid, cam_xf, rows))
+		clients.append(_sources[vid].conn.client)
+		xfs.append(_content_xf(vid))
+		masks.append(int(_sources[vid].mask))
+		radii.append(_sources[vid].node_radius)
 	var pinned := PackedInt32Array()
 	for hand: int in 2:
 		if _grab_id[hand] != -1 and vols.has(_grab_vol[hand]):
-			pinned.append(rows.row(_grab_vol[hand], _grab_id[hand]))
+			pinned.append_array([vols.find(_grab_vol[hand]), _grab_id[hand]])
 	if _sel_node >= 0 and vols.has(_sel_volume):
-		pinned.append(rows.row(_sel_volume, _sel_node))
+		pinned.append_array([vols.find(_sel_volume), _sel_node])
 	if _last_targeted_id >= 0 and HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
-		pinned.append(rows.row(_last_targeted_vol, _last_targeted_id))
-	var ranked := PackedInt32Array()
+		pinned.append_array([vols.find(_last_targeted_vol), _last_targeted_id])
+	var marked := PackedInt32Array()
 	for mid: int in _query.marked_ids() if _graph_here else []:
 		var mvol: StringName = _volume_of_node(mid)
 		if vols.has(mvol):
-			ranked.append(rows.row(mvol, mid))
-	if _focused_volume == vols[0]:
-		ranked.append_array(by_volume.pop_front())
-	ranked.append_array(LabelBudget.interleave(by_volume))
-	var shown: PackedInt32Array = LabelBudget.select(pinned, ranked, _label_budget,
-		func(r: int) -> Variant: return _title_rect(rows, r, cam_xf), _name_rects(cam_xf))
+			marked.append_array([vols.find(mvol), mid])
+	var shown: int = _title_picker.pick(clients, xfs, masks, radii,
+		Vector2(ConnectionVolumeSource.SIZE_LO, ConnectionVolumeSource.SIZE_HI), pinned, marked,
+		_focused_volume == vols[0], _label_budget, LabelBudget.LABEL_REACH_M, cam_xf, _label_text_scale, _other_texts())
+	var at_vol: PackedInt32Array = _title_picker.volumes()
+	var ids: PackedInt32Array = _title_picker.ids()
+	var places: PackedVector3Array = _title_picker.places()
 	var near_ids: Dictionary = {}   # connection id -> labelled nodes near the eye
 	_pinned_anchors.clear()
 	for i: int in range(_label_pool.size()):
 		var anchor: Node3D = _label_pool[i]
-		anchor.visible = i < shown.size()
+		anchor.visible = i < shown
 		if anchor.visible:
-			var r: int = shown[i]
-			_place_label(anchor, rows.vols[r], rows.ids[r], pinned.has(r), cam_xf, near_ids)
-			if pinned.has(r):
+			var is_pinned: bool = i < _title_picker.pinned_count()
+			_place_label(anchor, vols[at_vol[i]], ids[i], places[i], is_pinned, cam_xf, near_ids)
+			if is_pinned:
 				_pinned_anchors.append(anchor)
 	for cid: StringName in _conns:
 		_set_labelled_nodes(_conns[cid], near_ids.get(cid, PackedInt32Array()))
 
 
-# `vid`'s label candidates near the eye in priority order, as rows of `rows`.
-func _ranked_rows(vid: StringName, cam_xf: Transform3D, rows: LabelRows) -> PackedInt32Array:
-	var src = _sources[vid]
-	var client: RefCounted = src.conn.client
-	var xf: Transform3D = _content_xf(vid)
-	# Reach is in world metres; graph space is scaled by the volume's own fit.
-	var reach: float = LabelBudget.LABEL_REACH_M / maxf(_uniform_scale(xf), 1.0e-6)
-	var near: PackedInt32Array = client.nodes_near_masked(xf.affine_inverse() * cam_xf.origin, reach, LabelBudget.CANDIDATES, int(src.mask))
-	var out := PackedInt32Array()
-	for id: int in client.rank_labels(near):
-		out.append(rows.row(vid, id))
-	return out
-
-
-# Where row `r`'s title would print, as an angular Rect2; null when out of view.
-func _title_rect(rows: LabelRows, r: int, cam_xf: Transform3D) -> Variant:
-	var src = _sources[rows.vols[r]]
-	var id: int = rows.ids[r]
-	var at: Vector3 = LabelBudget.stand_off(_content_xf(rows.vols[r]) * src.position_of(id), src.drawn_radius_of(id), cam_xf, _label_text_scale)
-	return LabelBudget.rect_of(cam_xf, at, src.conn.client.label_of(id).length(), _label_text_scale)
-
-
-# Where the people's names and the agents' badges print, which a ranked title keeps clear of.
-func _name_rects(cam_xf: Transform3D) -> Array[Rect2]:
-	var out: Array[Rect2] = []
+# The people's names and the agents' badges, which a ranked title keeps clear of, as
+# TitlePicker.pick takes them.
+func _other_texts() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
 	for label: Label3D in _name_labels() + _badge_labels():
 		var letter: float = label.font_size * label.pixel_size
-		var lines: int = label.text.count("\n") + 1
-		var rect: Variant = LabelBudget.rect_at(cam_xf, label.global_position, letter,
-				_text_batch.width_of(label), letter * BadgeRoom.LINE * lines)
-		if rect != null:
-			out.append(rect)
+		var at: Vector3 = label.global_position
+		out.append_array([at.x, at.y, at.z, letter, _text_batch.width_of(label),
+			letter * BadgeRoom.LINE * (label.text.count("\n") + 1)])
 	return out
 
 
@@ -2428,9 +2402,9 @@ func _badge_labels() -> Array[Label3D]:
 	return out
 
 
-# Fills one pooled anchor for node `node_id` of volume `vid` and stands it clear of the
-# node's sphere. Adds the node to `near_ids` when its sphere should turn see-through.
-func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary) -> void:
+# Fills one pooled anchor for node `node_id` of volume `vid`, whose title stands at `at`. Adds
+# the node to `near_ids` when its sphere should turn see-through.
+func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary) -> void:
 	var src = _sources[vid]
 	var client: RefCounted = src.conn.client
 	var cid: StringName = VOLUME_BINDINGS[vid]["conn"]
@@ -2460,8 +2434,9 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool
 	detail.text = d
 	detail.visible = d != ""
 	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
-	anchor.global_position = LabelBudget.stand_off(node_pos, src.drawn_radius_of(node_id), cam_xf,
-		_label_text_scale, LABEL_DETAIL_OFFSET_M if detail.visible else 0.0)
+	# A detail line goes under the title, so the title moves up by as much.
+	var up: float = LABEL_DETAIL_OFFSET_M * _label_text_scale if detail.visible else 0.0
+	anchor.global_position = at + cam_xf.basis.y.normalized() * up
 	# Fade with distance; pinned labels and query variables are always fully shown.
 	var dist: float = cam_xf.origin.distance_to(node_pos)
 	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist)
@@ -3186,7 +3161,7 @@ func _pinned_ids_csv() -> String:
 	if _node_menu.pinned.is_empty():
 		return ""
 	var parts := PackedStringArray()
-	for id: int in _node_menu.pinned.keys():
+	for id: int in _node_menu.pinned.values():
 		parts.push_back(str(id))
 	return ",".join(parts)
 
@@ -3752,14 +3727,20 @@ func _physics_process(delta: float) -> void:
 	if _shim != null:
 		_shim.tick(delta)
 	_tick_links(delta)
-	# Proximity labels refresh at ~4 Hz (not per frame) — the query + text/fade
-	# assignment is the only work and it reuses the pool, so zero per-frame cost.
+	_do_a_chore(delta)
+
+
+# The titles, the agents' bodies and their roster are brought up to date at 4 Hz, one in a step and
+# none in a step that placed the badges, so no frame pays for two of them.
+func _do_a_chore(delta: float) -> void:
 	_label_accum += delta
 	if _label_accum >= LABEL_UPDATE_SEC:
 		_label_accum -= LABEL_UPDATE_SEC
-		_update_proximity_labels()
-		_reconcile_embodiment()
-		_update_swarm_roster()
+		_chores = [_update_proximity_labels, _reconcile_embodiment, _update_swarm_roster]
+	# Steps so long that every one places the badges must not starve the rest.
+	if not _chores.is_empty() and (not _badges_placed or delta >= BADGE_ROOM_SEC):
+		_chores.pop_front().call()
+	_badges_placed = false
 
 
 # --- bare hands (ADR-2242; hand_input.gd) ---------------------------------------
@@ -5564,6 +5545,7 @@ func _give_badges_room(eye: Transform3D, delta: float) -> void:
 	if _badge_clock >= BADGE_ROOM_SEC:
 		_find_badge_places(eye.origin, minf(_badge_clock, 1.0))
 		_badge_clock = 0.0
+		_badges_placed = true
 	_badge_room.glide(delta)
 	for agent_id: String in _agents:
 		var place: BadgeRoom.Place = _badge_room.place_of(agent_id)
@@ -5744,10 +5726,14 @@ func _on_graph_text(json: String) -> void:
 			if typeof(p) == TYPE_DICTIONARY:
 				_handle_broker_new_case(p)
 		"layoutWriteRefused":
-			# The operator's role does not allow the drag or pin (ADR-2010): say why.
+			# The operator's role does not allow the drag or pin (ADR-2010), or the page is not in
+			# the graph (ADR-2169): say why.
 			var refused: Variant = msg.get("data", {})
 			if typeof(refused) == TYPE_DICTIONARY and refused.get("nodeId") != null:
-				_node_menu.refused(int(refused["nodeId"]), str(refused.get("message", "")))
+				if str(refused.get("action", "")).begins_with("nodeDrag"):
+					_let_go_of_refused(int(refused["nodeId"]))
+				else:
+					_node_menu.refused(int(refused["nodeId"]), refused)
 			if typeof(refused) == TYPE_DICTIONARY and hud != null and hud.has_method("flash_notice"):
 				hud.flash_notice(str(refused.get("message", "Your role does not allow this.")))
 		"memoryRoute":
@@ -6206,7 +6192,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 	# linked page in the HUD instead of grabbing. The grab this second press would
 	# start is suppressed cleanly (we return before the grab begins), and the press is
 	# used up, so nothing else reads it either.
-	var now: float = float(Time.get_ticks_msec()) / 1000.0
+	var now: float = float(_dc_clock_ms.call()) / 1000.0
 	if node_id == _dc_last_id[hand] and (now - _dc_last_time[hand]) <= DOUBLE_CLICK_SEC:
 		_dc_last_id[hand] = -1
 		_set_claim(hand, "used")

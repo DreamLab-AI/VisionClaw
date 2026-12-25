@@ -1,10 +1,12 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.56
+version: 0.1.58
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.58 (2026-12-24): the titles of nodes are chosen in Rust, a fade no longer packs every node anew, and slow chores take turns, so the longest physics step is shorter. Only the nearest five people and ten agents have their full shape, and 64 agents with 20 people, one speaking and eight agents faded, stay under 50 calls and 100 000 triangles, which the shipping check now measures (ADR-2268, decisions 10 and 14). A blocked agent's question stays until it goes on, and does not come back at another page after a silence (ADR-2266, decision 8). A refused unpin leaves the pin before it known, and its badge is never left out without being counted. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
+  - "0.1.57 (2026-12-24): the headset names the page with a drag, a pin and an unpin (ADR-2169, item 13), as the desktop does. A pin set from the headset follows its page when the graph is loaded again under other numbers. A drag that the server refuses or ends opens the hand, and only a refusal that names a role reads as a missing role. No refusal ends a pin the headset knows of: the server gives the same reason for a page that has gone and while it is busy. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.56 (2026-12-24): the menus anew (ADR-2270, proposed): six places in plain words, Back, Fit view, Mute and Legend on every page, one look for a state, a node menu with fixed places, pins, the voice card clear of the panel, sizes in degrees. A bare hand gets the panel at 0.46 m. A settings file that does not mention Mute no longer starts the headset muted; only a damaged one does. When the connection is lost the agents go at once, like the people. Invariants 5 and 10 are reworded, not changed. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.55 (2026-12-24): ADR-2266 and ADR-2268 are accepted; the 12 degrees of an agent's body are open until somebody has worn them. The scripts tell the engine only of the bodies and texts that changed. Hulls that the frame budget cut come back when there has been room for a while, and the panel says once that some or all are left out. Room marks have their person's own colour. Invariants untouched. Headless GUT and software-GL evidence only, no headset."
   - "0.1.54 (2026-12-24): an agent that says it is blocked stays so until its next action, and its badge and row come first (ADR-2266, decision 8). A settings file that does not say whether the headset is muted starts it muted, and is written so that it cannot be cut short. Hands and rays have their old colour back. A text keeps its old letters until its new ones are ready; accents, Greek and Cyrillic are prepared. Hulls turned on after the first second show: the frame budget used to grant as many as were on show, so none. A far node is one triangle, and the shipping check judges the allocator's own verdict and keeps four calls free (ADR-2268). Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -434,8 +436,8 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
   along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
   colours and one of eight markings, the same on every headset; two people can share a look. The colours are
   kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
-  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles.
-  Everybody's heads are one draw, and so are the bodies, the left hands and the right hands
+  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
+  near by, and 344 when five others are nearer. Everybody near is one draw, heads and bodies together, and so are the hands
   (`scripts/crowd_view.gd`, ADR-2268); the names and badges are in the text batch.
 - **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
   (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is
@@ -1076,19 +1078,20 @@ new MultiMesh was added and the draw-call count is unchanged.
   ring, the selection marks and the labels read the same value. Links end at node
   centres and use no radius.
 - **Label budget (D5).** Labels are chosen by priority, not proximity
-  (`GraphScene._update_proximity_labels`, `scripts/graph_scene.gd:2046`;
-  `scripts/label_budget.gd`).
+  (`GraphScene._update_proximity_labels` in `scripts/graph_scene.gd`; the choice in
+  `rust/src/title_pick.rs`; the numbers in `scripts/label_budget.gd`). Four times a second, never in
+  the step that places the badges.
   - **Candidates.** For every visible, online volume, up to 192 of its own nodes within
     1.5 m, in that volume's frame. The class filter runs before the cap
-    (`nodes_near_masked`), so one volume's crowd cannot starve another's.
+    (`title_candidates`), so one volume's crowd cannot starve another's.
   - **Order.** Pinned nodes first (held, selected and hovered, in any volume; at most 4,
     with their detail line), then query variables, then the focused volume's nodes, then
-    the other volumes in turn. Within a volume Rust ranks them (`rank_labels`:
-    centrality, then degree, then id; greyed and unlabelled dropped). Nodes more than
+    the other volumes in turn. Within a volume they are ranked (centrality, then degree,
+    then id; greyed and unlabelled dropped). Nodes more than
     55° off the view direction are left out, and so is a title whose rectangle would
     print over one already chosen.
   - **Placement.** A title stands above its node's drawn sphere and level with the
-    sphere's near face (`LabelBudget.stand_off`), so its own node never covers it.
+    sphere's near face (`stand_off`), so its own node never covers it.
     Titles keep the depth test: a nearer node can still pass in front of one.
   - **Budget.** `DEFAULT_BUDGET` is 8 (`label_budget.gd`), against the desktop's
     40 + 40 + 100 (ADR-2186 D1). Legibility sets it: 1.9 cm titles crowd beyond about

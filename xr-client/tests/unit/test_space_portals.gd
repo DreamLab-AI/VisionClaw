@@ -422,9 +422,9 @@ func test_room_going_away_ends_the_space() -> void:
 func test_walkthrough_is_off_by_default_and_pref_round_trips() -> void:
 	var s := _scene()
 	assert_false(s["p"].walkthrough_enabled)
-	var tmp := "user://xr_prefs.portal_test.cfg"
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	var prefs = load(PREFS_PATH)
+	var tmp: String = prefs.of_this_run("xr_prefs.portal_test.cfg")
+	DirAccess.remove_absolute(tmp)
 	prefs.path_override = tmp
 	assert_false(prefs.portal_walkthrough(), "default off")
 	prefs.set_portal_walkthrough(true)

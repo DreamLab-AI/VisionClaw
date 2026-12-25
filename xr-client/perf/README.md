@@ -142,7 +142,9 @@ every frame (after waiting, 25 s at most, for hulls that the view before had no 
 of the 50 stay free) or 100 000 triangles, when the scene's own allocator says it is over its
 budget (from 95 000 triangles), or when a part of the scene did not appear. Options are at the top of the file.
 
-The dearest views take 44 (2026-12-24, with the menus of ADR-2270). A view that is meant to take more is named in
+Last it measures the five views with a full room: 64 agents, eight of them done and faded, and 20 people, one speaking. Everything a body can have is then on show at once, so the limits are its own (`FULL_ROOM`): the headset's 50 calls, and 97 000 triangles, a little above what was measured. The allocator is over its 95 000 there, which is no failure: it has given the graph its least already (ADR-2268, decision 10). `full_agents=0` leaves the full room out.
+
+The dearest views take 39, and 47 with a full room (2026-12-25). A view that is meant to take more is named in
 `OVER_BY_DESIGN` in that file, with the calls it adds and the reason; the calls come out of the four
 spare ones, 50 is still the end, and the 46 stay for every other view. That is for something on
 show only for a while, such as a ring round the chosen node while its menu is open.

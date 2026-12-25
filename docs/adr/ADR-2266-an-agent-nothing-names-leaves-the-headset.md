@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -33,7 +33,7 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 5. An agent that is named again comes back as a new arrival.
 6. The server names the agents it knows only by their actions every 5 s too, on the node of their last action, for 30 minutes after it (`HUB_QUIET_MS`), 64 of them at most (added 2026-12-24, after review). An agent that has stopped to wait for its user is silent, and it is the one people look for; decision 1 alone took it away after a minute. Then it is sent `retired`. The frame layout does not change. They carry its name and never what it said about its work: a frame is hidden by the number of its target alone (ADR-060), the agent moves on, and a number can pass to another page. Clients keep the task they last heard; one that joins later sees the agent without it.
 7. After 60 s without an action (`HUB_NO_WORD_MS`) those keep-alives say so: their payload carries `quiet_s`, the seconds since the last action (added 2026-12-24). Nobody knows that such an agent works. The headset gives it a state of its own (`AGENT_NO_WORD`): the badge and the Swarm tab say "no word for 12 min" instead of the task, the body stays at its node and holds still, and there is no beam and no ring. An action puts it back to work at once. An agent on a roster keeps the state its producer gives it, and a finished one is finished.
-8. An agent that says it is `blocked` (or `error`) needs its user, and stays blocked until its next action (added 2026-12-24, after review; before, the next keep-alive called it working). Its own word counts, in the `state` of an action's metadata, and so does its roster's status. Every keep-alive then carries `blocked: true` beside `state: "working"`, for the reason `quiet_s` is a key, and no `quiet_s`: a wait that somebody has explained is not silence. When there are more than 64 of these agents, a blocked one is the last to go. The headset shows it amber with its badge open, puts its badge and its row in the Swarm tab before the others (ADR-2268), and says "blocked" when it joined too late to hear what the agent asks.
+8. An agent that says it is `blocked` (or `error`) needs its user, and stays blocked until its next action (added 2026-12-24, after review; before, the next keep-alive called it working). Its own word counts, in the `state` of an action's metadata, and so does its roster's status. Every keep-alive then carries `blocked: true` beside `state: "working"`, for the reason `quiet_s` is a key, and no `quiet_s`: a wait that somebody has explained is not silence. When there are more than 64 of these agents, a blocked one is the last to go. The headset shows it amber with its badge open, puts its badge and its row in the Swarm tab before the others (ADR-2268), and says "blocked" when it joined too late to hear what the agent asks. What it asked stays on show through the keep-alives, which for an agent of the roster carry only its name, until it goes on or says something new; it goes when the agent changes its page, since a keep-alive does not say which page the words were about. That holds after a silence too: a keep-alive for another page does not bring the old question back.
 9. The headset counts minutes up to an hour, then says "no word for over an hour". `quiet_s: 0` means that the agent has just acted.
 
 ## Consequences
@@ -84,3 +84,21 @@ The changes are the ones decisions 8 and 9 describe.
 The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. The headset lets go of all agents when the connection is lost, as the consequences now say, where it waited a minute or for the next dial.
 
 **The decision holds.** Checked by reading the diff; `test_swarm_tab.gd` holds the order, `test_graph_agents.gd` the lost connection.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+Decision 8 gained its last sentence: a question stays through the keep-alives and goes with the page.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs` and `render_store.rs`: outbound layout messages and one lookup. When an agent leaves is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+Decision 8 gained its last sentence: a question does not come back at another page after a silence. When an agent leaves is untouched.
+
+**The decision holds.** Checked by reading the diff.

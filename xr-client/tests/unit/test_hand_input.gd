@@ -343,6 +343,9 @@ func test_an_open_palm_brings_the_panel_within_reach() -> void:
 		assert_gt(scene.hud.global_position.x, 4.0, "not at a glimpse")
 		var hint: Label3D = scene._hands.get_node("PalmHint")
 		assert_true(hint.visible)
+		assert_string_contains(hint.text, "●")
+		for sign: String in hint.text.replace("\n", ""):
+			assert_true(hint.font != null and hint.font.has_char(sign.unicode_at(0)), "“%s” costs no other font" % sign)
 		assert_true(hint.no_depth_test and hint.render_priority > 20, "readable over nodes and the panel")
 		_step(scene, 60)
 		var panel: Node3D = scene.hud.get_node("HudPanel")

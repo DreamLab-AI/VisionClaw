@@ -127,6 +127,7 @@ var _avatar_count: int = 0
 var _stats_next_ms: int = 0
 var _notice_text: String = ""
 var _notice_until_ms: int = 0
+var _clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
 # ADR-2170: attribution of the scanned scene, on the resting hint line while it is drawn.
 var _credits: String = ""
 var _overlays: Array[Control] = []
@@ -552,11 +553,11 @@ func _resting_hint() -> String:
 ## Says something on the hint line of every page for `seconds`, in place of the hints.
 func flash_notice(text: String, seconds: float = NOTICE_SEC) -> void:
 	_notice_text = text
-	_notice_until_ms = Time.get_ticks_msec() + int(maxf(seconds, 0.0) * 1000.0)
+	_notice_until_ms = _clock_ms.call() + int(maxf(seconds, 0.0) * 1000.0)
 
 
 func _notice_active() -> bool:
-	return not _notice_text.is_empty() and Time.get_ticks_msec() < _notice_until_ms
+	return not _notice_text.is_empty() and _clock_ms.call() < _notice_until_ms
 
 
 ## ADR-2170: the scanned scene's attribution ("" for none).
