@@ -71,6 +71,8 @@ impl HiddenClasses {
         pubkey: Option<&str>,
         ontology: &dyn OntologyRepository,
     ) -> Result<Self, String> {
+        // Before the record is read: a class that comes after that is in neither.
+        crate::middleware::classes_of_one_moment::judged_now(ontology).await?;
         let seen = graph.nodes.iter().filter(|n| node_is_visible(n, pubkey));
         let known = seen.map(node_class_iri).collect();
         let unknown = ontology.corpus_classes_but(known).await;
@@ -603,6 +605,60 @@ pub(crate) mod testing {
         }
         sort(&mut value);
         value
+    }
+}
+
+#[cfg(test)]
+mod every_field {
+    use super::*;
+    use serde_json::{json, Value};
+
+    /// Each text of a class is checked, also those that no page fills today.
+    #[test]
+    fn of_a_class_is_checked_like_text() {
+        let mut graph = GraphData::default();
+        for (id, name) in [(1, "Qzplan"), (2, "Open")] {
+            let mut node =
+                visionclaw_domain::models::node::Node::new_with_id(name.into(), Some(id));
+            if name == "Open" {
+                node.metadata.insert("public".into(), "true".into());
+            }
+            graph.nodes.push(node);
+        }
+        let hidden = HiddenClasses::none().with_links(HiddenLinks::for_caller(&graph, None, true));
+
+        // Not texts of the page; `scrub_class` names the same ones.
+        let other = [
+            "quality_score",
+            "authority_score",
+            "public_access",
+            "source_file",
+            "file_sha1",
+            "last_synced",
+        ];
+        for value in ["[x](Qzplan.md)", "[[Qzplan]] and more", "[Draft] Open"] {
+            let mut class = serde_json::to_value(OwlClass::default()).unwrap();
+            let mut filled = 0;
+            for (key, field) in class.as_object_mut().unwrap() {
+                if field.is_null() && !other.contains(&key.as_str()) {
+                    *field = json!(value);
+                    filled += 1;
+                }
+            }
+            class["properties"] = json!({ "note": value });
+            assert!(filled > 10, "{filled}");
+            let class: OwlClass = serde_json::from_value(class).unwrap();
+            let before = serde_json::to_value(&class).unwrap();
+            let shown = serde_json::to_value(hidden.class(Some(class)).unwrap()).unwrap();
+            if value.starts_with("[Draft]") {
+                assert_eq!(shown, before);
+                continue;
+            }
+            for (key, field) in shown.as_object().unwrap() {
+                assert!(!testing::mentions(field, "Qzplan"), "{key}: {field}");
+            }
+            assert_ne!(shown["label"], Value::from(value));
+        }
     }
 }
 

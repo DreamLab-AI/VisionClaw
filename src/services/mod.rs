@@ -63,7 +63,6 @@ pub mod ontology_checkpoint;
 pub mod ontology_class_index;
 #[cfg(feature = "solid-pod-embed")]
 pub mod ontology_generation;
-pub mod ontology_mutation_service;
 pub mod ontology_pull;
 pub mod ontology_query_service;
 pub mod ontology_view_reasoner;

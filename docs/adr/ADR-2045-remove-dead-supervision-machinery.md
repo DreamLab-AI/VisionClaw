@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5425a9347e627ed1f07ae43d5629051d94854855
+verified_commit: b53b1db1d03d7601c41dc242646a538233456429
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -346,14 +346,32 @@ The cited code holds.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
 
 `src/actors/mod.rs` no longer re-exports the status query of the Management API, which nobody sent. Nothing of the supervision machinery came back.
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
 
 A re-export and the error type in one test changed. No supervision came back.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
+
+Steer says what it does.
+
+**The decision holds.**

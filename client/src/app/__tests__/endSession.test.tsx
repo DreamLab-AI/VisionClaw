@@ -42,6 +42,7 @@ import { pinNode, usePinStore } from '../../features/graph/pins/pinStore';
 import { setSharedNodeIdToIndexMap, setSharedNodePositions } from '../../features/graph/contexts/NodePositionContext';
 import { HIGHLIGHT_SEARCH_HIT, highlightMask } from '../../features/graph/state/highlightMask';
 import { useInferredEdgesStore } from '../../features/ontology/store/useInferredEdgesStore';
+import { useOntologyContributionStore } from '../../features/ontology/hooks/useOntologyStore';
 import { usePopulationStore } from '../../features/ontology/store/usePopulationStore';
 import { useMemoryCloudStore } from '../../features/visualisation/memoryCloud/memoryCloudInstance';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -95,13 +96,14 @@ function useEverything(): void {
     useSelectedAgent.setState({ wireId: 5 });
     usePopulationStore.setState({ population: 'knowledge' });
     graphDataManager.setGraphTypeFilter('knowledge');
+    useOntologyContributionStore.setState({ lastUpdate: 1, error: 'refused', loading: true });
     useInferredEdgesStore.setState({ inferredEdges: [{ sourceId: '1', targetId: '2', predicate: 'p' }] });
     useMemoryCloudStore.setState({ snapshot: { id: 'anne' } as never });
   });
 }
 
 function traces(): Record<string, unknown> {
-  const pins = usePinStore.getState(), path = usePathStore.getState();
+  const pins = usePinStore.getState(), path = usePathStore.getState(), ontology = useOntologyContributionStore.getState();
   return {
     nodes: graphDataManager.getLastGraphData()?.nodes.length, ids: graphDataManager.nodeIdMap.size,
     pins: pins.pinned.size + pins.unconfirmed.size + pins.pending.size + pins.problems.size,
@@ -110,11 +112,13 @@ function traces(): Record<string, unknown> {
     agents: useAgentTargetStore.getState().seenAt.size, agent: useSelectedAgent.getState().wireId,
     population: usePopulationStore.getState().population, filter: graphDataManager.getGraphTypeFilter(),
     inferred: useInferredEdgesStore.getState().inferredEdges.length, cloud: useMemoryCloudStore.getState().snapshot,
+    ontologyRead: ontology.lastUpdate, ontologyError: ontology.error, ontologyLoading: ontology.loading,
   };
 }
 const NOTHING = {
   nodes: 0, ids: 0, pins: 0, path: null, explore: 0, table: null, marks: [], said: 0, agents: 0, agent: undefined,
   population: 'all', filter: null, inferred: 0, cloud: null,
+  ontologyRead: null, ontologyError: null, ontologyLoading: false,
 };
 
 describe('the person changes', () => {
@@ -233,6 +237,20 @@ describe('the person changes', () => {
     answer(new Response('{}', { headers: { 'content-type': 'application/json' } }));
     await act(async () => { await late; });
     expect(useInferredEdgesStore.getState().inferredEdges).toEqual(his);
+  });
+
+  it('says nothing to the next person of the ontology the former one waited for', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    const held = () => new Promise<Response>((resolve) => { answers.push(resolve); });
+    vi.mocked(fetch).mockImplementationOnce(held).mockImplementationOnce(held);
+    const late = useOntologyContributionStore.getState().fetchOntology().catch(() => undefined);
+    await tick();
+    expect(answers).toHaveLength(2);
+    await signIn(BEN);
+    await tick(500);
+    answers.forEach((answer) => answer(new Response('{}', { headers: { 'content-type': 'application/json' } })));
+    await act(async () => { await late; });
+    expect(useOntologyContributionStore.getState()).toMatchObject({ lastUpdate: null, error: null, loading: false });
   });
 
   it.each(['answered', 'failed'])('hands no population on when its load is %s after the change', async (how) => {

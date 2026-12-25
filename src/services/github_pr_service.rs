@@ -59,8 +59,6 @@ fn github_err(what: &str, e: reqwest::Error) -> String {
 pub enum PrOwner {
     /// A governance case (its full case id, generation suffix included).
     Case(String),
-    /// An ontology mutation proposal (its proposal id).
-    Proposal(String),
 }
 
 /// Longest id carried verbatim in a branch name.
@@ -71,14 +69,13 @@ const MAX_LABEL_BYTES: usize = 60;
 impl PrOwner {
     fn id(&self) -> &str {
         match self {
-            PrOwner::Case(id) | PrOwner::Proposal(id) => id,
+            PrOwner::Case(id) => id,
         }
     }
 
     fn kind(&self) -> &'static str {
         match self {
             PrOwner::Case(_) => "case",
-            PrOwner::Proposal(_) => "proposal",
         }
     }
 
@@ -107,7 +104,6 @@ impl PrOwner {
     fn trailer(&self) -> String {
         let label = match self {
             PrOwner::Case(_) => "Case",
-            PrOwner::Proposal(_) => "Proposal",
         };
         let id: String = self
             .id()
@@ -1400,12 +1396,10 @@ mod tests {
         ];
         let mut names = Vec::new();
         for id in &ids {
-            for owner in [PrOwner::Case(id.clone()), PrOwner::Proposal(id.clone())] {
-                let b = owner.branch();
-                check_ref_format(&b).unwrap_or_else(|e| panic!("{id:?} -> {b:?}: {e}"));
-                assert!(b.len() < 200, "{b}");
-                names.push(b);
-            }
+            let b = PrOwner::Case(id.clone()).branch();
+            check_ref_format(&b).unwrap_or_else(|e| panic!("{id:?} -> {b:?}: {e}"));
+            assert!(b.len() < 200, "{b}");
+            names.push(b);
         }
         let mut sorted = names.clone();
         sorted.sort();
@@ -1419,16 +1413,9 @@ mod tests {
             PrOwner::Case("vc-elev-x".into()).branch(),
             "ontology/case/vc-elev-x"
         );
-        assert_eq!(
-            PrOwner::Proposal("p-1".into()).branch(),
-            "ontology/proposal/p-1"
-        );
         assert!(PrOwner::Case("a b".into())
             .branch()
             .starts_with("ontology/case-h/"));
-        assert!(PrOwner::Proposal("a b".into())
-            .branch()
-            .starts_with("ontology/proposal-h/"));
 
         if let Ok(out) = std::process::Command::new("git").arg("--version").output() {
             if out.status.success() {
@@ -1441,36 +1428,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Before: the branch was `ontology/<agent_type>-<first 8 of agent_id>`, so
-    /// two proposals by one agent (the agent context is caller-supplied and
-    /// carries no proposal identity) shared a branch and the second force-updated
-    /// the first. Now each proposal id owns its own branch and pull request.
-    #[actix_rt::test]
-    async fn two_proposals_by_one_agent_get_distinct_branches_and_pull_requests() {
-        let (svc, state) = start_fake();
-        let c = ctx("agent-0001-same", "researcher");
-        let mut urls = Vec::new();
-        for (pid, md) in [("11111111-aaaa", "# one"), ("22222222-bbbb", "# two")] {
-            let url = svc
-                .open_owned_pull_request(
-                    &PrOwner::Proposal(pid.to_string()),
-                    "pages/term.md",
-                    md,
-                    "[ontology] researcher: Add Term",
-                    "body",
-                    &c,
-                )
-                .await
-                .unwrap();
-            urls.push(url);
-        }
-        assert_ne!(urls[0], urls[1]);
-        let st = state.lock().unwrap();
-        assert!(st.refs.contains_key("ontology/proposal/11111111-aaaa"));
-        assert!(st.refs.contains_key("ontology/proposal/22222222-bbbb"));
-        assert!(!st.log.iter().any(|l| l.starts_with("PATCH")));
     }
 
     /// A GitHub that accepts the connection and never answers

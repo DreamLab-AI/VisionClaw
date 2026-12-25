@@ -492,6 +492,10 @@ impl HiddenLinks {
     }
 }
 
+/// Node metadata key with the page's address on the website: written by its author, or made of its
+/// title.
+pub const SLUG_KEY: &str = "slug";
+
 /// Node metadata key with the page's other names (frontmatter `aliases`), a JSON list.
 pub const ALIASES_KEY: &str = "aliases";
 
@@ -667,7 +671,7 @@ impl Names {
             match key.as_str() {
                 "source_file" | "file_name" => self.add_path(value),
                 "page_iri" | "class_iri" => self.add(value),
-                "slug" if named => self.add_short(value),
+                SLUG_KEY if named => self.add_short(value),
                 ALIASES_KEY => {
                     let aliases: Vec<String> = serde_json::from_str(value).unwrap_or_default();
                     aliases.iter().for_each(|alias| self.add_short(alias));
@@ -905,10 +909,6 @@ impl PageNames {
             return None;
         }
         if value.starts_with(['[', '{']) {
-            // A plain list has no other bracket than its own.
-            if !page_links::may_link(&value[1..]) {
-                return None;
-            }
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(value) {
                 let mut changed = false;
                 let left = self.cut_json(json, &mut changed);
@@ -1005,8 +1005,13 @@ impl PageNames {
                 let leaf = node.metadata_id.rsplit('/').next();
                 leaf.unwrap_or(&node.metadata_id).to_string()
             };
-            let label = kept(cut).unwrap_or_else(own);
-            changes.push((TextField::Label, Some(label)));
+            let title = kept(cut).unwrap_or_else(own);
+            changes.push((TextField::Label, Some(title)));
+            // Not the slug of what is left of the title: another page can have that one.
+            let of_title = vault_core::slug::slugify(label);
+            if metadata.get(SLUG_KEY) == Some(&of_title) {
+                changes.push((TextField::Metadata(SLUG_KEY.into()), None));
+            }
         }
         if let Some(cut) = group.as_deref().and_then(|group| self.cut_value(group)) {
             changes.push((TextField::Group, kept(cut)));
@@ -2071,6 +2076,75 @@ mod withheld_tests {
             ),
             "[[Stays]], [[Ns/Stays]], , "
         );
+    }
+
+    /// A value is checked like the text around it would be, whatever it starts with.
+    #[test]
+    fn a_value_loses_what_a_text_loses() {
+        let links = |names| HiddenLinks::for_caller_without(&GraphData::new(), None, true, names);
+        let links = links(Arc::new(WithheldNames::complete([&note()]))).unwrap();
+        for target in [
+            "My Plan",
+            "My%20Plan.md",
+            "../working/Diary/My%20Plan.md",
+            r"Diary\My%20Plan.md",
+            r"Elsewhere\My%20Plan.md",
+            "Elsewhere/my-plan.md#Part",
+            "What%20I%20want",
+            "Second, Name",
+        ] {
+            for link in [
+                format!("[[{target}]]"),
+                format!("![[{target}|it]]"),
+                format!("[it]({target})"),
+                format!("![it](<{target}> \"it\")"),
+                format!("[it]: <{target}>"),
+                format!("[{target}]"),
+                format!("<a href=\"{target}\">it</a>"),
+            ] {
+                assert_eq!(links.cut_value(&link).as_deref(), Some(""), "{link}");
+                let left = links.cut_value(&format!("{link} and more"));
+                assert_eq!(left.as_deref(), Some(" and more"), "{link}");
+                let list = serde_json::json!([link, "Robots"]).to_string();
+                let left = links.cut_value(&list);
+                assert_eq!(left.as_deref(), Some(r#"["Robots"]"#), "{list}");
+                let map = serde_json::json!({ "a": link, "b": 1 }).to_string();
+                let left = links.cut_value(&map);
+                assert_eq!(left.as_deref(), Some(r#"{"b":1}"#), "{map}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_in_brackets_that_names_nobody_stays() {
+        let names = Arc::new(WithheldNames::complete([&note()]));
+        let links = HiddenLinks::for_caller_without(&GraphData::new(), None, true, names).unwrap();
+        for value in [
+            "[Draft] Something",
+            "[Draft]: Something",
+            "[Draft]",
+            "[x]",
+            "[ ] My Plan",
+            "[1] and [2]",
+            "[a, b]",
+            "[",
+            "[]",
+            "[[Not written yet]]",
+            "[it](Another%20Page.md)",
+            "[it](https://example.org/My%20Plan)",
+            "{x}",
+            "{x} Something",
+            "{",
+            "{}",
+            // Lists and maps in JSON, byte for byte: a name without a link stays.
+            r#"["Robots", "My Plan"]"#,
+            r#"[ "b",  "a" ]"#,
+            "[1, 2.50, null]",
+            r#"[["a"], {"b": "[Draft] c"}]"#,
+            r#"{ "b": 1, "a": "My Plan" }"#,
+        ] {
+            assert_eq!(links.cut_value(value), None, "{value}");
+        }
     }
 
     #[test]

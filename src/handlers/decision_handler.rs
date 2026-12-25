@@ -33,7 +33,7 @@ use crate::middleware::RequireAuth;
 use crate::services::decision_service::{
     self, bounded_bfs, direct_links_query, DecisionInput, DecisionService, Direction,
 };
-use crate::services::ontology_mutation_service::{
+use crate::services::proposal_spine::{
     CONFLICT_BLOCKED_PREFIX, ENVELOPE_REJECTED_PREFIX, IDEMPOTENCY_CONFLICT_PREFIX,
 };
 use crate::settings::auth_extractor::AuthenticatedUser;

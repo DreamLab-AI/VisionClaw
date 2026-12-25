@@ -23,8 +23,8 @@ use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::ontology_actor::OntologyActor;
 use crate::actors::GPUManagerActor;
 use crate::actors::{
-    AgentBeamActor, AgentMonitorActor, ClientCoordinatorActor, MetadataActor,
-    OptimizedSettingsActor, TaskOrchestratorActor,
+    AgentBeamActor, AgentMonitorActor, ClientCoordinatorActor, OptimizedSettingsActor,
+    TaskOrchestratorActor,
 };
 use crate::config::feature_access::FeatureAccess;
 use crate::config::AppFullSettings;
@@ -41,7 +41,6 @@ use crate::services::speech_service::SpeechService;
 use crate::utils::client_message_extractor::ClientMessage;
 use tokio::sync::mpsc;
 use tokio::time::Duration;
-use visionclaw_domain::models::metadata::MetadataStore;
 
 // Repository trait imports for hexagonal architecture
 use crate::ports::settings_repository::SettingsRepository;
@@ -208,9 +207,6 @@ pub struct GraphQueryHandlers {
     pub get_node_map: Arc<GetNodeMapHandler>,
     pub get_physics_state: Arc<GetPhysicsStateHandler>,
     pub get_auto_balance_notifications: Arc<GetAutoBalanceNotificationsHandler>,
-    pub get_constraints: Arc<GetConstraintsHandler>,
-    pub get_equilibrium_status: Arc<GetEquilibriumStatusHandler>,
-    pub compute_shortest_paths: Arc<ComputeShortestPathsHandler>,
 }
 
 // Phase 7: GPU Subsystem Decomposition
@@ -337,7 +333,6 @@ pub struct AppState {
     pub node_numbers: crate::actors::node_numbers::NodeNumbers,
 
     pub settings_addr: Addr<OptimizedSettingsActor>,
-    pub metadata_addr: Addr<MetadataActor>,
     pub client_manager_addr: Addr<ClientCoordinatorActor>,
     /// The shared agents demo (ADR-2142): one director whose action frames reach every client.
     pub agent_demo_addr: Addr<crate::actors::AgentDemoDirector>,
@@ -846,9 +841,6 @@ impl AppState {
             physics
         };
 
-        info!("[AppState::new] Starting MetadataActor");
-        let metadata_addr = MetadataActor::new(MetadataStore::new()).start();
-
         info!("[AppState::new] Starting GraphServiceSupervisor (refactored architecture)");
 
         // GraphServiceSupervisor uses the Oxigraph-backed graph repository (ADR-11)
@@ -903,13 +895,6 @@ impl AppState {
             get_node_map: Arc::new(GetNodeMapHandler::new(graph_repository.clone())),
             get_physics_state: Arc::new(GetPhysicsStateHandler::new(graph_repository.clone())),
             get_auto_balance_notifications: Arc::new(GetAutoBalanceNotificationsHandler::new(
-                graph_repository.clone(),
-            )),
-            get_constraints: Arc::new(GetConstraintsHandler::new(graph_repository.clone())),
-            get_equilibrium_status: Arc::new(GetEquilibriumStatusHandler::new(
-                graph_repository.clone(),
-            )),
-            compute_shortest_paths: Arc::new(ComputeShortestPathsHandler::new(
                 graph_repository.clone(),
             )),
         };
@@ -1376,7 +1361,6 @@ impl AppState {
             node_numbers,
 
             settings_addr,
-            metadata_addr,
             client_manager_addr,
             agent_demo_addr,
             agent_monitor_addr,
@@ -1599,10 +1583,6 @@ impl AppState {
 
     pub fn get_settings_addr(&self) -> &Addr<OptimizedSettingsActor> {
         &self.settings_addr
-    }
-
-    pub fn get_metadata_addr(&self) -> &Addr<MetadataActor> {
-        &self.metadata_addr
     }
 
     pub fn get_ontology_actor_addr(&self) -> Option<&Addr<OntologyActor>> {

@@ -34,7 +34,6 @@ pub mod graph_actor {
         pub params: crate::models::simulation_params::SimulationParams,
     }
 }
-pub mod metadata_actor;
 pub mod optimized_settings_actor;
 pub mod physics_orchestrator_actor;
 pub mod voice_commands;
@@ -62,7 +61,6 @@ pub use messages::*;
 pub use messaging::{
     AckStatus, MessageAck, MessageId, MessageKind, MessageMetrics, MessageTracker,
 };
-pub use metadata_actor::MetadataActor;
 pub use ontology_actor::{
     ActorStatistics as OntologyActorStatistics, JobPriority, JobStatus, OntologyActor,
     OntologyActorConfig, ValidationJob,

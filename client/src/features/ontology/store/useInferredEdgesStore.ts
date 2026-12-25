@@ -45,7 +45,7 @@ interface InferredEdgesState {
 
   setShowInferred: (show: boolean) => void;
   toggleShowInferred: () => void;
-  /** Pull the latest inferred axioms from the server (empty-safe). */
+  /** Pull the latest inferred axioms from the server. A failure keeps the last report. */
   refresh: () => Promise<void>;
 }
 
@@ -88,9 +88,9 @@ export const useInferredEdgesStore = create<InferredEdgesState>((set) => ({
       });
     } catch (err) {
       if (epoch !== sessionEpoch()) return;
-      // fetchReasoningReport is itself empty-safe, but guard the store too.
-      logger.debug('Inferred-edges refresh failed; keeping empty state');
-      set({ report: EMPTY_REASONING_REPORT, inferredEdges: [], loading: false });
+      // The server could not answer. What it said last still stands.
+      logger.debug('Inferred-edges refresh failed; keeping the last report');
+      set({ loading: false });
     }
   },
 }));

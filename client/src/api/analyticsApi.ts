@@ -87,19 +87,6 @@ export interface SemanticAnalysisRequest {
   };
 }
 
-export interface GPUPerformanceStats {
-  gpu_enabled: boolean;
-  compute_mode: string;
-  kernel_mode: string;
-  nodes_count: number;
-  edges_count: number;
-  iteration_count: number;
-  kinetic_energy: number;
-  total_forces: number;
-  num_constraints: number;
-  gpu_failure_count: number;
-}
-
 export interface ClusteringRequest {
   algorithm: 'louvain' | 'leiden' | 'spectral' | 'kmeans';
   resolution?: number;
@@ -322,51 +309,6 @@ export class AnalyticsAPI {
     } catch (error) {
       logger.error(`Failed to cancel task ${taskId}:`, createErrorMetadata(error));
       return false;
-    }
-  }
-
-  
-  public async getPerformanceStats(): Promise<GPUPerformanceStats> {
-    try {
-      const response = await unifiedApiClient.getData<{
-        success: boolean;
-        stats: GPUPerformanceStats;
-        error?: string;
-      }>('/analytics/stats');
-
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to fetch performance stats');
-      }
-
-      return response.stats;
-    } catch (error) {
-      logger.error('Failed to fetch performance stats:', createErrorMetadata(error));
-      throw error;
-    }
-  }
-
-  
-  public async getGPUStatus(): Promise<{
-    gpu_available: boolean;
-    compute_mode: string;
-    features: string[];
-    performance: GPUPerformanceStats;
-  }> {
-    try {
-      const response = await unifiedApiClient.getData<{
-        success: boolean;
-        gpu_status: any;
-        error?: string;
-      }>('/analytics/gpu-status');
-
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to fetch GPU status');
-      }
-
-      return response.gpu_status;
-    } catch (error) {
-      logger.error('Failed to fetch GPU status:', createErrorMetadata(error));
-      throw error;
     }
   }
 

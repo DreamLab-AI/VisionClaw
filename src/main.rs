@@ -557,12 +557,10 @@ async fn main() -> std::io::Result<()> {
     let pathfinding_service = Arc::new(visionclaw_server::services::semantic_pathfinding_service::SemanticPathfindingService::default());
     info!("[main] Semantic Pathfinding Service initialized");
 
-    // Initialize Ontology Agent Services (query + mutation + GitHub PR)
+    // Initialize Ontology Agent Services (query + decision records)
     info!("[main] Initializing Ontology Agent Services...");
     // The engine the background sync loads at startup and after every sync.
     let whelk_engine = app_state.ontology_inference_engine.clone();
-    let github_pr_service =
-        Arc::new(visionclaw_server::services::github_pr_service::GitHubPRService::new());
     let ontology_query_service = Arc::new(
         visionclaw_server::services::ontology_query_service::OntologyQueryService::new(
             app_state.ontology_repository.clone(),
@@ -571,25 +569,6 @@ async fn main() -> std::io::Result<()> {
         )
         .with_view_reasoner(app_state.ontology_view_reasoner.clone()),
     );
-    // W-E transaction spine (ADR-049): idempotency store + write-ahead intent log.
-    // In-memory by default (real, thread-safe); a durable SQLite-backed impl can
-    // drop in behind the same traits without touching the propose pipeline.
-    let proposal_idempotency =
-        Arc::new(visionclaw_server::services::proposal_spine::InMemoryIdempotencyStore::new());
-    let proposal_intents =
-        Arc::new(visionclaw_server::services::proposal_spine::InMemoryIntentLog::new());
-    let ontology_mutation_service = Arc::new(
-        visionclaw_server::services::ontology_mutation_service::OntologyMutationService::new(
-            app_state.ontology_repository.clone(),
-            github_pr_service.clone(),
-            proposal_idempotency,
-            proposal_intents,
-        )
-        // PRD-022 WS-2: share the Oxigraph store so committed proposals reify
-        // queryable PROV-O provenance (single-writer, ADR-11 §D1).
-        .with_provenance_store(app_state.ontology_repository.store().clone()),
-    );
-
     // W-B (PRD-022 / ADR-048/049): governed decision write door. Shares the same
     // Oxigraph store as the ontology adapter (single-writer, ADR-11 §D1) and its
     // own spine idempotency + intent log; decision writes ride the spine's single
@@ -632,66 +611,37 @@ async fn main() -> std::io::Result<()> {
 
     info!("--- Starting Data Orchestration Sequence ---");
 
-    // Step 1: Sync Files from GitHub.
-    info!("[Startup] Step 1: Syncing files from GitHub to local storage...");
-    let github_sync_failed =
-        match visionclaw_server::services::file_service::FileService::initialize_local_storage(
-            settings.clone(),
-            visionclaw_server::services::corpus_source::corpus_source_kind(),
-        )
-        .await
-        {
-            Ok(visionclaw_server::services::file_service::LocalStorageSync::Synced) => {
-                info!("[Startup] SUCCESS: Local file storage is synchronized with GitHub.");
-                false
-            }
-            Ok(visionclaw_server::services::file_service::LocalStorageSync::SkippedLocalCorpus) => {
-                info!("[Startup] Corpus source is local: no GitHub markdown mirror to sync.");
-                false
-            }
-            Err(e) => {
-                error!(
-                    "[Startup] FAILED to sync from GitHub: {}. Will try local files.",
-                    e
-                );
-                true
-            }
-        };
-
-    // Step 1b: If GitHub sync failed or metadata is empty, scan local files
-    let metadata =
-        visionclaw_server::services::file_service::FileService::load_or_create_metadata()
-            .unwrap_or_default();
-    if github_sync_failed || metadata.is_empty() {
-        info!("[Startup] Step 1b: Scanning local markdown files as fallback...");
-        match visionclaw_server::services::file_service::FileService::scan_local_files_to_metadata()
-        {
-            Ok(local_metadata) => {
-                info!(
-                    "[Startup] SUCCESS: Scanned {} public files from local storage.",
-                    local_metadata.len()
-                );
-            }
-            Err(e) => {
-                error!("[Startup] FAILED to scan local files: {}", e);
-            }
+    // Step 1: fill the markdown mirror `GET /api/files/get_content` reads
+    // (GitHub corpus only). The graph is never built from it: the corpus sync is
+    // the one ingest path (ADR-2267).
+    match visionclaw_server::services::file_service::FileService::initialize_local_storage(
+        settings.clone(),
+        visionclaw_server::services::corpus_source::corpus_source_kind(),
+    )
+    .await
+    {
+        Ok(visionclaw_server::services::file_service::LocalStorageSync::Synced) => {
+            info!("[Startup] The GitHub markdown mirror is in place.");
+        }
+        Ok(visionclaw_server::services::file_service::LocalStorageSync::SkippedLocalCorpus) => {
+            info!("[Startup] Corpus source is local: no GitHub markdown mirror to fill.");
+        }
+        Err(e) => {
+            error!("[Startup] FAILED to fill the GitHub markdown mirror: {}", e);
         }
     }
 
-    // Step 2: Load Files into Oxigraph store (ADR-11).
-    info!("[Startup] Step 2: Populating Oxigraph store from local files...");
+    // Step 2: the store must answer before the server says it is ready. An empty
+    // store stays empty until the corpus sync fills it.
     {
         use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
-        let kg_repo: Arc<dyn KnowledgeGraphRepository> =
-            app_state.graph_adapter.clone() as Arc<dyn KnowledgeGraphRepository>;
-        if let Err(e) =
-            visionclaw_server::services::file_service::FileService::load_graph_from_files(&kg_repo)
-                .await
-        {
-            error!("[Startup] FATAL: Failed to populate Oxigraph store: {}. Application is in DEGRADED state.", e);
-            app_state.set_degraded(format!("Oxigraph init failed: {}", e));
-        } else {
-            info!("[Startup] SUCCESS: Oxigraph store is populated and ready.");
+        match app_state.graph_adapter.is_empty().await {
+            Ok(true) => info!("[Startup] The graph store is empty; the corpus sync will fill it."),
+            Ok(false) => info!("[Startup] The graph store holds the last synced graph."),
+            Err(e) => {
+                error!("[Startup] FATAL: the graph store cannot be read: {}. Application is in DEGRADED state.", e);
+                app_state.set_degraded(format!("Oxigraph init failed: {}", e));
+            }
         }
     }
 
@@ -1065,7 +1015,6 @@ async fn main() -> std::io::Result<()> {
 
             .app_data(web::Data::new(app_state_data.graph_service_addr.clone()))
             .app_data(web::Data::new(app_state_data.settings_addr.clone()))
-            .app_data(web::Data::new(app_state_data.metadata_addr.clone()))
             .app_data(web::Data::new(app_state_data.client_manager_addr.clone()))
             .app_data(web::Data::new(schema_service.clone()))
             .app_data(web::Data::new(nl_query_service.clone()))
@@ -1077,7 +1026,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(splat_store.clone())
             .app_data(web::Data::new(github_sync_service.clone()))
             .app_data(web::Data::new(ontology_query_service.clone()))
-            .app_data(web::Data::new(ontology_mutation_service.clone()))
             .app_data(web::Data::new(decision_service.clone()))
             .app_data(settings_repo_data.clone())
             .app_data(validation_service.clone())

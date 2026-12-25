@@ -231,8 +231,8 @@ pub struct ForceComputeActor {
 
     /// Number of GPU self-initialization attempts made so far.
     gpu_self_init_attempts: u32,
-    /// Maximum number of GPU self-init retries before giving up.
-    gpu_self_init_max_retries: u32,
+    /// Whether to build an engine if none comes from the supervisor.
+    builds_own_engine: bool,
     /// Timestamp of the last failed GPU self-init attempt (for exponential backoff).
     gpu_self_init_last_attempt: Option<Instant>,
 
@@ -306,13 +306,18 @@ pub struct ForceComputeActor {
     step_timing: StepTiming,
 }
 
+/// The pause after so many failures to build an engine: 1 s, doubled each time, at most a minute.
+pub(crate) fn engine_retry_pause(failures: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((1 << failures.saturating_sub(1).min(6)).min(60))
+}
+
 impl ForceComputeActor {
     /// A ForceComputeActor that never tries to build its own GPU context, for
     /// tests that exercise supervision and settings without CUDA.
     #[cfg(test)]
     pub(crate) fn headless() -> Self {
         let mut actor = Self::new();
-        actor.gpu_self_init_max_retries = 0;
+        actor.builds_own_engine = false;
         actor
     }
 
@@ -369,7 +374,7 @@ impl ForceComputeActor {
             clustering: None,
             waiting_for_engine: None,
             gpu_self_init_attempts: 0,
-            gpu_self_init_max_retries: 3,
+            builds_own_engine: true,
             gpu_self_init_last_attempt: None,
             consecutive_bad_frames: 0,
             simulation_halted: false,
@@ -774,6 +779,7 @@ impl ForceComputeActor {
                 && self.gpu_state.num_nodes > 0
                 && !resting,
             iterations: u64::from(self.gpu_state.iteration_count),
+            engine_missing: self.is_without_engine(),
         }
     }
 
@@ -1130,40 +1136,15 @@ impl ForceComputeActor {
             return;
         }
 
-        // Check retry budget: if all retries exhausted, do not attempt again
-        if self.gpu_self_init_attempts >= self.gpu_self_init_max_retries {
-            trace!(
-                "ForceComputeActor: GPU self-init exhausted all {} retries, skipping",
-                self.gpu_self_init_max_retries
-            );
+        if !self.own_engine_due() {
             return;
         }
-
-        // Exponential backoff: wait 2^(attempt-1) seconds between retries
-        // (no delay on first attempt)
-        if self.gpu_self_init_attempts > 0 {
-            if let Some(last) = self.gpu_self_init_last_attempt {
-                let backoff_secs = 1u64 << (self.gpu_self_init_attempts - 1); // 1s, 2s, 4s, ...
-                if last.elapsed() < std::time::Duration::from_secs(backoff_secs) {
-                    trace!(
-                        "ForceComputeActor: GPU self-init backoff not elapsed (attempt {}, waiting {}s)",
-                        self.gpu_self_init_attempts, backoff_secs
-                    );
-                    return;
-                }
-            }
-        }
-
         self.gpu_self_init_attempts += 1;
         self.gpu_self_init_last_attempt = Some(Instant::now());
-
-        info!(
-            "ForceComputeActor: Self-initializing GPU context (attempt {}/{}, bypassing supervisor chain)",
-            self.gpu_self_init_attempts, self.gpu_self_init_max_retries
+        debug!(
+            "ForceComputeActor: building an own engine, attempt {}",
+            self.gpu_self_init_attempts
         );
-
-        // Helper macro-like closure to send GPUInitFailed on error and return early.
-        // We capture the error reason inline at each failure point below.
 
         // 1. Create UnifiedGPUCompute engine FIRST — it initializes the cust CUDA context
         //    internally. Creating CudaDevice before this causes a dual-context conflict
@@ -1174,7 +1155,6 @@ impl ForceComputeActor {
             Ok(c) => c,
             Err(e) => {
                 let reason = format!("Failed to load main PTX: {}", e);
-                error!("ForceComputeActor: {}", reason);
                 self.notify_gpu_init_failed(reason);
                 return;
             }
@@ -1206,7 +1186,6 @@ impl ForceComputeActor {
                 }
                 Err(e) => {
                     let reason = format!("Failed to create UnifiedGPUCompute: {}", e);
-                    error!("ForceComputeActor: {}", reason);
                     self.notify_gpu_init_failed(reason);
                     return;
                 }
@@ -1220,7 +1199,6 @@ impl ForceComputeActor {
             }
             Err(e) => {
                 let reason = format!("Failed to create CUDA device: {}", e);
-                error!("ForceComputeActor: {}. GPU physics will not work.", reason);
                 self.notify_gpu_init_failed(reason);
                 return;
             }
@@ -1231,7 +1209,6 @@ impl ForceComputeActor {
             Ok(s) => s,
             Err(e) => {
                 let reason = format!("Failed to create CUDA stream: {}", e);
-                error!("ForceComputeActor: {}", reason);
                 self.notify_gpu_init_failed(reason);
                 return;
             }
@@ -1261,29 +1238,32 @@ impl ForceComputeActor {
         info!("ForceComputeActor: GPU context self-initialized successfully — GPU physics enabled");
     }
 
-    /// Send GPUInitFailed to the physics orchestrator if all retries are exhausted.
-    /// On intermediate failures (retries remaining), only logs — the next call to
-    /// initialize_own_gpu_context() will retry after the backoff period.
+    /// An attempt is due: the first at once, the next ones after a growing pause, without an end.
+    fn own_engine_due(&self) -> bool {
+        self.builds_own_engine
+            && self.gpu_self_init_last_attempt.is_none_or(|last| {
+                last.elapsed() >= engine_retry_pause(self.gpu_self_init_attempts)
+            })
+    }
+
+    /// No engine, and building one has failed or is not wanted. The layout stands still.
+    fn is_without_engine(&self) -> bool {
+        self.shared_context.is_none()
+            && (self.gpu_self_init_attempts > 0 || !self.builds_own_engine)
+    }
+
+    /// Tell the orchestrator. Only the first failure is an error in the log.
     fn notify_gpu_init_failed(&self, reason: String) {
-        if self.gpu_self_init_attempts < self.gpu_self_init_max_retries {
-            warn!(
-                "ForceComputeActor: GPU init attempt {}/{} failed ({}), will retry after backoff",
-                self.gpu_self_init_attempts, self.gpu_self_init_max_retries, reason
-            );
-            return;
+        if self.gpu_self_init_attempts <= 1 {
+            error!("ForceComputeActor: no engine: {reason}");
+        } else {
+            debug!("ForceComputeActor: still no engine: {reason}");
         }
-        error!(
-            "ForceComputeActor: GPU init PERMANENTLY failed after {} attempts: {}",
-            self.gpu_self_init_attempts, reason
-        );
         if let Some(ref orchestrator_addr) = self.physics_orchestrator_addr {
             orchestrator_addr.do_send(crate::actors::messages::GPUInitFailed {
                 reason,
                 attempts: self.gpu_self_init_attempts,
             });
-            info!("ForceComputeActor: GPUInitFailed sent to PhysicsOrchestratorActor");
-        } else {
-            warn!("ForceComputeActor: No orchestrator address — cannot send GPUInitFailed");
         }
     }
 
@@ -3920,28 +3900,17 @@ impl Handler<InitializeGPU> for ForceComputeActor {
                 orchestrator_addr.do_send(crate::actors::messages::GPUInitialized);
                 info!("ForceComputeActor: GPUInitialized confirmation sent to PhysicsOrchestratorActor");
             }
-        } else if self.shared_context.is_none()
-            && self.gpu_self_init_attempts >= self.gpu_self_init_max_retries
-        {
-            // GPU init permanently failed — notify orchestrator immediately so it
-            // does not defer GPUInitialized indefinitely.
-            error!(
-                "ForceComputeActor: GPU context unavailable after {} init attempts — sending GPUInitFailed",
-                self.gpu_self_init_attempts
-            );
+        } else if self.is_without_engine() {
             if let Some(ref orchestrator_addr) = self.physics_orchestrator_addr {
                 orchestrator_addr.do_send(crate::actors::messages::GPUInitFailed {
-                    reason: format!(
-                        "GPU self-init failed after {} attempts, shared_context is None",
-                        self.gpu_self_init_attempts
-                    ),
+                    reason: "no engine could be built".to_string(),
                     attempts: self.gpu_self_init_attempts,
                 });
             }
         } else {
-            info!("ForceComputeActor: Deferring GPUInitialized — graph not yet uploaded (shared_context={}, pending_data={}, init_attempts={}/{})",
+            info!("ForceComputeActor: Deferring GPUInitialized — graph not yet uploaded (shared_context={}, pending_data={}, init_attempts={})",
                   self.shared_context.is_some(), self.pending_graph_data.is_some(),
-                  self.gpu_self_init_attempts, self.gpu_self_init_max_retries);
+                  self.gpu_self_init_attempts);
         }
 
         // H4: Send acknowledgment
@@ -4159,13 +4128,14 @@ impl Handler<GetGPUMetrics> for ForceComputeActor {
         use serde_json::json;
 
         Ok(json!({
-            "memory_usage_mb": 0.0,
-            "gpu_utilization": 0.0,
-            "temperature_c": 0.0,
-            "power_usage_w": 0.0,
-            "compute_units": 0,
-            "max_threads": 0,
-            "clock_speed_mhz": 0,
+            // Nobody measures these.
+            "memory_usage_mb": null,
+            "gpu_utilization": null,
+            "temperature_c": null,
+            "power_usage_w": null,
+            "compute_units": null,
+            "max_threads": null,
+            "clock_speed_mhz": null,
         }))
     }
 }
@@ -7144,6 +7114,25 @@ mod freeze_tests {
             actor.save_layout();
             assert_eq!(saved_layout::read(&file).unwrap().as_ref(), Some(&saved));
         }
+    }
+
+    /// Without a card the attempts go on for ever, but ever more rarely, and a client can tell this
+    /// layout from a paused one.
+    #[test]
+    fn a_missing_engine_is_told_and_tried_again_more_rarely() {
+        let pauses: Vec<u64> = (1..9).map(|n| engine_retry_pause(n).as_secs()).collect();
+        assert_eq!(pauses, [1, 2, 4, 8, 16, 32, 60, 60]);
+
+        let mut actor = ForceComputeActor::new();
+        assert!(actor.own_engine_due());
+        assert!(!actor.settlement_snapshot().engine_missing, "not tried yet");
+        actor.gpu_self_init_attempts = 1000;
+        for (ago, due) in [(59, false), (61, true)] {
+            let last = Instant::now() - std::time::Duration::from_secs(ago);
+            actor.gpu_self_init_last_attempt = Some(last);
+            assert_eq!(actor.own_engine_due(), due, "{ago} s after the last");
+        }
+        assert!(actor.settlement_snapshot().engine_missing);
     }
 
     /// No engine is built while the supervisor's may still come; without one the graph gets its own.

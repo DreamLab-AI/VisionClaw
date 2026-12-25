@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e61beea4caf301eb9a890b89f9b6737965fe0abe
+verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1075,6 +1075,22 @@ The settings file and tests; no decision changed.
 
 Merged branches; the decisions are those of their records.
 
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
@@ -1101,11 +1117,59 @@ The monitor in `src/actors/` shares its rule for an empty list with the MCP clie
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
+
+## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
+
+Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
+
+The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`c5ea33d1b`, Seventh bundle: engine retries added)
+
+Agent figures, agent status and engine retries together; checked by reading the diff.
+
+## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
+
+The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`23297be8c`, Seventh bundle: engine retries follow-up)
+
+Checked by reading the diff.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
 
 The task orchestrator has a typed error for a creation, exported beside its messages, and tries again only where no connection was made. No crate boundary moved.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
+
+Steer says what it does.
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
+
+All seven reviewed branches are in.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
 

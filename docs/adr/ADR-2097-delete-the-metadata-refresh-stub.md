@@ -2,11 +2,11 @@
 id: ADR-2097
 title: Delete the MetadataActor refresh stub rather than implement it
 date: 2026-09-05
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
-activation_status: live
+activation_status: inactive
 supersedes: []
-superseded_by: []
+superseded_by: [ADR-2254]
 verified_commit: b0bc275f6501aae7751b85a72ce15fe1e730e7e8
 verified_paths: []
 owner: jjohare
@@ -61,3 +61,7 @@ removing the message from the shared crate and its re-exports breaks nothing.
 `UpdateMetadata` as the sole write path.
 Verification ran on the uncommitted working tree above commit
 `b0bc275f6501aae7751b85a72ce15fe1e730e7e8`.
+
+## Note 2026-12-24 (ADR-2267)
+
+`FileService` no longer rebuilds the metadata store: it only writes `metadata.json` when it fills the mirror. The graph and its metadata come from the corpus sync, so `POST /api/admin/sync` is the refresh.

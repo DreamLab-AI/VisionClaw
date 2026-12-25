@@ -22,8 +22,3 @@ Source -> Target | structural | 3fb33333 (1.4) | Some(Asserted) | https://narrat
 Source -> Target | structural | 3fb33333 (1.4) | Some(Asserted) | https://narrativegoldmine.com/ns/v1#isPartOf | -
 Source -> Target | utilisation | 3f666666 (0.9) | Some(Asserted) | https://narrativegoldmine.com/ns/v1#supports | -
 Source -> Target | utilisation | 3f666666 (0.9) | Some(Asserted) | https://narrativegoldmine.com/ns/v1#uses | -
-domain-root-infrastructure -> Origin | domain_member | 3fc00000 (1.5) | Some(Derived) | - | -
-domain-root-infrastructure -> P1 | domain_member | 3fc00000 (1.5) | Some(Derived) | - | -
-domain-root-infrastructure -> P2 | domain_member | 3fc00000 (1.5) | Some(Derived) | - | -
-domain-root-infrastructure -> P3 | domain_member | 3fc00000 (1.5) | Some(Derived) | - | -
-domain-root-infrastructure -> P4 | domain_member | 3fc00000 (1.5) | Some(Derived) | - | -

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -197,6 +197,16 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The port gains `page_at(path)`, by which a sync reads a known page that an incomplete listing left out. Its default is `None`; the GitHub source implements it, the local source does not, and a base path it cannot read is still taken as not mounted. The sync still reads the corpus only through the port.
 
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+The `CorpusSource` port gains `roster()`, with a default of none; `LocalDirectorySource` reads `ontology/attribution.yaml`. The start-up path that built the graph beside the port, from the markdown mirror, is removed, so the port is now the only corpus ingest.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. The source port has the roster and the vocabulary of this branch; the corpus is read only through it.
+
 **The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
@@ -210,3 +220,15 @@ The port has one more method, `files_left_out`: the markdown files a source know
 `page_parser.rs` still has one seam, `parse_page`, and it did not change. The projection of `load_ontology` names the page where a relation is written with a heading, a block or `.md`.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+The port gains `roster()`, which the local source reads from the vault and GitHub does not supply. It is still the one way into the corpus.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**

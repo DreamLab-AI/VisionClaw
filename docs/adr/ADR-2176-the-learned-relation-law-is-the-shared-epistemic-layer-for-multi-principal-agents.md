@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -276,3 +276,63 @@ Its parts together; no decision changed.
 `visibility_filter.rs` keeps more views and judges the slug of a class IRI. The requirements and conditions of this record are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
+
+The slug of a cut title now leaves a view (ADR-2040). What this record decides does not touch views.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
+
+`docs/DATA-authority-erasure.md`: the row on authored content names the corpus sync as the one ingest path, and the markdown mirror is described as a copy. No invariant changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+`docs/DATA-authority-erasure.md` joins main's text on withdrawn pages with this branch's, that the graph is never built from the mirror. Who may see a node has not changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`DATA-authority-erasure.md` says that the mirror is a copy and no source. Nothing this record decides changed.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
+
+Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
+
+One rule for the values of a page changed. What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
+
+All seven reviewed branches are in.
+
+**The decision holds.**

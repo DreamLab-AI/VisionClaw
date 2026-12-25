@@ -24,10 +24,8 @@ pub use ontology::{
 
 // Re-export graph domain
 pub use graph::{
-    ComputeShortestPaths, ComputeShortestPathsHandler, GetAutoBalanceNotifications,
-    GetAutoBalanceNotificationsHandler, GetConstraints, GetConstraintsHandler,
-    GetEquilibriumStatus, GetEquilibriumStatusHandler, GetGraphData, GetGraphDataHandler,
-    GetNodeMap, GetNodeMapHandler, GetPhysicsState, GetPhysicsStateHandler,
+    GetAutoBalanceNotifications, GetAutoBalanceNotificationsHandler, GetGraphData,
+    GetGraphDataHandler, GetNodeMap, GetNodeMapHandler, GetPhysicsState, GetPhysicsStateHandler,
 };
 
 // ADR-2066: the Phase 7 `InferenceService` (formerly `inference_service`) was

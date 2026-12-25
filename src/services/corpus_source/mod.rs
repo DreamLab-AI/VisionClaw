@@ -27,6 +27,7 @@ pub use history::{HistoryMap, PageHistory};
 pub use local::{LocalDirectorySource, VAULT_BASE_PATHS_ENV, VAULT_ROOT_ENV};
 
 use async_trait::async_trait;
+use vault_core::roster::Roster;
 use vault_core::vocabulary::Vocabulary;
 
 /// One markdown page offered by a [`CorpusSource`].
@@ -144,6 +145,14 @@ pub trait CorpusSource: Send + Sync {
     /// emits no typed relation edges. An `Err` is a vocabulary that exists
     /// but does not load, which must not be silently ignored.
     async fn vocabulary(&self) -> Result<Option<Vocabulary>, String> {
+        Ok(None)
+    }
+
+    /// The corpus principal roster (`ontology/attribution.yaml`): who is a human
+    /// reviewer. `Ok(None)` when the source cannot supply one, which is the
+    /// default and the GitHub source's answer: no approval stamp can then be
+    /// confirmed. An `Err` is a roster that exists but does not load.
+    async fn roster(&self) -> Result<Option<Roster>, String> {
         Ok(None)
     }
 

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f8e2f39f700b39284b9ba516ca963c2a2c05ce31
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -253,6 +253,10 @@ The cited code holds.
 
 `Cargo.lock` names two crates that were in it already as dependencies of `visionclaw-domain`. The pinned ontomark revision is the same.
 
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/corpus_source/local.rs` gains `roster()`, which reads the attribution file. The layout checks are unchanged.
+
 **The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
@@ -272,3 +276,9 @@ The .env reader, two argument checks and the help of the vault commands changed;
 Its parts together; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`local.rs` gains the reading of the roster. The layout checks are as before.
+
+**The decision holds.** Checked by reading the diff to main.

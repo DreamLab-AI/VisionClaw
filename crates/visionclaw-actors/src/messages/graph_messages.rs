@@ -181,20 +181,6 @@ pub struct UpdateGraphData {
 pub struct ReloadGraphFromDatabase;
 
 // ---------------------------------------------------------------------------
-// Metadata Actor Messages
-// ---------------------------------------------------------------------------
-
-#[derive(Message)]
-#[rtype(result = "Result<MetadataStore, String>")]
-pub struct GetMetadata;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UpdateMetadata {
-    pub metadata: MetadataStore,
-}
-
-// ---------------------------------------------------------------------------
 // Auto-balance messages
 // ---------------------------------------------------------------------------
 

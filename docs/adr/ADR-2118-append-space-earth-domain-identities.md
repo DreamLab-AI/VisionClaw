@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 772039bd172027af034d64befacca1ebcf0bbc04
+verified_commit: 7562b79aef798622899941825802bd2e8287cb60
 verified_paths: [crates/vault-core/src/domains.rs]
 owner: visionGraph corpus maintainer
 review_trigger: domain identity, vocabulary or graph-tier format change
@@ -72,3 +72,15 @@ record, not to this one.
 - `GET /api/graph/data` (9,688 nodes) contains `domain-root-space-science-and-systems` ("Space Science and Systems")
   and `domain-root-earth-observation-and-geospatial-sensing` ("Earth Observation and Geospatial Sensing").
 - The two slugs occur 1,639 and 1,171 times in that response.
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
+
+A longer value counts as not written. The record says what a page without a domain costs in the layout.
+
+**The decision holds.**

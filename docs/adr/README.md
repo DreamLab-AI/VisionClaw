@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_186 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_189 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -133,7 +133,7 @@ _186 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2093](ADR-2093-agent-key-fail-closed-constant-time.md) | The service agent key fails closed and is compared in constant time | SECURITY-profiles | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2094](ADR-2094-fail-closed-management-api-credential-and-cached-mcp-health.md) | Fail closed on the Management API credential and cache the MCP health verdict | IDENTITY-authority-chain | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2095](ADR-2095-typed-legacy-ngm-class-mint.md) | Mint urn:ngm:class through a typed constructor in the domain crate | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
-| [ADR-2097](ADR-2097-delete-the-metadata-refresh-stub.md) | Delete the MetadataActor refresh stub rather than implement it | DATA-authority-erasure | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
+| [ADR-2097](ADR-2097-delete-the-metadata-refresh-stub.md) | Delete the MetadataActor refresh stub rather than implement it | DATA-authority-erasure | 2026-09-05 | superseded | complete | inactive | — | ADR-2254 | jjohare | visionclaw |
 | [ADR-2098](ADR-2098-solid-pod-url-names-the-in-process-endpoint.md) | Point SOLID_POD_URL at the in-process pod endpoint, not the removed JSS sidecar | BASELINE-architecture | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2099](ADR-2099-delete-unreachable-framed-agent-action-branch.md) | Delete the unreachable framed-header agent-action decode branch | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2100](ADR-2100-one-solid-jss-notification-client.md) | Consolidate the Solid/JSS notification clients onto one socket | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
@@ -227,11 +227,14 @@ _186 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2251](ADR-2251-a-client-without-the-stream-asks-for-the-layout-again.md) | A client without the position stream asks for the layout again | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2252](ADR-2252-the-layout-survives-a-restart.md) | The layout survives a restart | DATA-authority-erasure | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2253](ADR-2253-the-graph-store-does-not-reuse-its-logs.md) | The graph store does not reuse its write-ahead logs | — | 2026-12-24 | accepted | complete | staged | — | — | jjohare | visionclaw |
+| [ADR-2254](ADR-2254-remove-the-empty-pages-route.md) | Remove the pages route and the metadata actor that nothing filled | DATA-authority-erasure | 2026-12-25 | accepted | complete | inactive | ADR-2097 | — | jjohare | visionclaw |
+| [ADR-2255](ADR-2255-a-page-has-the-domain-its-author-wrote-or-none.md) | A page has the domain its author wrote, or one its words point to, or none | VAULT-corpus-format | 2026-12-25 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2260](ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md) | People at a desk and people in headsets share a room | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2262](ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md) | Hold to talk moves the wearer and nothing else | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2263](ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md) | A headset gesture changes the shared graph only when the wearer meant it | XR-client | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2264](ADR-2264-a-room-sign-in-names-its-server-and-room.md) | A sign-in to a presence room names its server and its room | PROTOCOL-registry | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2266](ADR-2266-an-agent-nothing-names-leaves-the-headset.md) | An agent nothing names for a minute leaves the headset | — | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2267](ADR-2267-one-ingest-path-and-approval-states-reported.md) | Keep one ingest path and report approval states | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2268](ADR-2268-bodies-are-drawn-a-part-at-a-time-and-badges-make-room.md) | Bodies are drawn a part at a time, and badges make room | — | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2269](ADR-2269-a-share-shows-only-pages-its-maker-still-sees.md) | A share shows only the pages its maker still sees | DATA-authority-erasure | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2270](ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md) | The headset shows six places of its own, each mapped to the shared sections | XR-client | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |

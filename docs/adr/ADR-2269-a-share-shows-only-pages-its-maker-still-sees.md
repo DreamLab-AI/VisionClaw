@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 7969cf7082b33bcf8ff76cd65c4712f5eb935b07
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -26,7 +26,7 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 - The graph and the markdown mirror already follow the corpus (ADR-2040).
 
 ## Decision
-1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML, `obsidian://` address) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
+1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML, `obsidian://` address) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. In a GEXF or DOT file that is the title of a node. A slug that is not of the title beside it goes from a JSON file unless the page has both today: it can be of a title that was cut. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
 2. **The maker's view decides, not the reader's.** A share of the maker's own private pages works for as long as the maker sees them. A share without a recorded maker shows public pages only.
 3. **A node that never was a page stays** (an agent, a class added at runtime), unless it is in the graph and hidden from the maker.
 4. **No graph, no share.** If the graph or the file cannot be read, the answer is an error, and no access is counted.
@@ -95,5 +95,17 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
+
+Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
+
+The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7e56bc533e531f31c434e1de46e8172eae29fb00
-verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
+verified_commit: 7562b79aef798622899941825802bd2e8287cb60
+verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
 repo: visionclaw
@@ -508,8 +508,9 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
 
 ## Amended 2026-12-25 (every field, and names in IRIs)
 
-- **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
+- **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view. Values are checked like text; only what can be read as a JSON list or map is taken apart first.
 - **An alias written as a link is not a name of the page.**
+- **What is made of a title goes with it.** A page without a slug of its own has one made of its title as written. If the title loses a link, that slug is left out of the view. It is not replaced by one of the shorter title, which can be another page's. The client then takes the page's address from its path, as for a page without a slug.
 - **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store stays, with or without a page: one that was declared, not one that an axiom only names.
 - **An IRI made of a link to a part of a page** (`[[Page#Heading]]`, `[[Page^block]]`, `[[Page.md]]`) is judged by the page. The projection now makes the IRI of the page alone. In a store from before, the part stands behind the page's slug, and any words can be a heading, so the longest beginning of the slug that ends at a word and is the name of a page decides; at the same length a page the reader sees wins. The price: a relation to a page nobody wrote, `ai-safety`, goes too if there is a private page `AI`. Another run of `load_ontology` adds no such IRIs and removes none. A full sync with a complete listing removes them, because it clears the ontology graph and builds it from the corpus; classes and axioms added at run time go with it, and `load_ontology` has to run again afterwards if its axioms are wanted. The price for unwritten pages stays after that, because a store does not say with which rule it was filled.
 - **The reads keep nothing of what the store said about such IRIs.** Many parts of the server write to it. Its classes are read at each request and every IRI is judged when it goes out.
@@ -524,11 +525,18 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
   class written at runtime has no page and stays (`HiddenClasses::with_unknown`, for every route that
   asks `caller_hidden_classes` and for `report_reader`). The record is kept in memory by its revision,
   which every change to it replaces.
+- **A read that a sync overtakes is withheld.** What is hidden is worked out before the classes are
+  read. If the store was given classes before the answer is ready, the caller gets the 503 of a graph
+  that is not loaded, and on the socket no report (`middleware::classes_of_one_moment`). A sync adds
+  its classes in one transaction, so this can happen at one moment of it; the classes it withdraws
+  do not count.
+- **A class deleted by hand keeps its place on the record.** Written again at runtime, it is hidden
+  until its page is loaded. That hides too much and never too little.
 - **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete.
 - **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not. This changes no answer.
 - The log gives the number of pages that could not be read; their names are in the answer of `POST /api/admin/sync` and at debug level.
 
-Limits: whoever can publish a page can write a link to a guessed name and see from the cut link that a private page has that name. This is accepted: they write to the same corpus. A page that takes the name of a private one as its own title or slug has that name in its IRI. Plain words without a link stay, as before.
+Limits: whoever can publish a page can write a link to a guessed name and see from the cut link that a private page has that name. This is accepted: they write to the same corpus. A page that takes the name of a private one as its own title or slug has that name in its IRI; so has a class whose title links to one, if it has no `resource` of its own. An IRI is an identity and is not cut. Plain words without a link stay, as before.
 
 Tests: `tests/links_in_every_field.rs`, `tests/links_to_hidden_pages_at_each_door.rs`, `tests/a_sync_that_was_cut_off.rs`, `tests/the_past_of_a_withdrawn_page.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
 
@@ -571,5 +579,60 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 ## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
+
+Governed changes (ADR-2267):
+
+- `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone.
+- That loop held older code that removed a page from the mirror, and nothing called it. A withdrawn page leaves the mirror by the rule above, in the note on `21c4d32b0`.
+- `src/services/github_sync_service.rs`: reports each page's approval state; the gate is unchanged.
+- `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
+
+**The gate holds** on the one path that builds the graph. Checked by reading the diff.
+
+`docs/VAULT-corpus-format.md` names the corpus sync among the readers of the decision stamp. The format does not change.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The gate and the rule for the mirror are main's, unchanged.
+
+**The gate holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The gate holds.** Checked by comparing the changes of each side.
+
+## Amended 2026-12-24 (`b29d9c6ac`, a full sync that was stopped)
+
+A full sync empties the graph but keeps the recorded page markers. If the server stopped before the end, the next sync took the pages as unchanged and left the graph empty or with holes until another full sync. Now the sync records `corpus_full_sync_unfinished` before it empties the store, and does not empty it if that fails. The note goes when the outcome of a sync is recorded; as long as it stands, every sync is a full one. A full sync over an incomplete listing does not empty the store. If it follows one that was stopped, it also reads the known pages the listing left out, by their path; one that cannot be read then is read again when it is listed.
+
+Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
+
+A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
+
+A longer value counts as not written. The record says what a page without a domain costs in the layout.
 
 **The decision holds.**

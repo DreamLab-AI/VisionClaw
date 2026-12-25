@@ -875,11 +875,10 @@ fn parse_draft_axioms_against(
         iri: id.clone(),
         label: meta.title.clone(),
         maturity: meta.extra.get("maturity").cloned(),
-        source_domain: meta
-            .extra
-            .get("domain")
-            .cloned()
-            .or_else(|| meta.source_domain.clone()),
+        source_domain: vault_core::domains::written_domain([
+            meta.extra.get("domain").map(String::as_str),
+            meta.source_domain.as_deref(),
+        ]),
         ..Default::default()
     };
 

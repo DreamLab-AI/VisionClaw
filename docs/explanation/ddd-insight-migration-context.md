@@ -122,7 +122,7 @@ to `Approved`.
 **Payload**: `{ candidate_id, pr_url, broker_identity, timestamp }`
 
 **Subscribers**: BC13 (status transition), BC2 Ontology Governance
-(`OntologyMutationService.propose()` invoked), BC15 KPI Observability.
+(the elevation pull request), BC15 KPI Observability.
 
 ### MigrationRejected
 
@@ -234,19 +234,18 @@ BrokerApprovedMigration {
 }
 ```
 
-BC2 Ontology Governance subscribes and invokes
-`OntologyMutationService.propose()` (established in ADR-028 via SPARQL PATCH).
-The migration payload maps directly onto the mutation request:
+BC2 Ontology Governance subscribes and opens the pull request that carries the new
+page (`src/actors/elevation_actor.rs`, `GitHubPRService`); the merged page enters the
+store at the next corpus sync. The migration payload maps onto the page:
 
 - `proposed_ontology_iri` → new `OntologyClass` IRI
 - `canonical_iri` → `rdfs:label` on the new class
 - `provenance_event_id` → stored as `prov:wasGeneratedBy` on the mutation
 
-When agents initiate migration proposals (rather than humans), they call the
-`ontology_propose` MCP tool directly. That path invokes the same
-`OntologyMutationService.propose()` endpoint but bypasses the broker. The broker
-path adds a human-in-the-middle gate governed by BC11 policy; both paths converge
-on the same BC2 mutation service, ensuring the ontology itself has one write path.
+When agents initiate a proposal they use `vault propose`, which posts a forum
+ActionRequest for a human to decide (ADR-2116). There is no route by which an agent
+writes to the ontology without that decision: `OntologyMutationService`, the older
+direct path, was removed (ADR-2267).
 
 ---
 
@@ -356,8 +355,7 @@ sequenceDiagram
     MC->>MC: status → Approved
     JB->>OG: BrokerApprovedMigration event
 
-    OG->>OG: OntologyMutationService.propose(MigrationMutation)
-    OG->>GH: SPARQL PATCH → open PR
+    OG->>GH: elevated page → open PR
     GH-->>OG: PR merged
     OG-->>MC: OntologyMutationApplied(mutation_id)
 
@@ -379,7 +377,7 @@ not merely observe.
 | **MigrationCandidateDetected** | BC13 | BC15 | MeshVelocity clock starts |
 | **MigrationCandidateSurfaced** | BC13 | BC11, BC3, BC15 | BC11 creates MigrationCase; BC3 creates BRIDGE_TO candidate edge |
 | **MigrationReviewStarted** | BC13 | BC15 | HITL clock starts |
-| **MigrationApproved** | BC11 | BC13, BC2, BC15 | BC13 transitions to Approved; BC2 invokes OntologyMutationService |
+| **MigrationApproved** | BC11 | BC13, BC2, BC15 | BC13 transitions to Approved; BC2 opens the elevation pull request |
 | **MigrationRejected** | BC11 | BC13, BC3, BC15 | BC3 removes BRIDGE_TO candidate edge |
 | **MigrationDeferred** | BC11 | BC13 | BC13 schedules re-surface |
 | **MigrationPromoted** | BC13 | BC3, BC15 | BC3 updates BRIDGE_TO to promoted; BC15 stops MeshVelocity clock |

@@ -5,12 +5,11 @@
 //! This port abstracts away the concrete implementation (actor-based, direct access, etc.)
 
 use async_trait::async_trait;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
 use glam::Vec3;
-use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -43,19 +42,6 @@ pub enum GraphRepositoryError {
     NotImplemented,
 }
 
-#[derive(Debug, Clone)]
-pub struct PathfindingParams {
-    pub start_node: u32,
-    pub end_node: u32,
-    pub max_depth: Option<usize>,
-}
-
-#[derive(Debug, Clone)]
-pub struct PathfindingResult {
-    pub path: Vec<u32>,
-    pub total_distance: f32,
-}
-
 #[async_trait]
 pub trait GraphRepository: Send + Sync {
     async fn add_nodes(&self, nodes: Vec<Node>) -> Result<Vec<u32>>;
@@ -63,8 +49,6 @@ pub trait GraphRepository: Send + Sync {
     async fn add_edges(&self, edges: Vec<Edge>) -> Result<Vec<String>>;
 
     async fn update_positions(&self, updates: Vec<(u32, BinaryNodeData)>) -> Result<()>;
-
-    async fn clear_dirty_nodes(&self) -> Result<()>;
 
     async fn get_graph(&self) -> Result<Arc<GraphData>>;
 
@@ -74,13 +58,5 @@ pub trait GraphRepository: Send + Sync {
 
     async fn get_node_positions(&self) -> Result<Vec<(u32, Vec3)>>;
 
-    async fn get_constraints(&self) -> Result<ConstraintSet>;
-
     async fn get_auto_balance_notifications(&self) -> Result<Vec<AutoBalanceNotification>>;
-
-    async fn get_equilibrium_status(&self) -> Result<bool>;
-
-    async fn compute_shortest_paths(&self, params: PathfindingParams) -> Result<PathfindingResult>;
-
-    async fn get_dirty_nodes(&self) -> Result<HashSet<u32>>;
 }

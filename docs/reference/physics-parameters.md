@@ -225,6 +225,13 @@ the initial layout, and the reverse once it is frozen. The stored value is `fals
 reset keeps the switch as it was. Forces changed while it is off take effect at once in an initial
 layout, otherwise when it is switched on again.
 
+**Without a graphics engine** (no card, no free memory on it, kernels that do not load) the server
+runs, but the layout stands still: there is no CPU fallback. Once an attempt has failed, `engineMissing`
+is true and the desktop's status says "No graphics engine". The server tries again for ever, after 1 s,
+2 s, 4 s and so on, at most a minute apart. The log has errors at the first failure only and
+one line when an engine is there; each later attempt leaves a few lines at level info. A card that appears later may still need a restart of the server: that a running one
+takes it up was not tested. An engine built this way serves the layout only, not the analytics.
+
 ---
 
 ## Degree-weighted gravity and isolated nodes

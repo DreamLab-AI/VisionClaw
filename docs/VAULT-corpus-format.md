@@ -1,6 +1,6 @@
 ---
 title: VAULT — authored corpus format (Obsidian vault)
-version: 4.0.0
+version: 4.0.1
 status: living
 verified_commit: 6cca64519e23585ebe2c99adb4080f5ce9f19a9b
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
@@ -101,6 +101,7 @@ call it; nothing else parses the corpus.
 | `vault certify` | the `oo-cert/1` derivation certificate of the published graph, with the Whelk-parity check (ADR-2147) | C3 |
 | `vault apply <case>` | writes a forum-decided page with a `verified` stamp citing the decision and the proposal; needs `--features apply`; ADR-2234, proposed, inactive | C2 |
 | `vault verify` | checks stamped pages; offline it can only say consistent or invalid, with forum or saved events it checks the cited decision | C2 |
+| VisionClaw corpus sync | runs the same offline check (`vault_core::apply::approval_state`) and reports it per page; refuses nothing (ADR-2267, proposed) | C2 |
 | `vault gate` / `vault conflicts` | the autonomous quality gate and the conflict detector | C2 |
 | `vault build` | the bundle (C3), Quartz `static/`, the Loom bundle | C3 |
 | `CorpusSource::LocalDirectory` | VisionClaw ingest over the mounted named volume, via `vault-core` | ADR-2114 |
@@ -184,6 +185,10 @@ Domain roots include the two linked additions in
 and Systems, and Earth Observation and Geospatial Sensing. Graph domain IDs
 0–5 retain their existing meanings; the additions occupy IDs 6 and 7. Domain
 membership is independent of subclassing and never implies disjointness.
+A page has the `domain` its frontmatter names, a plain name of at most 64 characters without punctuation other than `-`, `_`
+and `&` (the older key `source-domain` is read too). Without one the server takes the
+domain a word of its path or title points to, else none
+([ADR-2255](adr/ADR-2255-a-page-has-the-domain-its-author-wrote-or-none.md)).
 
 Every page begins with a YAML frontmatter block delimited by `---`. Keys are
 lower-kebab-case. The reserved Obsidian keys `aliases`, `tags`, `cssclasses` keep
@@ -564,6 +569,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
+| 4.0.1 | 2026-12-24 | The corpus sync added to the readers of the decision stamp (ADR-2267, proposed). No format change. |
 | 4.0.0 | 2026-12-21 | ADR-2221 amendment: VisionClaw refuses a vocabulary older than version 3, and reads the `human:` stamp spelling as unreadable, now that the corpus holds neither. V10 describes one header form. V2 rule 2 also says, as ADR-2221 has since 2026-12-20, that a `visibility` other than `public` withholds a knowledge page. |
 | 3.1.2 | 2026-12-21 | Readers and writers table names vault apply and vault verify (ADR-2234, proposed). No format change. |
 | 3.1.1 | 2026-11-25 | V10 rule 1 corrected after the independent review: `visibility` is honoured only for working pages under vocabulary 3 or later; vocabulary 2 and knowledge pages read `public: true` alone, as ontomark does; a conflict fails closed. |
