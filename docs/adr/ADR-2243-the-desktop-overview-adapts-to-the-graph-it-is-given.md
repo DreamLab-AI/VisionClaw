@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: 2175efee9d728e0d242559618243de57a4a30746
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -77,3 +77,11 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 The overview lines have an opacity of their own (`graphView.overviewEdges.opacity`, 0 to 1), filled from the old curve; the density rule is worked out for its shipped value, as before. The fit reads the cloud's `radiusInGraphs`.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
+
+The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
+scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
+called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
