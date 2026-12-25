@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 4e20c07e2921aabef5b299e5915c4deb78e19b54
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -155,5 +155,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4e20c07e2`, one second press)
+
+`tests/speech_socket_auth.rs`: one test more, of a spoken reply to a socket signed in by a challenge. What this record withdraws stays withdrawn.
 
 **The decision holds.** Checked by reading the diff.
