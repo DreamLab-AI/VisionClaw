@@ -11,7 +11,6 @@ use super::hold_registry::{HoldRegistry, Release};
 use super::saved_layout::{self, Places, SavedLayout};
 use super::shared::{GPUOperation, GPUState, SharedGPUContext};
 use crate::actors::messages::*;
-use crate::actors::physics_orchestrator_actor::MAX_CONSECUTIVE_GPU_FAILURES;
 use crate::models::simulation_params::{SimulationParams, ToSimParams};
 use crate::telemetry::agent_telemetry::{
     get_telemetry_logger, CorrelationId, LogLevel, TelemetryEvent,
@@ -247,8 +246,8 @@ pub struct ForceComputeActor {
     /// (recovery) before stepping resumes.
     simulation_halted: bool,
 
-    /// Steps the engine failed in a row. A step that runs sets it to 0.
-    failed_steps: u32,
+    /// The orchestrator asks for no more steps because too many failed. Until one runs again.
+    given_up: bool,
 
     /// Last frame whose positions were finite and bounded. Reused as the
     /// broadcast payload when the current frame is bad, so clients never see
@@ -382,7 +381,7 @@ impl ForceComputeActor {
             gpu_self_init_last_attempt: None,
             consecutive_bad_frames: 0,
             simulation_halted: false,
-            failed_steps: 0,
+            given_up: false,
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
             laid_out: false,
@@ -478,7 +477,11 @@ impl ForceComputeActor {
     /// that saves on a timer would keep the engine awake for ever. While the layout is frozen the
     /// orchestrator refuses the resume, and the steps are taken when it is switched on again.
     /// Reheat is separate: it adds random velocity, which most changes do not need.
+    ///
+    /// A layout that ran away starts again from its last good positions. Who gives it new positions
+    /// calls `clear_divergence_state` first, or those would be put back over them.
     fn wake(&mut self, reason: &str, steps: u32) {
+        self.rearm();
         debug!("ForceComputeActor: waking the layout for {steps} steps ({reason})");
         self.stability_warmup_remaining = self.stability_warmup_remaining.max(steps);
         if let Some(ref orchestrator) = self.physics_orchestrator_addr {
@@ -560,14 +563,14 @@ impl ForceComputeActor {
     fn begin_initial_layout(&mut self) {
         self.laid_out = false;
         self.initial_layout_steps = 0;
+        // A breaker tripped by the previous positions would skip every step of these.
+        self.clear_divergence_state();
         if !self.is_arranging() {
             return;
         }
         info!("ForceComputeActor: physics is off and the graph is not laid out; running one initial layout");
         self.frozen_centroids = [None; 3];
         self.set_settlement_paused(false);
-        // A breaker tripped by the previous positions would skip every step of these.
-        self.clear_divergence_state();
         self.announce_initial_layout();
     }
 
@@ -583,11 +586,7 @@ impl ForceComputeActor {
     /// Called when a step has finished; `ran` is false if it failed. Ends the initial layout when
     /// the graph is at rest, at the step bound, or when the divergence breaker has stopped it.
     fn after_step(&mut self, ran: bool) {
-        self.failed_steps = if ran {
-            0
-        } else {
-            self.failed_steps.saturating_add(1)
-        };
+        self.given_up &= !ran;
         if self.is_frozen() {
             // The switch went off while this step was in flight.
             self.freeze();
@@ -771,10 +770,10 @@ impl ForceComputeActor {
             .collect())
     }
 
-    /// The engine is there and has stopped: too many failed steps in a row, on which the orchestrator
-    /// asks for no more, or a layout that ran away.
+    /// The engine is there and has stopped after errors: too many failed steps, or a layout that ran
+    /// away. Not with physics switched off: then nothing is due, and a changed force starts nothing.
     fn has_failed(&self) -> bool {
-        self.simulation_halted || self.failed_steps >= MAX_CONSECUTIVE_GPU_FAILURES
+        !self.is_frozen() && (self.simulation_halted || self.given_up)
     }
 
     /// Build the live settlement telemetry snapshot from tracked state.
@@ -1338,6 +1337,7 @@ impl ForceComputeActor {
             // The last step's positions are those of the previous graph. A further upload may come
             // before the next step, and keeps places by these.
             self.last_good_positions = self.read_resident_positions().unwrap_or_default();
+            self.clear_divergence_state();
             // Fresh graph data needs a full warmup window so the layout can converge before the
             // stability gate may halt it. A graph with no edges has only repulsion and gravity
             // and looks at rest very early: give it extra runway.
@@ -2206,6 +2206,14 @@ impl ForceComputeActor {
                 ),
             }
         }
+    }
+
+    /// A new attempt after a layout that ran away: from its last good positions, at rest.
+    fn rearm(&mut self) {
+        if self.simulation_halted {
+            self.recover_from_divergence();
+        }
+        self.clear_divergence_state();
     }
 
     /// Clear divergence/circuit-breaker state and re-arm the simulation.
@@ -3399,6 +3407,7 @@ impl ForceComputeActor {
                 "ForceComputeActor: UpdateSimulationParams — damping-only change ({:.3} -> {:.3}), applied without reheat",
                 cur.damping, msg.params.damping
             );
+            self.rearm();
             self.update_simulation_parameters(msg.params);
             return Ok(());
         }
@@ -3495,11 +3504,6 @@ impl ForceComputeActor {
         // Recovery: a deliberate parameter change re-arms a divergence-halted
         // simulation. If the breaker was tripped, restore last-good positions and
         // zero velocities before resuming so the layout re-settles cleanly.
-        if self.simulation_halted {
-            self.recover_from_divergence();
-        }
-        self.clear_divergence_state();
-
         self.wake("simulation parameters", PARAMETER_WAKE_STEPS);
 
         // Scale reheat by the log-ratio of the LARGEST force-coefficient change in
@@ -3763,6 +3767,7 @@ impl Handler<UploadPositions> for ForceComputeActor {
         Box::pin(fut.into_actor(self).map(|result, actor, _ctx| {
             if result.is_ok() {
                 info!("ForceComputeActor: Position upload completed successfully");
+                actor.clear_divergence_state();
                 actor.wake("positions uploaded", WAKE_STEPS);
                 actor.frozen_centroids = [None; 3];
                 actor.publish_frozen_frame(true);
@@ -4127,6 +4132,18 @@ impl Handler<crate::actors::messages::GetSettlementState> for ForceComputeActor 
 
 /// Settlement pause/resume latch driven by the PhysicsOrchestratorActor. Keeps
 /// the telemetry truthful once the physics loop stops ticking at convergence.
+impl Handler<crate::actors::messages::StepsGivenUp> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(
+        &mut self,
+        _msg: crate::actors::messages::StepsGivenUp,
+        _ctx: &mut Self::Context,
+    ) -> Self::Result {
+        self.given_up = true;
+    }
+}
+
 impl Handler<crate::actors::messages::SetPhysicsSettled> for ForceComputeActor {
     type Result = ();
 
@@ -4458,6 +4475,7 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         drop(compute);
 
         // Trigger a full reheat so the simulation re-explores from the new positions
+        self.clear_divergence_state();
         self.wake("positions reset", WAKE_STEPS);
         self.reheat(1.0);
         self.stability_iterations = 0;
@@ -7755,19 +7773,53 @@ mod freeze_tests {
         };
         let mut actor = moving();
         actor.gpu_state.is_initialized = true;
-        for _ in 1..MAX_CONSECUTIVE_GPU_FAILURES {
-            actor.after_step(false);
-        }
-        assert_eq!(told(&actor), (true, false), "a few may pass");
         actor.after_step(false);
+        assert_eq!(told(&actor), (true, false), "a few may pass");
+        actor.given_up = true;
         assert_eq!(told(&actor), (false, true));
+        actor.after_step(false);
+        assert_eq!(told(&actor), (false, true), "tried again, in vain");
         actor.after_step(true);
         assert_eq!(told(&actor), (true, false), "it runs again");
 
+        // Switched off it is off, whatever happened before.
+        actor.given_up = true;
         actor.simulation_halted = true;
-        assert_eq!(told(&actor), (false, true), "it ran away");
-        actor.clear_divergence_state();
-        assert_eq!(told(&actor), (true, false));
+        actor.params_received = true;
+        actor.receive_params(params(false)).unwrap();
+        assert!(actor.is_frozen());
+        assert_eq!(told(&actor), (false, false));
+    }
+
+    /// Whatever starts a layout also lets one that ran away start again.
+    #[test]
+    fn a_layout_that_ran_away_gets_a_new_attempt() {
+        let ran_away = || {
+            let mut actor = moving();
+            actor.receive_params(params(true)).unwrap();
+            actor.simulation_halted = true;
+            assert!(actor.has_failed());
+            actor
+        };
+        let mut damped = params(true);
+        damped.damping *= 0.9;
+        let mut actor = ran_away();
+        actor.receive_params(damped).unwrap();
+        assert!(!actor.simulation_halted, "damping alone");
+
+        let mut actor = ran_away();
+        actor.receive_params(params(false)).unwrap();
+        assert!(actor.is_frozen());
+        actor.receive_params(params(true)).unwrap();
+        assert!(!actor.simulation_halted, "off and on");
+
+        let mut actor = ran_away();
+        actor.wake("any other change", WAKE_STEPS);
+        assert!(!actor.simulation_halted);
+
+        let mut actor = ran_away();
+        actor.begin_initial_layout();
+        assert!(!actor.simulation_halted, "new positions");
     }
 
     /// The switch wins at once: on carries on as normal running, and off then freezes there.

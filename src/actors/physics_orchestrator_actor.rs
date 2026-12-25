@@ -152,7 +152,7 @@ pub struct PhysicsOrchestratorActor {
 /// Consecutive GPU-failure threshold after which the physics pipeline stops
 /// rescheduling and enters an explicit degraded/paused state instead of looping
 /// forever broadcasting `f64::MAX`.  Mirrors `CudaErrorHandler::fallback_threshold`.
-pub(crate) const MAX_CONSECUTIVE_GPU_FAILURES: u32 = 5;
+const MAX_CONSECUTIVE_GPU_FAILURES: u32 = 5;
 
 #[derive(Debug, Default, Clone)]
 pub struct PhysicsPerformanceMetrics {
@@ -1847,6 +1847,9 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                      resume until the GPU recovers and physics is re-triggered.",
                     self.consecutive_gpu_failures
                 );
+                if let Some(ref gpu_addr) = self.gpu_compute_addr {
+                    gpu_addr.do_send(crate::actors::messages::StepsGivenUp);
+                }
                 // With the switch off this was an initial layout (ADR-2241), and clients
                 // must now read off, not settling. A resume carries it on.
                 if !self.simulation_params.enabled {
@@ -2955,20 +2958,42 @@ mod freeze_switch_tests {
     /// A changed force is a new attempt after failed steps, and not one of a single step.
     #[actix::test]
     async fn a_changed_force_starts_a_failed_layout_again() {
-        use crate::actors::messages::PhysicsStepCompleted;
-        let addr = start(params(true, 100.0)).await;
-        let step = |kinetic_energy| PhysicsStepCompleted {
-            step_duration_ms: 0.0,
-            nodes_broadcast: 0,
-            iteration: 0,
-            kinetic_energy,
-            skipped: false,
+        use crate::actors::messages::{GetSettlementState, PhysicsStepCompleted};
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(params(true, 100.0), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        let fail = |times: u32| {
+            let addr = addr.clone();
+            async move {
+                for _ in 0..times {
+                    addr.send(PhysicsStepCompleted {
+                        step_duration_ms: 0.0,
+                        nodes_broadcast: 0,
+                        iteration: 0,
+                        kinetic_energy: f64::NAN,
+                        skipped: false,
+                    })
+                    .await
+                    .unwrap();
+                }
+            }
         };
-        for _ in 0..MAX_CONSECUTIVE_GPU_FAILURES {
-            addr.send(step(f64::MAX)).await.unwrap();
-        }
+        let told = || async {
+            let state = gpu.send(GetSettlementState).await.unwrap();
+            state.unwrap().engine_failed
+        };
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await);
+        fail(1).await;
         assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+        assert!(told().await, "the GPU actor tells clients");
+
         set(&addr, params(true, 250.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await; // the count starts again too
         for _ in 0..3 {
             assert!(steps_over_a_while(&addr).await > 0);
         }

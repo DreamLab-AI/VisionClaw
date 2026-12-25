@@ -100,6 +100,7 @@ pub use physics_messages::{
     SettlementSnapshot,
     SimulationStep,
     StartSimulation,
+    StepsGivenUp,
     StopSimulation,
     StoreAdvancedGPUContext,
     StoreGPUComputeAddress,

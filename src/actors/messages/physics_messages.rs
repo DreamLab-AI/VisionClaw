@@ -538,6 +538,12 @@ pub struct SettlementSnapshot {
     pub engine_failed: bool,
 }
 
+/// The orchestrator asks the GPU actor for no more steps, because too many in a row failed or gave no
+/// finite energy. It alone counts them; the GPU actor tells clients.
+#[derive(Message, Debug, Clone)]
+#[rtype(result = "()")]
+pub struct StepsGivenUp;
+
 /// Latch/unlatch the settlement telemetry when the physics loop pauses at
 /// convergence or resumes. Essential because the loop stops calling
 /// `update_settlement` once paused (FastSettle plateau → `is_physics_paused`),

@@ -234,7 +234,10 @@ takes it up was not tested. An engine built this way serves the layout only, not
 
 **An engine that stops.** After five failed steps in a row, or when the layout runs away (coordinates that
 are not finite, energy that explodes), the server stops stepping. `engineFailed` is then true and
-`physicsRunning` false, and the desktop's status says "Layout stopped". A changed force tries again.
+`physicsRunning` false, and the desktop's status says "Layout stopped". A changed force, damping, a layout
+reset or switching physics off and on tries again, from the last good positions where there are any. With
+physics switched off nothing is due, and the status is "Paused" as always. The headset does not read
+`engineFailed` yet and says "paused" for a stopped engine.
 
 ---
 

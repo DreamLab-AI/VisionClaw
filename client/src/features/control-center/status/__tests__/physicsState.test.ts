@@ -51,6 +51,8 @@ describe('describePhysicsState', () => {
     const d = describePhysicsState(broke);
     expect(d.label).toBe('Layout stopped');
     expect(d.detail).toContain('changing a force');
+    // Without an engine no changed force helps.
+    expect(describePhysicsState({ ...broke!, engineMissing: true }).label).toBe('No graphics engine');
   });
 
   it('is explicit when the endpoint itself is unreachable', () => {
