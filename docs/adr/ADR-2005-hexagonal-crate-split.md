@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fdf71aa55e7a9e3b68fd81ca4fa937da7403d894
+verified_commit: 0c28f6cf4e1ea920fcf6eb05da1e31403100ea33
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1086,5 +1086,11 @@ The Management API monitor and the roster feed stay in `src/actors/`; they chang
 ## Re-verified 2026-12-25 (`fdf71aa55`, agentbox's status reply)
 
 `task_orchestrator_actor.rs` stays in `src/actors/`; only its reading of the Management API's status changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
+
+The orchestrator lost a status query that nobody sent, and the monitor in `src/actors/` now tells what its polls brought. No actor moved.
 
 **The decision holds.** Checked by reading the diff.
