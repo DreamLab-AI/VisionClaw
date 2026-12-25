@@ -1995,6 +1995,63 @@ mod gpu_tests {
         assert_eq!(second.await.expect("its turn").num_communities, 2);
     }
 
+    /// Node 121 can be in either of two groups. After a run in which it had links to one of them only,
+    /// the same search leaves it there, and another search does not know of it. A rejected run
+    /// changes nothing in that.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn the_same_search_goes_on_from_the_groups_on_the_wire() {
+        let gpu = |links: &[std::ops::Range<usize>]| {
+            let ids: Vec<u32> = (101..=121).collect();
+            let points: Vec<[f32; 3]> = (0..21).map(|i| [i as f32 * 10.0, 0.0, 0.0]).collect();
+            let groups = (0..20).flat_map(|a| (a + 1..20).map(move |b| (a, b)));
+            let mut pairs: Vec<_> = groups.filter(|(a, b)| a / 10 == b / 10).collect();
+            pairs.extend(links.iter().cloned().flatten().map(|a| (a, 20)));
+            context(&ids, &points, &pairs)
+        };
+        // The resolution of the run before, whether one is rejected in between, and the row that
+        // node 121 is with at the end, by the row that it was with before.
+        let mut ends = Vec::new();
+        for (before, rejected) in [(1.0, false), (1.0, true), (1.1, false)] {
+            for row in [0, 1] {
+                let table = (101..=121).map(|id| (id, shown(0, 0)));
+                let table: SharedNodeAnalytics = Arc::new(std::sync::RwLock::new(
+                    std::collections::HashMap::from_iter(table).into(),
+                ));
+                let mut actor = ClusteringActor::new();
+                actor.node_analytics = Some(Arc::clone(&table));
+                let search = |resolution| CommunityDetectionParams {
+                    algorithm: CommunityDetectionAlgorithm::Leiden,
+                    max_iterations: None,
+                    convergence_tolerance: None,
+                    synchronous: None,
+                    seed: None,
+                    resolution: Some(resolution),
+                };
+                let mut runs = vec![(gpu(&[row * 10..row * 10 + 5]), before)];
+                if rejected {
+                    runs.push((two_blobs(false), 1.1));
+                }
+                runs.push((gpu(&[0..3, 10..13]), 1.0));
+                for (engine, resolution) in runs {
+                    actor.shared_context = Some(engine);
+                    let run =
+                        actor.perform_community_detection(search(resolution), ClusterIds::Clear);
+                    run.await.expect("a run");
+                }
+                let table = table.read().unwrap();
+                let community = |id: u32| table[&id].community_id;
+                assert_ne!(community(101), community(111));
+                let with = [101, 111].map(|id| community(id) == community(121));
+                ends.push((before, rejected, row, with));
+            }
+        }
+        for &(before, rejected, row, with) in &ends[..4] {
+            assert_eq!(with, [row == 0, row == 1], "{before} {rejected}");
+        }
+        assert_eq!(ends[4].3, ends[5].3, "another search begins from nothing");
+    }
+
     /// Between a load that gave numbers to other pages and the upload of its graph, the engine still
     /// answers for the old one. No method may write such an answer.
     #[actix_rt::test]

@@ -107,11 +107,34 @@ async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
     .expect("answered");
 }
 
-#[actix_web::test]
-async fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
+/// Set for the process that [`the_engine_is_told_the_node_of_the_page_that_was_meant`] starts.
+const OWN_PROCESS: &str = "LAYOUT_ENGINE_TEST_PROCESS";
+
+/// The server's settings are those of the process, and the test replaces the graph in `DATA_DIR`: so
+/// it has a process of its own, and there always a folder of its own.
+#[test]
+fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
     let data = tempfile::tempdir().unwrap();
-    if std::env::var_os("DATA_DIR").is_none() {
-        std::env::set_var("DATA_DIR", data.path());
+    let test = "handlers::socket_flow_handler::layout_engine_tests::in_a_process_of_its_own";
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--ignored", "--nocapture"])
+        .env("DATA_DIR", data.path())
+        .env(OWN_PROCESS, "1")
+        .output()
+        .unwrap();
+    let said = [ran.stdout, ran.stderr].map(|text| String::from_utf8_lossy(&text).into_owned());
+    assert!(
+        ran.status.success() && said[0].contains("1 passed"),
+        "{}",
+        said.concat()
+    );
+}
+
+#[actix_web::test]
+#[ignore = "started by the test above, with a data folder of its own"]
+async fn in_a_process_of_its_own() {
+    if std::env::var_os(OWN_PROCESS).is_none() {
+        return; // `DATA_DIR` may be a server's
     }
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
