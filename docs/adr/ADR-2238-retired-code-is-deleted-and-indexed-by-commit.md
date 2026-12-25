@@ -273,6 +273,19 @@ history and must not be reused.
 | Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
 | Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
 
+### Spoken work for agents without a confirmation, 2026-12-25 (ADR-2262, decision 15)
+
+`git show 0cd165997:<path>` has all of these.
+
+| Feature | Where | Now |
+|---|---|---|
+| Starting an agent, or handing the swarm a task, from a recording | `src/services/speech_service.rs`, the arms `SpawnAgent` and `ExecuteTask`; `call_swarm_init` and `call_task_orchestrate` in `src/utils/mcp_connection.rs` | `task_propose` and `task_confirm`, or the panel |
+| A spoken command to the selected agent, with a question back when it was unclear | `process_governed_voice` and `process_voice_intent` in `src/handlers/speech_socket_handler.rs` | the same |
+| A spoken change of settings through the settings assistant | `src/actors/voice_interface_actor.rs` | the command box of the Control Center |
+
+Kept although nothing calls it any more: `voice_intent_client.rs`, `voice_clarification.rs` and `jev_voice.rs` in
+`src/services/`, with their settings (the owner decides).
+
 ## Verification
 
 At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none failing; the

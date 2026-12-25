@@ -61,6 +61,8 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
     - *"Approved"* is said when the relay has accepted the decision. One that is signed and not accepted is kept, and the same press sends the same event again. If the forum may have it, no other one is signed. A decision made in the forum meanwhile is shown, and stands.
     - *The card is not moved.* An approval lets it move; the forum moves it.
 
+15. **The older voice ways give no agent work** (added 2026-12-25). The owner: tasking agents "should be gated by a confirmation". A recording ("spawn …", or any sentence taken for a task), a `voice_command` to an agent, and a recording that sounds like a change of the interface, which set the settings assistant to work, each reached an agent at once. None of them has a card to confirm on, so each is answered that it needs a confirmation, in the headset or on the panel, and nothing is sent. One rule says so for all of them (`voice_authority.rs`), after the role is checked. Asking for the status or the list of agents works as before. `/api/bots/submit-task` and `/api/bots/spawn-agent-hybrid` are pressed, not spoken, and no speech reaches them.
+
 ## Consequences
 - **No agent takes these tasks yet.** The intended receiver is the forum route above. Its responder is a simulation, no board has an agent's column, and the contract is proposed. With `VISIONCLAW_TASK_BOARD` unset the headset says that tasks are not set up, and offers nothing.
 - Somebody between headset and server can hold back a confirmation and deliver it within its 60 s, or swallow a Cancel. What is sent then is the task the wearer confirmed, never another. "Sent" is said only on the server's word that the board has it; without an answer the card says that it is not known.
@@ -76,7 +78,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 - The operator must run a recogniser and set the variable; compose does not pass it yet. The recogniser takes one stream at a time, so two people speaking at once wait for each other, and one may be told it is busy.
 - A program that read notices from `transcription` must read `speech_notice`. No client in this repository did.
 - Only node names are searched, in the VisionClaw volumes on show. Codescape is not. Commands are in English.
-- The older path still carries an Editor's spoken commands to agents, as before.
+- Whoever sent `voice_command`, or a recording with a command for an agent, from a client of their own is told that it needs a confirmation. Such a client can use `task_propose` and `task_confirm`.
 
 ## Verification
 At `1cec30460`, on 2026-12-24:

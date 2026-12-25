@@ -79,11 +79,7 @@ struct VoiceCommandRequest {
     text: String,
     session_id: Option<String>,
     respond_via_voice: Option<bool>,
-    /// COM-15 / D6: the selected agent's `did:nostr` this command is addressed
-    /// to. When present (and canonical), the command takes the governed voice
-    /// path (signed 31402 → `/v1/voice-intent` → PocketTts ack) instead of the
-    /// global settings assistant. Threaded from the client graph selection
-    /// through the PTT-start binding.
+    /// The `did:nostr` of the agent this command is for.
     actor_did: Option<String>,
     /// V3 (PRD-023 WP-10): the STT confidence for this utterance, normalised to
     /// `[0, 1]`. When present and below the configured threshold, the governed
@@ -101,16 +97,6 @@ struct VoiceCommandRequest {
 struct SetPttRequest {
     active: bool,
     actor_did: Option<String>,
-}
-
-/// V3 (PRD-023 WP-10): the outcome of the governed voice path's confidence gate.
-enum GovernedVoiceResult {
-    /// The gate passed (or the repair resolved) — the command dispatched; carries
-    /// the spoken acknowledgement text.
-    Dispatched(String),
-    /// The gate held the utterance — the system spoke a clarification and did NOT
-    /// dispatch; carries the clarification prompt and the ambiguous slot name.
-    Clarified { prompt: String, slot: String },
 }
 
 /// Begins, ends or cancels held speech (ADR-2262). The binary frames between a start
@@ -656,7 +642,7 @@ impl SpeechSocket {
     }
 
     fn may_give_tasks(caller: &SpeechCaller) -> Result<(), NotSent> {
-        authorise(caller, VoiceAction::AddressAgent)
+        authorise(caller, VoiceAction::ProposeTask)
             .map_err(|why| NotSent::new("not_permitted", why.to_string()))
     }
 
@@ -1026,95 +1012,25 @@ impl SpeechSocket {
             }
             Some("voice_command") => {
                 if let Ok(voice_req) = serde_json::from_value::<VoiceCommandRequest>(msg) {
-                    // COM-15: a command addressed to a selected
-                    // agent's did:nostr takes the GOVERNED voice
-                    // path (signed 31402 → /v1/voice-intent → PocketTts
-                    // ack). An unbound command, or one with a malformed
-                    // DID, is refused with the reason (ADR-2247).
+                    // Whoever sends this has no card to confirm on, so no command goes to an
+                    // agent (ADR-2262, decision 11). One that names no agent, or names it
+                    // badly, is refused with that reason (ADR-2247).
                     let bound_did = voice_req
                         .actor_did
                         .clone()
                         .filter(|d| crate::services::voice_intent_client::is_canonical_did(d));
                     if let Some(actor_did) = bound_did {
-                        let app_state = self.app_state.clone();
-                        let addr = ctx.address();
-                        let text = voice_req.text.clone();
-                        // V3: STT confidence + per-session key for
-                        // the clarification/repair gate.
-                        let confidence = voice_req.confidence;
-                        // The client chooses `session_id`, so the
-                        // key also names the user.
-                        let session_key = format!(
-                            "{}:{}",
-                            caller.pubkey,
-                            voice_req.session_id.as_deref().unwrap_or(&self.id)
-                        );
-                        let fut = async move {
-                            match SpeechSocket::process_governed_voice(
-                                app_state.clone(),
-                                session_key,
-                                text.clone(),
-                                actor_did.clone(),
-                                confidence,
-                                caller,
-                            )
-                            .await
-                            {
-                                Ok(GovernedVoiceResult::Dispatched(ack)) => {
-                                    let msg = json!({
-                                        "type": "voice_response",
-                                        "data": {
-                                            "text": ack,
-                                            "isFinal": true,
-                                            "governed": true,
-                                            "actorDid": actor_did,
-                                            "timestamp": std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .unwrap_or_default()
-                                                .as_millis()
-                                        }
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                                Ok(GovernedVoiceResult::Clarified { prompt, slot }) => {
-                                    // V3: a clarification turn — the
-                                    // command is NOT dispatched; the
-                                    // operator is asked to repair.
-                                    let msg = json!({
-                                        "type": "voice_clarification",
-                                        "data": {
-                                            "text": prompt,
-                                            "slot": slot,
-                                            "isFinal": false,
-                                            "governed": true,
-                                            "actorDid": actor_did,
-                                            "timestamp": std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .unwrap_or_default()
-                                                .as_millis()
-                                        }
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                                Err(e) => {
-                                    // Honest failure: a bound command
-                                    // is NEVER re-routed to the
-                                    // settings assistant. The client
-                                    // is told the governed loop is
-                                    // unreachable/unconfigured.
-                                    let msg = json!({
-                                        "type": "voice_intent_error",
-                                        "message": format!("governed voice dispatch failed: {}", e),
-                                        "actorDid": actor_did
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                            }
-                        };
-                        ctx.spawn(fut.into_actor(self));
+                        if let Err(refusal) = authorise(&caller, VoiceAction::AddressAgent) {
+                            ctx.text(
+                                json!({
+                                    "type": "voice_intent_error",
+                                    "code": refusal.code(),
+                                    "message": refusal.to_string(),
+                                    "actorDid": actor_did
+                                })
+                                .to_string(),
+                            );
+                        }
                     } else {
                         // Nothing acts on a typed command that names no agent.
                         let message = if voice_req.actor_did.is_some() {
@@ -1369,171 +1285,6 @@ impl SpeechSocket {
             }
         } else {
             Err("Speech service is not available".to_string())
-        }
-    }
-
-    /// COM-15 / V1 / D6 (PRD-023 WP-5): the governed voice path. A spoken
-    /// command addressed to a selected agent's `did:nostr` is signed into a
-    /// kind-31402 and POSTed to agentbox `/v1/voice-intent`; on accepted
-    /// dispatch a PocketTts TTS acknowledgement plays and the standing
-    /// `CANARY-VC-COM15-PTT` records a live fire. Returns the spoken ack text for
-    /// the WS `voice_response`. `Err` lets the caller fall back to the settings
-    /// assistant (never the settings assistant when the governed loop succeeds —
-    /// the falsification statement's second clause).
-    async fn process_voice_intent(
-        app_state: Arc<AppState>,
-        transcript: String,
-        actor_did: String,
-        caller: &SpeechCaller,
-    ) -> Result<String, String> {
-        let client = app_state
-            .voice_intent_client
-            .as_ref()
-            .ok_or_else(|| "governed voice loop unconfigured".to_string())?;
-
-        let accepted = client
-            .dispatch(
-                &transcript,
-                &actor_did,
-                &format!("did:nostr:{}", caller.pubkey),
-                200,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let ack = crate::services::voice_intent_client::ack_sentence(&accepted, &actor_did);
-
-        // COM-15 AC3: speak the acknowledgement over the PocketTts TTS path.
-        if let Some(speech_service) = &app_state.speech_service {
-            if let Err(e) = speech_service
-                .text_to_speech(ack.clone(), SpeechOptions::default(), &caller.pubkey)
-                .await
-            {
-                error!("[SpeechSocket] governed-voice ack TTS failed: {}", e);
-            }
-        }
-
-        // The full loop carried one utterance end to end → record a live fire on
-        // the standing canary (observed traffic, never a synthetic probe).
-        let evidence = format!(
-            "voice→31402→/v1/voice-intent accepted (event {:?}, verb '{}') → PocketTts ack",
-            accepted.event_id, accepted.intent.verb
-        );
-        if let Err(e) = app_state
-            .liveness_harness
-            .observe(
-                crate::services::liveness_harness::CANARY_COM15_PTT,
-                &evidence,
-            )
-            .await
-        {
-            error!(
-                "[SpeechSocket] failed to record CANARY-VC-COM15-PTT fire: {}",
-                e
-            );
-        }
-
-        Ok(ack)
-    }
-
-    /// V3 (PRD-023 WP-10): the confidence gate in front of the governed voice
-    /// dispatch. A low-confidence or under-specified spoken command is NOT
-    /// dispatched; instead the system speaks a targeted clarification (naming
-    /// what it heard and the ambiguous slot), holds a pending clarification for
-    /// this session, and merges the operator's next utterance before it will
-    /// dispatch. On the adequate/resolved path it delegates to
-    /// [`Self::process_voice_intent`] with the (possibly merged) transcript.
-    ///
-    /// `session_key` scopes the pending-clarification state: the user, and the
-    /// client's `session_id` or this socket's id when absent.
-    async fn process_governed_voice(
-        app_state: Arc<AppState>,
-        session_key: String,
-        transcript: String,
-        actor_did: String,
-        confidence: Option<f32>,
-        caller: SpeechCaller,
-    ) -> Result<GovernedVoiceResult, String> {
-        authorise(&caller, VoiceAction::AddressAgent).map_err(|refusal| refusal.to_string())?;
-
-        use crate::services::voice_clarification::{GateOutcome, PendingClarification};
-
-        let gate = app_state.clarification_gate;
-
-        // A repair turn if a clarification is pending for this session; else a
-        // fresh evaluation. `take_*` reads-and-clears, so a resolved repair does
-        // not leave stale pending state.
-        let pending = app_state
-            .voice_context_manager
-            .take_pending_clarification(&session_key)
-            .await
-            .and_then(|tok| PendingClarification::from_token(&tok));
-
-        // VC-35-S1-01 (Jev option, off by default): on a repair turn Jev may
-        // judge that the reply abandons the pending request, in which case it is
-        // evaluated fresh instead of merged; after the gate it may only HOLD a
-        // dispatch it judges unclear. Every fallback leaves the gate's own
-        // outcome untouched, and Jev can never release a held utterance.
-        let jev = visionclaw_jev::hub::global();
-        let outcome = match &pending {
-            Some(p) => {
-                if crate::services::jev_voice::reply_abandons_pending(jev, p, &transcript).await {
-                    gate.evaluate(&transcript, confidence)
-                } else {
-                    gate.merge(p, &transcript, confidence)
-                }
-            }
-            None => gate.evaluate(&transcript, confidence),
-        };
-        let outcome = crate::services::jev_voice::tighten(jev, outcome).await;
-
-        match outcome {
-            GateOutcome::Clarify { prompt, pending } => {
-                let slot = pending.slot.slot_name().to_string();
-                // Hold the clarification for the next utterance — this is the
-                // assignment of the previously-dead pending_clarification field.
-                app_state
-                    .voice_context_manager
-                    .set_pending_clarification(&session_key, Some(pending.to_token()))
-                    .await;
-
-                // Speak the clarification over the PocketTts TTS path (the operator
-                // hears what was misunderstood, and does not get a dispatch).
-                if let Some(speech_service) = &app_state.speech_service {
-                    if let Err(e) = speech_service
-                        .text_to_speech(prompt.clone(), SpeechOptions::default(), &caller.pubkey)
-                        .await
-                    {
-                        error!("[SpeechSocket] clarification TTS failed: {}", e);
-                    }
-                }
-
-                // A clarification turn is observed on live traffic → record a
-                // fire on the one-shot V3 canary (never a synthetic probe).
-                let evidence =
-                    format!("low-confidence/ambiguous utterance held for repair (slot {slot})");
-                if let Err(e) = app_state
-                    .liveness_harness
-                    .observe(
-                        crate::services::liveness_harness::CANARY_V3_REPAIR,
-                        &evidence,
-                    )
-                    .await
-                {
-                    error!(
-                        "[SpeechSocket] failed to record CANARY-VC-V3-REPAIR fire: {}",
-                        e
-                    );
-                }
-
-                Ok(GovernedVoiceResult::Clarified { prompt, slot })
-            }
-            GateOutcome::Dispatch { transcript } => {
-                let ack =
-                    SpeechSocket::process_voice_intent(app_state, transcript, actor_did, &caller)
-                        .await?;
-                Ok(GovernedVoiceResult::Dispatched(ack))
-            }
         }
     }
 }

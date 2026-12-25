@@ -550,16 +550,10 @@ impl AppState {
         // consumer — it holds the per-user selected-agent PTT binding the
         // governed voice loop reads (superseding the global-toggle-only path).
         let audio_router = Arc::new(crate::services::audio_router::AudioRouter::new());
-        // COM-15 / V1: the governed-voice-loop consumer. `None` when unconfigured
-        // (no VOICE_INTENT_URL / MANAGEMENT_URL, or no ACSP_PANEL_NOSTR_PRIVKEY) — the loop stays
-        // off and a spoken command falls back to the settings assistant, honestly.
+        // COM-15 / V1: the governed-voice-loop client. Nothing dispatches through it since a
+        // spoken command needs a confirmation (ADR-2262, decision 11).
         let voice_intent_client =
             crate::services::voice_intent_client::VoiceIntentClient::from_env();
-        if voice_intent_client.is_some() {
-            info!("[AppState::new] governed voice loop enabled (VoiceIntentClient configured)");
-        } else {
-            info!("[AppState::new] governed voice loop not configured (set VOICE_INTENT_URL or MANAGEMENT_URL, plus the ACSP panel key) — spoken commands use the settings assistant");
-        }
         // V3 (PRD-023 WP-10): the conversational-repair store + confidence gate.
         let voice_context_manager =
             Arc::new(crate::services::voice_context_manager::VoiceContextManager::new());
@@ -1246,18 +1240,13 @@ impl AppState {
             ),
         }
 
-        // ADR-110: voice → settings-assistant bridge. Spoken configuration
-        // requests reach the same agent the Control Center command box drives;
-        // active whenever the local speech stack (Whisper/PocketTts) is up.
-        match crate::actors::voice_interface_actor::VoiceInterfaceActor::new(
-            task_orchestrator_addr.clone(),
-            speech_service.clone(),
-        ) {
+        // Tells whoever asks for a change of the interface in a recording that it needs a
+        // confirmation (ADR-2262, decision 11).
+        match crate::actors::voice_interface_actor::VoiceInterfaceActor::new(speech_service.clone())
+        {
             Some(actor) => {
                 let _ = actor.start();
-                info!(
-                    "[AppState] VoiceInterfaceActor started (spoken interface configuration live)"
-                );
+                info!("[AppState] VoiceInterfaceActor started");
             }
             None => info!("[AppState] VoiceInterfaceActor disabled (no speech service)"),
         }

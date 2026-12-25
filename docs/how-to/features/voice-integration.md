@@ -1,7 +1,7 @@
 # Speech over a WebSocket
 
-The server turns text into speech and speech into text over `/ws/speech`, and carries spoken commands to a
-selected agent. VisionClaw's web page has no voice controls: they were withdrawn on 23 December 2026
+The server turns text into speech and speech into text over `/ws/speech`. Work for an agent needs a
+confirmation, so a spoken command alone reaches none. VisionClaw's web page has no voice controls: they were withdrawn on 23 December 2026
 ([ADR-2247](../../adr/ADR-2247-withdraw-features-no-screen-offers.md)). Codescape has its own voice.
 The headset uses this socket for *hold to talk* ([ADR-2262](../../adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md)).
 
@@ -33,10 +33,14 @@ may hold up to 1 MB.
 | `speak`, `speak_stop` | see the [protocol registry](../../PROTOCOL-registry.md) | Speaks a sentence to this socket alone, or stops it |
 | `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` | see the [protocol registry](../../PROTOCOL-registry.md) | Proposes a task for an agent, and sends it once it is confirmed |
 | `set_ptt` | `active`, optionally `actorDid` | Push to talk, bound to an agent |
-| `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Sends a signed request to that agent |
+| `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Nothing is sent. The answer is `voice_intent_error` with the code `needs_confirmation` |
 
 `actorDid` is the agent's `did:nostr` identity. A `voice_command` without one, or with one that is not valid, is
-refused with an `error` that says so, and nothing is done.
+refused with an `error` that says so.
+
+A recording that asks for the status or the list of agents is answered. One that asks to start an agent, to do a
+task or to change the interface is answered that it needs a confirmation. To give an agent a task from a client
+of your own, use `task_propose` and `task_confirm`.
 
 ## Messages from the server
 
@@ -49,9 +53,7 @@ refused with an `error` that says so, and nothing is done.
 | `spoken` | A piece of the sound that `speak` asked for, or its end |
 | `task` | How a proposed or confirmed task stands |
 | `speech_notice` | Something the server has to say, such as a failed transcription; never the user's words |
-| `voice_response` | The agent accepted the command; the text is also spoken |
-| `voice_clarification` | The command was unclear and was not sent; answer the question |
-| `voice_intent_error` | The agent's service could not be reached; nothing was sent |
+| `voice_intent_error` | A `voice_command` was not sent; `code` and `message` say why |
 | `error` | The request was refused or failed |
 
 Audio arrives as binary frames.

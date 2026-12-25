@@ -105,6 +105,8 @@ struct Seen {
     intents: Mutex<Vec<Value>>,
     /// `tools/call` parameters the agent runtime got.
     tool_calls: Mutex<Vec<Value>>,
+    /// Runs that the agent runtime was asked to start.
+    runs: Mutex<Vec<String>>,
     /// What the agent runtime says its one agent is called, if not agent-one.
     agent: Mutex<Option<String>>,
     /// Text the MCP relay passed on.
@@ -262,6 +264,24 @@ impl World {
         let stub_url = format!("http://127.0.0.1:{}", stub.addrs()[0].port());
         actix_web::rt::spawn(stub.run());
 
+        // Where the agent runtime starts a run.
+        let s = seen.clone();
+        let tasks = HttpServer::new(move || {
+            let s = s.clone();
+            App::new().default_service(web::to(move |r: HttpRequest, b: web::Bytes| {
+                if r.method() == "POST" {
+                    let run = format!("{} {}", r.path(), String::from_utf8_lossy(&b));
+                    s.runs.lock().unwrap().push(run);
+                }
+                async { HttpResponse::NotFound().finish() }
+            }))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let tasks_port = tasks.addrs()[0].port();
+        actix_web::rt::spawn(tasks.run());
+
         // The agent runtime: newline-delimited JSON-RPC.
         let mcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mcp_port = mcp.local_addr().unwrap().port();
@@ -318,6 +338,9 @@ impl World {
                 "ACSP_PANEL_NOSTR_PRIVKEY",
                 Keys::generate().secret_key().to_secret_hex(),
             ),
+            ("MANAGEMENT_API_HOST", "127.0.0.1".into()),
+            ("MANAGEMENT_API_PORT", tasks_port.to_string()),
+            ("MANAGEMENT_API_KEY", uuid::Uuid::new_v4().to_string()),
             ("ELEVATION_ACTOR_ENABLED", "0".into()),
             (
                 "ORCHESTRATOR_WS_URL",
@@ -967,17 +990,16 @@ async fn a_failed_authenticate_frame_does_not_sign_in() {
 }
 
 #[actix_web::test]
-async fn an_editor_can_spawn_submit_and_list() {
+async fn a_recording_reads_and_gives_no_agent_work() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    w.say(&w.editor, "spawn a researcher agent").await.unwrap();
-    w.say(&w.editor, "run the weekly report").await.unwrap();
+    for words in ["spawn a researcher agent", "run the weekly report"] {
+        let reply = w.say(&w.admin, words).await.unwrap();
+        assert!(reply.contains("needs a confirmation"), "{words}: {reply}");
+    }
     let listed = w.say(&w.editor, "list agents").await.unwrap();
     assert!(listed.contains("agent-one"), "{listed}");
-    assert_eq!(
-        w.seen.tools(),
-        ["swarm_init", "agent_spawn", "task_orchestrate"]
-    );
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
 }
 
 #[actix_web::test]
@@ -1008,22 +1030,35 @@ async fn the_role_is_read_when_the_words_are_spoken() {
     assert!(w.seen.intents.lock().unwrap().is_empty());
 }
 
+/// The settings assistant is an agent, and a recording that sounds like a change of the
+/// interface used to set it to work.
 #[actix_web::test]
-async fn a_spoken_settings_change_needs_the_settings_role() {
+async fn a_spoken_settings_change_starts_no_agent() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    let accepted = |w: &World| {
-        let said = w.seen.tts_inputs.lock().unwrap();
-        said.iter().any(|t| t.contains("Adjusting the interface"))
-    };
-    let mut ws = w.speech_as(&w.editor).await;
-    ws.send(audio("dim the hologram")).await.unwrap();
-    wait_text(&mut ws, "dim the hologram").await;
+    for (keys, answer) in [
+        (&w.editor, "not permitted for your account"),
+        (&w.admin, "needs a confirmation"),
+    ] {
+        let mut ws = w.speech_as(keys).await;
+        ws.send(audio("dim the hologram")).await.unwrap();
+        eventually(answer, || {
+            let said = w.seen.tts_inputs.lock().unwrap();
+            said.iter().any(|t| t.contains(answer))
+        })
+        .await;
+    }
     tokio::time::sleep(QUIET).await;
-    assert!(!accepted(&w));
-    let mut ws = w.speech_as(&w.admin).await;
-    ws.send(audio("dim the hologram")).await.unwrap();
-    eventually("an admin's request is taken up", || accepted(&w)).await;
+    let runs = w.seen.runs.lock().unwrap().clone();
+    assert!(runs.is_empty(), "an agent was started: {runs:?}");
+    // Asked for on the panel, the same does start one.
+    let asked = json!({"command": "dim the hologram"}).to_string();
+    let _ = pod(&w, &w.admin, "POST", "/api/bots/settings-command", &asked).await;
+    eventually("a run from the panel", || {
+        let runs = w.seen.runs.lock().unwrap();
+        runs.iter().any(|run| run.contains("dim the hologram"))
+    })
+    .await;
 }
 
 /// The server's own replies are on the stream the user's words are on. One
@@ -1037,27 +1072,31 @@ async fn the_servers_reply_is_not_a_spoken_request() {
     assert!(reply.contains("hide the nodes"), "{reply}");
     tokio::time::sleep(QUIET).await;
     let said = w.seen.tts_inputs.lock().unwrap().clone();
-    assert!(!said.iter().any(|t| t.contains("Adjusting")), "{said:?}");
+    assert!(said.is_empty(), "{said:?}");
 }
 
 #[actix_web::test]
-async fn addressing_an_agent_names_the_speaker() {
+async fn a_command_to_an_agent_is_answered_and_not_sent() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    let command = M::Text(
-        json!({"type": "voice_command", "text": "summarise the ontology for me",
-               "actorDid": AGENT_DID})
-        .to_string(),
-    );
-    let mut ws = w.speech_as(&w.editor).await;
-    ws.send(command).await.unwrap();
-    wait_text(&mut ws, "voice_response").await;
-    let sent = w.seen.intents.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(
-        sent[0]["requested_by"],
-        format!("did:nostr:{}", w.editor.public_key().to_hex())
-    );
+    let mut ws = w.speech_as(&w.admin).await;
+    for more in [json!({}), json!({"confidence": 1.0, "sessionId": "s"})] {
+        let mut frame = json!({"type": "voice_command", "actorDid": AGENT_DID,
+                               "text": "summarise the ontology for me"});
+        frame
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ws.send(M::Text(frame.to_string())).await.unwrap();
+        let reply = wait_text(&mut ws, "voice_").await;
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["type"], "voice_intent_error", "{reply}");
+        assert_eq!(reply["code"], "needs_confirmation", "{reply}");
+        assert_eq!(reply["actorDid"], AGENT_DID, "{reply}");
+    }
+    tokio::time::sleep(QUIET).await;
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
 }
 
 /// Nothing acts on a typed command that names no agent, or names one badly, so

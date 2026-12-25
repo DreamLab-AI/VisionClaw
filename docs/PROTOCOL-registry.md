@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.43
+version: 0.1.44
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.44 (2026-12-25): `voice_command` on `/ws/speech` sends nothing and is answered with `voice_intent_error`, which gains `code` (ADR-2262, decision 15, proposed)."
   - "0.1.43 (2026-12-25): `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` and `task` on `/ws/speech`, and `tasks` in `utterance_status` (ADR-2262, proposed), all additive. Kanban cards (30302) and agent intents (38000) are sent to the forum's relay, signed by the person. `GET /api/broker/results` and `POST /api/broker/results/{request}/signer-decisions`; three more states of `GET /api/broker/signer-decisions/{id}`: `recorded`, `kept`, `decided_in_forum`."
   - "0.1.42 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
@@ -296,6 +297,8 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 | `task_last` | client → server | none | how this user's last confirmed task stands |
 | `task` | server → client | `state`: `proposed`, `not_sent`, `awaiting_signer`, `sent`, `kept`, `taking_back`, `none`; `id` in the answer to a proposal, else `proposal`; `agent`, `key` (the agent's), `text`, `to` (`board`, `column`), `again` and `seconds` with `proposed`; `event` with `sent`; `code` and `message` with `not_sent` and `kept` | only to this socket |
 | `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
+
+A `voice_command` to an agent is answered with `voice_intent_error`, whose `code` is `needs_confirmation`, `role` or `read_only_demo`; nothing is sent (ADR-2262, decision 15). `voice_response` and `voice_clarification` are no longer sent.
 
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
 `too_many`, `too_long`, `bad_format`. Of `spoken`: `not_configured`, `bad_text`, `unreachable`, `unusable`. The words are only returned: no command, agent or graph is reached by them. An agent is reached only by `task_confirm`.

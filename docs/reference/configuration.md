@@ -465,7 +465,7 @@ is independent of the review suggestion threshold.
 | `PALETTE_SEARCH` | VC-34-S1-02 | the query and titles/descriptions of currently enabled palette commands | lexical palette filter only; Jev suggestions append after lexical results |
 | `EDGE_MEANING` | VC-25-S1-01 | source and target labels and classes, and the evidence span, only for edges the keyword classifier left unclassified | edge left unclassified |
 | `NLQ_PLAN` | VC-25-S1-02 | the question and entity candidates extracted by code | the generative natural-language to SPARQL route |
-| `VOICE_INTENT` | VC-35-S1-01 | the final transcript; the pending request on a repair turn; never the agent DID | the `ClarificationGate` outcome |
+| `VOICE_INTENT` (unused since 2026-12-25: ADR-2262, decision 15) | VC-35-S1-01 | the final transcript; the pending request on a repair turn; never the agent DID | the `ClarificationGate` outcome |
 
 **Endpoint resolution** (first match wins):
 

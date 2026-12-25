@@ -267,28 +267,6 @@ impl MCPConnectionPool {
     }
 }
 
-pub async fn call_swarm_init(
-    host: &str,
-    port: &str,
-    topology: &str,
-    max_agents: u32,
-    strategy: &str,
-) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-    let pool = MCPConnectionPool::new(host.to_string(), port.to_string());
-
-    let params = json!({
-        "name": "swarm_init",
-        "arguments": {
-            "topology": topology,
-            "maxAgents": max_agents,
-            "strategy": strategy
-        }
-    });
-
-    pool.execute_command("swarm_init", "tools/call", params)
-        .await
-}
-
 pub async fn call_agent_list(
     host: &str,
     port: &str,
@@ -346,41 +324,6 @@ pub async fn call_agent_spawn(
     });
 
     pool.execute_command("agent_spawn", "tools/call", params)
-        .await
-}
-
-pub async fn call_task_orchestrate(
-    host: &str,
-    port: &str,
-    task: &str,
-    priority: Option<&str>,
-    strategy: Option<&str>,
-) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-    let pool = MCPConnectionPool::new(host.to_string(), port.to_string());
-
-    info!(
-        "Calling task_orchestrate with a task of {} characters",
-        task.chars().count()
-    );
-
-    let mut args = json!({
-        "task": task
-    });
-
-    if let Some(p) = priority {
-        args["priority"] = json!(p);
-    }
-
-    if let Some(s) = strategy {
-        args["strategy"] = json!(s);
-    }
-
-    let params = json!({
-        "name": "task_orchestrate",
-        "arguments": args
-    });
-
-    pool.execute_command("task_orchestrate", "tools/call", params)
         .await
 }
 

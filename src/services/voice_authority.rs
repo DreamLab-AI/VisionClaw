@@ -8,6 +8,9 @@
 //!
 //! An action with no equivalent route has no permission check to borrow. It is
 //! refused until one is decided.
+//!
+//! What gives an agent work is not done on spoken words alone, whoever says them: it is
+//! proposed, shown and confirmed (ADR-2262, decision 11).
 
 use actix_web::http::Method;
 
@@ -26,7 +29,9 @@ pub enum VoiceAction {
     ListAgents,
     /// Send a command to the agent selected in the graph.
     AddressAgent,
-    /// Ask the settings assistant to change the interface.
+    /// Propose a task, which starts nothing until it is confirmed.
+    ProposeTask,
+    /// Ask the settings assistant, an agent, to change the interface.
     ChangeSettings,
     /// Open a knowledge-elevation case by name.
     OpenElevationCase,
@@ -57,12 +62,22 @@ impl VoiceAction {
                 (Method::POST, "/api/bots/initialize-swarm"),
                 (Method::POST, "/api/bots/spawn-agent-hybrid"),
             ],
-            Self::SubmitTask | Self::AddressAgent => vec![(Method::POST, "/api/bots/submit-task")],
+            Self::SubmitTask | Self::AddressAgent | Self::ProposeTask => {
+                vec![(Method::POST, "/api/bots/submit-task")]
+            }
             Self::ListAgents => vec![(Method::GET, "/api/bots/agents")],
             Self::ChangeSettings => vec![(Method::POST, "/api/bots/settings-command")],
             // No route opens an elevation case or feeds its ranking.
             Self::OpenElevationCase | Self::RankElevation => vec![],
         }
+    }
+
+    /// Whether it sets an agent to work, on words that nobody has seen written.
+    fn gives_an_agent_work(self) -> bool {
+        matches!(
+            self,
+            Self::SpawnAgent | Self::SubmitTask | Self::AddressAgent | Self::ChangeSettings
+        )
     }
 }
 
@@ -75,6 +90,20 @@ pub enum VoiceRefusal {
     ReadOnlyDemo,
     /// No permission rule exists for this action.
     NotOffered,
+    /// It gives an agent work, and speech alone confirms nothing.
+    NeedsConfirmation,
+}
+
+impl VoiceRefusal {
+    /// The stable name of this reason on the wire.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Role => "role",
+            Self::ReadOnlyDemo => "read_only_demo",
+            Self::NotOffered => "not_offered",
+            Self::NeedsConfirmation => "needs_confirmation",
+        }
+    }
 }
 
 impl std::fmt::Display for VoiceRefusal {
@@ -83,6 +112,10 @@ impl std::fmt::Display for VoiceRefusal {
             Self::Role => "That is not permitted for your account.",
             Self::ReadOnlyDemo => "That is not permitted: this is a read-only demo.",
             Self::NotOffered => "That is not permitted by voice.",
+            Self::NeedsConfirmation => {
+                "That gives an agent work, so it needs a confirmation. Ask for it in the headset \
+                 or on the panel. Nothing was sent."
+            }
         })
     }
 }
@@ -120,6 +153,9 @@ fn decide(
             }
         }
     }
+    if action.gives_an_agent_work() {
+        return Err(VoiceRefusal::NeedsConfirmation);
+    }
     Ok(())
 }
 
@@ -130,11 +166,12 @@ mod tests {
     use crate::models::rbac::UserRole;
     use VoiceAction::*;
 
-    const ALL: [VoiceAction; 7] = [
+    const ALL: [VoiceAction; 8] = [
         SpawnAgent,
         SubmitTask,
         ListAgents,
         AddressAgent,
+        ProposeTask,
         ChangeSettings,
         OpenElevationCase,
         RankElevation,
@@ -154,19 +191,24 @@ mod tests {
     }
 
     #[test]
-    fn each_role_may_do_by_voice_what_it_may_do_over_http() {
+    fn speech_alone_reads_and_proposes_and_gives_no_agent_work() {
         assert_eq!(allowed(UserRole::Viewer, false), [ListAgents]);
-        let editor = [SpawnAgent, SubmitTask, ListAgents, AddressAgent];
-        assert_eq!(allowed(UserRole::Editor, false), editor);
-        let admin = [
-            SpawnAgent,
-            SubmitTask,
-            ListAgents,
-            AddressAgent,
-            ChangeSettings,
-        ];
-        assert_eq!(allowed(UserRole::Admin, false), admin);
-        assert_eq!(allowed(UserRole::Owner, false), admin);
+        for role in [UserRole::Editor, UserRole::Admin, UserRole::Owner] {
+            assert_eq!(allowed(role, false), [ListAgents, ProposeTask], "{role:?}");
+        }
+    }
+
+    /// Whoever lacks the role is told that, and not to confirm what they may not do.
+    #[test]
+    fn work_for_an_agent_is_refused_for_the_role_first_and_then_for_the_confirmation() {
+        for action in [SpawnAgent, SubmitTask, AddressAgent, ChangeSettings] {
+            let why = |role| decide(&caller(role), action, false).unwrap_err();
+            assert_eq!(why(UserRole::Viewer), VoiceRefusal::Role, "{action:?}");
+            let admin = why(UserRole::Admin);
+            assert_eq!(admin, VoiceRefusal::NeedsConfirmation, "{action:?}");
+        }
+        let editor = decide(&caller(UserRole::Editor), ChangeSettings, false);
+        assert_eq!(editor, Err(VoiceRefusal::Role));
     }
 
     #[test]

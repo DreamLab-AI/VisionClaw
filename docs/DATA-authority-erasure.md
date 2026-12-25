@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.14
+version: 0.2.15
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.15 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
   - "0.2.14 (2026-12-25): what a headset has spoken goes to the speech service and is not kept (ADR-2262, proposed). No invariant changed."
   - "0.2.13 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
   - "0.2.12 (2026-12-25): the sync keeps the names of pages it does not publish, so that no text names them (ADR-2040). No invariant changed."
@@ -102,13 +103,11 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   (`describe_intent`, `src/services/speech_service.rs`;
   `src/utils/mcp_connection.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
-  default, or OpenAI when that provider is selected. A spoken task goes in full
-  to the agent runtime over MCP, which keeps its own records. Two optional
-  services also receive the words when configured: the governed voice loop posts
-  the full transcript, with a signed kind-31402 action, to the voice-intent
-  producer (`src/services/voice_intent_client.rs`), and Jev is asked about the
-  transcript, up to 400 characters of it (`src/services/jev_voice.rs`). An
-  erasure request has to be passed on to each of them.
+  default, or OpenAI when that provider is selected. The words of a recording go
+  no further: no agent, voice loop or Jev is sent them (ADR-2262, decision 15).
+  Before 25 December 2026 a spoken task went to the agent runtime over MCP, and,
+  where configured, to the voice-intent producer and to Jev. An erasure request
+  for that time has to be passed on to each of them.
 - **Held speech from a headset** (ADR-2262, proposed) is held in memory until the
   wearer lets go, then sent to the recogniser at `VISIONCLAW_ASR_URL` and dropped.
   Its words go back to that headset and nowhere else: not to the voice loop, Jev or
