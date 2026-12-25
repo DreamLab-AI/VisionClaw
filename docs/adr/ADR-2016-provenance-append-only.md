@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3d3eed72955a45f01d1b941664690a211013f89b
+verified_commit: e79776fe9d3aaecabd24dc8500b76287914028fe
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -391,5 +391,11 @@ Merged branches; the decisions are those of their records.
 ## Re-verified 2026-12-24 (`3d3eed729`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e79776fe9`, A read that a sync overtakes)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
 
 **The decision holds.**
