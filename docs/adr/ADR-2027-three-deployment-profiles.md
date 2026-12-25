@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -684,3 +684,9 @@ The .env reader, two argument checks and the help of the vault commands changed;
 The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. No profile or flag changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The profiles are as before.
+
+**The decision holds.** Checked by reading the diff to main.

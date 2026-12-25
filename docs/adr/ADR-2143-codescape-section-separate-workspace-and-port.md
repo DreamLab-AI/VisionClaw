@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -665,3 +665,9 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 The merge joins two sides that were each verified above. In `docs/PROTOCOL-registry.md` main describes the stable community id at `@44`, and this branch adds the node key `approval_state`. Codescape's tags and wire are untouched.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+The registry gains the approval state (ADR-2267). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff to main.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3d3eed72955a45f01d1b941664690a211013f89b
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -405,3 +405,9 @@ Merged branches; the decisions are those of their records.
 The merge joins two sides that were each verified above. This branch has removed `ontology_mutation_service.rs` (ADR-2267, see the note above); in `oxigraph_ontology_repository.rs` main adds the numbering field to graphs. Provenance is still only appended.
 
 **The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+In the ontology repository only a comment names another service. No write to the provenance graph changed.
+
+**The decision holds.** Checked by reading the diff to main.

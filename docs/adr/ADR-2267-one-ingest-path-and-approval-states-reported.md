@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -94,3 +94,9 @@ were checked only by the `vault verify` command.
 - One full sync of 10,000 pages, three runs each, alternating, on a loaded machine: `BASE`
   115, 83 and 93 s; this change 91, 88 and 88 s. The check alone takes 0.6 to 0.7 s for the
   10,000 pages.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+Main changed some of these files as well: how the setting for signed proposals is read, how the panel follows a page to its new number, and what a withdrawn page leaves in the mirror. None of it adds a second way to build the graph or acts on an approval state.
+
+**The decision holds.** Checked by reading the diff to main.
