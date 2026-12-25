@@ -238,6 +238,7 @@ func _update_palm_hint() -> void:
 		_palm_hint.render_priority = XRTheme.HINT_PRIORITY
 		_palm_hint.outline_render_priority = XRTheme.HINT_PRIORITY - 1
 		_palm_hint.pixel_size = 0.0004
+		_palm_hint.font = load(XRTheme.FONT_PATH) as Font
 		_palm_hint.font_size = 48
 		_palm_hint.outline_size = 12
 		add_child(_palm_hint)
