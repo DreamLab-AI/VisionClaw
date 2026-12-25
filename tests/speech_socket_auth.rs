@@ -3621,6 +3621,32 @@ async fn a_reply_is_spoken_to_the_socket_that_asked_and_to_no_other() {
     assert!(!logged.contains("violet"), "the sentence was logged");
 }
 
+/// As a headset without encryption asks for it. Another such socket of the same user hears nothing,
+/// and neither does one signed in at the upgrade.
+#[actix_web::test]
+async fn a_socket_signed_in_by_an_answer_is_spoken_to_and_no_other_hears_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_by_answer(&w.editor).await;
+    let mut others = [
+        w.speech_by_answer(&w.editor).await,
+        w.speech_as(&w.editor).await,
+    ];
+    ws.send(speak(1, "Going to the violet gate."))
+        .await
+        .unwrap();
+    let (sound, end) = spoken(&mut ws, 1).await;
+    assert_eq!(sound, "audio of: Going to the violet gate");
+    assert_eq!(end["state"], "end");
+    for other in &mut others {
+        let end = tokio::time::Instant::now() + QUIET;
+        while let Some(m) = next_frame(other, end).await {
+            assert!(!m.to_string().contains("spoken"), "{m}");
+            assert!(!matches!(m, M::Binary(_)));
+        }
+    }
+}
+
 #[actix_web::test]
 async fn what_is_not_sound_is_not_played() {
     let _one = SERIAL.lock().await;
