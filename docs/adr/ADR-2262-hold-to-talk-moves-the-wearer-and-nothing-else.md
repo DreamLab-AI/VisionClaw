@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 090caae48a213ca7ff40feb8c75ea272b2b345e2
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, src/services/spoken_reply.rs, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -130,7 +130,7 @@ Decision 10: a proxy named in the environment is not used, and `audio/L16` is no
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+## Re-verified 2026-12-25 (`090caae48`, the headset's pieces together)
 
 The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
 
