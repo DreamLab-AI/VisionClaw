@@ -24,7 +24,7 @@ acceptance_boundary: "Unit tests of the material and pictures of 4,000 made-up n
 - Close up, a node reflects its colour and glows. The glow was a fixed blue for pages and a fixed violet for
   ontology nodes, on a bluish base. It outweighed the colour: with "colour by centrality" every ontology node was
   violet, and in the default view its community could not be told.
-- Quality, age and authority dimmed the glow and thinned the node, up to 17 times. No legend or label said so. A colour
+- Quality, age and authority dimmed the glow and thinned the node, up to 13 times. No legend or label said so. A colour
   scale is read by its lightness, so this falsified it.
 - three ignores `emissiveIntensity` on a material that has an `emissiveNode`. Gem Glow and Gem Pulse, and the glow of
   ontology nodes, moved nothing.
