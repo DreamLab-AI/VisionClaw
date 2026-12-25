@@ -466,11 +466,17 @@ impl HiddenLinks {
     /// `folder-note` for a path. Any words can be a heading or a folder, so the slug is searched
     /// for the names of hidden pages. A name counts unless it is part of a longer one of a visible
     /// page: `public-page-heading` is of `Public Page`, also if there is a hidden `Public`. Behind
-    /// other words it needs two of its own, as one is too common.
+    /// other words it needs two of its own, as one is too common. Where the link is on record that
+    /// the IRI was made of, it goes with the link ([`WithheldNames::with_written`]).
     pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
         if !names.withheld.is_complete() {
             return !names.visible.has_slug(slug);
+        }
+        let written = names.withheld.written_as(slug);
+        let goes = |target: &String| names.cut(&format!("[[{target}]]")).is_some();
+        if written.iter().any(goes) && !names.visible.has_slug(slug) {
+            return true;
         }
         let mut words: Vec<(usize, usize)> = Vec::new();
         let mut start = 0;
@@ -997,7 +1003,11 @@ impl PageNames {
         if !page_links::may_link(value) {
             return None;
         }
-        if value.starts_with(['[', '{']) {
+        // A page can be called `2024` or `true`: a link to it is a list in JSON as well.
+        let link = value.trim().strip_prefix("[[");
+        let link = link.and_then(|rest| rest.strip_suffix("]]"));
+        let link = link.is_some_and(|name| !name.contains(['[', ']', '{', '"', ',']));
+        if !link && value.starts_with(['[', '{']) {
             // A plain list has no other bracket than its own.
             if !page_links::may_link(&value[1..]) {
                 return None;
@@ -2274,7 +2284,8 @@ mod withheld_tests {
         let pages: Vec<WithheldPage> = withheld
             .iter()
             .map(|title| WithheldPage {
-                path: "working/x.md".into(),
+                // No name of its own: it could be the longest.
+                path: String::new(),
                 title: Some(title.to_string()),
                 ..WithheldPage::default()
             })
@@ -2317,6 +2328,59 @@ mod withheld_tests {
             }
         }
         assert!(hidden > 1000 && hidden < 4 * slugs.len() - 1000, "{hidden}");
+    }
+
+    #[test]
+    fn a_slug_as_long_as_the_longest_name_is_looked_up() {
+        assert!(links_with(&[], &[], &["Secretplan"]).hides_slug("secretplan"));
+        assert!(links_with(&[], &["Secretplan"], &[]).hides_slug("secretplan"));
+        let seen = links_with(&["Secretplan"], &["Secretplan"], &[]);
+        assert!(!seen.hides_slug("secretplan"));
+    }
+
+    /// The slug of a link does not tell a folder from a word of the name; the link does.
+    #[test]
+    fn an_iri_goes_where_the_link_goes_that_it_was_made_of() {
+        let links = |visible: &[&str], withheld: &[&str], written: &[&str]| {
+            let mut names = PageNames::clone(&links_with(visible, &[], withheld).0);
+            let withheld = WithheldNames::clone(&names.withheld);
+            let written = written.iter().map(|target| target.to_string());
+            names.withheld = Arc::new(withheld.with_written(written));
+            HiddenLinks(Arc::new(names))
+        };
+        let written = ["TCP/IP", "Folder/Nobody"];
+        let hidden = links(&[], &["IP"], &written);
+        assert!(hidden.hides_slug("tcp-ip"));
+        assert!(!hidden.hides_slug("folder-nobody"));
+        // Not on record, or no page of the name is hidden.
+        assert!(!links(&[], &["IP"], &[]).hides_slug("tcp-ip"));
+        assert!(!links(&[], &["Other"], &written).hides_slug("tcp-ip"));
+        // A page the reader sees has the slug, or the name.
+        assert!(!links(&["TCP IP"], &["IP"], &written).hides_slug("tcp-ip"));
+        assert!(!links(&["IP"], &["IP"], &written).hides_slug("tcp-ip"));
+    }
+
+    /// Such a link is a list in JSON as well.
+    #[test]
+    fn a_value_that_links_to_a_page_called_like_a_number_is_a_link() {
+        let hidden = links_with(&["2023"], &["2024"], &["true", "null", "false", "-1.5"]);
+        for link in ["2024", "true", "null", "false", "-1.5"] {
+            for value in [format!("[[{link}]]"), format!(" [[{link}]] ")] {
+                assert_eq!(hidden.cut_value(&value).as_deref(), Some(""), "{value}");
+            }
+        }
+        for value in [
+            "[[2023]]",
+            "[[2025]]",
+            "[[1, 2]]",
+            "[[2024, 1]]",
+            "[2024]",
+            "[true]",
+            "[]",
+            "[[]]",
+        ] {
+            assert_eq!(hidden.cut_value(value), None, "{value}");
+        }
     }
 
     /// Without a limit the first and the last take seconds.

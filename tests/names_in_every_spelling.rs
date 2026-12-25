@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::utils::visibility_filter::visible_subgraph;
-use visionclaw_domain::vault::{parse, Rules};
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
@@ -16,7 +15,8 @@ use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphReposito
 use visionclaw_server::ports::ontology_repository::OntologyRepository;
 use visionclaw_server::services::corpus_source::LocalDirectorySource;
 use visionclaw_server::services::github_sync_service::GitHubSyncService;
-use visionclaw_server::services::page_parser::{parse_page, project_ontology, PrivateNames};
+use visionclaw_server::services::page_parser::{parse_page, project_ontology};
+use visionclaw_server::services::withheld_pages;
 
 /// In every spelling of the name.
 const MARK: &str = "zyx";
@@ -62,7 +62,7 @@ fn named(text: &str) -> Vec<String> {
 
 type Spelling = fn(&str) -> String;
 
-/// How a link can write a name, and whether only an IRI made today knows the note by it.
+/// How a link can write a name, and whether an IRI made of it needs the link to be on record.
 fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
     let encoded: Spelling = |name| urlencoding::encode(name).into_owned();
     let blanks: Spelling = |name| name.replace(' ', "%20");
@@ -103,7 +103,7 @@ fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
 #[actix_rt::test]
 async fn no_spelling_of_a_link_names_a_private_note() {
     let mut failed = Vec::new();
-    for (how, name, spelt, only_new) in spellings() {
+    for (how, name, spelt, on_record) in spellings() {
         for by_title in [false, true] {
             let case = format!("{how}, by title: {by_title}");
             let (dir, vault) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -126,6 +126,7 @@ async fn no_spelling_of_a_link_names_a_private_note() {
             let graph = Arc::new(OxigraphGraphRepository::from_store(onto.store().clone()));
             let settings =
                 SqliteSettingsRepository::open(&dir.path().join("settings.sqlite3")).await;
+            let settings = Arc::new(settings.unwrap());
             let bases = vec!["knowledge".to_string(), "working".to_string()];
             let sync = GitHubSyncService::new(
                 Arc::new(LocalDirectorySource::new(
@@ -134,7 +135,7 @@ async fn no_spelling_of_a_link_names_a_private_note() {
                 )),
                 graph.clone() as Arc<dyn KnowledgeGraphRepository>,
                 onto.clone(),
-                Arc::new(settings.unwrap()),
+                settings.clone(),
                 Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
             )
             .serving_views();
@@ -151,7 +152,7 @@ async fn no_spelling_of_a_link_names_a_private_note() {
                 failed.push((case.clone(), "graph", named(&left)));
             }
 
-            // As load_ontology projects the pages, without and with the names of the private ones.
+            // As load_ontology projects the pages, before and after it recorded the links.
             let vocabulary = Vocabulary::from_yaml_str(VOCABULARY).unwrap();
             let parsed = |text: &str, path: &str| {
                 let page = parse_page(text, path, &bases).unwrap();
@@ -161,17 +162,18 @@ async fn no_spelling_of_a_link_names_a_private_note() {
                 parsed(&company, "knowledge/Company.md"),
                 parsed(public, &format!("knowledge/{open}.md")),
             ];
-            let mut private = PrivateNames::default();
-            let rules = Rules::for_path(&file, Some(&vocabulary));
-            private.add(&file, Some(&parse(&note, rules)));
-            for (minted, private) in [("before", PrivateNames::default()), ("now", private)] {
-                if only_new && minted == "before" {
+            let made = project_ontology(&pages, &vocabulary);
+            for minted in ["before", "now"] {
+                if minted == "now" {
+                    let written = made.written.clone();
+                    settings.put_written_links(written).await.unwrap();
+                    withheld_pages::install(&settings).await.unwrap();
+                } else if on_record {
                     continue;
                 }
                 let store = tempfile::tempdir().unwrap();
                 let onto = OxigraphOntologyRepository::open(&store.path().join("o")).await;
                 let onto = onto.unwrap();
-                let made = project_ontology(&pages, &vocabulary, &private);
                 onto.save_ontology(&made.classes, &[], &made.axioms)
                     .await
                     .unwrap();

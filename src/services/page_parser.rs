@@ -12,13 +12,12 @@
 //! `ontology/vocabulary.yaml` declares. Neither `key:: value` lines nor
 //! `json-ld` fences carry meaning.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::models::canonical_entity::{CanonicalEntity, EntityKind, OutboundLink};
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OwlAxiom, OwlClass};
 use visionclaw_domain::utils::visibility_filter::{name_key, page_key};
-use visionclaw_domain::vault::PageMeta;
 
 pub use vault_core::page::Page;
 
@@ -163,6 +162,11 @@ pub struct OntologyProjection {
     pub classes: Vec<OwlClass>,
     /// `class SubClassOf parent` for every target of the taxonomy relation.
     pub axioms: Vec<OwlAxiom>,
+    /// The targets that are no page of these, as they were written. Their IRI is made of their
+    /// slug, which does not tell any more whether a private page was meant: `TCP/IP` may lead to
+    /// `IP`, and `tcp-ip` does not say so. The reads need them for that
+    /// (`WithheldNames::with_written`).
+    pub written: BTreeSet<String>,
 }
 
 /// The page a link target names: `Page` in `Page#Heading`, `Page^block` and `Page.md`. A target
@@ -177,66 +181,16 @@ fn page_of(target: &str) -> &str {
     }
 }
 
-/// The names of the private pages: file name with and without its folders, title and aliases, in
-/// one spelling, each with the name to make an IRI of.
-#[derive(Debug, Clone, Default)]
-pub struct PrivateNames(HashMap<String, String>);
-
-impl PrivateNames {
-    /// The page at `path`. `meta` is `None` for one that cannot be read.
-    pub fn add(&mut self, path: &str, meta: Option<&PageMeta>) {
-        let written = meta.map(|meta| meta.title.iter().chain(&meta.aliases));
-        let names = written.into_iter().flatten().map(|name| name_key(name));
-        self.0.extend(names.map(|name| (name.clone(), name)));
-        let key = page_key(path);
-        let ends = std::iter::successors(Some(key.as_str()), |end| Some(end.split_once('/')?.1));
-        let file = last_part(&key);
-        self.0
-            .extend(ends.map(|end| (end.to_string(), file.to_string())));
-    }
-
-    /// The slug for `target`, which may be encoded, if it names a private page or may do so.
-    ///
-    /// Behind folders that are not the page's, the name can as well be the end of another one, as
-    /// `IP` is of `TCP/IP`. That gets the private name and then, after `--`, what stood before it:
-    /// no other slug has `--`, and `HiddenLinks::hides_slug` judges it as it does the name.
-    fn slug_for(&self, target: &str) -> Option<String> {
-        let slugify = vault_core::slug::slugify;
-        let key = name_key(target);
-        if let Some(name) = self.0.get(&key) {
-            return Some(slugify(name));
-        }
-        let (before, last) = key.rsplit_once('/')?;
-        let name = slugify(self.0.get(last)?);
-        // A name without a slug says nothing, and what stood before it would.
-        let alone = name.is_empty();
-        Some(if alone {
-            name
-        } else {
-            format!("{name}--{}", slugify(before))
-        })
-    }
-}
-
-fn last_part(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
 /// Project ontology pages to OWL classes and axioms through the vocabulary.
 ///
 /// A relation target resolves to the `resource` of the page it names — by
 /// page id, title or slug, case-insensitively, with or without a heading, a
 /// block or `.md` — and otherwise to
 /// `namespace + slug(target)`, the long-tail concept IRI `vault build` mints
-/// too. If the target may be a private page, the slug begins with its name, so that the reads know
-/// whose it is ([`PrivateNames`]). The taxonomy relation (the key whose property is `rdfs:subClassOf`)
+/// too. The taxonomy relation (the key whose property is `rdfs:subClassOf`)
 /// fills `parent_classes` and yields the `SubClassOf` axioms; the others fill
 /// the class's relationship lists.
-pub fn project_ontology(
-    pages: &[ParsedPage],
-    vocab: &Vocabulary,
-    private: &PrivateNames,
-) -> OntologyProjection {
+pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyProjection {
     let mut by_key: HashMap<String, String> = HashMap::new();
     let mut by_name: HashMap<String, String> = HashMap::new();
     for parsed in pages {
@@ -254,16 +208,16 @@ pub fn project_ontology(
                 .or_insert_with(|| iri.clone());
         }
     }
-    let resolve = |target: &str| {
+    let mut written = BTreeSet::new();
+    let mut resolve = |target: &str| {
         let known = |name: &str| by_name.get(&name.to_lowercase()).cloned();
         let page = page_of(target);
         known(target)
             .or_else(|| known(page))
             .or_else(|| by_key.get(&name_key(page)).cloned())
             .unwrap_or_else(|| {
-                let private = private.slug_for(page);
-                let slug = private.unwrap_or_else(|| vault_core::slug::slugify(page));
-                format!("{CLASS_NAMESPACE}{slug}")
+                written.insert(page.to_string());
+                format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(page))
             })
     };
     let taxonomy = vocab.taxonomy_key();
@@ -326,6 +280,7 @@ pub fn project_ontology(
         }
         out.classes.push(class);
     }
+    out.written = written;
     out
 }
 
@@ -402,7 +357,6 @@ A fixture class. See [[Body Only]].
         let out = project_ontology(
             &[page("Written", ""), page("Child", &links)],
             &test_vocabulary(),
-            &PrivateNames::default(),
         );
         let slugs: Vec<&str> = out.classes[1]
             .parent_classes
@@ -419,8 +373,8 @@ A fixture class. See [[Body Only]].
         assert_eq!(slugs, expected);
     }
 
-    /// However a link spells a page it is that page; a private one gives its own name and nothing of
-    /// what stood around it. What names no page stays as it was written.
+    /// However a link spells a page it is that page. What names none gives the slug of what was
+    /// written, and what was written is told.
     #[test]
     fn a_relation_names_the_page_however_it_is_spelt() {
         let page = |name: &str, front: &str| {
@@ -432,64 +386,22 @@ A fixture class. See [[Body Only]].
         let links = [
             ("Caf%C3%A9%20Rouge", "red"),
             ("Cafe\u{301} Rouge", "red"),
-            ("Folder/Mine%20Alone", "mine-alone--folder"),
             ("Mine Alone.md#Part", "mine-alone"),
-            ("Folder/Unread", "unread--folder"),
-            ("Notes/Unread", "unread"),
             ("TCP/IP", "tcp-ip"),
             ("Folder/Nobody", "folder-nobody"),
         ];
         let written = links.map(|(link, _)| format!("'[[{link}]]'")).join(", ");
-        let mut private = PrivateNames::default();
-        let meta = PageMeta {
-            title: Some("Mine Alone".into()),
-            ..PageMeta::default()
-        };
-        private.add("working/Diary.md", Some(&meta));
-        private.add("working/Notes/Unread.md", None);
         let out = project_ontology(
             &[
                 page("Caf\u{e9} Rouge", "resource: urn:ngm:class:red"),
                 page("Child", &format!("is-a: [{written}]")),
             ],
             &test_vocabulary(),
-            &private,
         );
+        let told = ["Folder/Nobody", "Mine Alone", "TCP/IP"];
+        assert_eq!(out.written, told.map(String::from).into());
         let expected = links.map(|(_, slug)| format!("{CLASS_NAMESPACE}{slug}"));
         assert_eq!(out.classes[1].parent_classes, expected);
-    }
-
-    /// A folder before the name can as well be a word of another name.
-    #[test]
-    fn a_private_page_is_not_merged_with_what_only_ends_like_it() {
-        use visionclaw_domain::models::graph::GraphData;
-        use visionclaw_domain::utils::visibility_filter::HiddenLinks;
-        use visionclaw_domain::utils::withheld_names::{WithheldNames, WithheldPage};
-
-        let links = ["IP", "TCP/IP", "UDP/IP", "Notes/IP", "TCP/\u{4e2d}"];
-        let written = links.map(|link| format!("'[[{link}]]'")).join(", ");
-        let text = format!("---\ntype: Class\ntitle: Child\nis-a: [{written}]\n---\n");
-        let child = parse_page(&text, "knowledge/Child.md", &bases()).unwrap();
-        let mut private = PrivateNames::default();
-        private.add("working/Notes/IP.md", None);
-        private.add("working/\u{4e2d}.md", None);
-        let out = project_ontology(&[child.unwrap()], &test_vocabulary(), &private);
-        let made = &out.classes[0].parent_classes;
-        let expected = ["ip", "ip--tcp", "ip--udp", "ip", ""];
-        assert_eq!(
-            *made,
-            expected.map(|slug| format!("{CLASS_NAMESPACE}{slug}"))
-        );
-        let note = WithheldPage {
-            path: "working/Notes/IP.md".into(),
-            ..WithheldPage::default()
-        };
-        let names = std::sync::Arc::new(WithheldNames::complete([&note]));
-        let hidden = HiddenLinks::for_caller_without(&GraphData::new(), None, true, names);
-        let hidden = hidden.unwrap();
-        for iri in &made[..4] {
-            assert!(hidden.hides_slug(&iri[CLASS_NAMESPACE.len()..]), "{iri}");
-        }
     }
 
     #[test]
@@ -595,7 +507,7 @@ relations:
         .map(|(text, path)| parse_page(text, path, &bases()).unwrap().unwrap())
         .collect();
 
-        let projection = project_ontology(&pages, &test_vocabulary(), &PrivateNames::default());
+        let projection = project_ontology(&pages, &test_vocabulary());
         assert_eq!(projection.classes.len(), 2);
         let camera = projection
             .classes

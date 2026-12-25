@@ -23,13 +23,13 @@ use log::{error, info, warn};
 use std::path::Path;
 use std::sync::Arc;
 
-use visionclaw_server::adapters::OxigraphOntologyRepository;
+use visionclaw_server::adapters::{OxigraphOntologyRepository, SqliteSettingsRepository};
 use visionclaw_server::ports::ontology_repository::{
     OntologyRepository, OwlAxiom, OwlClass, OwlProperty,
 };
 use visionclaw_server::services::corpus_source::{CorpusSource, LocalDirectorySource};
 use visionclaw_server::services::owl_extractor_service::OwlExtractorService;
-use visionclaw_server::services::page_parser::{parse_page, project_ontology, PrivateNames};
+use visionclaw_server::services::page_parser::{parse_page, project_ontology};
 
 #[derive(Default)]
 struct IngestStats {
@@ -81,22 +81,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     let mut ontology_pages = Vec::new();
-    let mut private = PrivateNames::default();
     for page in &files {
         let content = match source.fetch_page(page).await {
             Ok(c) => c,
             Err(e) => {
                 warn!("{}", e);
                 stats.parse_errors += 1;
-                private.add(&page.path, None);
                 continue;
             }
         };
         let rules = visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary));
         let meta = visionclaw_domain::vault::parse(&content, rules);
-        if !meta.public {
-            private.add(&page.path, Some(&meta));
-        }
         match parse_page(&content, &page.path, source.base_paths()) {
             // The same §V4 gate the sync applies, and the same public boundary
             // `vault build` projects the ontology through.
@@ -110,13 +105,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     stats.ontology_files_parsed = ontology_pages.len();
-    let projection = project_ontology(&ontology_pages, &vocabulary, &private);
+    let projection = project_ontology(&ontology_pages, &vocabulary);
     info!(
         "Projected {} ontology pages: {} classes, {} axioms",
         ontology_pages.len(),
         projection.classes.len(),
         projection.axioms.len()
     );
+    // Before the IRIs are there: the reads could not tell whose they are.
+    let settings = Path::new(&data_dir).join("settings.sqlite3");
+    let settings = SqliteSettingsRepository::open(&settings).await?;
+    settings.put_written_links(projection.written).await?;
     match persist(&ontology_repo, &projection.classes, &[], &projection.axioms).await {
         Ok(()) => {
             stats.classes_persisted = projection.classes.len();

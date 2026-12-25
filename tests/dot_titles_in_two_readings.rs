@@ -27,6 +27,7 @@ fn shown(written: &str) -> (String, String) {
         nodes: vec![
             page(0, "Ns/One", "Renamed", true),
             page(1, "Gull", "Nest Gull", false),
+            page(2, "Two", "M\u{f6}we \"Nest\"", false),
         ],
         ..GraphData::new()
     };
@@ -51,6 +52,8 @@ fn a_title_that_names_a_hidden_page_in_either_reading_is_not_shown() {
         r"After [x](Folder\Nest%20Gull.md)",
         r"[[Nest Gull]] and [[Folder\Nest Gull]]",
         r#"The \"[[Nest Gull]]\" one"#,
+        // Only without the quoting is it the name of a page.
+        "After [[M\u{f6}we \\\"Nest\\\"]]",
     ] {
         let (text, _) = shown(title);
         if text != "graph G {\n  0 [label=\"One\"];\n}\n" {
