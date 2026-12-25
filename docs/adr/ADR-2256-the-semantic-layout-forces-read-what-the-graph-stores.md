@@ -83,7 +83,7 @@ through the route itself. On a card:
 to the force; without a card it says that it was skipped. It passed on the HP's RTX 6000 Ada on 25 December
 2026. The goldens
 `semantic_dag` and `semantic_production` in `crates/visionclaw-gpu/tests/force_kernel_baseline` are of the
-former kernel until the bundle that carries this records them anew. The first agrees with its reference on
+present kernel, recorded anew on that card. The first agrees with its reference on
 the processor; the second has none, and its change equals that of the first node by node.
 `semantic_force_magnitudes_against_the_live_force_field` prints the time of each force.
 `a_step_with_and_without_the_hierarchy_levels` measures a whole step at the live graph size, with levels as
