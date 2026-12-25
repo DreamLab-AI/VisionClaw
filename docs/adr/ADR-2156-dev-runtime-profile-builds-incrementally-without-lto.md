@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -172,3 +172,9 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
 
 **The decision holds.** Checked by reading the diff; no build was timed.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`Cargo.toml` names `hmac` 0.12, which the lock file already had for other crates. The build profiles are untouched.
+
+**The decision holds.** Checked by reading the diff.

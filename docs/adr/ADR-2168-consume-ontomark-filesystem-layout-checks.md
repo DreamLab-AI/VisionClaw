@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -282,3 +282,9 @@ Its parts together; no decision changed.
 `local.rs` gains the reading of the roster. The layout checks are as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`Cargo.toml` names `hmac` 0.12, which the lock file already had for other crates. The pin of ontomark is untouched.
+
+**The decision holds.** Checked by reading the diff.

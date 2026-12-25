@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -100,5 +100,11 @@ Only the operators' guide, the guard tests and the counts have changed since the
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The Oxigraph version and its patch are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`Cargo.toml` names `hmac` 0.12, which the lock file already had for other crates. The store and its logs are untouched.
 
 **The decision holds.** Checked by reading the diff.

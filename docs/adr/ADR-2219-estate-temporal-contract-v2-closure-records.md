@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
-verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_export.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -154,5 +154,11 @@ Results carry the numbering they were worked out for; values move with their pag
 ## Re-verified 2026-12-25 (`ce13d65c2`, the history of a class that came back)
 
 A sync also ends the open versions of a class whose history was closed, with closure records as for any other end, and opens new ones for what still holds. Versions of a page that could not be read are left open, for nothing is known to have ended. Versions carry no end, the state rule is the same, and nothing is deleted. Which of them a reader gets is decided outside the contract (ADR-2040).
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`corpus_history.rs`: a sync that could not read the page of a class leaves everything the history has of that class as it is, and records nothing new of it. The form of versions and closures is untouched.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -85,3 +85,9 @@ The cited code holds.
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+The table in `tests/unsigned_write_paths_auth.rs` also has the two routes that query the ontology store: power users only. No access changed.
+
+**The decision holds.** Checked by reading the diff.

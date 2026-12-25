@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -516,5 +516,11 @@ The sync settles which histories are closed; main's part does stopped full syncs
 ## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
 
 One more key in the settings database: the public classes of the graph before a full sync empties it, dropped when the sync is done. No new store, and nothing more to back up.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`github_sync_service.rs`: the sync puts on record which files give a class and closes histories by that record (ADR-2040). The list of classes that a full sync noted in the settings database is gone. Instead that database has a random key, and the record it belongs to is in the ontology store: the two have to be backed up and restored together, as `visionclaw-backup` does. The deployment guide says what happens otherwise.
 
 **The decision holds.** Checked by reading the diff.

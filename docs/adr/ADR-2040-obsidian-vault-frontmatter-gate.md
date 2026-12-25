@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -667,5 +667,11 @@ Main's sync and the closing of histories meet in one function. The amendment abo
 ## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
 
 The amendment on the history of a class that came back now covers full syncs that find a page private or gone while another page has its class, also after a stopped one. The gate is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+The amendment on the history of a class that came back is written anew: one rule by the files that gave the class, in place of rules by the course of the syncs. The two notes above that speak of lists in the settings database describe what it was before. The gate itself is as before.
 
 **The decision holds.** Checked by reading the diff.

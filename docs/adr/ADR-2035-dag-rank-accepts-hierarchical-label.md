@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -776,5 +776,11 @@ The sync settles which histories are closed; main's part does stopped full syncs
 ## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
 
 `src/services/github_sync_service.rs` decides differently which histories a full sync closes. What this record decides is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`github_sync_service.rs`: the sync puts on record which files give a class and closes histories by that record (ADR-2040). How the hierarchy is read is untouched.
 
 **The decision holds.** Checked by reading the diff.

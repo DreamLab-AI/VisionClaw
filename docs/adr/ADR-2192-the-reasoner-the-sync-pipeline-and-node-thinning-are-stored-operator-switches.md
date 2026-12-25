@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -587,5 +587,11 @@ The sync settles which histories are closed; main's part does stopped full syncs
 ## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
 
 `src/services/github_sync_service.rs` decides differently which histories a full sync closes. What this record decides is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+`github_sync_service.rs`: the sync puts on record which files give a class and closes histories by that record (ADR-2040). The operator switches are read as before.
 
 **The decision holds.** Checked by reading the diff.

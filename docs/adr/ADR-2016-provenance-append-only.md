@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
+verified_commit: 49e1b7521f534009e64738b59bc2e80177ccd21d
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -433,3 +433,9 @@ Five reviewed branches together: private names in titles, ontology classes durin
 The history branch writes no version and removes none. That a class's history is closed is noted in the migrations graph; the provenance graph is only read for it.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`49e1b7521`, histories go by the files that gave the class)
+
+Which files gave a class stands in the migrations graph as keyed hashes, and only there are lines removed: those of files that do not give it any more. That and the note up to when a history is closed are one update. The provenance graph still gets inserts alone.
+
+**The decision holds.** Checked by reading the diff.
