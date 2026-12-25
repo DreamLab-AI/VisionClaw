@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 2698f43e252ab04cabceb73738b945b723ca73cc
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -95,5 +95,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
+
+Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
 
 **The decision holds.** Checked by reading the diff.
