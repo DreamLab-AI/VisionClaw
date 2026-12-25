@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2175efee9d728e0d242559618243de57a4a30746
+verified_commit: 4260f9274ef0251e96b7457d4811b58c4fc3988f
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -122,5 +122,13 @@ The one write that touches both rules, as cargo fmt wants it.
 The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
 scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
 called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
+
+From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
+brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
+GemNodes and GlassEdges have tests that catch the reviewer's plants.
 
 **The decision holds.**
