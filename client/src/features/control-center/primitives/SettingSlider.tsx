@@ -33,8 +33,9 @@ function formatValue(value: number, { step, track }: RegistryField): string {
   if (track === 'log') return String(Number(value.toPrecision(3)));
   const places = step === undefined || step >= 1 ? 0 : step < 0.01 ? 5 : 2;
   const shown = value.toFixed(places);
-  // A number typed in between two steps is shown as it is stored, not rounded to the step.
-  return Math.abs(Number(shown) - value) > 1e-4 * Math.abs(value) ? String(Number(value.toPrecision(4))) : shown;
+  // A number between two steps is shown as it is stored, not rounded to the step. Six figures: the
+  // server keeps 32-bit floats, whose noise begins after the seventh.
+  return Math.abs(Number(shown) - value) > 1e-6 * Math.abs(value) ? String(Number(value.toPrecision(6))) : shown;
 }
 
 /** How far the number reaches, when that is further than the slider. */
