@@ -500,6 +500,19 @@ Left as they are: what agents write (their messages, proposals and reasons). It 
 
 Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_corpus.rs`, `src/handlers/broker_inbox_handler.rs`.
 
+## Amended 2026-12-25 (every field, and names in IRIs)
+
+- **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
+- **An alias written as a link is not a name of the page.**
+- **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store stays, with or without a page.
+- **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete.
+- **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not. This changes no answer.
+- The log gives the number of pages that could not be read; their names are in the answer of `POST /api/admin/sync` and at debug level.
+
+Limits: whoever can publish a page can write a link to a guessed name and see from the cut link that a private page has that name. This is accepted: they write to the same corpus. A page that takes the name of a private one as its own title or slug has that name in its IRI. Plain words without a link stay, as before.
+
+Tests: `tests/links_in_every_field.rs`, `tests/links_to_hidden_pages_at_each_door.rs`, `tests/a_sync_that_was_cut_off.rs`, `tests/the_past_of_a_withdrawn_page.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
+
 ## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
 
 The two amendments of 2026-12-25 above. The gate itself is as before.
