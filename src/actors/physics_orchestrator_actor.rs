@@ -1345,7 +1345,7 @@ impl Handler<StoreGPUComputeAddress> for PhysicsOrchestratorActor {
     type Result = ();
 
     fn handle(&mut self, msg: StoreGPUComputeAddress, ctx: &mut Self::Context) -> Self::Result {
-        info!("PhysicsOrchestratorActor: Storing GPU compute address");
+        debug!("PhysicsOrchestratorActor: Storing GPU compute address");
 
         // If we receive a new address while gpu_initialized is true, the old
         // ForceComputeActor must have died and been respawned. Reset state so
@@ -2390,6 +2390,15 @@ mod tests {
         // Another actor is asked at once.
         let other = ForceComputeActor::headless().start();
         assert_eq!(failures_after(other, 0).await, 3);
+        // So is the one a restart by the supervisor put in place.
+        addr.send(crate::actors::messages::ForceComputeActorReplaced {
+            addr: ForceComputeActor::headless().start(),
+        })
+        .await
+        .unwrap();
+        actix::clock::sleep(Duration::from_millis(300)).await;
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert_eq!(status.engine_failures, 4);
 
         addr.send(crate::actors::messages::GPUInitialized)
             .await

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 42b26ed65ba71d0c8a140626273e2cb21c2721cf
+verified_commit: 844e6761b8bf076c3afccaacc14c0f6111764c4e
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -215,5 +215,11 @@ Without a card the attempts have a growing pause, the log stays quiet and the de
 ## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
 
 The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
+
+The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
 
 **The decision holds.**

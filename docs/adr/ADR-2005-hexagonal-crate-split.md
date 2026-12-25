@@ -1137,4 +1137,8 @@ The pause grows to a minute also where the supervisor sends the same address aga
 
 Agent figures, agent status and engine retries together; checked by reading the diff.
 
+## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
+
+The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
 **The decision holds.**
