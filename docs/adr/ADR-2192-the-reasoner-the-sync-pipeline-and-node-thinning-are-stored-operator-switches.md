@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
+verified_commit: 0304c371cda6425ba174e293c8b30d478fe5de95
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -575,5 +575,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
 `github_sync_service.rs` changed in when it reads every page and in what its answer says. The operator switches are read as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The operator switches are read as before.
 
 **The decision holds.** Checked by reading the diff.

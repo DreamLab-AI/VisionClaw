@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
+verified_commit: 0304c371cda6425ba174e293c8b30d478fe5de95
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -430,5 +430,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
 `github_sync_service.rs`: a graph store that was emptied is filled again by the next sync. The saved layout is a file of its own and not touched by it. How a sync treats positions is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. How a sync treats positions is as before.
 
 **The decision holds.** Checked by reading the diff.
