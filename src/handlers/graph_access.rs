@@ -276,21 +276,50 @@ pub fn hidden_class_iris(gate: &CallerGate) -> HashSet<String> {
         .collect()
 }
 
+/// The current graph, to judge the ontology store by. `Err` when it cannot be read, and for a graph
+/// without a page: it looks the same as one that is not loaded yet, and would hide no class of the
+/// store from anybody.
+async fn graph_with_pages(
+    supervisor: &Addr<GraphServiceSupervisor>,
+) -> Result<Arc<GraphData>, String> {
+    let graph = current_graph(supervisor).await?;
+    if graph.nodes.is_empty() {
+        return Err("no page is loaded".into());
+    }
+    Ok(graph)
+}
+
+/// The 503 of an ontology route while [`graph_with_pages`] has none. `why` goes to the log only.
+pub fn pages_not_loaded(why: String) -> actix_web::Error {
+    log::warn!("An ontology read was refused: {why}");
+    let answer = actix_web::HttpResponse::ServiceUnavailable()
+        .insert_header(("Retry-After", "5"))
+        .json(serde_json::json!({
+            "error": "graph_loading",
+            "message": "The pages are not loaded yet; retry shortly."
+        }));
+    actix_web::error::InternalError::from_response(why, answer).into()
+}
+
 /// [`hidden_class_iris`] for a caller over the current graph. Empty when nothing is hidden
-/// from them (filter off, or full access). `Err` means the graph could not be read: the route
-/// must then refuse rather than serve the unfiltered store (fail closed).
+/// from them (filter off, or full access). `Err` means there is no graph to judge by
+/// ([`graph_with_pages`]): the route must then refuse rather than serve the unfiltered store
+/// (fail closed).
 pub async fn caller_hidden_class_iris(
     supervisor: &Addr<GraphServiceSupervisor>,
     pubkey: Option<&str>,
 ) -> Result<HashSet<String>, String> {
-    Ok(caller_gate(supervisor, pubkey)
-        .await?
+    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
+        return Ok(HashSet::new());
+    }
+    let graph = graph_with_pages(supervisor).await?;
+    Ok(gate_for_graph(&graph, pubkey)
         .map(|gate| hidden_class_iris(&gate))
         .unwrap_or_default())
 }
 
 /// [`caller_hidden_class_iris`] for an ontology route: the [`HiddenClasses`] its reads pass
-/// through. An unreadable graph answers 503 rather than the unfiltered store (fail closed).
+/// through. Without a graph to judge by it answers [`pages_not_loaded`].
 ///
 /// [`HiddenClasses`]: crate::services::ontology_visibility::HiddenClasses
 pub async fn caller_hidden_classes(
@@ -300,12 +329,11 @@ pub async fn caller_hidden_classes(
     caller_hidden_class_iris(supervisor, caller_pubkey(caller))
         .await
         .map(Into::into)
-        .map_err(actix_web::error::ErrorServiceUnavailable)
+        .map_err(pages_not_loaded)
 }
 
 /// What a caller may see of a validation report: the classes hidden from them, and whether they see
-/// every page. `Err` also for a graph without a page: it looks the same as one that is not loaded,
-/// and would hide nothing from anybody.
+/// every page. `Err` as from [`graph_with_pages`].
 pub async fn report_reader(
     supervisor: &Addr<GraphServiceSupervisor>,
     pubkey: Option<&str>,
@@ -313,10 +341,7 @@ pub async fn report_reader(
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
         return Ok((Default::default(), true));
     }
-    let graph = current_graph(supervisor).await?;
-    if graph.nodes.is_empty() {
-        return Err("no page is loaded to judge the report by".into());
-    }
+    let graph = graph_with_pages(supervisor).await?;
     let hidden = gate_for_graph(&graph, pubkey).map(|gate| hidden_class_iris(&gate));
     let sees_all = partial_size(&graph, pubkey, true).is_none();
     Ok((hidden.unwrap_or_default().into(), sees_all))

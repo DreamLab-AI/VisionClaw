@@ -732,6 +732,8 @@ Configured in `ontology_handler.rs`. `POST /api/ontology-agent/propose` is retir
 
 A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
+The ontology store does not know which class belongs to a private page; the pages do. So while no page is loaded, as in the first seconds after a start, or in a store that has classes and no page, every ontology read and `/api/ontology-agent/*` route that names classes answers `503` with `{"error": "graph_loading"}` and `Retry-After: 5`. With `PUBKEY_VISIBILITY_FILTER` off nothing is hidden and nothing is refused.
+
 ### GET /api/ontology/classes
 
 List all OWL classes from the loaded ontology.

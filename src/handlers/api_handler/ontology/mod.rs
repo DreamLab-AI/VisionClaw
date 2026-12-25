@@ -644,7 +644,7 @@ pub async fn get_validation_report(
         crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
-    .map_err(actix_web::error::ErrorServiceUnavailable)?;
+    .map_err(crate::handlers::graph_access::pages_not_loaded)?;
     let report_msg = GetOntologyReport { report_id };
 
     let Some(ref ontology_addr) = state.ontology_actor_addr else {
@@ -1290,7 +1290,7 @@ pub async fn get_report_by_id(
         crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
-    .map_err(actix_web::error::ErrorServiceUnavailable)?;
+    .map_err(crate::handlers::graph_access::pages_not_loaded)?;
     let report_msg = GetOntologyReport {
         report_id: Some(report_id.clone()),
     };

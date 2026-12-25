@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
 use visionclaw_domain::models::edge::Edge;
+use visionclaw_domain::ports::ontology_repository::{OntologyRepository, OwlClass};
 use visionclaw_server::actors::messages::{
     GetPhysicsStats, LoadOntologyAxioms, ReloadGraphFromDatabase, ValidateOntology, ValidationMode,
 };
@@ -22,11 +23,14 @@ use visionclaw_server::handlers::api_handler::analytics::{
 };
 use visionclaw_server::handlers::api_handler::{ontology, ontology_physics};
 use visionclaw_server::handlers::consolidated_health_handler;
+use visionclaw_server::handlers::ontology_agent_handler::configure_ontology_agent_routes;
 use visionclaw_server::handlers::socket_flow_handler::socket_flow_handler;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
+use visionclaw_server::services::ontology_query_service::OntologyQueryService;
 use visionclaw_server::services::owl_validator::PropertyGraph;
+use visionclaw_server::services::schema_service::SchemaService;
 use visionclaw_server::utils::nip98::{generate_nip98_token, Nip98Config};
 
 /// Pages everybody sees, and those of the owner beside them. Without a card the engine reports no
@@ -36,11 +40,17 @@ const PRIVATE: u32 = 3;
 /// One edge between public pages, one that leads to a private page, one between private pages.
 const EDGES: [(u32, u32); 3] = [(1, 2), (2, 3), (3, 4)];
 const PUBLIC_EDGES: u32 = 1;
+/// The ontology class of the private pages.
+const PRIVATE_CLASS: &str = "urn:t:PrivateClass";
 /// Clusters of a finished run over the whole graph.
 const CLUSTERS: usize = 3;
 
 fn token(keys: &Keys, url: String) -> String {
-    let method = "GET".into();
+    token_for(keys, "GET", url)
+}
+
+fn token_for(keys: &Keys, method: &str, url: String) -> String {
+    let method = method.into();
     let body = None;
     let token = generate_nip98_token(keys, &Nip98Config { url, method, body }).unwrap();
     format!("Nostr {token}")
@@ -153,6 +163,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             if !public {
                 let owner = owner.public_key().to_hex();
                 page.metadata.insert("owner_pubkey".into(), owner);
+                page.owl_class_iri = Some(PRIVATE_CLASS.into());
             }
             page
         })
@@ -197,16 +208,32 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     FEATURE_FLAGS.lock().await.ontology_validation = true;
     let validator = state.ontology_actor_addr.clone().expect("the validator");
 
+    let class = OwlClass {
+        iri: PRIVATE_CLASS.into(),
+        label: Some("Privateclass".into()),
+        preferred_term: Some("Privateclass".into()),
+        ..OwlClass::default()
+    };
+    let store = state.ontology_repository.clone();
+    store.add_owl_class(&class).await.unwrap();
+    let agents_reader = web::Data::new(Arc::new(OntologyQueryService::new(
+        store,
+        state.ontology_inference_engine.clone(),
+        Arc::new(SchemaService::new()),
+    )));
     let adapter = state.graph_adapter.clone();
     let state = web::Data::new(state);
     let app = move || {
         App::new()
             .app_data(state.clone())
             .app_data(web::Data::new(NostrService::new()))
+            .app_data(web::Data::new(state.graph_service_addr.clone()))
+            .app_data(agents_reader.clone())
             .route("/wss", web::get().to(socket_flow_handler))
             .service(
                 web::scope("/api")
                     .configure(ontology::config)
+                    .configure(configure_ontology_agent_routes)
                     .configure(analytics::config)
                     .configure(ontology_physics::configure_routes)
                     .configure(consolidated_health_handler::configure_routes),
@@ -387,6 +414,37 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         }
     }
 
+    // The class of the private pages is for their owner, until the pages are gone.
+    let discover = async |who: Option<&Keys>| {
+        let path = "/api/ontology-agent/discover";
+        let mut request = test::TestRequest::post()
+            .uri(path)
+            .insert_header(("Host", "localhost"))
+            .set_json(json!({ "query": "Privateclass", "limit": 5 }));
+        if let Some(keys) = who {
+            let token = token_for(keys, "POST", format!("http://localhost{path}"));
+            request = request.insert_header(("Authorization", token));
+        }
+        let reply = test::call_service(&app, request.to_request()).await;
+        let status = reply.status().as_u16();
+        let body = test::read_body(reply).await;
+        (status, String::from_utf8_lossy(&body).into_owned())
+    };
+    for (who, sees) in [
+        (None, false),
+        (Some(&stranger), false),
+        (Some(&owner), true),
+    ] {
+        let classes = ask("/api/ontology/classes", who).await;
+        assert_eq!(classes.to_string().contains(PRIVATE_CLASS), sees);
+        let (status, found) = discover(who).await;
+        assert_eq!(
+            (status, found.contains(PRIVATE_CLASS)),
+            (200, sees),
+            "{found}"
+        );
+    }
+
     // Without a page nothing is hidden from anybody, as before the graph is loaded. Then nobody is
     // told anything.
     let pages = (1..=PUBLIC + PRIVATE).collect();
@@ -399,6 +457,22 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         let status = answer(path, Some(&stranger)).await.status();
         assert_eq!(status.as_u16(), 503, "{path}");
     }
+    for path in ["/api/ontology/classes", "/api/ontology/hierarchy"] {
+        for who in [None, Some(&stranger), Some(&owner)] {
+            let reply = answer(path, who).await;
+            assert_eq!(reply.status().as_u16(), 503, "{path}");
+            assert!(reply.headers().contains_key("Retry-After"), "{path}");
+            let said: Value = test::read_body_json(reply).await;
+            assert_eq!(said["error"], "graph_loading", "{path}");
+            assert!(!said.to_string().contains("rivate"), "{path}: {said}");
+        }
+    }
+    let (status, said) = discover(None).await;
+    assert_eq!(status, 503);
+    assert!(
+        said.contains("not loaded yet") && !said.contains("rivate"),
+        "{said}"
+    );
     let told = validation_told(&mut listening[0], &ontology).await;
     assert_eq!(told["status"], "error", "{told}");
     assert!(told.get("constraints").is_none(), "{told}");
