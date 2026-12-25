@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5425a9347e627ed1f07ae43d5629051d94854855
+verified_commit: e61beea4caf301eb9a890b89f9b6737965fe0abe
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1104,5 +1104,11 @@ The monitor in `src/actors/` shares its rule for an empty list with the MCP clie
 ## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
 
 The task orchestrator has a typed error for a creation, exported beside its messages, and tries again only where no connection was made. No crate boundary moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
+
+The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
 
 **The decision holds.** Checked by reading the diff.
