@@ -8,7 +8,7 @@
 //! reply is a whole-graph-length array that would name hidden ids by their slot. Shortest paths
 //! come from the one CPU Dijkstra, [`crate::services::pathfinding::single_source`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use visionclaw_domain::models::graph::GraphData;
 
@@ -173,8 +173,9 @@ fn cluster_keywords(nodes: &[u32]) -> Vec<String> {
 
 /// Clusters as the caller may see them. Members are graph node ids (DBSCAN translates GPU
 /// indices), so they are filtered by [`CallerGate::ids`]; hidden members are removed, a cluster
-/// left empty disappears, and a cluster that lost members has its count, keywords and centroid
-/// recomputed from the visible ones (the centroid from their snapshot positions).
+/// left empty disappears, and a cluster that lost members has its count, keywords, centroid and
+/// coherence recomputed from the visible ones (by their snapshot positions; for a community, which
+/// has no centroid, by the links between them). Its label stays: that is its number on the wire.
 pub(crate) fn gate_clusters(clusters: &[Cluster], gate: &CallerGate) -> Vec<Cluster> {
     let position: HashMap<u32, [f32; 3]> = gate
         .graph()
@@ -209,8 +210,13 @@ pub(crate) fn gate_clusters(clusters: &[Cluster], gate: &CallerGate) -> Vec<Clus
                     .fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
                 [sum[0] / k, sum[1] / k, sum[2] / k]
             });
+            let coherence = match c.centroid {
+                Some(_) => centroid.map_or(0.1, |centre| tightness(&pts, centre)),
+                None => link_density(gate.view(), &nodes),
+            };
             Some(Cluster {
                 node_count: nodes.len() as u32,
+                coherence,
                 keywords: cluster_keywords(&nodes),
                 centroid,
                 nodes,
@@ -218,6 +224,36 @@ pub(crate) fn gate_clusters(clusters: &[Cluster], gate: &CallerGate) -> Vec<Clus
             })
         })
         .collect()
+}
+
+/// The coherence of a spatial cluster, as `ClusteringActor` gives it: `1 / (1 + mean distance to
+/// the centroid)` in [0.1, 1], and the floor for a position that is not a number.
+fn tightness(points: &[[f32; 3]], centre: [f32; 3]) -> f32 {
+    let distance = |p: &[f32; 3]| {
+        let square = |axis: usize| f64::from(p[axis] - centre[axis]).powi(2);
+        (square(0) + square(1) + square(2)).sqrt()
+    };
+    let spread = points.iter().map(distance).sum::<f64>() / points.len() as f64;
+    let coherence = 1.0 / (1.0 + spread);
+    if coherence.is_nan() {
+        return 0.1;
+    }
+    coherence.clamp(0.1, 1.0) as f32
+}
+
+/// The coherence of a community, as `ClusteringActor` gives it: the share of its possible links
+/// that are there, 1 for a single node.
+fn link_density(view: &GraphData, nodes: &[u32]) -> f32 {
+    if nodes.len() < 2 {
+        return 1.0;
+    }
+    let inside: HashSet<u32> = nodes.iter().copied().collect();
+    let within = |e: &&visionclaw_domain::models::edge::Edge| {
+        e.source != e.target && inside.contains(&e.source) && inside.contains(&e.target)
+    };
+    let links = view.edges.iter().filter(within).count();
+    let possible = nodes.len() * (nodes.len() - 1) / 2;
+    (links as f32 / possible as f32).min(1.0)
 }
 
 /// Point-to-point SSSP for a caller whose view hides nodes, computed over the view.
@@ -657,7 +693,7 @@ mod tests {
             id: id.into(),
             label: format!("Cluster {id}"),
             node_count: nodes.len() as u32,
-            coherence: 0.5,
+            coherence: 0.6,
             color: "#000000".into(),
             keywords: vec!["x".into()],
             centroid: Some([9.0, 9.0, 9.0]),
@@ -672,6 +708,17 @@ mod tests {
             vec!["small".to_string(), "cluster-0".to_string()]
         );
         assert_eq!(out[0].centroid, Some([1.0, 0.0, 0.0]));
+        // Both are 1 from there. With hidden node 1 on the centroid it would be 0.6.
+        assert_eq!(out[0].coherence, 0.5);
+
+        let community = Cluster {
+            centroid: None,
+            ..c("7", vec![0, 1, 2, 3])
+        };
+        let out = gate_clusters(&[community], &g);
+        assert_eq!(out[0].nodes, vec![0, 2, 3]);
+        assert_eq!(out[0].coherence, 1.0 / 3.0, "of three links only 0-2");
+        assert_eq!(out[0].label, "Cluster 7", "its number on the wire");
     }
 
     #[test]

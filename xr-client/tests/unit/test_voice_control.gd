@@ -1052,7 +1052,7 @@ func test_muted_with_voice_off_the_control_still_does_nothing() -> void:
 
 
 func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
-	var file := "user://mute_damaged.cfg"
+	var file := XrPrefs.of_this_run("mute_damaged.cfg")
 	XrPrefs.path_override = file
 	if FileAccess.file_exists(file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
@@ -1092,7 +1092,7 @@ func test_a_damaged_settings_file_starts_muted_and_says_so() -> void:
 
 
 func test_an_upgrade_that_never_chose_mute_is_neither_muted_nor_told_anything() -> void:
-	var file := "user://mute_never.cfg"
+	var file := XrPrefs.of_this_run("mute_never.cfg")
 	XrPrefs.path_override = file
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	f.store_string("[xr]\nhaptics=true")
@@ -1117,7 +1117,7 @@ func test_an_upgrade_that_never_chose_mute_is_neither_muted_nor_told_anything() 
 
 # Each length the file can be cut to, muted and not.
 func test_a_settings_file_cut_short_anywhere_never_starts_unmuted_by_mistake() -> void:
-	var file := "user://mute_cut.cfg"
+	var file := XrPrefs.of_this_run("mute_cut.cfg")
 	XrPrefs.path_override = file
 	for muted: bool in [true, false]:
 		if FileAccess.file_exists(file):
@@ -1150,7 +1150,7 @@ func test_a_settings_file_cut_short_anywhere_never_starts_unmuted_by_mistake() -
 
 
 func test_every_kind_of_damage_to_the_settings_file_starts_muted() -> void:
-	var file := "user://mute_kinds.cfg"
+	var file := XrPrefs.of_this_run("mute_kinds.cfg")
 	XrPrefs.path_override = file
 	var whole := "[xr]\n\nmic_muted=false\nhaptics=true\n"
 	var kinds := {
@@ -1178,7 +1178,7 @@ func test_every_kind_of_damage_to_the_settings_file_starts_muted() -> void:
 
 
 func test_a_write_cut_short_leaves_the_old_settings_whole() -> void:
-	var file := "user://mute_write.cfg"
+	var file := XrPrefs.of_this_run("mute_write.cfg")
 	XrPrefs.path_override = file
 	XrPrefs.set_flag(XrPrefs.KEY_MIC_MUTED, true)
 	XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 500)
@@ -1217,7 +1217,7 @@ func test_the_beat_lets_go_of_the_device_itself() -> void:
 
 
 func test_mute_is_kept_for_the_next_start() -> void:
-	XrPrefs.path_override = "user://mute_test.cfg"
+	XrPrefs.path_override = XrPrefs.of_this_run("mute_test.cfg")
 	_mute(true)
 	assert_true(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, false))
 	var next: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
@@ -1230,7 +1230,7 @@ func test_mute_is_kept_for_the_next_start() -> void:
 	_mute(false, next)
 	assert_false(XrPrefs.get_flag(XrPrefs.KEY_MIC_MUTED, true))
 	XrPrefs.path_override = ""
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://mute_test.cfg"))
+	DirAccess.remove_absolute(XrPrefs.of_this_run("mute_test.cfg"))
 	for conn: Node in next._conns.values():
 		conn.close()
 	next._presence_client.close()

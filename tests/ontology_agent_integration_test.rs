@@ -32,15 +32,30 @@ use visionclaw_server::types::ontology_tools::*;
 
 // ---------- Test Helpers ----------
 
-/// The graph supervisor every `/ontology-agent` route reads the caller's hidden classes
-/// through (ADR-060), registered as `main.rs` registers it, over an empty in-memory graph.
-fn graph_supervisor() -> actix::Addr<GraphServiceSupervisor> {
+/// The graph whose pages say which classes are hidden from the caller (ADR-060), registered as
+/// `main.rs` registers it: one public page, so nothing is.
+async fn graph_supervisor() -> actix::Addr<GraphServiceSupervisor> {
+    use visionclaw_domain::models::{graph::GraphData, node::Node};
+    use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
     let store = oxigraph::store::Store::new().expect("in-memory store");
-    GraphServiceSupervisor::new(
-        Arc::new(OxigraphGraphRepository::from_store(Arc::new(store))),
-        visionclaw_server::actors::ClientCoordinatorActor::new().start(),
-    )
-    .start()
+    let graph = Arc::new(OxigraphGraphRepository::from_store(Arc::new(store)));
+    let mut page = Node::new_with_id("page".into(), None);
+    page.id = 1;
+    page.metadata.insert("public".into(), "true".into());
+    let pages = GraphData {
+        nodes: vec![page],
+        ..GraphData::default()
+    };
+    graph.save_graph(&pages).await.expect("a page");
+    let client = visionclaw_server::actors::ClientCoordinatorActor::new().start();
+    let supervisor = GraphServiceSupervisor::new(graph, client).start();
+    let load = visionclaw_server::actors::messages::ReloadGraphFromDatabase;
+    supervisor
+        .send(load)
+        .await
+        .unwrap()
+        .expect("a loaded graph");
+    supervisor
 }
 
 fn build_query_service() -> OntologyQueryService {
@@ -589,7 +604,7 @@ async fn test_http_answers_carry_open_scope_and_tri_valued_check() {
     let app = atest::init_service(
         App::new()
             .app_data(web::Data::new(service))
-            .app_data(web::Data::new(graph_supervisor()))
+            .app_data(web::Data::new(graph_supervisor().await))
             .configure(configure_ontology_agent_routes),
     )
     .await;
@@ -713,7 +728,7 @@ async fn test_http_check_with_a_property_is_the_relation_check_and_status_lists_
     let app = atest::init_service(
         App::new()
             .app_data(web::Data::new(service))
-            .app_data(web::Data::new(graph_supervisor()))
+            .app_data(web::Data::new(graph_supervisor().await))
             .configure(configure_ontology_agent_routes),
     )
     .await;

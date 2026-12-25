@@ -15,7 +15,7 @@ use crate::actors::gpu::pagerank_actor::{PageRankParams, PageRankResult};
 use crate::actors::messages::analytics_messages::{
     ClearPageRankCache, ComputePageRank, GetPageRankResult,
 };
-use crate::handlers::graph_access::{caller_pubkey, node_gate_for_graph};
+use crate::handlers::graph_access::caller_pubkey;
 use crate::{error_json, ok_json, AppState};
 
 /// PageRank computation request payload
@@ -135,7 +135,7 @@ pub async fn compute_pagerank(
         "API: Computing PageRank (damping={:?}, maxIter={:?}, eps={:?})",
         payload.damping_factor, payload.max_iterations, payload.epsilon
     );
-    let caller = Caller::of(&data, caller_pubkey(&caller), node_gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_compute(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -198,7 +198,7 @@ pub async fn get_pagerank_result(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Getting cached PageRank result");
-    let caller = Caller::of(&data, caller_pubkey(&caller), node_gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_cached(&caller, GpuAnalyticsRoutes::of(&data).as_ref()).await
 }
 

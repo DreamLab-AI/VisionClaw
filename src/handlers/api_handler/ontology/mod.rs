@@ -639,16 +639,13 @@ pub async fn get_validation_report(
     }
 
     // ADR-060: answer as if the caller's hidden classes were never stored.
-    let hidden = match crate::handlers::graph_access::caller_hidden_classes(
+    let (hidden, sees_all) = crate::handlers::graph_access::report_reader(
         &state.graph_service_addr,
         state.ontology_repository.as_ref(),
-        &caller,
+        crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
-    {
-        Ok(hidden) => hidden,
-        Err(e) => return Err(e),
-    };
+    .map_err(crate::handlers::graph_access::pages_not_loaded)?;
     let report_msg = GetOntologyReport { report_id };
 
     let Some(ref ontology_addr) = state.ontology_actor_addr else {
@@ -661,15 +658,15 @@ pub async fn get_validation_report(
 
     match ontology_addr.send(report_msg).await {
         Ok(Ok(Some(report))) => {
-            let report = hidden.validation_report(report);
+            let told = hidden.told_report(report.clone(), sees_all);
             // A job that is enqueued but not yet finished has a placeholder
             // report; surface it as 202 (pending) rather than 200 or 404.
             if report.graph_signature == "pending" {
                 info!("Validation report {} still pending", report.id);
-                accepted!(report)
+                accepted!(told)
             } else {
                 info!("Retrieved validation report: {}", report.id);
-                ok_json!(report)
+                ok_json!(told)
             }
         }
         Ok(Ok(None)) => {
@@ -1291,16 +1288,13 @@ pub async fn get_report_by_id(
     }
 
     // ADR-060: answer as if the caller's hidden classes were never stored.
-    let hidden = match crate::handlers::graph_access::caller_hidden_classes(
+    let (hidden, sees_all) = crate::handlers::graph_access::report_reader(
         &state.graph_service_addr,
         state.ontology_repository.as_ref(),
-        &caller,
+        crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
-    {
-        Ok(hidden) => hidden,
-        Err(e) => return Err(e),
-    };
+    .map_err(crate::handlers::graph_access::pages_not_loaded)?;
     let report_msg = GetOntologyReport {
         report_id: Some(report_id.clone()),
     };
@@ -1315,13 +1309,13 @@ pub async fn get_report_by_id(
 
     match ontology_addr.send(report_msg).await {
         Ok(Ok(Some(report))) => {
-            let report = hidden.validation_report(report);
+            let told = hidden.told_report(report.clone(), sees_all);
             if report.graph_signature == "pending" {
                 info!("Validation report {} still pending", report.id);
-                accepted!(report)
+                accepted!(told)
             } else {
                 info!("Retrieved validation report: {}", report.id);
-                ok_json!(report)
+                ok_json!(told)
             }
         }
         Ok(Ok(None)) => {
@@ -2242,6 +2236,23 @@ mod hidden_class_tests {
             json(HiddenClasses::none().validation_report(report(true))),
             json(report(true)),
             "full access sees the report as computed"
+        );
+
+        // What `/report` and `/reports/{id}` send: no total that counts the hidden class.
+        let told = hidden().told_report(report(true), false);
+        for total in ["total_triples", "statistics", "constraint_summary"] {
+            assert!(told[total].is_null(), "{total}: {told}");
+        }
+        assert_eq!(told["graph_signature"], "sig");
+        assert_eq!(told["violations"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            HiddenClasses::none().told_report(report(true), true),
+            serde_json::to_value(report(true)).expect("report serialises")
+        );
+        let told = HiddenClasses::none().told_report(report(true), false);
+        assert!(
+            told["statistics"].is_null(),
+            "a page without a class is hidden"
         );
     }
 }

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -141,8 +141,20 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
 
-A membership check still has three answers, with basis and generation. A reader from whom only the IRI of a hidden page's name is hidden gets the answer of their own view, as with a hidden class.
+They answer 503 while no page is loaded; no decision changed.
 
-**The decision holds.** Checked by reading the diff.
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1024,5 +1024,27 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`099481758`, the second candidate)
 
 The cited code holds with the five parts together.
+
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
+
+They answer 503 while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
 
 **The decision holds.**

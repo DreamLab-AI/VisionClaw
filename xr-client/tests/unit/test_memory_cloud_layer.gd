@@ -8,6 +8,7 @@ const SEPARATION := 190.0
 # memoryRoute gate, the flash lookup and the hover pick. No network: the
 # layer is configured with an empty base, so reload() resolves at once.
 
+const TextBatch := preload("res://scripts/text_batch.gd")
 const Layer := preload("res://scripts/memory_cloud_layer.gd")
 const OK_RESULT := HTTPRequest.RESULT_SUCCESS
 
@@ -169,9 +170,10 @@ func test_route_applies_draws_and_dims_off_route() -> void:
 	assert_not_null(tube.mesh)
 	assert_eq(tube.mesh.get_surface_count(), 1, "one surface, one draw call")
 	var beads: MultiMesh = (l.get_node("CloudRoot/CloudCore/Route/Beads") as MultiMeshInstance3D).multimesh
-	assert_eq(beads.instance_count, 3 * 2 + 2 + 12, "bead + halo per knot, comet + glow, 12 cue dots")
-	var rings: MultiMesh = (l.get_node("CloudRoot/CloudCore/Route/Rings") as MultiMeshInstance3D).multimesh
-	assert_eq(rings.instance_count, 3 + 1, "root, answer, pulse + one sidecar mark")
+	assert_eq(l._route.bead_buffer(0.0, Vector3.ZERO, 0.0).size() / l.STRIDE, 3 * 2 + 2 + 12, "bead + halo per knot, comet + glow, 12 cue dots")
+	assert_eq(beads.instance_count, 3 * 2 + 2 + 12 + 3 + 1, "and with them the rings: root, answer, pulse + one sidecar mark")
+	var rings: PackedFloat32Array = l._route.ring_buffer(1.0)
+	assert_gte(rings[l.STRIDE - 1], 2.0, "told from the beads by the alpha")
 	assert_eq(l.apply_route_json('{"type":"memoryRoute","snapshotId":"s1","seq":1,"sentAt":10,"path":[1,2]}'), "stale")
 	assert_eq(l.apply_route_json('{"type":"memoryRoute","snapshotId":"s1","seq":2,"sentAt":11,"path":[]}'), "clear")
 	assert_false(l.route_active())
@@ -331,14 +333,14 @@ func test_budget_reports_layer_costs() -> void:
 	var b: Dictionary = l.budget()
 	assert_eq(int(b["cloud_draw_calls"]), 1)
 	assert_eq(int(b["cloud_triangles"]), 6, "one triangle per sprite")
-	assert_eq(int(b["route_draw_calls"]), 3)
+	assert_eq(int(b["route_draw_calls"]), 2)
 	assert_gt(int(b["route_triangles"]), 0)
 	assert_lte(int(b["route_triangles"]), 7500, "route stays inside ROUTE_TRIANGLE_BUDGET")
 	l.queue_free()
 
 
 func test_shaders_compile_in_this_renderer() -> void:
-	for path in ["res://materials/memory_point.gdshader", "res://materials/memory_route.gdshader", "res://materials/memory_ring.gdshader", "res://materials/memory_bead.gdshader"]:
+	for path in ["res://materials/memory_point.gdshader", "res://materials/memory_route.gdshader", "res://materials/memory_bead.gdshader"]:
 		var sh: Shader = load(path)
 		assert_not_null(sh, path)
 		assert_eq(sh.get_mode(), Shader.MODE_SPATIAL, path)
@@ -605,12 +607,16 @@ func test_route_draws_on_top_and_hud_label_above_it() -> void:
 	var l: Node3D = await _make()
 	var tube: MeshInstance3D = l.get_node("CloudRoot/CloudCore/Route/Tube")
 	var beads: MultiMeshInstance3D = l.get_node("CloudRoot/CloudCore/Route/Beads")
-	var rings: MultiMeshInstance3D = l.get_node("CloudRoot/CloudCore/Route/Rings")
-	for m in [tube.material_override, beads.material_override, rings.material_override]:
+	for m in [tube.material_override, beads.material_override]:
 		assert_eq((m as Material).render_priority, 10, "ROUTE_RENDER_PRIORITY")
 		assert_string_contains((m as ShaderMaterial).shader.code, "depth_test_disabled")
 	var label: Label3D = l.get_node("HoverLabel")
-	assert_eq(label.render_priority, 20, "hover label above the route")
+	assert_true(label.is_in_group(TextBatch.GROUP), "drawn with the other texts")
+	var texts: MultiMeshInstance3D = autofree(TextBatch.new())
+	texts.set_route_shown(true)
+	assert_gt(texts.material_override.render_priority, 10, "which come after the route while there is one")
+	texts.set_route_shown(false)
+	assert_eq(texts.material_override.render_priority, TextBatch.PRIORITY)
 	l.queue_free()
 
 

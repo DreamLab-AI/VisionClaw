@@ -498,17 +498,30 @@ async fn a_copy_of_a_page_the_sync_holds_back_is_deleted() {
     assert!(!h.holds("Held.md"));
 }
 
-/// Two pages can share an identity without sharing a file name. Then nobody can
-/// tell whose node it is, and neither is read from the mirror.
+/// Two pages can share an identity without sharing a file name. The stored one keeps the node, and
+/// only it is read; what another source had stored counts for nothing.
 #[actix_rt::test]
-async fn a_page_whose_identity_another_file_has_is_not_read() {
-    let h = Harness::new(false).await;
+async fn of_two_files_with_one_identity_only_the_one_that_has_the_node_is_read() {
+    let mut h = Harness::new(false).await;
     h.publish("working/Ns___Page.md", &public("One."));
     h.mirror("working/Ns___Page.md");
     h.sync().await;
     assert_eq!(h.read("Ns___Page.md").await.0, 200, "alone");
     h.publish("working/Ns/Page.md", &public("The other."));
+    h.mirror("working/Ns/Page.md");
     h.sync().await;
+    assert_eq!(h.read("Ns___Page.md").await, (200, public("One.")));
+    assert_eq!(h.read("Page.md").await.0, 404);
+
+    let source = Arc::new(FakeGitHub {
+        bases: vec!["working".into()],
+        pages: Mutex::new(h.source.pages.lock().unwrap().clone()),
+        ..Default::default()
+    });
+    h.source = source;
+    h.service = service_over(&h.source, &h.graph, &h.onto, &h.settings);
+    h.sync().await;
+    assert_eq!(h.read("Page.md").await, (200, public("The other.")));
     assert_eq!(h.read("Ns___Page.md").await.0, 404);
 }
 

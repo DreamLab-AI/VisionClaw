@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -471,6 +471,12 @@ The merge joins two sides that were each verified above. In the files this recor
 - A page that was made private stays public for as long as each listing is incomplete and leaves it out: the sync cannot tell it from a page that it failed to list. The next complete listing, or an incomplete one that names the page, withdraws it.
 - Syncs run one after another, and nothing limits how many wait. Several requests from an operator are all worked off, although one waiting sync would do.
 
+## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
+
+The cited code holds.
+
+**The decision holds.**
+
 ## Amended 2026-12-25 (the names of pages that are not published)
 
 A page the gate refuses is not in the store. The visibility filter therefore could not tell a link to it from a link to a page nobody has written yet, and left the link in the text of public pages. The rule now:
@@ -521,8 +527,20 @@ The two amendments of 2026-12-25 above. The gate itself is as before. The third 
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
-The amendment on names in IRIs was extended: links to a part of a page, what the reads keep, and how long the record is open during a sync. The gate itself is as before.
+What the former file leaves behind goes with it; no decision changed.
 
-**The decision holds.** Checked by reading the diff.
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**

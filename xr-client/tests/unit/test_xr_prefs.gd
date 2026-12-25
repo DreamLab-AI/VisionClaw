@@ -1,4 +1,5 @@
 extends "res://addons/gut/test.gd"
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 
 # ADR-2158 D6 / ADR-2164 L5: the cross-volume link switch defaults to the
@@ -80,7 +81,9 @@ func _real_snapshot() -> String:
 func test_gut_run_is_redirected_away_from_the_real_file() -> void:
 	assert_true(XrPrefs._under_gut(), "this process is a GUT run")
 	assert_eq(XrPrefs.path_override, "")
-	assert_eq(XrPrefs.path(), XrPrefs.TEST_PATH)
+	assert_eq(XrPrefs.path(), XrPrefs.of_this_run("xr_prefs.cfg"))
+	assert_false(XrPrefs.path().begins_with("user://"), "which every run on this machine shares")
+	assert_false(HeadsetConfig.file().begins_with("user://"))
 	assert_ne(XrPrefs.path(), XrPrefs.PATH)
 
 
@@ -104,5 +107,17 @@ func test_toggling_links_never_touches_the_real_file() -> void:
 	scene.queue_free()
 	await get_tree().process_frame
 	assert_eq(_real_snapshot(), before, "user://xr_prefs.cfg unchanged")
-	if FileAccess.file_exists(XrPrefs.TEST_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(XrPrefs.TEST_PATH))
+	if FileAccess.file_exists(XrPrefs.path()):
+		DirAccess.remove_absolute(XrPrefs.path())
+
+
+func test_what_a_killed_test_run_left_is_removed_after_a_day() -> void:
+	var temp := DirAccess.create_temp("visionclaw-sweep")
+	var parent: String = temp.get_current_dir()
+	for made: String in ["visionclaw-xr-test-1", "someone-elses"]:
+		DirAccess.make_dir_absolute(parent.path_join(made))
+		FileAccess.open(parent.path_join(made).path_join("a.cfg"), FileAccess.WRITE).close()
+	XrPrefs.sweep_runs(parent, 86400)
+	assert_eq(DirAccess.get_directories_at(parent).size(), 2, "it may still be running")
+	XrPrefs.sweep_runs(parent, 0)
+	assert_eq(Array(DirAccess.get_directories_at(parent)), ["someone-elses"])

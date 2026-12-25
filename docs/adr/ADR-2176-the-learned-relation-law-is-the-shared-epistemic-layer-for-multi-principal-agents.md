@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -265,8 +265,8 @@ The merge joins two sides that were each verified above. In the files this recor
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
-`visibility_filter.rs` keeps more views and judges the slug of a class IRI. The requirements and conditions of this record are untouched.
+Its parts together; no decision changed.
 
-**The decision holds.** Checked by reading the diff.
+**The decision holds.**

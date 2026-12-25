@@ -7,6 +7,7 @@ use futures::future::join_all;
 use serde::Serialize;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::metadata::{Metadata, MetadataStore};
+use visionclaw_domain::utils::visibility_filter::{filter_enabled, node_is_visible};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,17 +20,22 @@ pub struct PageInfo {
     modified: i64,
 }
 
-/// The metadata rows `/api/pages` may list for a caller. `view` is the caller's view when
-/// something is hidden from them (`None` when nothing is). A row is then listed only when it
-/// names a node in that view (row key or file name against the node's `metadata_id` or label,
-/// `.md` trimmed, case-insensitive), so a hidden page reads exactly as one that does not exist
-/// and a row with no node fails closed (ADR-060). The match is on the nodes, not on
-/// `view.metadata`, because the live graph carries no metadata rows of its own.
-fn visible_page_rows(store: &MetadataStore, view: Option<&GraphData>) -> Vec<(String, Metadata)> {
+/// The metadata rows `/api/pages` may list for the caller `pubkey`; `graph` is `None` with the
+/// visibility filter off. A row is listed only when it names a node the caller sees (row key or
+/// file name against the node's `metadata_id` or label, `.md` trimmed, case-insensitive), so a
+/// hidden page reads exactly as one that does not exist, and a row with no node fails closed, also
+/// for somebody who sees every node (ADR-060). The match is on the nodes, not on `graph.metadata`,
+/// because the live graph carries no metadata rows of its own.
+fn visible_page_rows(
+    store: &MetadataStore,
+    graph: Option<&GraphData>,
+    pubkey: Option<&str>,
+) -> Vec<(String, Metadata)> {
     let norm = |s: &str| s.trim().trim_end_matches(".md").to_lowercase();
-    let names: Option<std::collections::HashSet<String>> = view.map(|v| {
-        v.nodes
+    let names: Option<std::collections::HashSet<String>> = graph.map(|g| {
+        g.nodes
             .iter()
+            .filter(|n| node_is_visible(n, pubkey))
             .flat_map(|n| [norm(&n.metadata_id), norm(&n.label)])
             .filter(|s| !s.is_empty())
             .collect()
@@ -81,13 +87,15 @@ pub async fn get_pages(
         .map_err(actix_web::error::ErrorInternalServerError)?;
 
     // ADR-060: only the pages the caller may see. An unreadable graph fails closed.
-    let gate = crate::handlers::graph_access::caller_gate(
-        &app_state.graph_service_addr,
-        crate::handlers::graph_access::caller_pubkey(&caller),
-    )
-    .await
-    .map_err(actix_web::error::ErrorServiceUnavailable)?;
-    let rows = visible_page_rows(&metadata, gate.as_ref().map(|g| g.view().as_ref()));
+    let graph = if filter_enabled() {
+        let graph = crate::handlers::graph_access::current_graph(&app_state.graph_service_addr);
+        let graph = graph.await;
+        Some(graph.map_err(actix_web::error::ErrorServiceUnavailable)?)
+    } else {
+        None
+    };
+    let pubkey = crate::handlers::graph_access::caller_pubkey(&caller);
+    let rows = visible_page_rows(&metadata, graph.as_deref(), pubkey);
 
     if debug_enabled {
         log::debug!("Found {} metadata entries to process", rows.len());
@@ -191,7 +199,6 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::handlers::graph_access::gate_for_graph_with;
     use std::sync::Arc;
     use visionclaw_domain::models::node::Node;
 
@@ -234,8 +241,7 @@ mod tests {
 
     fn listed(with_secret: bool) -> String {
         let (store, graph) = corpus(with_secret);
-        let gate = gate_for_graph_with(&graph, None, true);
-        let rows = visible_page_rows(&store, gate.as_ref().map(|g| g.view().as_ref()));
+        let rows = visible_page_rows(&store, Some(&graph), None);
         serde_json::to_string(
             &rows
                 .iter()
@@ -263,8 +269,17 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_hidden_every_row_is_listed() {
+    fn with_the_filter_off_every_row_is_listed() {
         let (store, _) = corpus(true);
-        assert_eq!(visible_page_rows(&store, None).len(), 2);
+        assert_eq!(visible_page_rows(&store, None, None).len(), 2);
+    }
+
+    #[test]
+    fn a_row_without_a_node_is_not_listed_for_somebody_who_sees_every_node() {
+        let (mut store, graph) = corpus(false);
+        store.insert("Note.md".into(), row("Note"));
+        let rows = visible_page_rows(&store, Some(&graph), None);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "Public.md");
     }
 }

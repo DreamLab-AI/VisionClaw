@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -439,8 +439,34 @@ The merge joins two sides that were each verified above. In the files this recor
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**

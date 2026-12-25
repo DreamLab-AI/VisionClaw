@@ -1857,7 +1857,6 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                 last_step_duration_ms: 0.0,
                 fps: 0.0,
                 num_edges: 0,
-                total_force_calculations: 0,
             });
             // Guard against the f64::MAX failure sentinel (from ForceComputeActor
             // error paths) and non-finite values.  f64::MAX is technically finite
@@ -2247,7 +2246,6 @@ mod tests {
             last_step_duration_ms: 1.0,
             fps: 60.0,
             num_edges: 0,
-            total_force_calculations: 0,
         });
         actor.simulation_params.equilibrium_stability_counter = 99;
         actor.check_equilibrium_and_auto_pause();

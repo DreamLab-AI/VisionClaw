@@ -101,7 +101,8 @@ fn regenerate() {
 }
 
 /// The colours the desktop client held in `EDGE_TYPE_COLORS` before the table
-/// was generated (ADR-2204 S2). Every key and hex value must survive.
+/// was generated (ADR-2204 S2). Every key and hex value must survive, but for `enables`, which
+/// left the green of `requires`, its opposite, on 2026-12-24.
 #[test]
 fn projection_carries_every_legacy_client_colour() {
     let legacy: &[(&str, &str)] = &[
@@ -113,7 +114,7 @@ fn projection_carries_every_legacy_client_colour() {
         ("dependency", "#81C784"),
         ("requires", "#81C784"),
         ("depends_on", "#81C784"),
-        ("enables", "#81C784"),
+        ("enables", "#E0F070"),
         ("associative", "#CE93D8"),
         ("relates_to", "#CE93D8"),
         ("bridge", "#FF7043"),

@@ -99,6 +99,9 @@ pub struct Relation {
     /// Colour as `#RRGGBB`, when the relation has one of its own.
     #[serde(default)]
     pub colour: Option<String>,
+    /// Alias → colour, for a spelling that must not look like the rest of the relation.
+    #[serde(default)]
+    pub alias_colours: BTreeMap<String, String>,
 }
 
 /// The co-citation fan-out bound declaration.
@@ -169,6 +172,14 @@ pub enum SchemaError {
     /// A colour is not `#RRGGBB`.
     #[error("`{0}` is not a #RRGGBB colour")]
     BadColour(String),
+    /// `alias_colours` names a spelling the relation does not have.
+    #[error("relation `{label}` colours `{alias}`, which is none of its aliases")]
+    ForeignAliasColour {
+        /// The relation.
+        label: String,
+        /// The spelling it does not have.
+        alias: String,
+    },
     /// A colour key (label or alias) is claimed twice.
     #[error("colour key `{0}` is claimed twice")]
     DuplicateColourKey(String),
@@ -360,6 +371,16 @@ impl RelationSchema {
                     }
                 }
             }
+            for (alias, c) in &rel.alias_colours {
+                check_colour(c)?;
+                // Without a colour of the relation's own the projection would leave it out.
+                if rel.colour.is_none() || !rel.aliases.contains(alias) {
+                    return Err(SchemaError::ForeignAliasColour {
+                        label: rel.label.clone(),
+                        alias: alias.clone(),
+                    });
+                }
+            }
         }
 
         for producer in Producer::ALL {
@@ -470,7 +491,8 @@ impl RelationSchema {
         for rel in &self.relations {
             if let Some(c) = &rel.colour {
                 for key in std::iter::once(&rel.label).chain(rel.aliases.iter()) {
-                    colours.insert(key.clone(), c.clone());
+                    let own = rel.alias_colours.get(key).unwrap_or(c);
+                    colours.insert(key.clone(), own.clone());
                 }
             }
             relations.push(sorted_object([
@@ -696,6 +718,27 @@ mod tests {
             RelationSchema::from_yaml(&doc(dup)).unwrap_err(),
             SchemaError::DuplicateColourKey("b".into())
         );
+    }
+
+    #[test]
+    fn an_alias_may_have_a_colour_of_its_own() {
+        let one = |own: &str| {
+            RelationSchema::from_yaml(&doc(&format!(
+                "  - {{ label: a, kind: derived, colour: \"#111111\", aliases: [b, c], alias_colours: {{ {own} }}, physics: true, drawn: true }}\n"
+            )))
+        };
+        assert_eq!(
+            one("z: \"#222222\"").unwrap_err(),
+            SchemaError::ForeignAliasColour {
+                label: "a".into(),
+                alias: "z".into()
+            }
+        );
+        assert!(matches!(one("b: lime"), Err(SchemaError::BadColour(_))));
+        let p = RelationSchema::builtin().projection();
+        assert_eq!(p["colours"]["enables"], "#E0F070");
+        assert_eq!(p["colours"]["requires"], "#81C784");
+        assert_eq!(p["colours"]["dependency"], "#81C784");
     }
 
     #[test]
