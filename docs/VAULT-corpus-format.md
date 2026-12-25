@@ -185,6 +185,9 @@ Domain roots include the two linked additions in
 and Systems, and Earth Observation and Geospatial Sensing. Graph domain IDs
 0–5 retain their existing meanings; the additions occupy IDs 6 and 7. Domain
 membership is independent of subclassing and never implies disjointness.
+A page has the `domain` its frontmatter names. Without one the server takes the
+domain a word of its path or title points to, else none
+([ADR-2255](adr/ADR-2255-a-page-has-the-domain-its-author-wrote-or-none.md)).
 
 Every page begins with a YAML frontmatter block delimited by `---`. Keys are
 lower-kebab-case. The reserved Obsidian keys `aliases`, `tags`, `cssclasses` keep

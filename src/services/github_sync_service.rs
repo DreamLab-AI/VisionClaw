@@ -2864,8 +2864,7 @@ impl GitHubSyncService {
             h.temporal_keys().write(&mut page_node.metadata);
         }
         scope.sign(&mut page_node, &file.path);
-        // WS-0: guarantee a non-NULL source_domain for this node.
-        ensure_source_domain(&mut page_node, &file.path);
+        settle_domain(&mut page_node, &file.path);
         // Total outbound wikilink degree (resolved + dangling). Dangling links
         // do not materialise stub nodes, so this count is the weight signal
         // the GPU can consume for connectivity-based mass.
@@ -3090,10 +3089,7 @@ impl GitHubSyncService {
             if is_stub {
                 continue;
             }
-            // WS-0: plain working-graph pages never carry a `vc:sourceDomain`
-            // quad, so without this they were the bulk of the ~100%-NULL
-            // MetadataStore. Derive a deterministic domain from path + label.
-            ensure_source_domain(&mut node, &file.path);
+            settle_domain(&mut node, &file.path);
             scope.sign(&mut node, &file.path);
             node.metadata
                 .insert("wikilink_count".to_string(), wikilink_count.to_string());
@@ -3987,29 +3983,24 @@ pub(crate) fn domain_membership_edge(root_id: u32, member_id: u32) -> Edge {
 }
 
 // ---------------------------------------------------------------------------
-// WS-0 — MetadataStore population: deterministic `source_domain` derivation
-// (ADR-100 D5). The "empty-MetadataStore bug" is that the upstream rarely
-// emits `vc:sourceDomain`, so ~100% of nodes had a NULL domain and the live
-// 6-bucket repulsion table received nothing. We derive a domain for EVERY
-// node from the only signals always present at ingest — the file path and the
-// page label/IRI — so coverage reaches ≥95% without inventing data.
+// The domain of a page (ADR-2255). It colours the node, hangs it on its domain
+// root and feeds the layout's domain forces, so a wrong one shows.
 // ---------------------------------------------------------------------------
 
-/// The canonical six NarrativeGoldmine domains, as `(slug, keyword markers)`.
-/// Markers are matched case-insensitively against the file path and label.
-/// First match wins; order is deliberate (most specific first).
-const DOMAIN_TABLE: &[(&str, &[&str])] = &[
+/// Words in a path or title that point to a domain, as `(slug, words)`; the first match wins. A word
+/// of up to three letters must stand alone (or in the plural), a longer one may be the start of a
+/// word: `robot` finds "robotics", `rag` does not find "storage".
+const DOMAIN_WORDS: &[(&str, &[&str])] = &[
     (
         "spatial-computing",
         &[
-            "spatial", "/xr", "ar-", "vr-", "webxr", "babylon", "render", "hologram", "godot",
+            "spatial", "xr", "ar", "vr", "webxr", "babylon", "render", "hologra", "godot",
         ],
     ),
     (
         "artificial-intelligence",
         &[
-            "/ai",
-            "ai-",
+            "ai",
             "agent",
             "llm",
             "ml",
@@ -4017,21 +4008,13 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
             "transformer",
             "rag",
             "embedding",
-            "reason",
+            "reasoner",
+            "reasoning",
         ],
     ),
     (
         "blockchain",
-        &[
-            "blockchain",
-            "nostr",
-            "did",
-            "crypto",
-            "ledger",
-            "web3",
-            "chain",
-            "wallet",
-        ],
+        &["blockchain", "nostr", "crypto", "ledger", "web3", "wallet"],
     ),
     (
         "robotics",
@@ -4050,7 +4033,6 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
             "swarm",
         ],
     ),
-    // Infrastructure is the catch-all default, placed last.
     (
         "infrastructure",
         &[
@@ -4059,45 +4041,65 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Deterministically derive a node's `source_domain` from its file path and
-/// label. Always returns a non-empty domain slug (defaults to
-/// `infrastructure`), so the MetadataStore is never NULL. Deterministic:
-/// identical (path,label) inputs always yield the same domain.
-pub fn derive_source_domain(file_path: &str, label: &str) -> &'static str {
-    let haystack = format!("{} {}", file_path.to_lowercase(), label.to_lowercase());
-    for (slug, markers) in DOMAIN_TABLE {
-        if markers.iter().any(|m| haystack.contains(m)) {
-            return slug;
-        }
-    }
-    "infrastructure"
+/// The domain a page's path and title point to, if any.
+fn guess_domain(file_path: &str, label: &str) -> Option<&'static str> {
+    let text = format!("{file_path} {label}").to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let points_to = |sign: &str| {
+        words.iter().any(|w| match w.strip_prefix(sign) {
+            Some(rest) => sign.len() > 3 || matches!(rest, "" | "s"),
+            None => false,
+        })
+    };
+    DOMAIN_WORDS
+        .iter()
+        .find(|(_, signs)| signs.iter().any(|s| points_to(s)))
+        .map(|(slug, _)| *slug)
 }
 
-/// Stamp `source_domain` onto a node if (and only if) it is not already set
-/// from an authoritative `vc:sourceDomain` quad. Sets both `node.group` (the
-/// field the live 6-bucket GPU repulsion table reads) and a `source_domain`
-/// metadata entry (the MetadataStore key). Returns `true` if a value was
-/// applied here (used for coverage accounting).
-fn ensure_source_domain(node: &mut visionclaw_domain::models::node::Node, file_path: &str) -> bool {
-    // Already authoritatively domained (quad-sourced) — leave it.
-    if node
-        .group
-        .as_deref()
-        .map(|g| !g.is_empty())
-        .unwrap_or(false)
-        && node.metadata.contains_key("source_domain")
-    {
-        return false;
+/// Give a page its domain: the one its author wrote, else the one its path and title point to, else
+/// none. A page without one has no line to a domain root and the neutral colour.
+fn settle_domain(node: &mut visionclaw_domain::models::node::Node, file_path: &str) {
+    let written = node
+        .metadata
+        .get("source_domain")
+        .filter(|d| !d.trim().is_empty())
+        .cloned();
+    let Some(domain) = written.or_else(|| guess_domain(file_path, &node.label).map(str::to_string))
+    else {
+        return;
+    };
+    for key in ["source_domain", "domain"] {
+        node.metadata.insert(key.to_string(), domain.clone());
     }
-    let domain = derive_source_domain(file_path, &node.label);
-    node.group = Some(domain.to_string());
-    node.metadata
-        .insert("source_domain".to_string(), domain.to_string());
-    // Keep the legacy `domain` key in sync for the existing UI color-by path.
-    node.metadata
-        .entry("domain".to_string())
-        .or_insert_with(|| domain.to_string());
-    true
+    node.group = Some(domain);
+}
+
+#[cfg(test)]
+mod page_domain_tests {
+    use super::*;
+
+    #[test]
+    fn a_guess_needs_a_word_that_points_to_the_domain() {
+        for (title, domain) in [
+            ("Robotics overview", Some("robotics")),
+            ("AI in practice", Some("artificial-intelligence")),
+            ("Comparing LLMs", Some("artificial-intelligence")),
+            ("Object storage", Some("infrastructure")), // not RAG
+            ("Fragments of HTML", None),                // neither RAG nor ML
+            ("Solar-powered garden", None),             // not AR
+            ("Supply chain risk", None),                // not a blockchain
+            ("Articles on aircraft", None),             // neither AR nor AI
+            ("Reasons to walk", None),
+            ("Reading list", None),
+        ] {
+            let path = format!("knowledge/{title}.md");
+            assert_eq!(guess_domain(&path, title), domain, "{title}");
+        }
+    }
 }
 
 #[cfg(test)]
