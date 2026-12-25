@@ -54,6 +54,8 @@ pub enum LinkEvent {
         configured: bool,
         /// And whether it can speak.
         speaks: bool,
+        /// And whether it knows of tasks for agents.
+        tasks: bool,
     },
     /// The state of utterance `id`: `listening`, `recognising`, `heard`, `failed` or
     /// `cancelled`. `text` is what was heard, or why nothing was.
@@ -67,11 +69,30 @@ pub enum LinkEvent {
         id: u64,
         samples: Vec<f32>,
     },
+    /// About a task for an agent.
+    Task(TaskAnswer),
     /// The server refused a request outright (the role was taken away, say).
     Refused(String),
     /// No connection could be made.
     Failed(Problem),
     Closed,
+}
+
+/// What the server says of a task: `state` is `proposed`, `not_sent`, `awaiting_signer`,
+/// `sent`, `kept` or `none`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TaskAnswer {
+    /// The number the request was made under; 0 for an answer about a proposal.
+    pub id: u64,
+    pub state: String,
+    pub proposal: String,
+    pub agent: String,
+    pub text: String,
+    /// The board and the column it would go to.
+    pub board: String,
+    pub column: String,
+    pub code: String,
+    pub message: String,
 }
 
 enum Say {
@@ -81,6 +102,13 @@ enum Say {
     Cancel(u64),
     Speak(u64, String),
     SpeakStop(u64),
+    Propose {
+        id: u64,
+        agent: u32,
+        text: String,
+    },
+    /// A frame that names a proposal, or none.
+    AboutTask(&'static str, String),
 }
 
 type Inbox = Arc<Mutex<VecDeque<LinkEvent>>>;
@@ -96,6 +124,7 @@ pub struct Link {
     /// The reply that is wanted, and [`NONE`] once it is not.
     speaking: u64,
     replies: u64,
+    proposals: u64,
     /// The utterance of which the server has not yet said that all has come.
     on_the_way: u64,
     resampler: Option<Resampler>,
@@ -131,6 +160,7 @@ impl Link {
             next: NONE,
             speaking: NONE,
             replies: NONE,
+            proposals: NONE,
             on_the_way: NONE,
             resampler: None,
             pending: Vec::new(),
@@ -184,6 +214,34 @@ impl Link {
         if id != NONE {
             let _ = self.say.send(Say::SpeakStop(id));
         }
+    }
+
+    /// Ask for a task to be proposed. It starts nothing. Returns its number.
+    pub fn propose(&mut self, agent: u32, text: String) -> u64 {
+        self.proposals += 1;
+        let id = self.proposals;
+        let _ = self.say.send(Say::Propose { id, agent, text });
+        id
+    }
+
+    /// Send the task of this proposal.
+    pub fn confirm(&mut self, proposal: String) {
+        let _ = self.say.send(Say::AboutTask("task_confirm", proposal));
+    }
+
+    /// Withdraw the proposal, or send nothing more of the task made of it.
+    pub fn withdraw(&mut self, proposal: String) {
+        let _ = self.say.send(Say::AboutTask("task_cancel", proposal));
+    }
+
+    /// Send again a task that is signed and was not accepted.
+    pub fn send_again(&mut self, proposal: String) {
+        let _ = self.say.send(Say::AboutTask("task_again", proposal));
+    }
+
+    /// Ask how the last confirmed task stands.
+    pub fn last_task(&mut self) {
+        let _ = self.say.send(Say::AboutTask("task_last", String::new()));
     }
 
     /// Begin an utterance of a microphone that gives `rate` samples a second. Returns
@@ -308,6 +366,16 @@ fn message_for(say: Say, live: u64) -> Option<Message> {
         Say::SpeakStop(id) => Some(Message::Text(
             json!({"type": "speak_stop", "id": id}).to_string(),
         )),
+        Say::Propose { id, agent, text } => Some(Message::Text(
+            json!({"type": "task_propose", "id": id, "agent": agent, "text": text}).to_string(),
+        )),
+        Say::AboutTask(kind, proposal) => {
+            let mut frame = json!({"type": kind});
+            if !proposal.is_empty() {
+                frame["proposal"] = proposal.into();
+            }
+            Some(Message::Text(frame.to_string()))
+        }
         _ => None,
     }
 }
@@ -330,15 +398,17 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
     if text.len() > MAX_TEXT {
         return None;
     }
-    let line = |key: &str| {
-        let line = v[key].as_str().unwrap_or_default();
+    let clean = |v: &Value| {
+        let line = v.as_str().unwrap_or_default();
         line.chars().filter(|c| !c.is_control()).collect::<String>()
     };
+    let line = |key: &str| clean(&v[key]);
     match v["type"].as_str()? {
         "utterance_status" => Some(LinkEvent::Ready {
             configured: v["configured"].as_bool()?,
             // An older server does not say, and does not.
             speaks: v["speaks"].as_bool().unwrap_or(false),
+            tasks: v["tasks"].as_bool().unwrap_or(false),
         }),
         "utterance" => {
             let state = line("state");
@@ -349,6 +419,17 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
                 text,
             })
         }
+        "task" => Some(LinkEvent::Task(TaskAnswer {
+            id: v["id"].as_u64().unwrap_or(NONE),
+            state: line("state"),
+            proposal: line("proposal"),
+            agent: line("agent"),
+            text: line("text"),
+            board: clean(&v["to"]["board"]),
+            column: clean(&v["to"]["column"]),
+            code: line("code"),
+            message: line("message"),
+        })),
         "error" => Some(LinkEvent::Refused(line("message"))),
         _ => None,
     }
@@ -527,6 +608,42 @@ mod glue {
             }
         }
 
+        /// Ask for a task to be proposed; its number.
+        #[func]
+        fn propose(&mut self, agent: i64, text: GString) -> i64 {
+            self.link
+                .as_mut()
+                .map_or(0, |l| l.propose(agent as u32, text.to_string()) as i64)
+        }
+
+        #[func]
+        fn confirm(&mut self, proposal: GString) {
+            if let Some(link) = self.link.as_mut() {
+                link.confirm(proposal.to_string());
+            }
+        }
+
+        #[func]
+        fn withdraw(&mut self, proposal: GString) {
+            if let Some(link) = self.link.as_mut() {
+                link.withdraw(proposal.to_string());
+            }
+        }
+
+        #[func]
+        fn send_again(&mut self, proposal: GString) {
+            if let Some(link) = self.link.as_mut() {
+                link.send_again(proposal.to_string());
+            }
+        }
+
+        #[func]
+        fn last_task(&mut self) {
+            if let Some(link) = self.link.as_mut() {
+                link.last_task();
+            }
+        }
+
         /// Whether speech is still on its way to the server after the control was let go.
         #[func]
         fn sending(&self) -> bool {
@@ -534,8 +651,9 @@ mod glue {
         }
 
         /// What has happened since the last call: `{kind: "ready", configured,
-        /// speaks}`, `{kind: "utterance", id, state, text}`, `{kind: "spoken", frames}` with the
-        /// next 24 kHz sound of the reply, or none when it is over, `{kind: "refused", text}`,
+        /// speaks, tasks}`, `{kind: "utterance", id, state, text}`, `{kind: "spoken", frames}` with the
+        /// next 24 kHz sound of the reply, or none when it is over, `{kind: "task", …}` with
+        /// the fields of [`TaskAnswer`], `{kind: "refused", text}`,
         /// `{kind: "failed", problem}` with the problem as JSON, or `{kind: "closed"}`.
         #[func]
         fn poll(&mut self) -> Array<Dictionary> {
@@ -543,8 +661,8 @@ mod glue {
             events
                 .into_iter()
                 .map(|e| match e {
-                    LinkEvent::Ready { configured, speaks } => {
-                        dict! {"kind": "ready", "configured": configured, "speaks": speaks}
+                    LinkEvent::Ready { configured, speaks, tasks } => {
+                        dict! {"kind": "ready", "configured": configured, "speaks": speaks, "tasks": tasks}
                     }
                     LinkEvent::Spoken { samples, .. } => {
                         let frames: PackedVector2Array =
@@ -554,6 +672,12 @@ mod glue {
                     LinkEvent::Utterance { id, state, text } => {
                         dict! {"kind": "utterance", "id": id as i64, "state": state, "text": text}
                     }
+                    LinkEvent::Task(t) => dict! {
+                        "kind": "task", "id": t.id as i64, "state": t.state,
+                        "proposal": t.proposal, "agent": t.agent, "text": t.text,
+                        "board": t.board, "column": t.column,
+                        "code": t.code, "message": t.message,
+                    },
                     LinkEvent::Refused(text) => dict! {"kind": "refused", "text": text},
                     LinkEvent::Failed(p) => dict! {"kind": "failed", "problem": p.to_json()},
                     LinkEvent::Closed => dict! {"kind": "closed"},
@@ -652,15 +776,60 @@ mod tests {
             Some(LinkEvent::Ready {
                 configured: true,
                 speaks,
+                tasks: speaks,
             })
         };
         assert_eq!(
-            ready(json!({"type": "utterance_status", "configured": true, "speaks": true})),
+            ready(
+                json!({"type": "utterance_status", "configured": true, "speaks": true, "tasks": true})
+            ),
             status(true)
         );
         assert_eq!(
             ready(json!({"type": "utterance_status", "configured": true})),
             status(false)
+        );
+    }
+
+    #[test]
+    fn a_task_is_asked_for_and_confirmed_in_frames_of_its_own() {
+        let frame = |say| match message_for(say, NONE) {
+            Some(Message::Text(t)) => serde_json::from_str::<Value>(&t).unwrap(),
+            other => panic!("{other:?}"),
+        };
+        let text = "tidy the notes".to_string();
+        assert_eq!(
+            frame(Say::Propose {
+                id: 2,
+                agent: 9,
+                text
+            }),
+            json!({"type": "task_propose", "id": 2, "agent": 9, "text": "tidy the notes"})
+        );
+        // The confirmation names the proposal and nothing else.
+        assert_eq!(
+            frame(Say::AboutTask("task_confirm", "p".into())),
+            json!({"type": "task_confirm", "proposal": "p"})
+        );
+        assert_eq!(
+            frame(Say::AboutTask("task_last", String::new())),
+            json!({"type": "task_last"})
+        );
+        let shown = json!({"type": "task", "id": 2, "state": "proposed", "proposal": "p",
+            "agent": "Mira", "text": "tidy the notes", "seconds": 60,
+            "to": {"board": "Work", "column": "Mira"}});
+        assert_eq!(
+            read_frame(&shown.to_string()),
+            Some(LinkEvent::Task(TaskAnswer {
+                id: 2,
+                state: "proposed".into(),
+                proposal: "p".into(),
+                agent: "Mira".into(),
+                text: "tidy the notes".into(),
+                board: "Work".into(),
+                column: "Mira".into(),
+                ..Default::default()
+            }))
         );
     }
 
@@ -675,6 +844,7 @@ mod tests {
             next: NONE,
             speaking: NONE,
             replies: NONE,
+            proposals: NONE,
             on_the_way: NONE,
             resampler: None,
             pending: Vec::new(),
