@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c1bbf1868431df3b5c4c0db5f250a77bbe783af
+verified_commit: 18d6610f7163a5d295e2d51ab6ba3e5c3656c8cf
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -597,5 +597,15 @@ change something did not reach it: a write of the damping alone, and parameters 
 orchestrator before the card. Now every wake lets it start again from its last good positions, and new
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
+
+When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
+positions. The recovery now stays due until it is done.
+A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
+wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
+A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
 **The decision holds.**

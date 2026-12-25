@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 5c1bbf1868431df3b5c4c0db5f250a77bbe783af
+verified_commit: 18d6610f7163a5d295e2d51ab6ba3e5c3656c8cf
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -528,5 +528,15 @@ change something did not reach it: a write of the damping alone, and parameters 
 orchestrator before the card. Now every wake lets it start again from its last good positions, and new
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
+
+When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
+positions. The recovery now stays due until it is done.
+A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
+wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
+A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
 **The decision holds.**

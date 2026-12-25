@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5c1bbf1868431df3b5c4c0db5f250a77bbe783af
+verified_commit: 18d6610f7163a5d295e2d51ab6ba3e5c3656c8cf
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1124,5 +1124,15 @@ change something did not reach it: a write of the damping alone, and parameters 
 orchestrator before the card. Now every wake lets it start again from its last good positions, and new
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
+
+When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
+positions. The recovery now stays due until it is done.
+A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
+wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
+A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
 **The decision holds.**
