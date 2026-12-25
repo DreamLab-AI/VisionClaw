@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: a05f100015a53337b1e43563fc68979f4d420a40
+verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -430,5 +430,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
 
 A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
 **The decision holds.**
