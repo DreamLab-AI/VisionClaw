@@ -1522,20 +1522,28 @@ fn state_of(graph: &visionclaw_domain::models::graph::GraphData, label: &str) ->
 }
 
 /// ADR-2255: the domain a page's author wrote stands, whatever its title suggests; a page without
-/// one, whose title points nowhere, has none and no line to a domain root.
+/// one, whose title points nowhere, has none and no line to a domain root. Class pages alike.
 #[actix_rt::test]
 async fn a_page_has_the_domain_its_author_wrote() {
     let h = harness().await;
-    for (title, line) in [
-        ("Sensor ethics", "domain: distributed-collaboration\n"),
-        ("Drone ethics", "source-domain: blockchain\n"),
-        ("Motor ethics", ""),
-        ("Plain ethics", ""),
+    let class = "type: Class\nresource: urn:ngm:class:";
+    for (title, lines) in [
+        (
+            "Sensor ethics",
+            "domain: distributed-collaboration\n".to_string(),
+        ),
+        ("Drone ethics", "source-domain: blockchain\n".to_string()),
+        ("Motor ethics", String::new()),
+        ("Plain ethics", String::new()),
+        ("Asking ethics", "domain: \"which one?\"\n".to_string()),
+        ("Wheel", format!("{class}wheel\ndomain: robotics\n")),
+        ("Cog", format!("{class}cog\nsource-domain: robotics\n")),
+        ("Cam", format!("{class}cam\ndomain: \"which one?\"\n")),
     ] {
         write_page(
             &h,
             &format!("knowledge/{title}.md"),
-            &format!("---\npublic: true\n{line}---\n\n# {title}\n"),
+            &format!("---\ntitle: {title}\npublic: true\n{lines}---\n\n# {title}\n"),
         );
     }
     assert_no_stage_failed(&h.service.sync_graphs().await.unwrap());
@@ -1545,6 +1553,10 @@ async fn a_page_has_the_domain_its_author_wrote() {
         ("Drone ethics", Some("blockchain")),
         ("Motor ethics", Some("robotics")),
         ("Plain ethics", None),
+        ("Asking ethics", None), // not a plain name
+        ("Wheel", Some("robotics")),
+        ("Cog", Some("robotics")),
+        ("Cam", None),
     ] {
         let node = graph.nodes.iter().find(|n| n.label == title).unwrap();
         assert_eq!(node.group.as_deref(), domain, "{title}: group");

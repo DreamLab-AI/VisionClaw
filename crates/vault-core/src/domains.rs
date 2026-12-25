@@ -29,6 +29,19 @@ pub const DOMAIN_SLUGS: &[&str] = &[
     DOMAIN_ROOTS[8].0,
 ];
 
+/// The first of the domains a page names (`domain`, then the older `source-domain`) that is one: a
+/// plain name of letters, digits, spaces, `-`, `_` and `&`. The key is free text, but it goes out as
+/// the node's group and colour, so anything else counts as not written.
+pub fn written_domain<'a>(named: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '&');
+    named
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|d| d.chars().any(char::is_alphanumeric) && d.chars().all(plain))
+        .map(str::to_string)
+}
+
 /// GPU clustering class: zero for unknown, publication domain ID plus one otherwise.
 /// Historical short names retain their existing class identities.
 #[must_use]
@@ -53,6 +66,19 @@ pub fn domain_class_id(domain: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_written_domain_is_a_plain_name() {
+        for ok in ["robotics", "supply-chain", "Space Science", "R&D"] {
+            assert_eq!(written_domain([Some(ok)]).as_deref(), Some(ok));
+        }
+        for not in ["", " ", "-", "a: b", "a/b", "a?", "a\nb"] {
+            assert_eq!(written_domain([Some(not)]), None, "{not:?}");
+        }
+        let older = written_domain([Some("a: b"), Some(" robotics ")]);
+        assert_eq!(older.as_deref(), Some("robotics"));
+        assert_eq!(written_domain([None, None]), None);
+    }
+
     #[test]
     fn canonical_and_legacy_names_share_stable_ids_and_space_ids_are_distinct() {
         for (id, alias) in ["ai", "bc", "mv", "rb", "ngm", "tc"].iter().enumerate() {

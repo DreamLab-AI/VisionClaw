@@ -30,6 +30,8 @@ pages, so a graph read from that folder alone does not change.
 
 ## Decision
 The domain a page's frontmatter names stands, for every kind of page: `domain`, else `source-domain`.
+A domain is a plain name of letters, digits, spaces, `-`, `_` and `&`; anything else counts as not
+written (`written_domain` in `vault-core/src/domains.rs`).
 Without one the sync takes the domain that a word of the path or title points to
 (`DOMAIN_WORDS` in `github_sync_service.rs`); short signs such as "AI" or "RAG" count only as whole
 words. Without such a word the page has no domain: no line to a domain root, the neutral colour, class
@@ -45,4 +47,4 @@ words. Without such a word the page has no domain: no line to a domain root, the
 
 ## Verification
 `a_page_has_the_domain_its_author_wrote` in `tests/corpus_local_sync.rs` (a real sync into a real
-store) and `a_guess_needs_a_word_that_points_to_the_domain`.
+store; class pages and others), `a_written_domain_is_a_plain_name` and `a_guess_needs_a_word_that_points_to_the_domain`.

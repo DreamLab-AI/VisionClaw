@@ -190,8 +190,11 @@ impl KnowledgeGraphParser {
         // (graph_state_actor.classify_node treats owl_class_iri.is_some() as ontology).
         let owl_class_iri = meta.owl_class.clone();
         // The vocabulary's key is `domain`; older pages have `source-domain`.
-        if let Some(domain) = meta.extra.get("domain").or(meta.source_domain.as_ref()) {
-            metadata.insert("source_domain".to_string(), domain.trim().to_string());
+        let named = [meta.extra.get("domain"), meta.source_domain.as_ref()];
+        if let Some(domain) =
+            vault_core::domains::written_domain(named.map(|d| d.map(String::as_str)))
+        {
+            metadata.insert("source_domain".to_string(), domain);
         }
 
         // Authored quality/maturity from the frontmatter — the signals the

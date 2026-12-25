@@ -561,9 +561,10 @@ impl GraphStateActor {
         metadata.temporal_keys().write(&mut node.metadata);
 
         // Copy ontology fields to node metadata for edge generation and client display
-        if let Some(ref domain) = metadata.source_domain {
-            node.metadata
-                .insert("source_domain".to_string(), domain.clone());
+        if let Some(domain) =
+            vault_core::domains::written_domain([metadata.source_domain.as_deref()])
+        {
+            node.metadata.insert("source_domain".to_string(), domain);
         }
         if !metadata.is_subclass_of.is_empty() {
             node.metadata.insert(

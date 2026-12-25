@@ -3737,7 +3737,7 @@ fn enrich_node_from_frontmatter(
         }
         .to_string(),
     );
-    if let Some(domain) = fm.text("domain").filter(|d| !d.trim().is_empty()) {
+    if let Some(domain) = crate::services::page_parser::written_domain(fm) {
         node.group = Some(domain.clone());
         node.metadata
             .insert("source_domain".to_string(), domain.clone());
