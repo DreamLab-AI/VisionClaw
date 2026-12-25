@@ -53,7 +53,7 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 
 - `cargo test -p visionclaw-domain`, and 33 server tests of the settings routes (a size outside the range is refused and changes nothing). Client: 625 tests of the control centre, settings and store, registry test c8 among them, and `tsc` without a message.
 - Headset: 684 Rust tests; GUT, headless, 1,215 tests, 1,212 passed, 3 pending for want of a GL renderer. `test_room_size.gd` (21) covers both ends, the default, whose size holds, the dark, Fit view, the grips' ends, and a 6 m room pulled to ten times against a 60 m one.
-- 25 faults planted in the headset's scripts. 24 were caught at once; the last, a size chosen while Back was still in the dark, got a test and is caught now.
+- 25 faults planted in the headset's scripts. All are caught; one, a size chosen while Back was still in the dark, only after a test was added for it.
 - Draw calls / triangles, software GL, 1,500 nodes, 6,000 and 5,600 links in the volumes, five people and ten agents in the room, looking ahead, left, back and down:
 
 | Room | Ahead | Left | Back | Down |
