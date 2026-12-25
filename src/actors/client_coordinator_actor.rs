@@ -3639,6 +3639,83 @@ mod tests {
         assert_ne!(revision(&Arc::new(linked), None), revision(&public, None));
     }
 
+    /// Not a check, a measurement: `cargo test coordinator_held -- --ignored --nocapture`. How long
+    /// the coordinator answers nobody at a graph change and at a connect, with 10 clients.
+    #[actix::test]
+    #[ignore = "measurement"]
+    async fn coordinator_held_with_10000_nodes_and_1000_private_names() {
+        use visionclaw_domain::utils::withheld_names::{
+            forget_withheld_names, set_withheld_names, WithheldNames, WithheldPage,
+        };
+        let notes: Vec<WithheldPage> = (0..1_000)
+            .map(|i| WithheldPage {
+                path: format!("working/Private note {i}.md"),
+                aliases: vec![format!("Alias of note {i}")],
+                ..WithheldPage::default()
+            })
+            .collect();
+        let names = Arc::new(WithheldNames::complete(&notes));
+        set_withheld_names(names.clone(), names);
+        let mut graph = (*pages(0..10_000, &[])).clone();
+        for (i, node) in graph.nodes.iter_mut().enumerate() {
+            let text = format!(
+                "A page about its subject, see [[n{}]] and [[Private note {}]]. {}",
+                i * 7 % 10_000,
+                i % 5_000,
+                "It says some more in plain words. ".repeat(8)
+            );
+            node.metadata.insert("definition".into(), text);
+        }
+        for i in 0..180_000u32 {
+            graph.edges.push(visionclaw_domain::models::edge::Edge::new(
+                i % 10_000,
+                i * 7 % 10_000,
+                1.0,
+            ));
+        }
+        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
+        // The longest wait for an answer that takes no work.
+        let longest = async |coordinator: &Addr<ClientCoordinatorActor>| {
+            let (start, mut longest) = (Instant::now(), Duration::ZERO);
+            while start.elapsed() < Duration::from_secs(3) {
+                let asked = Instant::now();
+                let _ = coordinator.send(GetClientCoordinatorStats).await.unwrap();
+                longest = longest.max(asked.elapsed());
+                actix::clock::sleep(Duration::from_millis(1)).await;
+            }
+            longest
+        };
+        let mut sessions = Vec::new();
+        for i in 0..10 {
+            let session = FilterSession::connect(&coordinator).await;
+            coordinator
+                .send(AuthenticateClient {
+                    client_id: session.id,
+                    pubkey: format!("key {i}"),
+                    is_power_user: false,
+                    read_access: SessionReadAccess::General,
+                    ephemeral: false,
+                })
+                .await
+                .unwrap()
+                .unwrap();
+            sessions.push(session);
+        }
+        println!("idle: {:?}", {
+            longest(&coordinator).await;
+            longest(&coordinator).await
+        });
+        for _ in 0..3 {
+            coordinator.do_send(UpdateNodeTypeArrays {
+                arrays: graph_of(0..=9_999, &[]),
+            });
+            println!("graph change: {:?}", longest(&coordinator).await);
+            sessions.push(FilterSession::connect(&coordinator).await);
+            println!("connect: {:?}", longest(&coordinator).await);
+        }
+        forget_withheld_names();
+    }
+
     /// Not a check, a measurement: `cargo test revision_time -- --ignored --nocapture`.
     #[test]
     #[ignore = "measurement"]
