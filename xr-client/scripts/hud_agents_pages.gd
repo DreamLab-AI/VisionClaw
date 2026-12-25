@@ -15,6 +15,7 @@ const NO_WORD := 4
 const RANK := {BLOCKED: 0, NO_WORD: 1, 1: 2, 0: 3, 3: 4}
 
 var summary: Label = null
+var notice: Label = null
 var list: VBoxContainer = null
 var demo: StateButton = null
 var glide: StateButton = null
@@ -41,6 +42,11 @@ func _now() -> Control:
 	var region: Array = _w.scroll_list(424)
 	list = region[1]
 	p.add_child(region[0])
+	# Under the list, so that no row moves from under the hand when it comes or goes.
+	notice = _w.line("", "The server keeps the last agents it heard of. They may have moved on or gone", Widgets.SMALL)
+	notice.add_theme_color_override("font_color", XRTheme.AMBER)
+	notice.visible = false
+	p.add_child(notice)
 	_refresh()
 	return p
 
@@ -74,6 +80,12 @@ func waiting() -> int:
 func set_cases(cases: Dictionary) -> void:
 	_cases = cases
 	_refresh()
+
+
+func set_notice(text: String) -> void:
+	if notice.text != text:
+		notice.text = text
+		notice.visible = text != ""
 
 
 ## `rows` are [{id, name, status, target, task}] from the scene, which sends them only on change.

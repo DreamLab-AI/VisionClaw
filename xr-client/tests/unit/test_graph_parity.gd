@@ -384,6 +384,94 @@ func test_physics_state_text_is_honest_about_what_it_knows() -> void:
 	assert_eq(ParityScript.describe_physics_state("{\"data\":" + settled + "}"), "settled")
 
 
+func test_a_layout_that_stands_still_without_a_pause_says_why() -> void:
+	var said := func(more: Dictionary) -> String:
+		var body := {"settlementState": {"isSettled": true, "stableFrameCount": 0, "kineticEnergy": 0.0}, "telemetryLive": true, "physicsRunning": false}
+		return ParityScript.describe_physics_state(JSON.stringify(body.merged(more, true)))
+	assert_string_contains(said.call({"engineMissing": true, "engineFailed": false}), "no graphics engine")
+	assert_string_contains(said.call({"engineMissing": false, "engineFailed": true}), "the graphics engine had errors")
+	assert_string_contains(said.call({"engineMissing": false, "engineFailed": true, "physicsRunning": true}), "had errors")
+	assert_eq(said.call({"engineMissing": false, "engineFailed": false}), "paused")
+	assert_eq(said.call({}), "paused", "an older server gives neither")
+	assert_eq(said.call({"engineMissing": null, "engineFailed": "no"}), "paused")
+	assert_eq(said.call({"telemetryLive": false, "engineMissing": true}), "GPU not reporting", "nobody answered for it")
+
+
+func test_a_silent_source_is_said_in_the_desktops_words() -> void:
+	var now: float = Time.get_unix_time_from_datetime_string("2026-12-25T12:00:00")
+	var said := func(silent: Variant, bias: int = 0) -> String:
+		return ParityScript.describe_silence(JSON.stringify({"success": true, "nodes": [], "sourceSilent": silent}), now, bias)
+	var at := "2026-12-25T10:02:41.123456789Z"
+	assert_eq(said.call({"lastAnswer": at, "everySource": true}), "Agents as of 10:02, source not answering")
+	assert_eq(said.call({"lastAnswer": at, "everySource": false}), "One agent source not answering since 10:02")
+	assert_eq(said.call({"lastAnswer": "2026-12-25T10:02:41Z", "everySource": true}, 90), "Agents as of 11:32, source not answering", "by the wearer's clock")
+	assert_eq(said.call({"lastAnswer": "2026-12-01T00:00:00Z", "everySource": true}), "Agents as of 2026-12-01 00:00, source not answering")
+	assert_eq(said.call({"lastAnswer": "2026-12-24T23:30:00Z", "everySource": true}, 60), "Agents as of 00:30, source not answering", "today is the wearer's day")
+	assert_eq(said.call({"lastAnswer": "soon", "everySource": true}), "Agent source not answering")
+	assert_eq(said.call({"lastAnswer": 5, "everySource": "yes"}), "One agent source not answering", "of a kind not known")
+	assert_eq(said.call({"everySource": false}), "One agent source not answering")
+	assert_eq(said.call(null), "")
+	for older: String in ["{\"success\":true,\"nodes\":[]}", "", "not json", "[]"]:
+		assert_eq(ParityScript.describe_silence(older, now, 0), "", older)
+	assert_eq(ParityScript.describe_silence("{\"data\":{\"sourceSilent\":{\"everySource\":true}}}", now, 0), "Agent source not answering", "enveloped")
+
+
+# Answers GET /api/bots/data in the production scene, and nothing else.
+func test_the_silence_is_asked_for_only_while_the_agents_are_listed() -> void:
+	var listener := TCPServer.new()
+	assert_eq(listener.listen(0, "127.0.0.1"), OK)
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child_autofree(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	var parity: Node = scene._parity
+	parity.set_process(false)
+	scene._vc_conn.close()
+	scene._vc_conn.ws_base = "ws://127.0.0.1:%d" % listener.get_local_port()
+	scene._vc_conn._connected = true
+	scene.hud.visible = true
+	var asked := []
+	var answer := {"body": "{\"sourceSilent\":{\"everySource\":true}}", "code": 200}
+	var peers := []
+	var run := func(sec: float) -> void:
+		parity._poll_roster(sec)
+		for i: int in 40:
+			await get_tree().process_frame
+			OS.delay_msec(2)
+			while listener.is_connection_available():
+				peers.append(listener.take_connection())
+			for p: StreamPeerTCP in peers.duplicate():
+				p.poll()
+				if p.get_available_bytes() > 0:
+					asked.append(p.get_utf8_string(p.get_available_bytes()).get_slice(" ", 1))
+					p.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % [answer["code"], answer["body"].length(), answer["body"]]).to_utf8_buffer())
+					peers.erase(p)
+	var notice: Label = scene.hud.agents_pages.notice
+	scene.hud.show_page("layout")
+	await run.call(60.0)
+	assert_eq(asked, [], "the agents are not listed")
+	scene.hud.show_page("agents")
+	await run.call(0.1)
+	assert_eq(asked, ["/api/bots/data"], "at once when they are")
+	assert_eq(notice.text, "Agent source not answering")
+	assert_true(notice.is_visible_in_tree())
+	await run.call(5.0)
+	assert_eq(asked.size(), 1, "and then every ten seconds")
+	answer["code"] = 503
+	await run.call(6.0)
+	assert_eq(asked.size(), 2)
+	assert_true(notice.visible, "a poll that failed is no news of the source")
+	answer.merge({"code": 200, "body": "{\"sourceSilent\":null}"}, true)
+	await run.call(11.0)
+	assert_false(notice.visible, "it answers again")
+	parity.apply_roster_body("{\"sourceSilent\":{\"everySource\":true}}")
+	assert_true(notice.visible)
+	scene._vc_conn._connected = false
+	parity._process(0.01)
+	assert_false(notice.visible, "without the server there are no agents to speak of")
+	listener.stop()
+
+
 func test_settlement_body_updates_the_hud_state() -> void:
 	var p: Array = _parity_with(_client())
 	var parity: Node = p[0]
