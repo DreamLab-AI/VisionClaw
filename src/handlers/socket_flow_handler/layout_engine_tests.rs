@@ -122,7 +122,7 @@ async fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
     let mut state = AppState::new(settings, github, content, None, None, None, session)
         .await
         .expect("application state");
-    replace(&state, &[], &[12]).await;
+    let _ = replace(&state, &[], &[12]).await;
     let power = Keys::generate();
     let other_power = Keys::generate();
     let both = [&power, &other_power].map(|keys| keys.public_key().to_hex());
@@ -196,7 +196,7 @@ async fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
     let six = number("page-6");
     write(&mut ws, "nodePin", OLD, Some("page-6")).await;
     assert_eq!(anchored().await, (vec![six], 0));
-    replace(&state, &[], &[6, 12]).await;
+    let _ = replace(&state, &[], &[6, 12]).await;
     write(&mut ws, "nodeUnpin", OLD, Some("page-6")).await;
     assert_eq!(anchored().await, (vec![], 0), "the hidden page is free");
 
@@ -207,7 +207,7 @@ async fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
     write(&mut ws, "nodePin", six, Some("page-6")).await;
     write(&mut theirs, "nodePin", six, Some("page-6")).await;
     assert_eq!(anchored().await, (vec![six], 0));
-    replace(&state, &[], &[6, 12]).await;
+    let _ = replace(&state, &[], &[6, 12]).await;
     write(&mut ws, "nodeUnpin", OLD, Some("page-6")).await;
     assert_eq!(anchored().await, (vec![six], 0), "another's pin stays");
     write(&mut theirs, "nodeUnpin", OLD, Some("page-6")).await;
