@@ -186,6 +186,9 @@ Hold to talk moves you around the graph by name (ADR-2262, proposed; not yet tri
 2. On the headset, open System › Headset and turn **Voice** on. Allow the microphone when asked.
 3. Hold the right stick click, or the **Hold to talk** button, say "help", and let go.
 
+To hear what a command did, the operator also sets `VISIONCLAW_TTS_URL` and `VISIONCLAW_TTS_VOICE`. **Spoken
+replies** on the same page turns that off; it is silent while muted, and stops when you hold to talk.
+
 Voice is off again each time the app starts. Calls between people are not built.
 
 ---

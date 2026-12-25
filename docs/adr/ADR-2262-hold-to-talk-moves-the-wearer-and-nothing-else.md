@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
-verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
+verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
 repo: visionclaw
@@ -35,6 +35,8 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 8. **The older upload path** runs off the speech loop, in order for each user. Its failures and the server's notices are sent as `speech_notice`.
 
 9. **Mute covers every use of the microphone** (added 2026-12-24). The panel had a Mute button that nothing listened to. While it is on, no press opens the microphone, the wearer is told so on the card, and the beat's Mic is off and cannot be turned on. Turned on during a press or a recognition, it discards it like the other interruptions in decision 2. Unmuting opens nothing by itself. It is kept between sessions, because a wearer who muted the headset expects to find it muted. If the settings file is there but cannot be read, the headset starts muted and says so. Mute switches the beat's input device off at once. Voice stays off at every start.
+
+10. **What came of a command is also said aloud** (added 2026-12-25), to the wearer who gave it and in plain stereo. The server has the sentence spoken by the operator's own speech service (`VISIONCLAW_TTS_URL`, `VISIONCLAW_TTS_VOICE`) and sends the sound to the one socket that asked. What was heard is not repeated. The microphone and the reply never run together: a press ends the reply first. Mute, an approval case and everything that discards a press silence it. It has its own switch, on at first, and Voice itself is off at every start. Without a speech service the card alone answers.
 
 ## Consequences
 - What was said before Mute was pressed has already gone to the server, in 200 ms pieces. Pressed while the control is held, Mute has the server throw it away and the recogniser never gets it (decision 4). Pressed after release, while the words are being recognised, it comes too late for that: the recogniser has the audio, and only its answer is thrown away. To send nothing before release, the headset would have to hold the audio, which is a change to the protocol.

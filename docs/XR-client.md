@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.58
+version: 0.1.59
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.59 (2026-12-25): spoken replies (ADR-2262, proposed): what a spoken command did is said aloud to this wearer, by the operator's own speech service, never while the microphone is open. Invariant 10 gains that. Rust and headless GUT evidence only, no headset."
   - "0.1.58 (2026-12-24): the titles of nodes are chosen in Rust, a fade no longer packs every node anew, and slow chores take turns, so the longest physics step is shorter. Only the nearest five people and ten agents have their full shape, and 64 agents with 20 people, one speaking and eight agents faded, stay under 50 calls and 100 000 triangles, also with a query route, gaze cones and a memory's name on show, which the shipping check now measures (ADR-2268, decisions 10 and 14). A blocked agent's question stays until it goes on, and does not come back at another page after a silence (ADR-2266, decision 8), and its badge is never left out without being counted. A refused unpin leaves the pin before it known. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
   - "0.1.57 (2026-12-24): the headset names the page with a drag, a pin and an unpin (ADR-2169, item 13), as the desktop does. A pin set from the headset follows its page when the graph is loaded again under other numbers. A drag that the server refuses or ends opens the hand, and only a refusal that names a role reads as a missing role. No refusal ends a pin the headset knows of: the server gives the same reason for a page that has gone and while it is busy. Invariants untouched. Rust and headless GUT evidence only, no headset."
   - "0.1.56 (2026-12-24): the menus anew (ADR-2270, proposed): six places in plain words, Back, Fit view, Mute and Legend on every page, one look for a state, a node menu with fixed places, pins, the voice card clear of the panel, sizes in degrees. A bare hand gets the panel at 0.46 m. A settings file that does not mention Mute no longer starts the headset muted; only a damaged one does. When the connection is lost the agents go at once, like the people. Invariants 5 and 10 are reworded, not changed. Rust, headless GUT and software-GL evidence only, no headset."
@@ -473,6 +474,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **What can be found** is what the server sent this wearer, which already passed the visibility rule. Nothing is asked of the server by name.
 - **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
+- **Spoken replies.** What the card says came of a command is also said aloud, if the server has a speech service (`VISIONCLAW_TTS_URL`): the outcome, never what was heard. It is plain stereo and reaches this headset only (`voice_reply.gd`). **Spoken replies** on the same page turns it off, and that is kept (`spoken_replies`). It is silent while muted and while a case is open, and whatever drops a press also stops it. The microphone and the reply never run together: a press ends the reply before the microphone opens, nothing is said during a press, and the beat's microphone is closed until the reply is over. The last tenth of a second or so may still be in the headset's own output when the microphone opens. Without a speech service everything else works as before.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
@@ -1514,7 +1516,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
     two uses. Beat sync (Hear the beat) analyses in memory and transmits nothing (ADR-2134).
     Hold to talk (Voice toggle) captures only while its control is held, at most ten
     seconds, and sends the audio only to the server the graph comes from (ADR-2262).
-    The two never capture at once, and while Mute is on neither captures at all.
+    The two never capture at once, neither captures while a reply is spoken, and while Mute is on neither captures at all.
 11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
     A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
     role or by list, unless its operator has opened it (ADR-2236, ADR-2237).
