@@ -3674,14 +3674,15 @@ mod tests {
             ));
         }
         let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
-        // The longest wait for an answer that takes no work.
+        // The longest round of asking for something that takes no work, with a pause of 1 ms: all
+        // actors here share this thread, so work of the coordinator can also fall into the pause.
         let longest = async |coordinator: &Addr<ClientCoordinatorActor>| {
             let (start, mut longest) = (Instant::now(), Duration::ZERO);
             while start.elapsed() < Duration::from_secs(3) {
                 let asked = Instant::now();
                 let _ = coordinator.send(GetClientCoordinatorStats).await.unwrap();
-                longest = longest.max(asked.elapsed());
                 actix::clock::sleep(Duration::from_millis(1)).await;
+                longest = longest.max(asked.elapsed());
             }
             longest
         };
