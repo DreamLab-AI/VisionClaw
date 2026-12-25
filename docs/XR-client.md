@@ -582,7 +582,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   typed Search POSTs `/api/memory-cloud/query {text, k: 50, namespace?}`
   signed by
   `_auth_headers` for the exact URL (ADR-2076, Invariant 6), one query in
-  flight; 401/403 (in the words of `refusal.gd`, ADR-2133), 429, 503, 400 and
+  flight; 401/403 (the reason in the notice, `refusal.gd`, ADR-2133), 429, 503, 400 and
   transport failures are spelled out on the caption line. The hits list shows
   rank · key · namespace · score and ● (sampled, has a point) or — (not
   sampled) for the top eight. k is the server's ceiling because the cloud

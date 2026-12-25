@@ -224,6 +224,8 @@ func on_query_completed(result: int, code: int, _headers: PackedStringArray, bod
 		return
 	if code < 200 or code >= 300:
 		_fail(_describe_failure(code, body))
+		if code in [401, 403]:  # the line under the button has no room for what to do
+			_notice(Refusal.why(code, body, _signed, Refusal.ADMIN), 8.0)
 		return
 	var text := body.get_string_from_utf8()
 	var d: Dictionary = _query.ingest_response(text)
@@ -282,7 +284,7 @@ func focus_hit(i: int) -> bool:
 func _describe_failure(code: int, body: PackedByteArray) -> String:
 	match code:
 		401, 403:
-			return "Memory search: " + Refusal.why(code, body, _signed, Refusal.ADMIN)
+			return "Memory was not searched (HTTP %d)" % code
 		429:
 			return "Memory search budget used up (HTTP 429): retry in a minute"
 		503:
@@ -304,9 +306,9 @@ func _status(text: String) -> void:
 		_hud.set_memory_search_status(text)
 
 
-func _notice(text: String) -> void:
+func _notice(text: String, seconds: float = 4.0) -> void:
 	if _hud != null and _hud.has_method("flash_notice"):
-		_hud.flash_notice(text, 4.0)
+		_hud.flash_notice(text, seconds)
 
 
 func _snapshot_id() -> String:
