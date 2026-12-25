@@ -54,7 +54,7 @@
 //! `:assert` holds for those subjects, and the digest of the public set with
 //! that of the open corpus versions, and reports any mismatch.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use oxigraph::model::{Literal, NamedNode, Quad, Term};
@@ -426,6 +426,57 @@ SELECT ?class ?from ?closure WHERE {{
     Ok(starts)
 }
 
+/// The classes whose typing has an open version: the last recorded sync found them.
+pub fn classes_with_open_history(store: &Store) -> Result<HashSet<String>, String> {
+    let typing = |v: &AssertionVersion| v.object == "http://www.w3.org/2002/07/owl#Class";
+    let open = open_corpus_versions(store)?.into_iter().filter(typing);
+    Ok(open.map(|v| v.subject).collect())
+}
+
+/// Those of `classes` of which the history shows something that `current` does not say: an ended
+/// version, or an open one of another triple.
+pub fn classes_with_another_past(
+    store: &Store,
+    classes: &HashSet<String>,
+    current: &BTreeSet<Triple>,
+) -> Result<HashSet<String>, String> {
+    if classes.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let sparql = format!(
+        r#"PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX temporal: <{TEMPORAL_NS}>
+SELECT ?class ?predicate ?object ?from ?closure WHERE {{
+  GRAPH <{GRAPH_PROVENANCE}> {{
+    ?version rdf:subject ?class ;
+             rdf:predicate ?predicate ;
+             rdf:object ?object ;
+             temporal:validFrom ?from .
+    OPTIONAL {{ ?closure temporal:supersedes ?version }}
+  }}
+}}"#
+    );
+    let starts = class_history_starts(store)?;
+    let mut found = HashSet::new();
+    for row in solutions(store, &sparql)? {
+        let Some(class) = term_str(row.get("class")).filter(|c| classes.contains(c)) else {
+            continue;
+        };
+        let shown = match (starts.get(&class), term_time(row.get("from"))) {
+            (Some(start), Some(from)) => from >= *start,
+            _ => true,
+        };
+        let said_now = row.get("closure").is_none()
+            && term_str(row.get("predicate"))
+                .zip(term_str(row.get("object")))
+                .is_some_and(|(p, o)| current.contains(&(class.clone(), p, o)));
+        if shown && !said_now {
+            found.insert(class);
+        }
+    }
+    Ok(found)
+}
+
 fn solutions(store: &Store, sparql: &str) -> Result<Vec<oxigraph::sparql::QuerySolution>, String> {
     let failed = |e: oxigraph::sparql::EvaluationError| format!("class histories: {e}");
     match store.query(sparql).map_err(failed)? {
@@ -645,6 +696,18 @@ pub fn verify_and_record(
     agent: &CorpusAgent,
     now: DateTime<Utc>,
 ) -> CorpusSyncReport {
+    verify_and_record_without(store, graph, &HashSet::new(), agent, now)
+}
+
+/// [`verify_and_record`] for a sync that could not read the pages of the classes `unread`. That
+/// `graph` lacks them says nothing: the open versions that name one stay open.
+pub fn verify_and_record_without(
+    store: &Store,
+    graph: &GraphData,
+    unread: &HashSet<String>,
+    agent: &CorpusAgent,
+    now: DateTime<Utc>,
+) -> CorpusSyncReport {
     let mut report = CorpusSyncReport::default();
 
     let expected = corpus_triples(graph);
@@ -708,9 +771,16 @@ pub fn verify_and_record(
     };
 
     let public = corpus_triples(&public_subgraph(graph));
+    let stays_open = |v: &AssertionVersion| {
+        let triple = (v.subject.clone(), v.predicate.clone(), v.object.clone());
+        (unread.contains(&v.subject) || unread.contains(&v.object)) && !public.contains(&triple)
+    };
     let plan =
         match open_corpus_versions(store).and_then(|open| Ok((open, closed_histories(store)?))) {
-            Ok((open, closed)) => plan_history(&public, &open, &closed, now, agent_iri),
+            Ok((mut open, closed)) => {
+                open.retain(|v| !stays_open(v));
+                plan_history(&public, &open, &closed, now, agent_iri)
+            }
             Err(e) => {
                 report.errors.push(format!("corpus_history: {e}"));
                 return report;
@@ -739,6 +809,7 @@ pub fn verify_and_record(
         Ok(open) => {
             let held: BTreeSet<Triple> = open
                 .into_iter()
+                .filter(|v| !stays_open(v))
                 .map(|v| (v.subject, v.predicate, v.object))
                 .collect();
             if triple_digest(&held) != triple_digest(&public) {

@@ -826,6 +826,34 @@ impl OxigraphOntologyRepository {
             .map_err(db_err)
     }
 
+    /// The classes the last recorded sync found.
+    pub async fn classes_with_open_history(&self) -> RepoResult<HashSet<String>> {
+        let store = Arc::clone(&self.store);
+        let found = tokio::task::spawn_blocking(move || {
+            crate::corpus_history::classes_with_open_history(&store)
+        });
+        found
+            .await
+            .map_err(|e| db_err(format!("join error: {e}")))?
+            .map_err(db_err)
+    }
+
+    /// Those of `classes` of which the history shows something that the public classes of `graph`
+    /// do not say now.
+    pub async fn classes_with_another_past(
+        &self,
+        classes: HashSet<String>,
+        graph: &GraphData,
+    ) -> RepoResult<HashSet<String>> {
+        use crate::corpus_history::{classes_with_another_past, corpus_triples, public_subgraph};
+        let store = Arc::clone(&self.store);
+        let current = corpus_triples(&public_subgraph(graph));
+        tokio::task::spawn_blocking(move || classes_with_another_past(&store, &classes, &current))
+            .await
+            .map_err(|e| db_err(format!("join error: {e}")))?
+            .map_err(db_err)
+    }
+
     async fn select_iris(&self, query: String) -> RepoResult<HashSet<String>> {
         let (_v, rows) = self.run_select(query).await?;
         Ok(rows

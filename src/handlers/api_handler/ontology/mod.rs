@@ -2361,6 +2361,27 @@ mod class_that_came_back_tests {
         }
     }
 
+    /// `view=subjects` names each class with the earliest start of its versions alone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_the_view_of_the_subjects() {
+        let repo = empty();
+        full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
+        let subjects = |day: u32| {
+            let repo = &repo;
+            async move {
+                let hidden = withdrawn_from_history(repo, HiddenClasses::none());
+                let query = build_state_at_subjects_sparql(at(day), None);
+                let rows = repo.sparql_select_json(query).await.unwrap();
+                map_state_at_subjects(&hidden.await.unwrap().sparql_json(rows)).0
+            }
+        };
+        assert!(subjects(2).await.contains(&BACK.to_string()));
+        repo.withdraw_corpus_class(BACK).await.unwrap();
+        full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
+        assert!(!subjects(2).await.contains(&BACK.to_string()));
+        assert!(subjects(6).await.contains(&BACK.to_string()), "since then");
+    }
+
     /// Provenance names the versions of the present page alone.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn in_provenance() {

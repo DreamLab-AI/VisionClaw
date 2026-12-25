@@ -556,12 +556,16 @@ A class whose page was withdrawn can come back with another page. What the histo
 - A withdrawal notes on the class the instant of the last recorded sync, before the class is removed. What the history has up to then is closed. The instant does not depend on the clock and lies in the same store as the history.
 - The next full sync ends the versions from before that are still open and starts them anew if the present page says the same.
 - A class that a full sync did not find is closed too, until a later one records it again.
-- If the settings database is lost or older than the history, the sync reads every page again and closes the history of the class of every private page.
+- A withheld page closes the history of its class only if an earlier sync read it as a public one. A new private page that has the class of a public page closes nothing.
+- If the settings database does not fit the history (it was lost or is older, a sync was broken off, or this is the first sync with this rule), the sync reads every page again. The history of the class of a private page is then closed, unless a public page gave the class before that sync as well and the history says nothing of it but what the public pages say now.
+- A full sync closes the history of each recorded class it does not find, also while no history is recorded. If it could not read the page, the history stays open; that is noted until the page is read, withdrawn or deleted.
 - Nothing is removed from the provenance graph (ADR-2016).
 
-This errs on the closed side: if two pages give a class and one is withdrawn, the history up to then is closed although the other was public all along. Until the next full sync `state-at` does not list a class that came back. A page that replaces a deleted one in the same full sync counts as the same page moved, and keeps the history.
+This errs on the closed side. If two pages give a class and one is withdrawn, the history up to then is closed although the other was public all along. If the settings do not fit the history, so is that of a public page whose relations have changed, if a private page has its class: the history does not say which page gave a version. Until the next full sync `state-at` does not list a class that came back. While a page cannot be read after a full sync, its class is not listed either; its history is back with the page.
 
-Tests: `tests/history_of_a_withdrawn_class.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
+Three limits. A page that replaces a deleted one in the same full sync counts as the same page moved, and keeps the history. If the settings do not fit the history and a private page gave the class earlier with the same relations, the dates of that time stay visible. A page that was unreadable in a full sync, and is unreadable again after the settings were lost, counts as gone.
+
+Tests: `tests/history_of_a_withdrawn_class.rs`, `tests/history_in_full_syncs.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
 
 ## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
 
