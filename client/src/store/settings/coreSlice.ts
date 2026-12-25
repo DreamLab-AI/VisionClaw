@@ -3,6 +3,7 @@ import { produce } from 'immer'
 import { createLogger, createErrorMetadata } from '../../utils/loggerConfig'
 import { debugState } from '../../utils/clientDebugState'
 import { isViewportSetting } from '../../features/settings/config/viewportSettings'
+import { sessionEpoch } from '../../services/session';
 import { settingsApi } from '../../api/settingsApi'
 import { nostrAuth } from '../../services/nostrAuthService'
 import { autoSaveManager } from '../autoSaveManager'
@@ -94,6 +95,7 @@ export const createCoreSlice: StateCreator<SettingsState, [], [], CoreSlice> = (
 
       const isAuthenticated = nostrAuth.isAuthenticated();
       const user = nostrAuth.getCurrentUser();
+      const epoch = sessionEpoch();
 
       logger.info('Settings initialization with auth state', {
         authenticated: isAuthenticated,
@@ -102,6 +104,7 @@ export const createCoreSlice: StateCreator<SettingsState, [], [], CoreSlice> = (
 
       logger.info('[SettingsStore] Calling settingsApi.getSettingsByPaths');
       const essentialSettings = await settingsApi.getSettingsByPaths(ESSENTIAL_PATHS);
+      if (epoch !== sessionEpoch()) return; // the next person's start does it for them
       logger.info('[SettingsStore] Essential settings loaded successfully');
 
       if (debugState.isEnabled()) {

@@ -278,6 +278,14 @@ export class AgentTelemetryService {
     }
   }
 
+  /** The person has changed: what was noted while they were here is not kept for the next one. */
+  forget(): void {
+    this.logger.clearTelemetry();
+    try {
+      ['agent-telemetry-cache', 'offline-telemetry'].forEach((kept) => localStorage.removeItem(`${kept}-${this.sessionId}`));
+    } catch { /* storage unavailable */ }
+  }
+
   private getWebGLRenderer(): string | undefined {
     try {
       const canvas = document.createElement('canvas');

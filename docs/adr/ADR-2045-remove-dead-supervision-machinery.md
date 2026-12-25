@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -337,5 +337,11 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
 
 **The decision holds.**

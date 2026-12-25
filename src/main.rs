@@ -94,7 +94,7 @@ fn validate_required_env_vars() -> Result<(), String> {
 ///
 /// In release builds (no `debug_assertions`, no `--features dev-auth`) the binary
 /// physically cannot honour `SETTINGS_AUTH_BYPASS`, `VISIONCLAW_DEV_MODE`,
-/// `ALLOW_INSECURE_DEFAULTS`, or `--allow-skip-auth` — the codepaths are
+/// `ALLOW_INSECURE_DEFAULTS`, `DEV_AUTH_LOOPBACK` or `--allow-skip-auth` — the codepaths are
 /// `#[cfg]`-stripped. But the presence of those vars/flags at deploy time is a
 /// strong signal that someone promoted a dev configuration to production. This
 /// hook surfaces that as an immediate hard-fail at boot, with status code 2
@@ -112,14 +112,11 @@ fn enforce_release_env_hygiene() {
         std::process::exit(1);
     }
 
-    // 2) Env-var refusal — D11 SUSPECT_ENVS (V3).
-    const SUSPECT_ENVS: &[&str] = &[
-        "SETTINGS_AUTH_BYPASS",
-        "ALLOW_INSECURE_DEFAULTS",
-        "VISIONCLAW_DEV_MODE",
-    ];
+    // 2) Env-var refusal — D11 (V3). The same variables as the profile check before the
+    // listener binds; here they are refused before a store or the GPU is touched.
+    use visionclaw_server::config::security_profile::FORBIDDEN_DEV_VARS;
     let mut offending: Vec<&str> = Vec::new();
-    for var in SUSPECT_ENVS {
+    for var in FORBIDDEN_DEV_VARS {
         if std::env::var(var).is_ok() {
             offending.push(var);
         }
@@ -156,8 +153,8 @@ fn enforce_release_env_hygiene() {
 fn enforce_release_env_hygiene() {}
 
 /// How long a stop waits for open connections. A WebSocket never ends by itself, so with one page
-/// open every stop takes this long. The layout and the last checkpoint are written afterwards, and
-/// must be done before Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
+/// open every stop takes this long. A checkpoint in progress ends afterwards, and should before
+/// Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
 const OPEN_CONNECTIONS_WAIT_SECS: u64 = 5;
 
 #[actix_web::main]
@@ -384,6 +381,7 @@ async fn main() -> std::io::Result<()> {
     debug!("Successfully loaded AppFullSettings");
 
     info!("Starting WebXR application...");
+    visionclaw_server::services::proposal_spine::log_signature_setting();
     debug!("main: Beginning application startup sequence.");
 
     // SQLite settings repository for routes (ADR-11 §D5).
@@ -946,6 +944,7 @@ async fn main() -> std::io::Result<()> {
         app_state_data.data_dir.clone(),
         app_state_data.share_repository.clone(),
     ));
+    let stopping_state = app_state_data.clone();
     let server =
         HttpServer::new(move || {
             // CORS configuration with security-aware origin handling
@@ -1164,7 +1163,15 @@ async fn main() -> std::io::Result<()> {
             }
         }
         info!("Initiating graceful shutdown");
-        server_handle.stop(true).await;
+        // The layout first: what waits below may take longer than the process is given.
+        let save = async {
+            if let Some(engine) = stopping_state.get_gpu_compute_addr().await {
+                let _ = engine
+                    .send(visionclaw_server::actors::messages::SaveLayout)
+                    .await;
+            }
+        };
+        tokio::join!(save, server_handle.stop(true));
     });
 
     info!("main: HTTP server startup sequence complete. Server is now running.");

@@ -9,6 +9,7 @@
 
 use actix::Addr;
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
@@ -183,17 +184,71 @@ pub fn node_gate_for_graph_with(
         .filter(|gate| gate.view().nodes.len() != gate.graph().nodes.len())
 }
 
-/// [`node_gate_for_graph_with`] over the current graph, under the visibility flag. `Err` fails
-/// closed exactly as [`caller_gate`] does.
-pub async fn caller_node_gate(
-    supervisor: &Addr<GraphServiceSupervisor>,
-    pubkey: Option<&str>,
-) -> Result<Option<CallerGate>, String> {
-    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
-        return Ok(None);
+/// [`node_gate_for_graph_with`] under the visibility flag.
+pub fn node_gate_for_graph(graph: &Arc<GraphData>, pubkey: Option<&str>) -> Option<CallerGate> {
+    let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
+    node_gate_for_graph_with(graph, pubkey, filter_on)
+}
+
+/// The answer to a caller of a route with two ways: a GPU run over the whole graph (`whole`), or
+/// `view` over their part of it when something is hidden from them.
+///
+/// A page can be hidden, or a hidden one added, while the run is under way. So `gate` is asked
+/// again after it, and the whole result goes only to a caller who sees everything then too. `graph`
+/// gives the present graph. `Err` when it cannot be read, or has other numbers after the run.
+pub async fn whole_or_view<T, G>(
+    graph: impl Fn() -> G,
+    gate: impl Fn(&Arc<GraphData>) -> Option<CallerGate>,
+    view: impl FnOnce(&CallerGate) -> T,
+    whole: impl Future<Output = T>,
+) -> Result<T, String>
+where
+    G: Future<Output = Result<Arc<GraphData>, String>>,
+{
+    let before = graph().await?;
+    if let Some(gate) = gate(&before) {
+        return Ok(view(&gate));
     }
-    let graph = current_graph(supervisor).await?;
-    Ok(node_gate_for_graph_with(&graph, pubkey, true))
+    let (whole, gate) = after_run(before.numbering, graph, gate, whole).await?;
+    Ok(match gate {
+        Some(gate) => view(&gate),
+        None => whole,
+    })
+}
+
+/// The result of `run`, with what the caller may see of it by the graph after it. `numbering` is
+/// [`GraphData::numbering`] from before the run.
+pub async fn after_run<T, G>(
+    numbering: u64,
+    graph: impl Fn() -> G,
+    gate: impl Fn(&Arc<GraphData>) -> Option<CallerGate>,
+    run: impl Future<Output = T>,
+) -> Result<(T, Option<CallerGate>), String>
+where
+    G: Future<Output = Result<Arc<GraphData>, String>>,
+{
+    let result = run.await;
+    let graph = same_numbers(graph().await?, numbering)?;
+    let gate = gate(&graph);
+    Ok((result, gate))
+}
+
+/// The present graph, for results that name nodes by the numbers of a graph of this `numbering`
+/// ([`GraphData::numbering`], read before the run). Ask after the run and decide by the answer
+/// what the caller may see: an earlier view would pass a hidden page that has got the number of a
+/// visible one since.
+pub async fn graph_numbered(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    numbering: u64,
+) -> Result<Arc<GraphData>, String> {
+    same_numbers(current_graph(supervisor).await?, numbering)
+}
+
+fn same_numbers(graph: Arc<GraphData>, numbering: u64) -> Result<Arc<GraphData>, String> {
+    if graph.numbering != numbering {
+        return Err("The graph changed during the run; try again in a moment".to_string());
+    }
+    Ok(graph)
 }
 
 /// The ontology class IRIs this caller may not see: the `owl_class_iri` of every node in the
@@ -283,6 +338,48 @@ pub async fn current_graph(
 mod gate_keying_tests {
     use super::*;
     use visionclaw_domain::models::node::Node;
+
+    /// Nodes 0 and 1, both public or with node 1 hidden.
+    fn two(numbering: u64, hidden: bool) -> Arc<GraphData> {
+        let node = |id: u32, public: bool| {
+            let mut n = Node::new_with_id(format!("n{id}"), None);
+            n.id = id;
+            n.metadata.insert("public".into(), public.to_string());
+            n
+        };
+        Arc::new(GraphData {
+            nodes: vec![node(0, true), node(1, !hidden)],
+            numbering,
+            ..GraphData::default()
+        })
+    }
+
+    #[actix_rt::test]
+    async fn the_whole_result_goes_only_to_those_who_see_everything_after_the_run_too() {
+        let answer = async |before: Arc<GraphData>, after: Arc<GraphData>| {
+            let now = std::cell::RefCell::new(before);
+            let ran = std::cell::Cell::new(false);
+            let run = async {
+                ran.set(true);
+                now.replace(after);
+                "whole".to_string()
+            };
+            let answer = whole_or_view(
+                || std::future::ready(Ok(now.borrow().clone())),
+                |graph| node_gate_for_graph_with(graph, None, true),
+                |gate| format!("{} of 2", gate.view().nodes.len()),
+                run,
+            )
+            .await;
+            (answer, ran.get())
+        };
+        let (open, hidden) = (|| two(1, false), || two(1, true));
+        assert_eq!(answer(open(), open()).await, (Ok("whole".into()), true));
+        assert_eq!(answer(open(), hidden()).await, (Ok("1 of 2".into()), true));
+        assert_eq!(answer(hidden(), open()).await, (Ok("1 of 2".into()), false));
+        let (refused, _) = answer(open(), two(2, false)).await;
+        assert!(refused.unwrap_err().contains("changed during the run"));
+    }
 
     /// A non-compact graph, as after a `remove_node`: ids 0, 2, 3 at positions 0, 1, 2.
     /// Node 3 is private to nobody we know, so it is hidden from an anonymous caller.

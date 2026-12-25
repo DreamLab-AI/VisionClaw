@@ -47,7 +47,10 @@ one agent passes one strictly-increasing timestamp guard.
   Agent Ops, where an action repeated within five minutes of the last is one line with a count, and per
   node in the node panel, from the same runs (`activityRuns.ts`). What agents said is dropped when the
   server says that the graph changed, or when a load shows a number with another page
-  (`useForgetPages.ts`): the words would otherwise stand under a page they were not about.
+  (`useForgetPages.ts`): the words would otherwise stand under a page they were not about. An agent's
+  work node is forgotten with a renumbering too, until its next frame. The lines of a page that is only
+  hidden by a filter stay. From the server's signal, or a reconnect, until the present graph is in, new
+  actions are held back (`agentActionDispatch.ts`); only that the agent is there, and its state, is shown.
 - **Headset.** `RenderStore`'s agent registry and `agent_choreography.gd` embody the agent. The beam
   starts at the embodiment anchor and nowhere else; an agent without an anchor has no beam.
 

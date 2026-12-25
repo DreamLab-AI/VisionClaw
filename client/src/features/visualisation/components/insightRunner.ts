@@ -3,6 +3,7 @@
  * `insightAnalysis`): read the graph the client already holds, write emphasis on
  * its own `emph:insight` source, and return the truthful answer line.
  */
+import { sessionEpoch } from '../../../services/session';
 import { graphDataManager } from '../../graph/managers/graphDataManager';
 import { writeEmphasis, EMPHASIS_PREFIX } from '../../graph/explore/filterRegistry';
 import { HIGHLIGHT_SEARCH_HIT } from '../../graph/state/highlightMask';
@@ -34,7 +35,9 @@ const body = <T>(res: unknown, key: string): T | undefined => {
 
 async function waitForCentrality(nodes: readonly AnalysisNode[], timeoutMs = 6000): Promise<boolean> {
   const has = () => nodes.some((n) => nodeAnalyticsStore.centralityOf(String(n.id)) > 0);
+  const epoch = sessionEpoch();
   for (let waited = 0; waited <= timeoutMs; waited += 500) {
+    if (epoch !== sessionEpoch()) throw new Error('The person signed in has changed');
     if (has()) return true;
     if (waited >= timeoutMs) break;
     await delay(500);

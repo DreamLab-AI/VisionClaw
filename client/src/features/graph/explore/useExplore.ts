@@ -127,6 +127,7 @@ function acquireSource(store: ExploreStore): () => void {
     source.timer = null;
     builder?.dispose();
     builder = null;
+    source.nodes = null; // the next mount starts from the graph held then
   };
 }
 

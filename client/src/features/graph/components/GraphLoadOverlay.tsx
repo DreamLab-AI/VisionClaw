@@ -1,4 +1,5 @@
 import React from 'react';
+import { nostrAuth } from '../../../services/nostrAuthService';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { useControlCenterUI } from '../../control-center/state/useControlCenterUI';
 import { graphDataManager } from '../managers/graphDataManager';
@@ -38,6 +39,16 @@ export const GraphLoadOverlay: React.FC = () => {
     case 'failed':
       title = 'The graph could not be loaded';
       detail = status.reason;
+      if (status.refused) {
+        detail += ' It is not asked for again until you sign in again, or somebody else does.';
+        // Leads to the sign-in screen, where both are possible.
+        action = nostrAuth.isAuthenticated() && (
+          <button type="button" className={button} onClick={() => { void nostrAuth.logout(); }}>
+            Sign out
+          </button>
+        );
+        break;
+      }
       action = (
         // The manager records a failure in the status, which this overlay then shows.
         <button type="button" className={button} onClick={() => { graphDataManager.fetchInitialData().catch(() => undefined); }}>
