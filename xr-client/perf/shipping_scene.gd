@@ -35,9 +35,8 @@ const DT := 1.0 / 90.0
 const SPARE_CALLS := 4
 const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
 ## Views that may take some of the spare calls. This check shows everything at once, and the
-## dearest views take 44, so a few more marks on a node put them over. First see
-## whether the new thing can share a call with something drawn already. If it cannot, and is on show
-## only for a while, name the view here with the calls it adds and the reason:
+## dearest views take 39. When something new puts one over, first see whether it can share a call
+## with something drawn already. If it cannot, and is on show only for a while, name the view here with the calls it adds and the reason:
 ##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}
 ## Nothing else in that view gets more room, no other view does, and 50 is still the end. What is
 ## always on show does not belong here: something else has to give up its call. MAX_CALLS stays.

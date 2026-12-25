@@ -109,8 +109,8 @@ static func hand_mesh() -> ArrayMesh:
 	return _hand
 
 
-## Somebody farther off, made as [method near_mesh] is. The outline, the visor, the bands and the crown are those of the
-## near shapes, with fewer corners.
+## Somebody farther off, made as [method near_mesh] is: its outline, visor, bands and crown, with
+## fewer corners.
 static func far_mesh() -> ArrayMesh:
 	if _far == null:
 		var st := _begin()

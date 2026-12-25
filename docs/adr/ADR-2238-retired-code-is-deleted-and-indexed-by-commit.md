@@ -242,6 +242,7 @@ Under `xr-client/`. No script, scene, resource, Rust source or test named the GD
 | A draw call for each hand and ray | `make_aim_ray`, `_ensure_controller_rays` in `graph_scene.gd`; `_make_mesh` in `hand_input.gd` | `held_view.gd` |
 | Meshes and materials of each person and agent (removed 2026-12-24 with ADR-2268) | `frame_mesh`, `triangle_count` in `agent_role.gd`; the `CoreBillboard` quad in `AgentAvatar.tscn`, which never faced the viewer; `_apply_look` in `avatar.gd` | `crowd_view.gd`, from `AgentRole.struts` and one mesh each for head, body and hand; the core itself at 15 m and more |
 | Titles of nodes chosen in script (removed 2026-12-24) | `nodes_near_masked`, `rank_labels` in `binary_protocol.rs`; `select`, `interleave`, `rect_of`, `rect_at`, `stand_off` in `label_budget.gd`; `_ranked_rows`, `_title_rect`, `_name_rects` in `graph_scene.gd` | `rust/src/title_pick.rs`, same choice |
+| Shapes with a draw of their own (removed 2026-12-25 with ADR-2268) | `head_mesh`, `body_mesh` in `person_look.gd`; `hoops`, `hoop_mesh`, `far_hoops` in `agent_role.gd`; `person_far`, `agent_frame_far`, `agent_frame_far_faded` shaders | `near_mesh`; `struts`, which holds the hoops; `person`, `person_hand`, `agent_frame` |
 | Signals nobody heard | `cloud_loaded`, `cloud_cleared` in `memory_cloud_layer.gd`; `agent_selected` in `graph_scene.gd`; `tier_applied` in `eye_candy.gd` | `status_changed` for the cloud |
 
 A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
