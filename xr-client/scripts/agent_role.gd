@@ -133,16 +133,21 @@ static func _build_frame(key: String) -> Array[Transform3D]:
 	return out
 
 
-## A level hoop of `radius` as struts, turned and widened by `at`. A strut reaches a little past the
-## joint, so that no notch shows on the outside.
+## Whether the frame of `key` is all hoops, whose struts are cut to meet (agent_frame_common.gdshaderinc).
+static func is_hooped(key: String) -> bool:
+	return key not in ["architect", "coder", "reviewer", "tester"]
+
+
+## A level hoop of `radius` as struts, turned and widened by `at`. The X axis of each points outwards.
 static func hoop(out: Array[Transform3D], at := Transform3D.IDENTITY, radius: float = HOOP_RADIUS, thickness: float = STRUT * 0.8) -> void:
-	var past: float = 0.5 * thickness * tan(PI / RING_SEGMENTS)
 	for i: int in RING_SEGMENTS:
 		var ends: Array[Vector3] = []
 		for k: int in [i, i + 1]:
 			ends.append(at * (Vector3(cos(TAU * k / RING_SEGMENTS), 0.0, sin(TAU * k / RING_SEGMENTS)) * radius))
-		var more: Vector3 = (ends[1] - ends[0]).normalized() * past
-		_strut(out, ends[0] - more, ends[1] + more, thickness)
+		var middle: Vector3 = (ends[0] + ends[1]) * 0.5
+		var outwards: Vector3 = (middle - at.origin).normalized()
+		var ahead: Vector3 = ends[1] - ends[0]
+		out.append(Transform3D(Basis(outwards * thickness, ahead, outwards.cross(ahead.normalized()) * thickness), middle))
 
 
 # Point in the XY plane (plane 0) or the ZY plane (plane 1).

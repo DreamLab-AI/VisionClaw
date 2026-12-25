@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -368,5 +368,11 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `graph_scene.gd`: a refused drag opens the hand, and pins follow their page. `hud.gd`: the clock of a notice. `xr_prefs.gd`, from main: each test run has a file of its own. How a volume is entered is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+`graph_scene.gd`: one line, which tells the texts when a memory route is shown. How a volume is entered is untouched.
 
 **The decision holds.** Checked by reading the diff.

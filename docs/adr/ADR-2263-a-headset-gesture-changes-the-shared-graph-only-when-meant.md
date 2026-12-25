@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -124,5 +124,11 @@ A refused or ended drag is one more way in which a hold ends, and it too sends o
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 A refused or ended drag opens the hand, and messages name the page. What a gesture must be to change the graph is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+`graph_scene.gd`: one line, which tells the texts when a memory route is shown. No gesture changes.
 
 **The decision holds.** Checked by reading the diff.

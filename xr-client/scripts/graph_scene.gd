@@ -1557,6 +1557,7 @@ func _ready() -> void:
 			_memory_cloud.graph_bounds_source = func() -> PackedFloat32Array:
 				return client.graph_robust_bounds()
 		_memory_cloud.status_changed.connect(func(_s: String, _d: String) -> void: _refresh_memory_cloud_hud())
+		_memory_cloud.route_changed.connect(func(shown: bool, _hops: int) -> void: _text_batch.set_route_shown(shown))
 		_memory_cloud.route_stats_changed.connect(func(line: String) -> void:
 			if hud != null and hud.has_method("set_memory_route_line"):
 				hud.set_memory_route_line(line))
