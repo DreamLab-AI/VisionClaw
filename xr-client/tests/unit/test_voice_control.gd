@@ -363,6 +363,9 @@ func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() 
 	_ready_to_hear()
 	# What graph_parity.gd asks every few seconds, whatever is said.
 	var by_the_clock: Array[String] = ["GET " + GraphParity.SETTLE_PATH, "GET " + GraphParity.DEMO_PATH]
+	# What it asks once, and again every few seconds until it is answered. So it is answered before
+	# anything is said, and whatever asks for it after that is asked by a word.
+	var answered: Array[String] = ["GET " + GraphParity.PHYSICS_PATH, "GET " + GraphParity.VISUAL_PATH]
 	var heard := func(say: String) -> String:
 		_hear(say)
 		var got: String = ""
@@ -378,14 +381,25 @@ func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() 
 					break
 				await get_tree().process_frame
 			var line: String = one.get_utf8_string(one.get_available_bytes()).get_slice(" HTTP", 0)
-			if line not in by_the_clock:
+			if line in answered:
+				one.put_data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_utf8_buffer())
+			elif line not in by_the_clock:
 				got += line + " "
 		while peer.get_available_packet_count() > 0:
 			var frame: String = peer.get_packet().get_string_from_utf8()
 			if not frame.begins_with('{"type":"ping"'):  # it keeps time by itself
 				got += frame
 		return got
-	await heard.call("help")  # the client's own greetings
+	var parity: Node = _scene._parity
+	var has_read := func() -> bool:
+		return not (parity._physics_wanted or parity._physics_inflight or parity._physics_retry_in > 0.0 \
+				or parity._visual_wanted or parity._visual_inflight or parity._visual_retry_in > 0.0)
+	for i: int in 100:
+		await heard.call("help")  # the client's own greetings
+		if has_read.call():
+			break
+	assert_true(has_read.call(), "precondition: nothing is left to be asked again")
+	answered.clear()
 	var all: PackedStringArray = VoiceGrammar.shows_and_places()
 	assert_has(all, "show memory")
 	assert_has(all, "hide agents")
