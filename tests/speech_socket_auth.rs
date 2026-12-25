@@ -1675,6 +1675,73 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
 
     // The sign-in frame.
     let event = w.signed_event(&w.editor, "/ws/speech");
+    let frame =
+        |event: &str| M::Text(json!({"type": "authenticate", "event": b64(event)}).to_string());
+    let mut ws = w.unsigned_speech().await;
+    ws.send(frame(&event)).await.unwrap();
+    wait_text(&mut ws, "authenticate_success").await;
+    for (field, again) in respelled(&event) {
+        let mut ws = w.unsigned_speech().await;
+        ws.send(frame(&again)).await.unwrap();
+        let heard = overheard(&mut ws, QUIET).await;
+        if heard.iter().any(|t| t.contains("authenticate_success")) {
+            v.0.push(format!("/ws/speech: {field} respelled, frame: signed in"));
+        }
+    }
+
+    // A read and a write over HTTP.
+    for (method, path) in [
+        ("GET", "/api/auth/nostr/features"),
+        ("POST", "/api/auth/nostr/api-keys"),
+    ] {
+        let url = format!("{}{path}", w.own_origin());
+        let send = |event: String| {
+            reqwest::Client::new()
+                .request(method.parse().unwrap(), &url)
+                .header("Authorization", format!("Nostr {}", b64(&event)))
+                .header("Content-Type", "application/json")
+                .body(if method == "POST" { "{}" } else { "" })
+                .send()
+        };
+        let event = World::event(&w.editor, Kind::HttpAuth, method, &url, 0);
+        for (field, fresh) in respelled(&World::event(&w.editor, Kind::HttpAuth, method, &url, 0)) {
+            let got = send(fresh).await.unwrap().status().as_u16();
+            v.expect(
+                path,
+                &format!("{method}, {field} respelled, unused"),
+                got,
+                401,
+            );
+        }
+        let first = send(event.clone()).await.unwrap().status().as_u16();
+        if first == 401 || first == 404 {
+            v.0.push(format!("{method} {path}: first use: {first}"));
+        }
+        for (field, again) in respelled(&event) {
+            let got = send(again).await.unwrap().status().as_u16();
+            v.expect(path, &format!("{method}, {field} respelled"), got, 401);
+        }
+    }
+
+    // The login.
+    let event = w.login_event(&w.editor);
+    assert!(w.login(&event).await.is_some(), "a fresh login event works");
+    for (field, again) in respelled(&event) {
+        if w.login(&again).await.is_some() {
+            v.0.push(format!("login: {field} respelled: a session"));
+        }
+    }
+    v.done();
+}
+
+/// Without encryption anybody on the network can see a sign-in. The answer to a socket's own
+/// challenge is worth nothing to them, even when it never reached the server.
+#[actix_web::test]
+async fn an_answer_to_a_challenge_signs_in_on_its_own_connection_alone() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    let b64 = |event: &str| base64::engine::general_purpose::STANDARD.encode(event);
     let frame = authenticate;
     let answer = |challenge: &str| w.answer(&w.editor, challenge);
 
