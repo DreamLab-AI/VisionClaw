@@ -324,7 +324,9 @@ pub async fn report_reader(
     let graph = graph_with_pages(supervisor).await?;
     let sees_all = partial_size(&graph, pubkey, true).is_none();
     let hidden = hidden_classes(&graph, pubkey);
-    Ok((hidden.with_only_named(ontology).await?, sees_all))
+    // The report has totals, so what is hidden has to be known before.
+    let hidden = hidden.with_only_named(ontology).await?;
+    Ok((hidden.settled(ontology).await?, sees_all))
 }
 
 /// Node, edge and metadata-row counts of what a caller may see.

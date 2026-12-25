@@ -523,6 +523,8 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
                 (expected.len(), expected),
                 "{path}"
             );
+            // Nor the totals, which count it.
+            assert!(report["statistics"].is_null(), "{path}: {report}");
             let report = report.to_string();
             assert!(!report.contains(NOTE_CLASS), "{path}: {report}");
             assert_eq!(report.contains(PRIVATE_CLASS), sees, "{path}: {report}");
