@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ce20e9f21379d46f1d0d2053fb70c64fd306c4b6
+verified_commit: ce2be27ac314e940cd4992213620302db38509e7
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -352,5 +352,11 @@ The search of a class IRI for names is limited by their length, with the same an
 ## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
 
 An IRI is judged by the links it was made of. Nothing here reads or writes relation laws.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
+
+The merge joins two changes to how the text of a page is judged. Relation laws are not touched.
 
 **The decision holds.** Checked by reading the diff.
