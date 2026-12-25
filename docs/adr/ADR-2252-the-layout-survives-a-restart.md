@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -384,6 +384,46 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. Node numbers and the saved layout are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The saved layout is neither read nor written there.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Positions are kept and restored as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
 

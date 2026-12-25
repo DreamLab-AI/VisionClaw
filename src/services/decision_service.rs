@@ -406,12 +406,10 @@ use oxigraph::store::Store;
 use crate::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use crate::services::decision_elevation::{self, DecisionElevationSink, ElevatedDecision};
 use crate::services::ontology_conflict_gate::{evaluate as evaluate_conflicts, ProposedCandidate};
-use crate::services::ontology_mutation_service::{
-    CONFLICT_BLOCKED_PREFIX, ENVELOPE_REJECTED_PREFIX, IDEMPOTENCY_CONFLICT_PREFIX,
-};
 use crate::services::proposal_spine::{
     self, canonicalize, payload_hash, verify_envelope, CommitOutcome, CommitRequest, EnvelopeError,
-    EnvelopeSig, IdempotencyStore, IntentLog,
+    EnvelopeSig, IdempotencyStore, IntentLog, CONFLICT_BLOCKED_PREFIX, ENVELOPE_REJECTED_PREFIX,
+    IDEMPOTENCY_CONFLICT_PREFIX,
 };
 use crate::services::provenance_writer::{self, AssertionInput};
 use crate::types::ontology_tools::{GateOutcome, GateSummary, ProposalReceipt};
@@ -917,6 +915,58 @@ mod tests {
             err.starts_with(IDEMPOTENCY_CONFLICT_PREFIX),
             "reused key + divergent payload → 409: {err}"
         );
+    }
+
+    /// A decision written through the real door comes back out of the provenance
+    /// graph: the full PROV-O triad by SPARQL, and the same URN, byte for byte,
+    /// from the query surface. The entity is the assertion version whose subject
+    /// is the decision. (Moved here from the removed
+    /// `OntologyMutationService`, ADR-2267.)
+    #[tokio::test]
+    async fn a_recorded_decision_has_a_queryable_provenance_chain() {
+        use proposal_spine::{InMemoryIdempotencyStore, InMemoryIntentLog};
+        use visionclaw_adapters::OxigraphOntologyRepository;
+
+        let store = Arc::new(Store::new().unwrap());
+        let repo = Arc::new(OxigraphOntologyRepository::from_store(Arc::clone(&store)));
+        let svc = DecisionService::new(
+            repo.clone(),
+            Arc::clone(&store),
+            Arc::new(InMemoryIdempotencyStore::new()),
+            Arc::new(InMemoryIntentLog::new()),
+        );
+        let urn = svc
+            .record_decision(PK, record_input("keep the decision chain"), None, None)
+            .await
+            .expect("clean decision commits")
+            .decision_urn;
+
+        let ask = repo
+            .sparql_select_json(format!(
+                "PREFIX prov: <http://www.w3.org/ns/prov#> \
+                 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> \
+                 ASK FROM <urn:ngm:graph:provenance> {{ \
+                   ?version a prov:Entity ; rdf:subject <{urn}> ; \
+                            prov:wasGeneratedBy ?act ; \
+                            prov:wasAttributedTo <did:nostr:{PK}> . \
+                   ?act a prov:Activity ; prov:wasAssociatedWith <did:nostr:{PK}> }}"
+            ))
+            .await
+            .unwrap();
+        assert_eq!(ask["boolean"], serde_json::Value::Bool(true), "{ask}");
+
+        let chain = repo.provenance_for_entity(urn.clone(), 8).await.unwrap();
+        assert_eq!(chain.root, urn);
+        let node = chain
+            .nodes
+            .iter()
+            .find(|n| n.subject.as_deref() == Some(urn.as_str()))
+            .expect("the decision is the subject of an entity in the chain");
+        assert_eq!(
+            node.attributed_to.as_deref(),
+            Some(format!("did:nostr:{PK}").as_str())
+        );
+        assert!(node.generated_by.is_some() && node.generated_at.is_some());
     }
 
     // --- ADR-050 elevation trigger: significance + fail-open ---

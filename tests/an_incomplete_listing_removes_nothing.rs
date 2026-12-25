@@ -308,6 +308,24 @@ async fn a_changed_rule_reaches_the_pages_that_are_not_listed() {
     assert!(h.node("Held").await.is_none());
 }
 
+/// A full sync empties the store first. If it was stopped, the page the next listing leaves out is
+/// not in the store any more, although its marker says that nothing changed.
+#[actix_rt::test]
+async fn an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped() {
+    const LEFT_OUT: &str = "working/Stays Too.md";
+    let h = Harness::synced(&[]).await;
+    h.settings
+        .set_sync_config("corpus_full_sync_unfinished", "1")
+        .await
+        .unwrap();
+    h.graph.clear_graph().await.unwrap();
+
+    h.sync_without(&[LEFT_OUT], false).await;
+    h.complete_sync().await;
+    assert!(h.node("Stays").await.is_some());
+    assert!(h.node("Stays Too").await.is_some());
+}
+
 /// `Ns/Page.md` and `Ns___Page.md` are one page. The stored one keeps the node while nothing says
 /// that it is gone, and a file that comes to light meanwhile waits.
 #[actix_rt::test]

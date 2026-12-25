@@ -492,6 +492,10 @@ impl HiddenLinks {
     }
 }
 
+/// Node metadata key with the page's address on the website: written by its author, or made of its
+/// title.
+pub const SLUG_KEY: &str = "slug";
+
 /// Node metadata key with the page's other names (frontmatter `aliases`), a JSON list.
 pub const ALIASES_KEY: &str = "aliases";
 
@@ -667,7 +671,7 @@ impl Names {
             match key.as_str() {
                 "source_file" | "file_name" => self.add_path(value),
                 "page_iri" | "class_iri" => self.add(value),
-                "slug" if named => self.add_short(value),
+                SLUG_KEY if named => self.add_short(value),
                 ALIASES_KEY => {
                     let aliases: Vec<String> = serde_json::from_str(value).unwrap_or_default();
                     aliases.iter().for_each(|alias| self.add_short(alias));
@@ -1005,8 +1009,13 @@ impl PageNames {
                 let leaf = node.metadata_id.rsplit('/').next();
                 leaf.unwrap_or(&node.metadata_id).to_string()
             };
-            let label = kept(cut).unwrap_or_else(own);
-            changes.push((TextField::Label, Some(label)));
+            let title = kept(cut).unwrap_or_else(own);
+            changes.push((TextField::Label, Some(title)));
+            // Not the slug of what is left of the title: another page can have that one.
+            let of_title = vault_core::slug::slugify(label);
+            if metadata.get(SLUG_KEY) == Some(&of_title) {
+                changes.push((TextField::Metadata(SLUG_KEY.into()), None));
+            }
         }
         if let Some(cut) = group.as_deref().and_then(|group| self.cut_value(group)) {
             changes.push((TextField::Group, kept(cut)));

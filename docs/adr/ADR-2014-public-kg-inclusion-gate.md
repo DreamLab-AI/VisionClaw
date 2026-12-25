@@ -103,3 +103,7 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 Read this record for graph inclusion only. On publication, ontomark's rule is ADR-2112 decision 8: the page's own publication key decides, and a class marker never publishes. ADR-2112's note of this date says what is still to be settled.
 
 **Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
+
+## Note 2026-12-24 (ADR-2267)
+
+The start-up scan fallback described above (`scan_local_files_to_metadata`) is removed with the seed it fed. The gate stands on the one path that remains, the corpus sync.

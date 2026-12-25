@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -379,3 +379,51 @@ In the repository file only reads changed: the lookup of named classes is gone, 
 A withdrawal notes on the class, in the migrations graph, up to which instant its history is closed. The only DELETE replaces that note. The provenance graph still gets inserts alone; the new lookups only read it.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
+
+Merged branches; the decisions are those of their records.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3d3eed729`, The fifth candidate)
+
+Merged branches; the decisions are those of their records.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e79776fe9`, A read that a sync overtakes)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/ontology_mutation_service.rs` is removed (ADR-2267), so it is off the governed paths and the emission site this record names there is gone with it. `emit_activity_nonfatal` in `provenance_emitter.rs` has no production caller left. The path that remains, `DecisionService`, writes its provenance through the proposal spine; `a_recorded_decision_has_a_queryable_provenance_chain` reads it back. `oxigraph_ontology_repository.rs` changes in a comment only.
+
+**The append-only decision holds.** Checked by reading the diff and by that test.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. This branch has removed `ontology_mutation_service.rs` (ADR-2267, see the note above); in `oxigraph_ontology_repository.rs` main adds the numbering field to graphs. Provenance is still only appended.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+In the ontology repository only a comment names another service. No write to the provenance graph changed.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**

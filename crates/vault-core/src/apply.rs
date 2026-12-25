@@ -915,6 +915,16 @@ impl DecisionStamp {
         }
     }
 
+    /// Whether the decider is a human principal of `roster`.
+    #[must_use]
+    pub fn decider_is_human(&self, roster: &Roster) -> bool {
+        let key = self
+            .by
+            .strip_prefix(crate::principal::DID_NOSTR)
+            .unwrap_or(&self.by);
+        roster.is_human(&Actor::Did(key.to_owned()))
+    }
+
     /// Whether `text`, the page as it is now, is the page this stamp was
     /// written into: its `page_digest` is the page's ([`attested_page_digest`])
     /// and ontomark's binding is current.
@@ -940,6 +950,105 @@ impl DecisionStamp {
             ));
         }
         Ok(())
+    }
+}
+
+/// Why a page's latest decision stamp does not pass [`check_latest_stamp`], in
+/// the order the check runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StampFault {
+    /// The page's stamps cannot be read.
+    Unreadable(String),
+    /// No stamp cites a decision (there may be a hand-written review stamp).
+    NoDecision,
+    /// The latest decision stamp is not in the form `vault apply` writes.
+    Malformed(String),
+    /// The page's text is not the text the stamp attests. Why is not known: it
+    /// was edited, or the stamp was copied or typed by hand.
+    Mismatch {
+        /// The stamp the page carries.
+        stamp: Box<DecisionStamp>,
+        /// What does not match.
+        detail: String,
+    },
+    /// The latest change was applied with no human signer.
+    NoHumanSigner,
+    /// The decider (given) is not a human principal of the roster.
+    NotHuman(String),
+}
+
+/// The offline check of a page's latest decision stamp: well-formed, matching
+/// this text, and naming a human of the `roster`. It asks nobody and checks no
+/// signature, and the digests use no key, so a stamp that passes is still only a
+/// claim. The stamp binds neither file name nor identity: a copied or renamed
+/// page passes with the stamp of the original.
+///
+/// # Errors
+/// The first [`StampFault`] met.
+pub fn check_latest_stamp(text: &str, roster: &Roster) -> Result<DecisionStamp, StampFault> {
+    let stamp = decision_stamps(text)
+        .map_err(StampFault::Unreadable)?
+        .pop()
+        .ok_or(StampFault::NoDecision)?;
+    stamp.well_formed().map_err(StampFault::Malformed)?;
+    if let Err(detail) = stamp.matches_page(text) {
+        return Err(StampFault::Mismatch {
+            stamp: Box::new(stamp),
+            detail,
+        });
+    }
+    if stamp.no_human_signer {
+        return Err(StampFault::NoHumanSigner);
+    }
+    if !stamp.decider_is_human(roster) {
+        return Err(StampFault::NotHuman(stamp.by));
+    }
+    Ok(stamp)
+}
+
+/// What the offline check says of a page's approval, in the words shown to an
+/// analyst (ADR-2267). None of them means "verified": that takes the
+/// signed events, which only `vault verify` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ApprovalState {
+    /// The latest decision stamp passes [`check_latest_stamp`].
+    Claimed,
+    /// The latest decision stamp names a human, but does not match the text. The
+    /// page may have been edited since, or never approved: a stamp can be typed
+    /// by hand or pasted from another page.
+    Mismatch,
+    /// No stamp cites a decision.
+    Never,
+    /// A decision stamp is there, but it is malformed or names no human of the
+    /// roster.
+    Unconfirmed,
+}
+
+impl ApprovalState {
+    /// The state's name in node metadata and in the sync's answer.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claimed => "approval_claimed",
+            Self::Mismatch => "approval_mismatch",
+            Self::Never => "never_approved",
+            Self::Unconfirmed => "unconfirmed",
+        }
+    }
+}
+
+/// The [`ApprovalState`] of the page `text`.
+#[must_use]
+pub fn approval_state(text: &str, roster: &Roster) -> ApprovalState {
+    match check_latest_stamp(text, roster) {
+        Ok(_) => ApprovalState::Claimed,
+        Err(StampFault::NoDecision) => ApprovalState::Never,
+        Err(StampFault::Mismatch { stamp, .. })
+            if !stamp.no_human_signer && stamp.decider_is_human(roster) =>
+        {
+            ApprovalState::Mismatch
+        }
+        Err(_) => ApprovalState::Unconfirmed,
     }
 }
 
@@ -1693,5 +1802,75 @@ mod tests {
             .map(|e| e.code());
             assert_eq!(refused, expected);
         }
+    }
+
+    #[test]
+    fn the_approval_state_is_what_the_offline_check_can_say() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let (done, _) = written(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        assert_eq!(approval_state(&done, &roster()), ApprovalState::Claimed);
+        assert_eq!(
+            approval_state(&format!("{done}more\n"), &roster()),
+            ApprovalState::Mismatch
+        );
+        assert_eq!(approval_state(DRAFT, &roster()), ApprovalState::Never);
+        // Nobody on the roster: the same stamp, changed or not, names no human.
+        let nobody = Roster::default();
+        assert_eq!(approval_state(&done, &nobody), ApprovalState::Unconfirmed);
+        assert_eq!(
+            approval_state(&format!("{done}more\n"), &nobody),
+            ApprovalState::Unconfirmed
+        );
+        let malformed = done.replace("base: ", "was: ");
+        assert_ne!(malformed, done);
+        assert_eq!(
+            approval_state(&malformed, &roster()),
+            ApprovalState::Unconfirmed
+        );
+    }
+
+    #[test]
+    fn the_approval_state_reads_the_latest_stamp_and_never_a_stamp_with_no_human() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let (done, _) = written(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        // A decision no human signed is no approval, even when it names a
+        // person of the roster, and a later edit does not turn it into one.
+        let custodial = citation(&p, B41, false);
+        let (unsigned, _) =
+            written(apply_bound(PAGE, Some(DRAFT), &p, &custodial, &roster()).unwrap());
+        for page in [unsigned.clone(), format!("{unsigned}more\n")] {
+            assert_eq!(approval_state(&page, &roster()), ApprovalState::Unconfirmed);
+        }
+        // A later, incomplete decision stamp is the one that counts.
+        let mut lines: Vec<&str> = done.lines().collect();
+        let entry = lines
+            .iter()
+            .rposition(|l| l.trim_start().starts_with("- by:"))
+            .unwrap();
+        let indent = &lines[entry][..lines[entry].find('-').unwrap()];
+        let inside = format!("{indent}  ");
+        let end = entry
+            + 1
+            + lines[entry + 1..]
+                .iter()
+                .take_while(|l| l.starts_with(&inside))
+                .count();
+        let by = lines[entry].to_owned();
+        let decision = format!("{inside}decision: {}", "c".repeat(64));
+        let at = format!("{inside}at: 2026-12-22T09:30:00Z");
+        lines.splice(end..end, [by.as_str(), at.as_str(), decision.as_str()]);
+        let later = lines.join("\n") + "\n";
+        assert_eq!(decision_stamps(&later).unwrap().len(), 2, "{later}");
+        assert_eq!(
+            approval_state(&later, &roster()),
+            ApprovalState::Unconfirmed
+        );
+        // Stamps that cannot be read are not "no stamp".
+        assert_eq!(
+            approval_state("---\nverified: [\n---\n", &roster()),
+            ApprovalState::Unconfirmed
+        );
     }
 }

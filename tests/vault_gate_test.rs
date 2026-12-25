@@ -5,9 +5,8 @@
 //! This drives the SAME code path the GitHub sync uses. The sync's gate for a
 //! plain (non-JSON-LD) page is `github_sync_service::page_is_kg_included`,
 //! which is a one-line delegation to `visionclaw_domain::vault::parse(..)
-//! .is_kg_included()`; `FileService::page_is_kg_included` delegates to exactly
-//! the same call. Both of those are private to their modules, so the gate is
-//! exercised here through that shared entry point, and the node-building half
+//! .is_kg_included()`. It is private to its module, so the gate is exercised
+//! here through that shared entry point, and the node-building half
 //! is exercised through the real `KnowledgeGraphParser` the sync calls.
 //!
 //! The fixtures in `tests/fixtures/vault/` are read from disk rather than

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -489,3 +489,39 @@ The merge joins two sides that were each verified above. In `src/app_state.rs` m
 `src/app_state.rs` loads the names of unpublished pages from the settings database before anything is served; the database has one more table for them (ADR-2040). Stores and their places are the same. Errors of the first sync are counted in the log and named at debug level.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/app_state.rs` drops three graph query handlers that nothing called (constraints, equilibrium, shortest paths). No store is opened, flushed or closed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/app_state.rs` they touch different places, and no store is opened or closed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`app_state.rs` no longer builds three query handlers that could only answer with defaults (ADR-2267). The stores and what lies in them are as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**

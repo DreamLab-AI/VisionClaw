@@ -43,7 +43,7 @@ pub mod web_contract;
 
 pub mod test_helpers;
 
-pub use actors::{ClientCoordinatorActor, MetadataActor, OptimizedSettingsActor};
+pub use actors::{ClientCoordinatorActor, OptimizedSettingsActor};
 pub use app_state::AppState;
 // ADR-090: model types now canonical in visionclaw-domain. Re-exports here
 // preserve the old `visionclaw_server::MetadataStore` etc. API for external callers

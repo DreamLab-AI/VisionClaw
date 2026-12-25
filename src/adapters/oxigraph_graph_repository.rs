@@ -43,11 +43,9 @@ use oxigraph::store::{StorageError, Store};
 
 use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
 use crate::ports::graph_repository::{
-    BinaryNodeData, GraphRepository, GraphRepositoryError, PathfindingParams, PathfindingResult,
-    Result as RepoResult,
+    BinaryNodeData, GraphRepository, GraphRepositoryError, Result as RepoResult,
 };
 use crate::utils::socket_flow_messages::BinaryNodeData as RtBinaryNodeData;
-use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::edge::{Edge, EdgeProvenance, UNTYPED_EDGE_LABEL};
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -707,15 +705,6 @@ impl GraphRepository for OxigraphGraphRepository {
         Ok(())
     }
 
-    async fn clear_dirty_nodes(&self) -> RepoResult<()> {
-        // The "dirty nodes" concept lives in the actor layer (in-memory
-        // tracking bitmap). Oxigraph has no notion of dirtiness, so the
-        // adapter is a no-op once the snapshot has been written via
-        // update_positions. Phase 2 may make this an explicit assertion
-        // that the in-flight snapshot has been flushed.
-        Ok(())
-    }
-
     // ------------------------------------------------------------------
     // Read path
     // ------------------------------------------------------------------
@@ -810,41 +799,11 @@ impl GraphRepository for OxigraphGraphRepository {
         .map_err(|e| GraphRepositoryError::AccessError(format!("join error: {e}")))?
     }
 
-    async fn get_constraints(&self) -> RepoResult<ConstraintSet> {
-        // Constraints are owned by the constraint-set actor (Section 1).
-        // Persisted constraints (cold start) live as triples under
-        //   GRAPH <urn:ngm:graph:knowledge> { ?c a vc:Constraint ; ... }
-        // but loading them is a Phase 2 task. Default to empty.
-        Ok(ConstraintSet::default())
-    }
-
     async fn get_auto_balance_notifications(&self) -> RepoResult<Vec<AutoBalanceNotification>> {
         // Notifications are volatile (in-memory ring buffer). The adapter
         // returns empty here; the actor layer surfaces live notifications
         // through a different channel.
         Ok(Vec::new())
-    }
-
-    async fn get_equilibrium_status(&self) -> RepoResult<bool> {
-        // Equilibrium is a runtime signal owned by PhysicsOrchestratorActor.
-        // Cold-start default is `false`.
-        Ok(false)
-    }
-
-    async fn compute_shortest_paths(
-        &self,
-        _params: PathfindingParams,
-    ) -> RepoResult<PathfindingResult> {
-        // SPARQL property-path traversal is feasible but slow on large
-        // graphs; PORTS-AUDIT §3 documents this as the top-1 highest-risk
-        // method. Phase 2 will delegate to a CPU/GPU SSSP kernel.
-        Err(GraphRepositoryError::NotImplemented)
-    }
-
-    async fn get_dirty_nodes(&self) -> RepoResult<HashSet<u32>> {
-        // See `clear_dirty_nodes` rationale. The adapter has no notion of
-        // dirtiness; return empty.
-        Ok(HashSet::new())
     }
 }
 

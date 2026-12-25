@@ -178,8 +178,8 @@ its children in `start_children` and owns the position-broadcast path:
 `ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
 (`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
-`AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
-frames), plus `OntologyActor`, `MetadataActor`,
+`AppState`: `AgentBeamActor` (`:737`, fans 0x23 agent
+frames), plus `OntologyActor`,
 `OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,

@@ -2,18 +2,14 @@
 
 use std::cell::Cell;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 
 /// Set what `.env` in the working directory, or the nearest one above it, sets and the environment
 /// does not. No such file is fine. Reading ends at a line that cannot be understood, and what is
 /// set below it stays unset: the text says so, by the line's number only, as it may hold a secret.
 #[must_use]
 pub fn load() -> Option<String> {
-    let dir = std::env::current_dir().ok()?;
-    let nearest = dir
-        .ancestors()
-        .map(|d| d.join(".env"))
-        .find(|f| f.is_file());
-    let text = match std::fs::read(nearest?) {
+    let text = match std::fs::read(nearest(&std::env::current_dir().ok()?)?) {
         Ok(text) => text,
         Err(error) => return Some(format!(".env cannot be read: {error}")),
     };
@@ -27,6 +23,12 @@ pub fn load() -> Option<String> {
     Some(format!(
         ".env: line {number} cannot be understood, so it and everything below it is ignored"
     ))
+}
+
+/// `.env` in `dir`, or the nearest one above it.
+fn nearest(dir: &Path) -> Option<PathBuf> {
+    let mut files = dir.ancestors().map(|d| d.join(".env"));
+    files.find(|file| file.is_file())
 }
 
 /// Hand each variable of `text` to `set`, up to the first line that cannot be understood, whose
@@ -45,12 +47,14 @@ fn apply(text: &[u8], mut set: impl FnMut(&str, &str)) -> Result<(), usize> {
             Some(Ok((name, value))) if !value.contains('\0') => set(&name, &value),
             Some(_) => {
                 // An entry begins after what is empty or a comment, and may go on over more lines.
+                // A comment that is not UTF-8 is itself what cannot be read.
                 let skipped = text
                     .split(|byte| *byte == b'\n')
                     .skip(before)
                     .take_while(|line| {
                         let line = line.trim_ascii();
-                        line.is_empty() || line.starts_with(b"#")
+                        std::str::from_utf8(line).is_ok()
+                            && (line.is_empty() || line.starts_with(b"#"))
                     });
                 return Err(before + skipped.count() + 1);
             }
@@ -101,6 +105,19 @@ mod tests {
     }
 
     #[test]
+    fn the_nearest_file_above_is_taken() {
+        let top = tempfile::tempdir().unwrap();
+        let (middle, below) = (top.path().join("a"), top.path().join("a/b/c"));
+        std::fs::create_dir_all(&below).unwrap();
+        std::fs::write(top.path().join(".env"), "").unwrap();
+        assert_eq!(nearest(&below), Some(top.path().join(".env")));
+        // A folder of that name is no file.
+        std::fs::create_dir(below.join(".env")).unwrap();
+        std::fs::write(middle.join(".env"), "").unwrap();
+        assert_eq!(nearest(&below), Some(middle.join(".env")));
+    }
+
+    #[test]
     fn the_line_that_cannot_be_understood_is_told_by_its_number() {
         for (text, number) in [
             (&b"A=1\n\n # note\n  B C=secret\nD=2\n"[..], 4),
@@ -111,6 +128,8 @@ mod tests {
             (b"A=1\nB=two\0words\nC=3\n", 2),
             (b"A=1\nB=\xff\nC=3\n", 2),
             (b"A=1\nB C", 2),
+            (b"A=1\n# note\n#\xff c", 3),
+            (b"A=1\n#\xff c\nB=2\n", 2),
         ] {
             let shown = String::from_utf8_lossy(text);
             let (set, end) = read(text);

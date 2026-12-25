@@ -98,7 +98,7 @@ The **Insight Ingestion Loop** (described in the README and delivered in the pla
 
 The **Judgment Broker Workbench** is the seat from which migration decisions are made. Migration candidates appear as a distinct lane in the broker's inbox, alongside escalations and workflow proposals. The broker never leaves the workbench to approve a migration.
 
-**Ontology Governance** (BC2) is the destination. When the broker approves and the PR merges, BC2's `OntologyMutationService` applies the SPARQL PATCH and notifies Whelk to re-check global consistency. BC2 is where ontology classes live once they have been promoted. It is the governed layer that agents query, auditors trace, and Whelk reasons over.
+**Ontology Governance** (BC2) is the destination. When the broker approves and the PR merges, the next corpus sync brings the class into BC2 and Whelk re-checks global consistency. BC2 is where ontology classes live once they have been promoted. It is the governed layer that agents query, auditors trace, and Whelk reasons over.
 
 ---
 

@@ -27,10 +27,10 @@ use crate::utils::socket_flow_messages::BinaryNodeData;
 
 pub use visionclaw_actors::messages::graph_messages::{
     AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
-    GetAutoBalanceNotifications, GetGraphData, GetMetadata, GetNodeIdMapping, GetNodeMap,
-    GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays,
-    ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata, UpdateGraphData,
-    UpdateMetadata, UpdateNodeFromMetadata, UpdateNodeTypeArrays,
+    GetAutoBalanceNotifications, GetGraphData, GetNodeIdMapping, GetNodeMap, GetNodePositions,
+    GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays, ReloadGraphFromDatabase,
+    RemoveEdge, RemoveNode, RemoveNodeByMetadata, UpdateGraphData, UpdateNodeFromMetadata,
+    UpdateNodeTypeArrays,
 };
 
 // ---------------------------------------------------------------------------

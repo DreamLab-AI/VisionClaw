@@ -16,6 +16,7 @@ use nostr_sdk::prelude::*;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message as M};
 
+use visionclaw_server::actors::messages::GetGraphData;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::handlers::mcp_relay_handler::mcp_relay_handler;
@@ -226,6 +227,72 @@ async fn only_pages_in_sight(state: &AppState, ws: &mut Ws) {
     replace(state, &[], &[HIDDEN + 1]).await;
 }
 
+/// A grab stays with its page and with whoever made it.
+async fn a_grab_keeps_to_its_page(state: &AppState, ws: &mut Ws, other: &mut Ws) {
+    use small_graph::{replace, HIDDEN};
+    let ask = async |ws: &mut Ws, kind: &str, node: u32, page: Option<&str>| {
+        ws.send(message(kind, node, page)).await.unwrap();
+        answers(ws).await
+    };
+    let refused = |said: Vec<Value>| {
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0]["data"]["requires"], "page_in_graph", "{said:?}");
+    };
+    let still = || tokio::time::sleep(Duration::from_millis(4500));
+    let number = async |page: &str| {
+        let graph = state.graph_service_addr.send(GetGraphData).await;
+        let graph = graph.unwrap().unwrap();
+        let node = graph.nodes.iter().find(|node| node.metadata_id == page);
+        node.expect("the page is there").id
+    };
+
+    // A page hidden while it is in the hand is let go.
+    replace(state, &[], &[HIDDEN + 1]).await;
+    let four = number("page-4").await;
+    assert_done(
+        &ask(ws, "nodeDragStart", four, None).await,
+        "nodeDragStartAck",
+    );
+    replace(state, &[], &[4, HIDDEN + 1]).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    refused(ask(ws, "nodeDragUpdate", four, None).await);
+    assert!(ask(ws, "nodeDragEnd", four, None).await.is_empty());
+
+    // Another person's pin on a hidden page is not to be had, by its name or by the number that
+    // its owner used. 50 is a number that nothing has.
+    replace(state, &[], &[HIDDEN + 1]).await;
+    assert_done(&ask(ws, "nodePin", 50, Some("page-6")).await, "nodePinAck");
+    replace(state, &[], &[6, HIDDEN + 1]).await;
+    refused(ask(other, "nodeUnpin", 50, Some("page-6")).await);
+    refused(ask(other, "nodeUnpin", 50, None).await);
+    assert_done(&ask(ws, "nodeUnpin", 50, None).await, "nodeUnpinAck");
+
+    // A hand that went on after keeping still is let go of again when it stops again: were it
+    // not, one of the two grabs below would find no hand free.
+    replace(state, &[], &[HIDDEN + 1]).await;
+    let (three, seven, nine) = (
+        number("page-3").await,
+        number("page-7").await,
+        number("page-9").await,
+    );
+    assert_done(
+        &ask(ws, "nodeDragStart", three, None).await,
+        "nodeDragStartAck",
+    );
+    still().await;
+    assert!(ask(ws, "nodeDragUpdate", three, None).await.is_empty());
+    still().await;
+    for node in [seven, nine] {
+        assert_done(
+            &ask(ws, "nodeDragStart", node, None).await,
+            "nodeDragStartAck",
+        );
+    }
+    for node in [seven, nine] {
+        assert_done(&ask(ws, "nodeDragEnd", node, None).await, "nodeDragEndAck");
+    }
+}
+
 #[actix_web::test]
 async fn layout_writes_follow_the_callers_present_role() {
     let _ = env_logger::builder().is_test(true).try_init();
@@ -378,6 +445,13 @@ async fn layout_writes_follow_the_callers_present_role() {
         .await
         .unwrap();
     only_pages_in_sight(&graph, &mut dial(port, &editor).await).await;
+    let other = Keys::generate();
+    roles
+        .set(&hex(&other), UserRole::Editor, None)
+        .await
+        .unwrap();
+    let mut first = dial(port, &editor).await;
+    a_grab_keeps_to_its_page(&graph, &mut first, &mut dial(port, &other).await).await;
 
     // ---- a Viewer, and a signer nobody has given a role -------------------------
     for keys in [&viewer, &unlisted] {

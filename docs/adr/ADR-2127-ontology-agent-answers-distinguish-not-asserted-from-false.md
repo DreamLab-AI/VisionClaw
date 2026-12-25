@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -163,4 +163,14 @@ Its parts together; no decision changed.
 
 A membership check still has three answers, with basis and generation. A reader from whom only the IRI of a hidden page's name is hidden gets the answer of their own view, as with a hidden class.
 
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+The proposal types leave `ontology_tools.rs` with the service that used them (ADR-2267), and the integration test loses the cases that built them. The open-world answers and their tests are unchanged.
+
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+The proposal types and the tests that built them are gone (ADR-2267). The answers are as before.
+
+**The decision holds.** Checked by reading the diff to main.

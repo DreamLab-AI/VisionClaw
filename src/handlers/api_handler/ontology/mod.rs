@@ -923,7 +923,7 @@ pub async fn get_inferences(
                 "inferred_count": report.inferred_triples.len(),
                 "inferences": report.inferred_triples,
                 "generated_at": report.timestamp,
-                "inference_depth": 3,
+                "inference_depth": null, // Nobody counts it.
                 "timestamp": Utc::now()
             });
 
@@ -2304,8 +2304,7 @@ mod class_that_came_back_tests {
     }
 
     async fn full_sync(repo: &OxigraphOntologyRepository, graph: &GraphData, day: u32) {
-        repo.save_ontology_graph(graph).await.unwrap();
-        repo.record_corpus_rebuild(graph).await.unwrap();
+        repo.rebuild_from_corpus(graph).await.unwrap();
         let agent = CorpusAgent::Ready(format!("did:nostr:{}", "b".repeat(64)));
         let report = verify_and_record(repo.store(), graph, &agent, at(day));
         assert!(report.recorded, "{report:?}");

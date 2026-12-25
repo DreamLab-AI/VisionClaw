@@ -14,7 +14,9 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::graph_export::ExportFormat;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_without};
+use visionclaw_domain::utils::visibility_filter::{
+    node_is_visible, subgraph_without, HiddenLinks, SLUG_KEY,
+};
 use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
 use crate::services::page_claims::FILE_TOKEN_KEY;
@@ -92,7 +94,8 @@ pub fn remove_stored(file: &Path) -> std::io::Result<()> {
 /// today's page does not say, and its links only if they are there today. GEXF and DOT without a
 /// record name a node only by its title: every node is left out whose title the maker does not see
 /// today, and every link unless the maker sees one between two nodes of these titles. GraphML and
-/// CSV hold node numbers and weights, which name no page, and stay as they are.
+/// CSV hold node numbers and weights, which name no page, and stay as they are. A title loses its
+/// links to pages the maker does not see today.
 pub fn as_of_today(
     bytes: Vec<u8>,
     pages: Option<&Pages>,
@@ -143,6 +146,8 @@ struct Today<'a> {
     titles: HashMap<&'a str, usize>,
     /// The titles at the ends of the links the maker sees, both ways round.
     links: HashSet<(&'a str, &'a str)>,
+    /// The links the maker may not see, for a title that has one.
+    hidden_links: Option<HiddenLinks>,
 }
 
 impl<'a> Today<'a> {
@@ -172,7 +177,41 @@ impl<'a> Today<'a> {
             nodes,
             titles,
             links,
+            hidden_links: HiddenLinks::for_caller_without(
+                graph,
+                maker,
+                filter_on,
+                withheld_names_ever(),
+            ),
         }
+    }
+
+    /// The title of the node `id` of a file if it loses a link: what is left of it, or else the
+    /// name of its page, or its number.
+    fn cut_title(&self, id: &str, title: &str, pages: Option<&Pages>) -> Option<String> {
+        let left = self.hidden_links.as_ref()?.cut_value(title)?;
+        let name = || {
+            let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
+            let leaf = identity.and_then(|identity| identity.rsplit('/').next());
+            leaf.unwrap_or(id).to_string()
+        };
+        Some(
+            Some(left)
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(name),
+        )
+    }
+
+    /// Whether the slug of `node`, as it is stored, was made of a title that has been cut since: it
+    /// is not of the title it has, and today's page does not have both.
+    fn slug_of_former_title(&self, node: &Node) -> bool {
+        node.metadata.get(SLUG_KEY).is_some_and(|slug| {
+            let now = self.page(&node.metadata_id);
+            *slug != vault_core::slug::slugify(&node.label)
+                && !now.is_some_and(|now| {
+                    now.label == node.label && now.metadata.get(SLUG_KEY) == Some(slug)
+                })
+        })
     }
 
     /// The page of this identity that the maker sees.
@@ -428,6 +467,12 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
         withheld_names_ever(),
     );
     let held_links = kept.edges.len();
+    let mut nodes = kept.nodes.clone();
+    for node in &mut nodes {
+        if today.slug_of_former_title(node) {
+            node.metadata.remove(SLUG_KEY);
+        }
+    }
     let links: Vec<&Edge> = kept
         .edges
         .iter()
@@ -443,17 +488,27 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
         })
         .collect();
     // No node is gone or changed, so no link went with one.
-    if serde_json::to_value(&kept.nodes)? == before && links.len() == held_links {
+    if serde_json::to_value(&nodes)? == before && links.len() == held_links {
         return Ok(None);
     }
-    file.insert("nodes".into(), serde_json::to_value(&kept.nodes)?);
+    file.insert("nodes".into(), serde_json::to_value(&nodes)?);
     file.insert("edges".into(), serde_json::to_value(&links)?);
     if let Some(metadata) = file.get_mut("metadata").and_then(|m| m.as_object_mut()) {
-        metadata.insert("node_count".into(), kept.nodes.len().into());
+        metadata.insert("node_count".into(), nodes.len().into());
         metadata.insert("edge_count".into(), links.len().into());
     }
     let text = crate::utils::json::to_json_pretty(&file)?;
-    Ok(Some((text, held - kept.nodes.len())))
+    Ok(Some((text, held - nodes.len())))
+}
+
+/// The titles of `nodes` that lose a link, by node id, as they are without it.
+fn cut_titles<'t>(
+    nodes: &'t [(&'t str, String)],
+    pages: Option<&Pages>,
+    today: &Today,
+) -> HashMap<&'t str, String> {
+    let cut = |(id, title): &'t (&'t str, String)| Some((*id, today.cut_title(id, title, pages)?));
+    nodes.iter().filter_map(cut).collect()
 }
 
 fn gexf_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced> {
@@ -493,7 +548,8 @@ fn gexf_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduce
         .zip(targets.iter().map(String::as_str))
         .collect();
     let unseen = today.unseen(&nodes, &links, pages);
-    if unseen.is_empty() {
+    let titles = cut_titles(&nodes, pages, today);
+    if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
 
@@ -526,6 +582,16 @@ fn gexf_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduce
             name, attributes, ..
         } = &mut event
         {
+            let id = attributes.iter().find(|a| a.name.local_name == "id");
+            let id = id.filter(|_| name.local_name == "node");
+            if let Some(title) = id.and_then(|id| titles.get(id.value.as_str())) {
+                for label in attributes
+                    .iter_mut()
+                    .filter(|a| a.name.local_name == "label")
+                {
+                    label.value = title.clone();
+                }
+            }
             // Numbered anew: a gap would tell how many links were left out.
             if name.local_name == "edge" {
                 for id in attributes.iter_mut().filter(|a| a.name.local_name == "id") {
@@ -583,7 +649,8 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         rest = next;
     }
     let unseen = today.unseen(&nodes, &links, pages);
-    if unseen.is_empty() {
+    let titles = cut_titles(&nodes, pages, today);
+    if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
     let kept: String = statements
@@ -592,7 +659,13 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
             (id, None) => !unseen.nodes.contains(id),
             (source, Some(target)) => !unseen.links.contains(&(source, target)),
         })
-        .map(|(_, statement)| *statement)
+        .map(|(ends, statement)| match ends {
+            (id, None) => titles.get(id).map_or_else(
+                || statement.to_string(),
+                |title| format!("  {id} [label=\"{title}{NODE_END}"),
+            ),
+            _ => statement.to_string(),
+        })
         .collect();
     Ok(Some((
         format!("graph G {{\n{kept}}}\n"),
@@ -1030,6 +1103,52 @@ mod tests {
         let text = String::from_utf8(seen.bytes).unwrap();
         for word in ["Former", "Hidden", "Gone"] {
             assert!(!text.contains(word), "{word} in {text}");
+        }
+    }
+
+    /// The title of a page names another one, which is private now. The slug was made of the title.
+    #[test]
+    fn a_title_and_its_slug_do_not_name_a_page_that_became_private() {
+        let titled = |id, name: &str, title: &str, slug: &str| {
+            let mut node = page(id, name);
+            node.label = title.into();
+            node.metadata.insert("slug".into(), slug.into());
+            node
+        };
+        let nodes = |private: bool| {
+            let mut other = titled(2, "Gull", "Operation Gull", "operation-gull");
+            if private {
+                other.metadata.remove("public");
+            }
+            vec![
+                titled(0, "One", "After [[Operation Gull]]", "after-operation-gull"),
+                titled(1, "Two", "[[Operation Gull]]", "operation-gull"),
+                titled(3, "Three", "3D Asset", "3-d-asset"),
+                other,
+            ]
+        };
+        let today = graph(nodes(true), &[]);
+        let whole = graph(nodes(false), &[]);
+        // As a share was made that cut the title and not the slug.
+        let mut cut = graph(nodes(false), &[]);
+        cut.nodes[0].label = "After ".into();
+        cut.nodes[1].label = "Two".into();
+        let says = |contents: Contents| String::from_utf8(contents.bytes).unwrap();
+        for made in [&whole, &cut] {
+            let text = says(open_new(made, ExportFormat::Json, &today));
+            assert!(!text.to_lowercase().contains("gull"), "{text}");
+            assert!(text.contains("3-d-asset"), "its author wrote it: {text}");
+        }
+        for format in [ExportFormat::Gexf, ExportFormat::Dot] {
+            let text = says(open_new(&whole, format, &today));
+            assert!(!text.to_lowercase().contains("gull"), "{text}");
+            for title in ["After ", "Two", "3D Asset"] {
+                assert!(text.contains(&format!("label=\"{title}\"")), "{text}");
+            }
+        }
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let text = says(open_new(&whole, format, &whole));
+            assert!(text.contains("After [[Operation Gull]]"), "public: {text}");
         }
     }
 
