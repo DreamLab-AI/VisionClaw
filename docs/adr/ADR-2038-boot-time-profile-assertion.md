@@ -540,3 +540,9 @@ The merge joins two sides that were each verified above. In `src/main.rs` this b
 `main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The assertion at start-up is as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on with its fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**

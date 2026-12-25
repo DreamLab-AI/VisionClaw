@@ -22,11 +22,11 @@ pub use visionclaw_domain::ports::gpu_semantic_analyzer::PathfindingResult;
 // --- graph_messages ---
 pub use graph_messages::{
     AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
-    GetAutoBalanceNotifications, GetGraphData, GetGraphStateActor, GetMetadata, GetNodeIdMapping,
-    GetNodeMap, GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping,
-    NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata,
-    RequestGraphUpdate, UpdateGraphData, UpdateMetadata, UpdateNodeFromMetadata,
-    UpdateNodePosition, UpdateNodePositions, UpdateNodeTypeArrays,
+    GetAutoBalanceNotifications, GetGraphData, GetGraphStateActor, GetNodeIdMapping, GetNodeMap,
+    GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays,
+    ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata, RequestGraphUpdate,
+    UpdateGraphData, UpdateNodeFromMetadata, UpdateNodePosition, UpdateNodePositions,
+    UpdateNodeTypeArrays,
 };
 
 // --- physics_messages ---

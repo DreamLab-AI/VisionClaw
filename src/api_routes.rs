@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
-    multi_mcp_websocket_handler, pages_handler, retired_handler, validation_handler,
+    multi_mcp_websocket_handler, retired_handler, validation_handler,
 };
 use crate::middleware::classes_of_one_moment::classes_of_one_moment;
 use crate::middleware::listed_sockets::listed_sockets_only;
@@ -156,7 +156,6 @@ pub fn configure(
         .configure(metrics_handler::configure_routes)
         // Multi-MCP WebSocket
         .configure(multi_mcp_websocket_handler::configure_multi_mcp_routes)
-        .service(web::scope("/pages").configure(pages_handler::config))
         .service(web::scope("/bots").configure(api_handler::bots::config))
         .configure(bots_visualization_handler::configure_routes)
         .configure(|cfg| graph_export_handler::configure_routes(cfg, graph_export))
