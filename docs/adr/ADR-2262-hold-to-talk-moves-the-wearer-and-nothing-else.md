@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -156,5 +156,17 @@ Decisions 11 to 14 are new, and decision 10 ends a reply when its listener loses
 - Pictures of the cards were looked at, the longest task with the longest notice included.
 - Planted and caught at the server: a confirmation whose signature, key, kind, time, server or tags are not checked, or that is not looked at; a kept task that goes without one; the faults of a result's approval (another column, shown to anybody, not read again after signing, two presses, one's own request, forged events, strangers). In the headset: "send it" without encryption, no warning of it, signs that cannot be seen, a text without room, the message signed instead of the card, a resend without a card, silence or a lost connection not told, a result decided without encryption.
 - **Not tried:** a headset, the real forum and its relay, a person's real signer, an agent that takes the task.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+Decisions 3, 11, 13 and 14 are more exact, after a review.
+
+- `cargo test --test speech_socket_auth`: 83 passed. Library tests of speech, voice, forum, headset and log: 193 passed, 2 ignored. Clippy names nothing in the changed files.
+- The headset's Rust tests pass, clippy and format are clean. GUT, headless: 1,230 tests, 1,227 passed, 3 pending. The card was looked at in pictures.
+- Planted and caught at the server: a given-up confirmation is sent after all; too late for what never came; "nothing sent" claimed after a restart; a kept approval sent unchecked; no check after the signature; an approval that cannot go blocks a rejection; a cancel noted as confirmed; the two libraries not quieted; other names or scripts not looked at; the mark not sent.
+- Planted and caught in the headset: another task's answer ignored; arrival not said; a forgotten task told as not sent; no key on the card; Send for an agent without one; the mark not shown; the mark not read out.
+- **Not tried:** a headset, a live relay.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -428,3 +428,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The bypass is untouched.
+
+**The decision holds.** Checked by reading the diff.

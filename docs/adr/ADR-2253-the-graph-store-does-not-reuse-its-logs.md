@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -106,5 +106,11 @@ The only change to `Cargo.toml` since is the comment on `secp256k1`, which now n
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 `nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. The store's logs are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The graph store's version and options are untouched.
 
 **The decision holds.** Checked by reading the diff.

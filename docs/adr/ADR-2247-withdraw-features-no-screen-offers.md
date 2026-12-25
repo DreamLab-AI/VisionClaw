@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -151,5 +151,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 The frames for a spoken task are the headset's (ADR-2262). Nothing that was withdrawn comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`/ws/speech` answers `task_propose` with what is odd about an agent's name, and `task_cancel` more exactly (ADR-2262). Browser voice stays withdrawn.
 
 **The decision holds.** Checked by reading the diff.

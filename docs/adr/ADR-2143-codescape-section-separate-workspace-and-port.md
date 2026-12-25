@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -687,5 +687,11 @@ The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). No
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 The registry gains the frames of a spoken task on `/ws/speech` and two routes under `/api/broker/results` (ADR-2262). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+The registry gains `warning` in a proposed `task` and two codes for `task_cancel` (ADR-2262). Nothing about Codescape changed.
 
 **The decision holds.** Checked by reading the diff.
