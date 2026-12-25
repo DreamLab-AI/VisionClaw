@@ -658,6 +658,16 @@ impl GitHubSyncService {
             judged: &judged,
         };
 
+        // A page can be written before the private note it links to has been read. Until the names
+        // are on record a view must not take the record for complete, also after a crash.
+        if !files_to_process.is_empty() {
+            self.sync_db
+                .open_withheld()
+                .await
+                .map_err(|e| format!("record of unpublished pages: {}", e))?;
+            self.load_withheld_names().await?;
+        }
+
         // Clear the graph only on a full sync that knows every page. On an incremental sync (SHA1
         // filter narrowed the file list), existing data must remain — otherwise
         // an unchanged corpus leaves the store empty after the clear + no-op
@@ -2129,6 +2139,7 @@ impl GitHubSyncService {
     ) -> Result<PageVerdicts, String> {
         let mut verdicts = PageVerdicts::new();
         let mut published = Vec::new();
+        let mut failed = 0;
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
         let mut public_pages = std::collections::HashSet::new();
@@ -2217,16 +2228,23 @@ impl GitHubSyncService {
                             }
                         }
                         Err(e) => {
-                            warn!("Error processing {}: {}", file.name, e);
+                            debug!("Error processing {}: {}", file.path, e);
+                            failed += 1;
                             stats.errors.push(format!("{}: {}", file.name, e));
                         }
                     }
                 }
                 Err(e) => {
-                    warn!("Error fetching {}: {}", file.name, e);
+                    debug!("Error fetching {}: {}", file.path, e);
+                    failed += 1;
                     stats.errors.push(format!("{}: {}", file.name, e));
                 }
             }
+        }
+
+        if failed > 0 {
+            // It may be a private one: its name is for the caller of the sync, not for the log.
+            warn!("{} page(s) of this batch could not be read or used", failed);
         }
 
         if !batch_nodes.is_empty() {
@@ -2508,7 +2526,8 @@ impl GitHubSyncService {
             Err(e) => {
                 // Unreadable frontmatter means an unreadable publication flag:
                 // fail closed.
-                warn!("Skipping {}: {}", file.name, e);
+                warn!("Skipping a page whose frontmatter cannot be read");
+                debug!("Skipping {}: {}", file.path, e);
                 return Ok(());
             }
         };
