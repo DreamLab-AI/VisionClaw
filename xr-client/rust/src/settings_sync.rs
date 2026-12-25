@@ -292,7 +292,12 @@ impl SettingsSync {
             return TextEvent::Ignored(Ignored::MissingCategory);
         };
         if let Some(by) = v.get("updatedBy").and_then(Value::as_str) {
-            if !self.own_pubkey.is_empty() && by.trim().eq_ignore_ascii_case(&self.own_pubkey) {
+            // The headset writes no `visual` settings: one that carries its own key was made by the
+            // same person at a desk, and is news here.
+            if category != "visual"
+                && !self.own_pubkey.is_empty()
+                && by.trim().eq_ignore_ascii_case(&self.own_pubkey)
+            {
                 return TextEvent::Ignored(Ignored::OwnEcho);
             }
         }
@@ -473,6 +478,15 @@ mod tests {
             );
         }
         assert!(s.last_applied("").is_none());
+    }
+
+    #[test]
+    fn a_visual_change_made_with_ones_own_key_at_a_desk_is_read() {
+        let mut s = sync();
+        assert_eq!(
+            s.handle(&settings_frame("visual", "BB22", 10, None), 0),
+            TextEvent::Refetch("visual".into())
+        );
     }
 
     #[test]

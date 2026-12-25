@@ -11,6 +11,8 @@ use tracing::trace;
 #[cfg(not(test))]
 use godot::prelude::*;
 
+/// How far a ray reaches unless [`XrInteraction::set_max_distance`] says otherwise. The scene
+/// does so in a room whose far corner lies further off (`room_size.gd` `ray_reach`).
 pub const MAX_RAY_DISTANCE_M: f32 = 30.0;
 // Acquisition radius around the ray line ≈ the node's rendered world radius, so a
 // grab is a near-literal ray/sphere intersection rather than a fat-tube capture.
@@ -62,6 +64,7 @@ pub fn find_target_with(
 ) -> Option<RaycastHit> {
     find_target_index(
         ray,
+        MAX_RAY_DISTANCE_M,
         candidates.len(),
         |i| candidates[i].position,
         |i, _| radius_of(i),
@@ -92,6 +95,7 @@ pub fn run_radius(i: usize, ends: &[i32], radii: &[f32]) -> f32 {
 /// Reads positions in place, because it runs every frame for each hovering hand.
 fn find_target_index(
     ray: &HandRay,
+    max_distance: f32,
     count: usize,
     position_of: impl Fn(usize) -> [f32; 3],
     reach_of: impl Fn(usize, f32) -> f32,
@@ -109,7 +113,7 @@ fn find_target_index(
             p[2] - ray.origin[2],
         ];
         let along = dot(&to, &dir);
-        if along <= 0.0 || along > MAX_RAY_DISTANCE_M {
+        if along <= 0.0 || along > max_distance {
             continue;
         }
         // Explicit rejection vector: sq_len(to) - along² cancels catastrophically
@@ -172,6 +176,7 @@ pub struct XrInteraction {
     base: Base<RefCounted>,
     /// Candidate index of the hit being signalled, -1 outside a signal.
     hit_index: i32,
+    max_distance: f32,
 }
 
 #[cfg(not(test))]
@@ -188,7 +193,16 @@ impl XrInteraction {
         Gd::from_init_fn(|base| Self {
             base,
             hit_index: -1,
+            max_distance: MAX_RAY_DISTANCE_M,
         })
+    }
+
+    /// How far (metres) both hands' rays reach nodes from now on.
+    #[func]
+    fn set_max_distance(&mut self, metres: f32) {
+        if metres.is_finite() && metres > 0.0 {
+            self.max_distance = metres;
+        }
     }
 
     /// Index into the candidate arrays of the node being signalled, for use inside a
@@ -225,6 +239,7 @@ impl XrInteraction {
         let positions = candidate_positions.as_slice();
         let hit = find_target_index(
             &ray,
+            self.max_distance,
             ids.len().min(positions.len()),
             |i| [positions[i].x, positions[i].y, positions[i].z],
             |i, along| {
@@ -269,6 +284,7 @@ impl XrInteraction {
         let positions = candidate_positions.as_slice();
         find_target_index(
             &ray,
+            self.max_distance,
             positions.len(),
             |i| [positions[i].x, positions[i].y, positions[i].z],
             |i, along| {
@@ -341,6 +357,15 @@ mod tests {
             position: [0.0, 0.0, -(MAX_RAY_DISTANCE_M + 1.0)],
         }];
         assert!(find_target(&ray_forward(), &candidates).is_none());
+    }
+
+    #[test]
+    fn a_larger_room_lets_the_ray_reach_further() {
+        let at = |max: f32| {
+            find_target_index(&ray_forward(), max, 1, |_| [0.0, 0.0, -60.0], |_, _| 0.05)
+        };
+        assert!(at(MAX_RAY_DISTANCE_M).is_none());
+        assert_eq!(at(90.0), Some((0, 60.0)));
     }
 
     #[test]
@@ -474,7 +499,7 @@ mod tests {
         assert!((reach(0.05, 3.0) - 3.0 * 1.5_f32.to_radians().tan()).abs() < 1e-5);
         let at = |x: f32, z: f32| {
             let r = |_: usize, along: f32| reach(0.05, along);
-            find_target_index(&ray_forward(), 1, |_| [x, 0.0, -z], r).is_some()
+            find_target_index(&ray_forward(), MAX_RAY_DISTANCE_M, 1, |_| [x, 0.0, -z], r).is_some()
         };
         assert!(at(0.07, 3.0));
         assert!(!at(0.085, 3.0));
@@ -488,6 +513,7 @@ mod tests {
         let pick = |radii: [f32; 2]| {
             find_target_index(
                 &ray_forward(),
+                MAX_RAY_DISTANCE_M,
                 2,
                 |i| at[i],
                 |i, _| run_radius(i, &[1, 2], &radii),
