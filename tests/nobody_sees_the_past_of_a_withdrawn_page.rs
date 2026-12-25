@@ -966,3 +966,27 @@ async fn another_corpus() {
         c.sync(true).await;
     }
 }
+
+/// The graph is lost, and the sync after that is stopped, a little later each time. Nothing says that
+/// a page was withdrawn, so nothing is closed, but what was withdrawn meanwhile is.
+#[actix_rt::test]
+async fn a_stop_while_an_emptied_graph_is_filled() {
+    for withdrawn in [false, true] {
+        let c = Corpus::recorded().await;
+        let past = c.before().await;
+        let others = c.past("urn:t:Other", &*c.graph().await).await;
+        c.graph_store().clear_graph().await.unwrap();
+        if withdrawn {
+            c.write("Plan", "Plan", false);
+            c.write("New", "Plan", true);
+        }
+        let mut steps = 1;
+        while !c.sync_stopped_after(false, steps).await {
+            steps += 1 + steps / 4;
+        }
+        c.sync(true).await;
+        assert_eq!(c.past("urn:t:Other", &*c.graph().await).await, others);
+        assert_eq!(c.before().await.is_superset(&past), !withdrawn);
+        assert_eq!(c.before().await.is_disjoint(&past), withdrawn);
+    }
+}
