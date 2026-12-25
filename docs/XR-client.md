@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.60
+version: 0.1.61
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.61 (2026-12-25): \"ask … to …\" proposes a task for an agent; it is sent only after Send or \"send it\", signed by the person's own signer (ADR-2262, decisions 11 to 13, proposed). No invariant changed. Rust and headless GUT evidence only, no headset, no live forum, and no agent takes such tasks yet."
   - "0.1.60 (2026-12-25): spoken replies (ADR-2262, proposed): what a spoken command did is said aloud to this wearer, by the operator's own speech service, never while the microphone is open. Invariant 10 gains that. Rust and headless GUT evidence only, no headset."
   - "0.1.59 (2026-12-25): both grips, or two fists, move, turn and scale the room one is in again, as before 0.1.38. A room stays as it was left for the session, the ring is not touched, and Fit view puts the room back in the dark (ADR-2166, item 5). No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.58 (2026-12-24): the titles of nodes are chosen in Rust, a fade no longer packs every node anew, and slow chores take turns, so the longest physics step is shorter. Only the nearest five people and ten agents have their full shape, and 64 agents with 20 people, one speaking and eight agents faded, stay under 50 calls and 100 000 triangles, also with a query route, gaze cones and a memory's name on show, which the shipping check now measures (ADR-2268, decisions 10 and 14). A blocked agent's question stays until it goes on, and does not come back at another page after a silence (ADR-2266, decision 8), and its badge is never left out without being counted. A refused unpin leaves the pin before it known. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -469,6 +470,9 @@ lets go. A card in front of them says that it is listening, then what was heard 
 | "agents", "room", "legend" … | Opens that place, and brings the panel if it is out of view |
 | "mute" | As the panel's Mute. Undone only on the panel: muted, the headset does not listen |
 | "next box", "switch to …" | Changes the box in use |
+| "ask … to …", "tell … to …", "ask this agent to …" | Shows the task on the panel. Nothing is sent yet |
+| "send it", "yes, send it" | Sends the task that is shown. "Yes" alone does not |
+| "cancel" | Puts away names on offer, or drops the task that is shown |
 | "help" | Lists these |
 
 - **Grammar.** `voice_command.rs`: whole sentences only. Anything else is shown back and does nothing. A name that only nearly matches is offered, never followed.
@@ -476,6 +480,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **Spoken replies.** What the card says came of a command is also said aloud, if the server has a speech service (`VISIONCLAW_TTS_URL`): the outcome, never what was heard. It is plain stereo and reaches this headset only (`voice_reply.gd`). **Spoken replies** on the same page turns it off, and that is kept (`spoken_replies`). It is silent while muted and while a case is open, and whatever drops a press also stops it. The microphone and the reply never run together: a press ends the reply before the microphone opens, nothing is said during a press, and the beat's microphone is closed until the reply is over. The last tenth of a second or so may still be in the headset's own output when the microphone opens. Without a speech service everything else works as before.
+- **Tasks for agents** (`voice_tasks.gd`, the card in `hud_task.gd`). The card covers the panel and shows the agent, the whole text and the forum's board; it is read aloud too. Send works half a second after the card came up. Until then, and until it is sent, whatever stops a press drops the task: Mute, focus lost, headset off, connection lost, an approval case. Afterwards it waits for the person's signer, which asks twice, and the wearer may put the card aside. If the forum has only half of it the card says which half; Drop it has the signer asked once more, to take the card off the board. "Sent" says that no agent has picked it up yet.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it

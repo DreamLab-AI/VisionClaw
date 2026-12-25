@@ -26,6 +26,8 @@ acceptance_boundary: Source and unit tests on branch fix/golden-thread-2026-12-2
 
 > **Accepted 2026-12-20 by the owner's rulings, quoted below. Built on branch `fix/golden-thread-2026-12-20` (`4c772288d`, `aafb185d2`); not running anywhere.** Activation needs the roster set in the operator's environment, a signer paired from the control centre, and a rebuild and restart.
 
+> **Extended 2026-12-25 (ADR-2262, decisions 12 and 13).** D5 also has the person's signer sign what a task confirmed in the headset is made of: a kanban card (30302) and an agent intent (38000). It is the same pairing, the same comparison of what comes back with what was asked for, and no second mechanism. The owner: "confirmation in the headset explicitly should have the same authority as that user approving in the forum". Of the forum's record of it: "that's the governance record of most merit i think"; so for these events VisionClaw keeps no record of its own.
+
 ## Context
 - Since the golden-thread changes (ADR-2006 notes of 2026-12-20) a decision is attributed only from a verified kind-31403 signed by a key on `VISIONCLAW_DECISION_APPROVERS`, not the proposal's signer, bound to the stored case.
 - The roster held bare keys, so a key an agent holds for the owner would read exactly like the owner's own signature.

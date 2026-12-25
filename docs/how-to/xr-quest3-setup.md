@@ -189,6 +189,10 @@ Hold to talk moves you around the graph by name (ADR-2262, proposed; not yet tri
 To hear what a command did, the operator also sets `VISIONCLAW_TTS_URL` and `VISIONCLAW_TTS_VOICE`. **Spoken
 replies** on the same page turns that off; it is silent while muted, and stops when you hold to talk.
 
+To give agents tasks by voice, the operator names a forum board in `VISIONCLAW_TASK_BOARD`, and you pair your
+signer with the headset in the web control centre. Say "ask Mira to …", read the card on the panel, then press
+**Send** or hold to talk and say "send it". Your signer asks you twice. No agent takes such tasks yet.
+
 Voice is off again each time the app starts. Calls between people are not built.
 
 ---

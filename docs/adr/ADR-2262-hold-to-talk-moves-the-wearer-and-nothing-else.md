@@ -1,6 +1,6 @@
 ---
 id: ADR-2262
-title: Hold to talk moves the wearer and nothing else
+title: Hold to talk moves the wearer, and gives an agent a task only after a confirmation
 date: 2026-12-24
 decision_status: proposed
 implementation_status: partial
@@ -8,14 +8,16 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
-verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd]
+verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
 repo: visionclaw
 relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 ---
 
-# ADR-2262 — Hold to talk moves the wearer and nothing else
+# ADR-2262 — Hold to talk moves the wearer, and gives an agent a task only after a confirmation
+
+> **Amended 2026-12-25 by the owner.** Decision 1 said that no spoken command reaches an agent. His words: "I would like to be able to task agents but that should be gated by a confirmation". Decisions 11 to 13 are that change; everything else stands. **As of today no deployment has a receiver**: a task can reach the forum, but no agent there takes it up (see Consequences).
 
 ## Context
 - A name is hard to enter in a headset: there is no keyboard at hand, and pointing finds only what is in sight.
@@ -25,7 +27,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 - Browser voice was withdrawn (ADR-2247) and calls between people are deferred (ADR-2160). Neither returns here.
 
 ## Decision
-1. **Voice navigates and views.** The commands are a fixed list (`voice_command.rs`), matched as whole sentences. None writes shared data, approves, signs, changes a role or reaches an agent. No language model is asked. Other speech is shown back and does nothing.
+1. **Voice navigates and views.** The commands are a fixed list (`voice_command.rs`), matched as whole sentences. None writes shared data, approves, signs or changes a role, and none reaches an agent except as decision 11 says. No language model is asked. Other speech is shown back and does nothing.
 2. **Held, and off by default.** The wearer turns Voice on in each session. The microphone runs only while the control is held (right stick or trackpad click, or a HUD button that a bare hand pinches), for ten seconds at most. Release has it recognised. The time limit, focus lost, headset off, a lost controller, a change between hands and controllers, connection lost, another server or Voice off discard it. An open approval case discards it too, takes no new press and shows no card, so that nothing lies over the decision. There is no wake word and no free-air gesture.
 3. **Audio takes one path:** headset, the VisionClaw server the graph comes from, the recogniser at `VISIONCLAW_ASR_URL`. That has no default. The headset refuses an unencrypted connection to another machine, and sends its audio in 200 ms pieces so that the socket stays inside its frame allowance. The second leg is encrypted only if the operator gives a `wss://` address: a recogniser elsewhere than the server's own private network needs one. The server's code neither logs nor stores audio or words; at `RUST_LOG=trace` the WebSocket library writes out every frame of every socket, these included.
 4. **The server recognises and returns.** It holds an utterance until release, so a cancelled one never reaches the recogniser. The words go only to the socket that sent them, never to the listeners that act on `transcription`. Limits for each user, over all their sockets: 12 s, one at a time, 20 a minute.
@@ -38,7 +40,24 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 
 10. **What came of a command is also said aloud** (added 2026-12-25), to the wearer who gave it and in plain stereo. The server has the sentence spoken by the operator's own speech service (`VISIONCLAW_TTS_URL`, `VISIONCLAW_TTS_VOICE`) and sends the sound to the one socket that asked. What was heard is not repeated. The microphone and the reply never run together: a press ends the reply first. Mute, an approval case and everything that discards a press silence it. It has its own switch, on at first, and Voice itself is off at every start. Without a speech service the card alone answers.
 
+11. **A task for an agent is proposed, then confirmed** (added 2026-12-25). "Ask Mira to …", "tell Mira to …" or "ask this agent to …" for the one selected. The words after "to" are the task as the recogniser wrote them; no model reads them.
+    - *Who.* Agents are looked up among those this wearer was sent. A near match is offered, an unknown name is refused, none is guessed. If the task itself names a page or an agent that is not there ("the … page", "page called …"), the card says so; it does not stop the task.
+    - *The gate is the server's* (`voice_task.rs`). Asking makes a proposal, which starts nothing. It holds the agent, the exact text and the asker, for one socket, once, for 60 s. A confirmation carries only the proposal's id, so other words are another proposal. The role is read at both steps (the rule for `POST /api/bots/submit-task`).
+    - *The card* shows the agent and the whole text, at most 400 characters, and it is read aloud. Nothing on it can be pressed in its first half second. Send is a press on it, or holding to talk again and saying "send it" or "yes, send it". "Yes" alone does not send: the recogniser hears it too easily.
+    - *Dropped, not sent:* no answer, Cancel, Mute, focus lost, headset off, connection lost, another server, another proposal, an approval case opening.
+12. **A confirmed task goes to the forum, signed by the person** (added 2026-12-25). The owner: "confirmation in the headset explicitly should have the same authority as that user approving in the forum". So it is the same two events by the same key as in the forum: a card in the agent's column of the board that `VISIONCLAW_TASK_BOARD` names, and the intent (kind 38000) that dispatches it (nostr-rust-forum ADR-2035, `contracts/kanban/v1`). The person's own signer signs both over NIP-46 (ADR-2233, D5); this server adds no signature and the headset holds no key of the person's.
+    - *No more and no less than the forum.* What its readers would refuse is said at the proposal, by the forum's own library (`nostr-bbs-core`): no such column, an agent that is not active, a board by somebody who is no admin, a person without a paired signer. The forum decides in the end.
+    - *Both are signed before either is sent.* If a signature is missing, nothing is on the board. If the relay takes the card and not the intent, the card in the headset says so; dropping it has the signer asked once more, to take the card off the board.
+    - *An unknown outcome is told as unknown.* What is signed and not accepted is kept in memory and sent again only when the wearer says so, as the same events. The proposal's id is the card's id, so a repeat falls on the same card.
+    - *"Sent"* means that the relay has accepted both. The headset adds that no agent has picked it up yet: only an event of the agent's own could show that it has.
+13. **The forum's record is the one that counts** (added 2026-12-25). The owner: "and it should be recorded there as though it had been processes in the forum with a note", and of that record: "that's the governance record of most merit i think". VisionClaw stores no task. Both events carry the tag `["note", "Confirmed in the VisionClaw headset", <time>]` inside the signature. It informs; no rule may treat such an event as more or less than another.
+
 ## Consequences
+- **No agent takes these tasks yet.** The intended receiver is the forum route above. Its responder is a simulation, no board has an agent's column, and the contract is proposed. With `VISIONCLAW_TASK_BOARD` unset the headset says that tasks are not set up, and offers nothing.
+- A spoken task takes two signatures, and a third if it is dropped half sent. How often the signer asks is the person's setting there.
+- VisionFlow's `docs/protocol/voice-addressing.md` says that a command must not be re-addressed by a name in the transcript. "Ask Mira to …" departs from that by the owner's wish; the wearer confirms the agent on the card.
+- A kept task is forgotten when the server restarts. It is then not sent, but a card already on the board stays there.
+- A page that a task names without the word "page" is not checked.
 - What was said before Mute was pressed has already gone to the server, in 200 ms pieces. Pressed while the control is held, Mute has the server throw it away and the recogniser never gets it (decision 4). Pressed after release, while the words are being recognised, it comes too late for that: the recogniser has the audio, and only its answer is thrown away. To send nothing before release, the headset would have to hold the audio, which is a change to the protocol.
 - Only Editors can speak: `/ws/speech` counts as a write. A Viewer is told so. Lowering that is the owner's decision.
 - The operator must run a recogniser and set the variable; compose does not pass it yet. The recogniser takes one stream at a time, so two people speaking at once wait for each other, and one may be told it is busy.

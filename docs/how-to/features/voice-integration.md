@@ -29,6 +29,7 @@ may hold up to 1 MB.
 | `stt` | `action`: `start` or `stop`; optionally `language`, `model` | Starts or stops transcription; send audio as binary frames between the two |
 | `utterance_status`, `utterance_start`, `utterance_end`, `utterance_cancel` | see the [protocol registry](../../PROTOCOL-registry.md) | Held speech: recognised after `utterance_end`, and only returned to the sender |
 | `speak`, `speak_stop` | see the [protocol registry](../../PROTOCOL-registry.md) | Speaks a sentence to this socket alone, or stops it |
+| `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` | see the [protocol registry](../../PROTOCOL-registry.md) | Proposes a task for an agent, and sends it once it is confirmed |
 | `set_ptt` | `active`, optionally `actorDid` | Push to talk, bound to an agent |
 | `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Sends a signed request to that agent |
 
@@ -44,6 +45,7 @@ refused with an `error` that says so, and nothing is done.
 | `transcription` | Recognised text |
 | `utterance`, `utterance_status` | The state of held speech, and its words |
 | `spoken` | A piece of the sound that `speak` asked for, or its end |
+| `task` | How a proposed or confirmed task stands |
 | `speech_notice` | Something the server has to say, such as a failed transcription; never the user's words |
 | `voice_response` | The agent accepted the command; the text is also spoken |
 | `voice_clarification` | The command was unclear and was not sent; answer the question |
