@@ -588,7 +588,7 @@ pub struct SubmitTaskRequest {
     /// `low` | `medium` | `high` | `critical` (advisory; recorded in evidence).
     #[serde(default)]
     pub priority: Option<String>,
-    /// Swarm the steer targets; defaults to `default`.
+    /// Advisory; recorded in evidence. The new agent joins no swarm by it.
     #[serde(default)]
     pub swarm_id: Option<String>,
     /// Task-orchestration strategy hint (`adaptive` | `strategic` | `tactical`).
@@ -614,8 +614,9 @@ pub struct InterruptRequest {
     pub swarm_id: Option<String>,
 }
 
-/// `POST /api/bots/submit-task` — steer the selected agent's swarm with a new
-/// task. Mirrors `spawn_agent_hybrid`'s `CreateTask` transport; fires
+/// `POST /api/bots/submit-task` — start a new agent of a type with a task. No agent
+/// already at work receives it: priority and swarm only go into the evidence.
+/// Mirrors `spawn_agent_hybrid`'s `CreateTask` transport; fires
 /// `CANARY-VC-D2-STEER` on a live invocation.
 pub async fn submit_task(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,
@@ -874,5 +875,9 @@ mod steering_tests {
         // snake_case alias too.
         let by_snake: InterruptRequest = serde_json::from_str(r#"{"task_id":"task-3"}"#).unwrap();
         assert_eq!(by_snake.agent_id, "task-3");
+
+        // One field, so a body with two of its names is refused.
+        let both = r#"{"taskId":"task-4","agentId":"task-4"}"#;
+        assert!(serde_json::from_str::<InterruptRequest>(both).is_err());
     }
 }

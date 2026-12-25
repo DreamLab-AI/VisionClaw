@@ -319,7 +319,9 @@ widgets — four sections:
   sources the deleted `SystemHealthIndicator` surfaced). A person whose settings
   the server does not take (signed out, viewer, editor) reads that instead.
 - **Agents summary** — count / links / active / tokens from `useBotsData`, with a
-  *Manage* link to the Agent Ops surface. The multi-agent lifecycle affordances
+  *Manage* link to the Agent Ops surface. There, *Stop this agent* ends the task of the selected
+  agent and of no other, and *Start a new agent* starts another agent with the text: no agent
+  already at work receives an instruction from the panel. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
   entry point to `MultiAgentInitializationPrompt`) and **Disconnect**.
 - **SpacePilot** — connection state, device name, the Connect button

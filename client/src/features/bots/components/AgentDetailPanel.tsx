@@ -1,16 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useBotsData } from '../contexts/BotsDataContext';
 import { Card } from '../../design-system/components/Card';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../../design-system/components/Select';
 import { Button } from '../../design-system/components/Button';
-import { Input } from '../../design-system/components/Input';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
-import { agentState, agentStateText, stateColour } from '../agentState';
+import { agentState, agentStateText, isFinishedState, stateColour } from '../agentState';
+import { StartAgentForm } from './StartAgentForm';
 import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
-import { sessionEpoch } from '@/services/session';
-import { useUnsavedWork } from '@/services/unsavedWork';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('AgentDetailPanel');
@@ -23,7 +21,7 @@ const logger = createLogger('AgentDetailPanel');
 // signals this distinctly (HTTP 422, `resolution: "unresolved"`,
 // `interruptible: false`); the panel discloses a disabled explanatory state
 // instead of spinning a dead retrying button.
-const NOT_INTERRUPTIBLE_MESSAGE = 'Externally spawned — not interruptible from here';
+const NOT_INTERRUPTIBLE_MESSAGE = 'It was not started through the task list, so it cannot be stopped from here.';
 
 /** The server's distinct "no resolvable task" signal, from a 2xx body. */
 const bodyIsNotInterruptible = (body: unknown): boolean => {
@@ -52,17 +50,6 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 }) => {
   const { botsData } = useBotsData();
   const [pickedId, setPickedId] = useState<string | undefined>(undefined);
-  const [taskDescription, setTaskDescription] = useState('');
-  const [taskStatus, setTaskStatus] = useState<{
-    id?: string;
-    status: 'idle' | 'submitting' | 'running' | 'completed' | 'error';
-    message?: string;
-    progress?: number;
-  }>({ status: 'idle' });
-  // Once handed in, its text stays in the box for a while.
-  const handedIn = taskStatus.status === 'submitting' || taskStatus.status === 'running' || taskStatus.status === 'completed';
-  useUnsavedWork(taskDescription.trim() && !handedIn ? 'a task for an agent' : null);
-  const [taskPriority, setTaskPriority] = useState<'low' | 'medium' | 'high' | 'critical'>('medium');
   const [interruptStatus, setInterruptStatus] = useState<{
     status: 'idle' | 'interrupting' | 'done' | 'error' | 'not-interruptible';
     message?: string;
@@ -76,6 +63,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   const currentId = selectedAgentId ?? pickedId ?? agents[0]?.id;
   if (currentId !== undefined && currentId !== pickedId) setPickedId(currentId);
   const selectedAgent: BotsAgent | null = agents.find(a => a.id === currentId) ?? null;
+  const shownId = useRef(selectedAgent?.id);
+  shownId.current = selectedAgent?.id;
   const wireId = selectedAgent?.wireId;
   const lifecycle = useAgentTargetStore(s => (wireId === undefined ? undefined : s.agents.get(agentWireId(wireId))));
   const state = agentState(lifecycle, selectedAgent ?? undefined);
@@ -94,30 +83,30 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
     }
   };
 
-  // D2 steering: interrupt/stop the selected agent's current task. `selectedAgent.id`
-  // is a claude-flow swarm agent_id — a disjoint namespace from the Management-API
-  // task_id the backend stops. It is sent as-is; the server (`interrupt_task` →
-  // `InterruptAgentTask`) resolves the id (task_id OR swarm agent_id) to a concrete
-  // task_id before issuing the stop, so the interrupt no longer 404s.
+  // Stops the selected agent and nobody else: the server looks the id up among the running tasks (as a task's
+  // id, or as the swarm agent it was made for) and ends that task's process. It cannot be resumed.
   const handleInterrupt = async () => {
     if (!selectedAgent) return;
     // Once disclosed as externally-spawned the control is terminal — do not retry.
     if (interruptStatus.status === 'not-interruptible') return;
+    const { id } = selectedAgent;
+    const name = selectedAgent.name || id;
+    // The answer is about this agent: it says nothing of one selected meanwhile.
+    const say = (status: typeof interruptStatus) => { if (shownId.current === id) setInterruptStatus(status); };
     try {
-      setInterruptStatus({ status: 'interrupting', message: 'Interrupting agent…' });
+      say({ status: 'interrupting', message: `Stopping ${name}…` });
       const apiResponse = await unifiedApiClient.post('/bots/interrupt', {
-        taskId: selectedAgent.id,
-        agentId: selectedAgent.id,
-        swarmId: selectedAgent.swarmId || 'default',
+        // `taskId` is another name of the same field: with both, the server refuses the request.
+        agentId: id,
       });
       const response = apiResponse.data;
       if (response?.success) {
-        setInterruptStatus({ status: 'done', message: response.message || 'Agent interrupted' });
-        setTimeout(() => setInterruptStatus({ status: 'idle' }), 3000);
+        say({ status: 'done', message: `${name} was told to stop.` });
+        setTimeout(() => say({ status: 'idle' }), 3000);
       } else if (bodyIsNotInterruptible(response)) {
-        setInterruptStatus({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
+        say({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
       } else {
-        setInterruptStatus({ status: 'error', message: response?.error || 'Interrupt failed' });
+        say({ status: 'error', message: response?.error || `${name} was not stopped.` });
       }
     } catch (error) {
       // The server returns a DISTINCT 422 for an id with no resolvable task — an
@@ -125,11 +114,11 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
       // surface. Disclose the disabled explanatory state on this first failure
       // rather than leaving a dead retrying button (4xx is not retried).
       if (errorIsNotInterruptible(error)) {
-        setInterruptStatus({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
+        say({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
         return;
       }
-      logger.error('Failed to interrupt agent:', error);
-      setInterruptStatus({ status: 'error', message: 'Failed to interrupt agent' });
+      logger.error('Failed to stop agent:', error);
+      say({ status: 'error', message: `${name} was not stopped.` });
     }
   };
 
@@ -138,7 +127,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
       <Card className={className}>
         <div className="p-4">
           <h3 className="text-sm font-semibold mb-1">Agent Details</h3>
-          <p className="text-xs text-muted-foreground">No roster agents to steer.</p>
+          <p className="text-xs text-muted-foreground">No agents on the roster.</p>
+          <StartAgentForm key="start-agent" />
         </div>
       </Card>
     );
@@ -304,143 +294,26 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
               </div>
             )}
 
-            {}
-            <div className="pt-3 border-t border-border">
-              <h5 className="font-semibold text-sm mb-2">Submit Task to Swarm</h5>
-              <div className="space-y-2">
-                <div>
-                  <label className="text-xs text-muted-foreground">Task Description</label>
-                  <textarea
-                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded resize-none"
-                    rows={3}
-                    placeholder="Enter task description..."
-                    value={taskDescription}
-                    onChange={(e) => setTaskDescription(e.target.value)}
-                    disabled={taskStatus.status === 'submitting' || taskStatus.status === 'running'}
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground">Priority</label>
-                  <select
-                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded"
-                    value={taskPriority}
-                    onChange={(e) => setTaskPriority(e.target.value as 'low' | 'medium' | 'high' | 'critical')}
-                    disabled={taskStatus.status === 'submitting' || taskStatus.status === 'running'}
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="critical">Critical</option>
-                  </select>
-                </div>
-                <Button
-                  className="w-full"
-                  variant={taskStatus.status === 'error' ? 'destructive' : 'default'}
-                  disabled={!taskDescription.trim() || taskStatus.status === 'submitting' || taskStatus.status === 'running'}
-                  onClick={async () => {
-                    try {
-                      setTaskStatus({ status: 'submitting', message: 'Submitting task to swarm...' });
-
-                      const apiResponse = await unifiedApiClient.post('/bots/submit-task', {
-                        task: taskDescription,
-                        priority: taskPriority,
-                        strategy: 'adaptive',
-                        swarmId: selectedAgent.swarmId || 'default'
-                      });
-                      const response = apiResponse.data;
-
-                      if (response.taskId) {
-                        setTaskStatus({
-                          id: response.taskId,
-                          status: 'running',
-                          message: `Task ${response.taskId} submitted successfully`,
-                          progress: 0
-                        });
-
-                        
-                        const epoch = sessionEpoch();
-                        const pollInterval = setInterval(async () => {
-                          if (epoch !== sessionEpoch()) { clearInterval(pollInterval); return; }
-                          try {
-                            const statusApiResponse = await unifiedApiClient.get(`/bots/task-status/${response.taskId}`);
-                            const statusRes = statusApiResponse.data;
-
-                            if (statusRes.status === 'completed') {
-                              setTaskStatus({
-                                id: response.taskId,
-                                status: 'completed',
-                                message: 'Task completed successfully',
-                                progress: 100
-                              });
-                              clearInterval(pollInterval);
-                              
-                              setTimeout(() => {
-                                setTaskDescription('');
-                                setTaskStatus({ status: 'idle' });
-                              }, 3000);
-                            } else if (statusRes.status === 'error' || statusRes.status === 'failed') {
-                              setTaskStatus({
-                                id: response.taskId,
-                                status: 'error',
-                                message: statusRes.error || 'Task failed',
-                                progress: statusRes.progress || 0
-                              });
-                              clearInterval(pollInterval);
-                            } else {
-                              setTaskStatus({
-                                id: response.taskId,
-                                status: 'running',
-                                message: statusRes.message || 'Task in progress...',
-                                progress: statusRes.progress || 0
-                              });
-                            }
-                          } catch (error) {
-                            logger.error('Failed to poll task status:', error);
-                            clearInterval(pollInterval);
-                          }
-                        }, 2000); 
-
-                        
-                        setTimeout(() => clearInterval(pollInterval), 300000);
-                      } else {
-                        setTaskStatus({
-                          status: 'error',
-                          message: response.error || 'Failed to submit task'
-                        });
-                      }
-                    } catch (error) {
-                      logger.error('Failed to submit task:', error);
-                      setTaskStatus({
-                        status: 'error',
-                        message: 'Failed to submit task to swarm'
-                      });
-                    }
-                  }}
-                >
-                  {taskStatus.status === 'submitting' ? 'Submitting...' :
-                   taskStatus.status === 'running' ? `Running... ${taskStatus.progress || 0}%` :
-                   taskStatus.status === 'completed' ? 'Completed!' :
-                   taskStatus.status === 'error' ? 'Retry Task' :
-                   'Submit Task'}
-                </Button>
-
-                {/* D2 interrupt/stop control. Disabled while interrupting, and
-                    terminally disabled once the server discloses the agent is
-                    externally spawned (not interruptible from here). */}
+            {/* Not offered for a finished agent: there is nothing left to stop. */}
+            {!isFinishedState(state) && (
+              <div className="space-y-2 border-t border-border pt-3">
                 <Button
                   className="w-full"
                   variant="destructive"
-                  disabled={interruptStatus.status === 'interrupting' || interruptStatus.status === 'not-interruptible'}
+                  aria-describedby="stop-agent-note"
+                  disabled={interruptStatus.status !== 'idle' && interruptStatus.status !== 'error'}
                   onClick={handleInterrupt}
                 >
-                  {interruptStatus.status === 'interrupting' ? 'Interrupting…' :
-                   interruptStatus.status === 'done' ? 'Interrupted' :
-                   interruptStatus.status === 'not-interruptible' ? 'Not interruptible' :
-                   'Interrupt / Stop Agent'}
+                  {interruptStatus.status === 'interrupting' ? 'Stopping…' :
+                   interruptStatus.status === 'done' ? 'Told to stop' :
+                   interruptStatus.status === 'not-interruptible' ? 'Cannot be stopped from here' :
+                   'Stop this agent'}
                 </Button>
-
+                <p id="stop-agent-note" className="text-xs text-muted-foreground">
+                  Ends the task of {selectedAgent.name || selectedAgent.id} for good. No other agent is stopped.
+                </p>
                 {interruptStatus.message && (
-                  <div className={`p-2 rounded text-xs ${
+                  <div role="status" className={`p-2 rounded text-xs ${
                     interruptStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
                     interruptStatus.status === 'not-interruptible' ? 'bg-amber-500/10 text-amber-300' :
                     interruptStatus.status === 'done' ? 'bg-emerald-500/10 text-emerald-300' :
@@ -449,35 +322,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                     {interruptStatus.message}
                   </div>
                 )}
-
-                {}
-                {taskStatus.message && (
-                  <div className={`p-2 rounded text-xs ${
-                    taskStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
-                    taskStatus.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
-                    taskStatus.status === 'running' || taskStatus.status === 'submitting' ? 'bg-sky-500/10 text-sky-300' :
-                    'bg-muted text-muted-foreground'
-                  }`}>
-                    {taskStatus.message}
-                    {taskStatus.id && (
-                      <div className="font-mono text-xs opacity-75 mt-1">
-                        Task ID: {taskStatus.id}
-                      </div>
-                    )}
-                    {taskStatus.status === 'running' && taskStatus.progress !== undefined && (
-                      <div className="mt-2">
-                        <div className="w-full bg-muted rounded-full h-1.5">
-                          <div
-                            className="bg-sky-500/100 h-1.5 rounded-full transition-all duration-300"
-                            style={{ width: `${taskStatus.progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
-            </div>
+            )}
 
             {}
             {selectedAgent.age !== undefined && (
@@ -489,6 +335,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
         ) : (
           <p className="text-sm text-muted-foreground">Select an agent to view details</p>
         )}
+        <StartAgentForm key="start-agent" />
       </div>
     </Card>
   );

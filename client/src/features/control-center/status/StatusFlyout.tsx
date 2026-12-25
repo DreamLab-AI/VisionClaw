@@ -313,7 +313,7 @@ export function layoutModeLabel(mode: string | undefined): string {
 
 /**
  * Agents summary, and Initialize (the only entry point to
- * MultiAgentInitializationPrompt). Per-agent steering / New Task live in the Agent
+ * MultiAgentInitializationPrompt). Stopping an agent and starting one with a task live in the Agent
  * Ops surface, reachable via the Manage link.
  */
 const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number; notice?: string }> = ({ botsData, rows, total, notice }) => {
