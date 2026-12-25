@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
+verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -172,5 +172,11 @@ Main merged; GPU tests ask for their device through test_device.
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
+
+Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
 **The decision holds.**

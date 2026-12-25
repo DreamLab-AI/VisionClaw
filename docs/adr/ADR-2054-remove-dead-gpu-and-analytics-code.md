@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 65870c13f71417493545b2a0428556e279a2d8cf
+verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -270,5 +270,11 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
+
+Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
 **The decision holds.**
