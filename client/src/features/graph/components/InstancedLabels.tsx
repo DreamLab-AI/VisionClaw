@@ -8,13 +8,13 @@ import { debounceFault, onPipelineError, onRenderFault } from '../../../renderin
 import { isOverviewFaulted, markOverviewFault } from '../overview/overviewLive';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
-import { computeNodeScale } from '../utils/nodeScaling';
+import { nodeWorldScale } from '../utils/nodeScaling';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
 
 import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
-import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults';
 import { nameplatesStand, reserveFocusLabel, reserveLabel, reserveLabelsBegin, reserveLabelsEnd, type FocusLabelBox } from '../../bots/nameplateTier';
 import { occluderRects } from '../utils/sceneOccluders';
 import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
@@ -555,12 +555,12 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     }
 
     const nodeSettingsObj = (settings as any)?.visualisation?.graphs?.knowledge?.nodes ?? (settings as any)?.visualisation?.nodes;
-    const nodeSize = nodeSettingsObj?.nodeSize ?? 0.5;
+    const nodeSize = nodeSettingsObj?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize;
     const nodes = nodesOn ? allNodes : NO_NODES;
     const metadataEnabled = labelSettings?.showMetadata !== false;
     const textColor = titleColor(labelSettings?.textColor);
-    const textPadding = labelSettings?.textPadding ?? 0.3;
-    const maxWidth = labelSettings?.maxLabelWidth ?? 5.0;
+    const textPadding = labelSettings?.textPadding ?? DEFAULT_LABELS_SETTINGS.textPadding;
+    const maxWidthEm = labelSettings?.maxWidthEm ?? DEFAULT_LABELS_SETTINGS.maxWidthEm;
 
     // Get attribute arrays for direct writing
     const localOffArr = (geometry.getAttribute('aLocalOffset') as THREE.InstancedBufferAttribute).array as Float32Array;
@@ -577,7 +577,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     // dynamic tiers, greyed nodes excluded, screen collisions removed) —
     // the same selection the WebGPU path draws.
     const runner = runnerRef.current;
-    const maxEm = labelMaxWidth(maxWidth, 1);
+    const maxEm = labelMaxWidth(maxWidthEm, 1);
     const cache = titleCacheRef.current;
     if (cache.nodes !== nodes || cache.maxEm !== maxEm) { cache.nodes = nodes; cache.maxEm = maxEm; cache.titles.clear(); }
     const titleOf = (i: number): { text: string; em: number } => {
@@ -591,7 +591,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     };
     const modeOf = (node: GraphNode): GraphVisualMode => perNodeVisualModeMap.get(String(node.id)) || graphMode;
     const radiusOf = (node: GraphNode, mode: GraphVisualMode): number =>
-      computeNodeScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals) * nodeSize;
+      nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize);
     const linesOf = (i: number, bits: number, fontSize: number): LabelLine[] => {
       const node = nodes[i];
       return buildLabelLines(
@@ -688,7 +688,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       // Zero-alloc layout: write glyphs directly into attribute buffers
       const glyphStart = glyphIdx;
       const glyphCount = layoutTextInline(
-        lines, atlas, labelMaxWidth(maxWidth, fontSize),
+        lines, atlas, labelMaxWidth(maxWidthEm, fontSize),
         localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
         px, py + labelOffsetY, pz,
         opacity, glyphIdx, glyphCap,
@@ -745,7 +745,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       const fs = budgets.fontPx * worldPerPx(camera, _tempVec3.distanceTo(camera.position), size.height);
       const glyphStart = glyphIdx;
       const glyphCount = layoutTextInline(
-        [{ ...line, fontSize: line.fontSize * fs }], atlas, labelMaxWidth(maxWidth, line.fontSize * fs),
+        [{ ...line, fontSize: line.fontSize * fs }], atlas, labelMaxWidth(maxWidthEm, line.fontSize * fs),
         localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
         cx, cy, cz, 1, glyphIdx, glyphCap,
         _tempColor as unknown as { r: number; g: number; b: number; set(c: string): void },

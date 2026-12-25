@@ -52,7 +52,7 @@ export interface EncodingContext {
   analytics?: Float32Array | null;
   /** `qualityGates.showAnomalies`: the red anomaly overlay wins over every scheme. */
   showAnomalies?: boolean;
-  /** `visualisation.graphs.knowledge.nodes.nodeSize`; GemNodes falls back to 1.0. */
+  /** The knowledge nodes' stored size, `graphTypeVisuals.knowledgeGraph.nodeSize`. */
   nodeSize?: number;
   graphMode?: GraphVisualMode;
   hierarchyMap?: Map<string, unknown>;

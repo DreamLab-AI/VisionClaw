@@ -20,7 +20,7 @@ import type * as THREE from 'three';
 import { clearOverviewFaults, setOverviewPositions } from './overviewLive';
 import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
-import { DEFAULT_EDGES_SETTINGS, DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
+import { DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED } from '../state/highlightMask';
 import { relationVisibility } from '../state/relationVisibility';
@@ -28,7 +28,7 @@ import { resolveOverviewEdgeCapacity } from '../state/overviewEdgeCapacity';
 import type { EdgePlan } from '../hooks/edgeBufferPlan';
 import type { GemNodesHandle } from '../components/GemNodes';
 import { NodePositionTexture } from './nodePositionTexture';
-import { selectDrawnEdges, overviewEdgeOpacity, EDGE_OPACITY_SLIDER_MAX } from './edgeStyle';
+import { selectDrawnEdges } from './edgeStyle';
 import { edgeAlphaScales, edgeGeometryStats, type EdgeGeometryStats } from './edgeDensity';
 import { publishOverviewEdgeReport, resetOverviewEdgeReport } from './overviewEdgeStore';
 import { OverviewEdgeLines, type OverviewEdgeData, type OverviewEdgeStyle } from './OverviewEdgeLines';
@@ -80,7 +80,7 @@ interface Props {
 export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePositionsRef, nodeCount, spriteGemRef, otherGemRefs, children }) => {
   const stored = useSettingsStore((s) => s.get<GraphViewSettings>('visualisation.graphView'));
   const gv = useMemo(() => resolveGraphView(stored), [stored]);
-  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphs.knowledge.nodes.nodeSize')) ?? 1.0;
+  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')) ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
   const background = useSettingsStore((s) => s.get<string>('visualisation.rendering.backgroundColor')) ?? '#000000';
 
   const positions = useMemo(() => new NodePositionTexture(), []);
@@ -137,19 +137,15 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
   // ADR-2183 D3: the scene blends in linear space on both backends, so the
   // setting is used as is.
   const greyOpacity = gv.explore.greyoutOpacity;
-  // The one Edge Opacity control (Look › Edges, and the chat) drives the
-  // overview lines as well as the close-zoom tubes.
-  const edgeOpacitySetting = useSettingsStore((s) => s.get<number>('visualisation.graphs.knowledge.edges.opacity'));
-  const edgeOpacity = overviewEdgeOpacity(edgeOpacitySetting, DEFAULT_EDGES_SETTINGS.opacity);
   const edgeStyle = useMemo<OverviewEdgeStyle>(() => ({
     widthPx: oe.widthPx,
     maxWidthPx: oe.maxWidthPx,
     fadeNearPx: oe.fadeNearPx,
     fadeFarPx: oe.fadeFarPx,
     minOpacity: oe.minOpacity,
-    opacity: edgeOpacity,
+    opacity: oe.opacity,
     greyoutOpacity: greyOpacity,
-  }), [oe.widthPx, oe.maxWidthPx, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity, edgeOpacity, greyOpacity]);
+  }), [oe.widthPx, oe.maxWidthPx, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity, oe.opacity, greyOpacity]);
 
   const alphaScale = useCallback((camera: THREE.Camera, viewHeightPx: number) => edgeAlphaScales(
     densityRef.current.all, densityRef.current.lit, {
@@ -157,12 +153,10 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
       fovDeg: (camera as THREE.PerspectiveCamera).fov ?? 75,
       viewHeightPx,
       widthPx: oe.widthPx,
-      setting: edgeOpacitySetting,
-      settingDefault: DEFAULT_EDGES_SETTINGS.opacity,
-      settingMax: EDGE_OPACITY_SLIDER_MAX,
+      opacity: oe.opacity,
       selection: positions.hasSelection,
     },
-  ), [edgeOpacitySetting, oe.widthPx, positions]);
+  ), [oe.opacity, oe.widthPx, positions]);
 
   const nodeStyle = useMemo(() => ({
     spriteSizePx: gv.nodes.spriteSizePx,

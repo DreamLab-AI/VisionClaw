@@ -44,7 +44,7 @@ export const ESSENTIAL_PATHS = [
   'visualisation.animations.pulseSpeed',
   'visualisation.animations.pulseStrength',
   'visualisation.animations.selectionWaveEnabled',
-  'visualisation.animations.waveSpeed'
+  'visualisation.animations.waveRate'
 ];
 
 // Helper to wait for authentication to be ready

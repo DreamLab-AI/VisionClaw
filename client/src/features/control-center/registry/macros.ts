@@ -25,6 +25,7 @@ const S = 'visualisation.sceneEffects.';
 const physics = (get: SettingGetter, key: string): number => num(get, `${P}${key}`, physicsField(key).default);
 
 const G = 'visualisation.graphView.';
+const KG = 'visualisation.graphTypeVisuals.knowledgeGraph.';
 
 /** ADR-2186 overview-label budget range the Labels dial spans, on the registry slider's step grid. */
 const LABEL_BUDGET_MAX = 120;
@@ -70,13 +71,15 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
   {
     id: 'luminosity',
     // Was "Luminosity". ADR-2182 limits bloom to emphasis, so the dial no longer
-    // switches bloom on or off: it sets glow strength and ambient light. What glows
+    // switches bloom on or off: it sets glow strength, the gems' own glow and pulse, and ambient light. What glows
     // is graphView.nodes.bloomScope (Look › Emphasis glow): emphasised nodes by
     // default, the whole scene, or nothing.
     label: 'Glow',
     icon: Sun,
     apply: (t) => [
       { path: 'visualisation.glow.intensity', value: Math.round(1.5 * t * 20) / 20 },                 // 0 → 1.5, step 0.05
+      { path: `${KG}gemGlow`, value: Math.round(1.125 * t * 40) / 40 },                                 // 0 → 1.125, step 0.025
+      { path: `${KG}gemPulse`, value: Math.round(0.3 * t * 100) / 100 },                                // 0 → 0.3, step 0.01
       { path: 'visualisation.rendering.ambientLightIntensity', value: Math.round((0.2 + t * 1.2) * 10) / 10 }, // 0.2 → 1.4, step 0.1
     ],
     derive: (get) => clamp01(num(get, 'visualisation.glow.intensity', 0) / 1.5),

@@ -8,8 +8,8 @@ const h = vi.hoisted(() => ({
   settings: {
     visualisation: {
       embeddingCloud: {
-        enabled: true, pointSize: 7.5, opacity: 0.6, colorBy: 'namespace', rotationSpeed: 0.0005, maxPoints: 50000,
-        cloudScale: 5, trajectoryView: 'canopy', routeGlow: 1.2, playbackSpeed: 1, showRejected: true, dimOffRoute: 0.75,
+        enabled: true, pointSizeInCloud: 1.5, opacity: 0.6, colorBy: 'namespace', rotationRate: 0.0005, maxPoints: 50000,
+        radiusInGraphs: 10, trajectoryView: 'canopy', routeGlow: 1.2, playbackSpeed: 1, showRejected: true, dimOffRoute: 0.75,
         learningEnabled: true, learningTargetRecall: 0.9, learningRate: 0.2, cinematic: false,
       } as Record<string, unknown>,
     },

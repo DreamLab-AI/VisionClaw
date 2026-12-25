@@ -45,6 +45,7 @@ import { SplatScene, SplatInfoPanel } from '../../splats';
 
 // Store and utils
 import { reducedEffects, useEffectsReduction } from '../state/effectsReduction';
+import { DEFAULT_LIGHTS } from '../../../api/settings/defaults';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { graphDataManager, type GraphData } from '../managers/graphDataManager';
 
@@ -195,8 +196,8 @@ const GraphCanvas: React.FC = () => {
     // only triggers re-renders when that specific value actually changes.
     const showStats = useSettingsStore(s => s.settings?.system?.debug?.enablePerformanceDebug ?? false);
     const enableGlow = useSettingsStore(s => s.settings?.visualisation?.glow?.enabled !== false);
-    const ambientLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.ambientLightIntensity ?? 0.25);
-    const directionalLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.directionalLightIntensity ?? 0.3);
+    const ambientLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.ambientLightIntensity ?? DEFAULT_LIGHTS.ambientLightIntensity);
+    const directionalLightIntensity = useSettingsStore(s => s.settings?.visualisation?.rendering?.directionalLightIntensity ?? DEFAULT_LIGHTS.directionalLightIntensity);
     const storedEffects = useSettingsStore(s => s.settings?.visualisation?.sceneEffects);
     const effectsReduction = useEffectsReduction();
     const sceneEffects = useMemo(() => reducedEffects(storedEffects, effectsReduction), [storedEffects, effectsReduction]);

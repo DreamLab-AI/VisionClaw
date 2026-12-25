@@ -27,11 +27,8 @@ use godot::prelude::*;
 
 // ── desktop constants (EmbeddingCloudLayer.tsx / GraphCanvas.tsx defaults) ──
 
-/// `visualisation.embeddingCloud.cloudScale` default: the cloud group's scale
-/// relative to graph (server) units.
-pub const DESKTOP_CLOUD_SCALE: f32 = 5.0;
-/// `pointSize` default for the size-attenuated `pointsMaterial`.
-pub const DESKTOP_POINT_SIZE: f32 = 7.5;
+/// `embeddingCloud.pointSizeInCloud` default: point diameter in cloud-local units.
+pub const DESKTOP_POINT_SIZE_IN_CLOUD: f32 = 1.5;
 /// Desktop camera vertical field of view (GraphCanvas `fov: 75`).
 pub const DESKTOP_FOV_DEG: f32 = 75.0;
 /// `opacity` default. The headset draws brighter (`XR_OPACITY`, memory_cloud_layer.gd).
@@ -39,8 +36,8 @@ pub const DESKTOP_OPACITY: f32 = 0.12;
 /// `dimOffRoute` default: focus-pull dimming applied to rows off the route. The headset
 /// dims less (`XR_DIM_OFF_ROUTE`, memory_cloud_layer.gd).
 pub const DESKTOP_DIM_OFF_ROUTE: f32 = 0.75;
-/// `rotationSpeed` default, radians per rendered frame at the desktop's 60 Hz.
-pub const DESKTOP_ROTATION_PER_FRAME: f32 = 0.0005;
+/// `rotationRate` default, radians per second.
+pub const DESKTOP_ROTATION_RATE: f32 = 0.03;
 
 /// Hard ceiling on a snapshot the headset will accept: the server's clamp
 /// (`MAX_SAMPLE_TOTAL` 50 000; its default is 30 000 since 2026-10-08).
@@ -97,11 +94,10 @@ pub const RETRY_MAX_MS: i64 = 60_000;
 ///
 /// three.js draws a size-attenuated point `size · (H/2) / d` pixels tall at
 /// depth `d`; an object of world diameter `w` spans `w · (H/2) / (d · tan(fov/2))`
-/// pixels. Equating them gives `w = size · tan(fov/2)` in desktop world units,
-/// and the cloud group's `cloudScale` turns that into cloud-local units.
-pub fn sprite_local_size(point_size: f32, fov_deg: f32, cloud_scale: f32) -> f32 {
-    let half = (fov_deg.to_radians() * 0.5).tan();
-    point_size * half / cloud_scale.max(1e-6)
+/// pixels. Equating them gives `w = size · tan(fov/2)`; the stored size is in
+/// cloud-local units, and so is the result.
+pub fn sprite_local_size(point_size_in_cloud: f32, fov_deg: f32) -> f32 {
+    point_size_in_cloud * (fov_deg.to_radians() * 0.5).tan()
 }
 
 // ── wire ──
@@ -1022,7 +1018,7 @@ impl MemoryCloud {
 
     #[func]
     fn sprite_local_size(&self) -> f32 {
-        sprite_local_size(DESKTOP_POINT_SIZE, DESKTOP_FOV_DEG, DESKTOP_CLOUD_SCALE)
+        sprite_local_size(DESKTOP_POINT_SIZE_IN_CLOUD, DESKTOP_FOV_DEG)
     }
 
     /// UVs of the one-triangle sprite (`SPRITE_TRIANGLE_UV`); the mesh
@@ -1035,9 +1031,10 @@ impl MemoryCloud {
             .collect()
     }
 
+    /// How fast the cloud turns by itself, radians per second.
     #[func]
-    fn cloud_scale(&self) -> f32 {
-        DESKTOP_CLOUD_SCALE
+    fn rotation_rate(&self) -> f32 {
+        DESKTOP_ROTATION_RATE
     }
 
     /// Cloud-local position of `row` (zero when out of range).
@@ -1373,25 +1370,33 @@ mod tests {
         assert_eq!(stops, ours, "AGE_STOPS positions drifted from cloudData.ts");
     }
 
+    fn number_after(src: &str, needle: &str) -> f32 {
+        let at = src
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} missing"))
+            + needle.len();
+        let lit: String = src[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        lit.parse().unwrap()
+    }
+
     #[test]
     fn desktop_defaults_match_embedding_cloud_layer() {
+        let src = ts_source("client/src/api/settings/defaults.ts");
+        for (needle, v) in [
+            ("  pointSizeInCloud: ", DESKTOP_POINT_SIZE_IN_CLOUD),
+            ("  rotationRate: ", DESKTOP_ROTATION_RATE),
+        ] {
+            assert_eq!(number_after(&src, needle), v, "{needle}");
+        }
         let src = ts_source("client/src/features/visualisation/components/EmbeddingCloudLayer.tsx");
         for (needle, v) in [
-            ("settings?.pointSize ?? ", DESKTOP_POINT_SIZE),
             ("settings?.opacity ?? ", DESKTOP_OPACITY),
-            ("settings?.cloudScale ?? ", DESKTOP_CLOUD_SCALE),
             ("settings?.dimOffRoute ?? ", DESKTOP_DIM_OFF_ROUTE),
-            ("settings?.rotationSpeed ?? ", DESKTOP_ROTATION_PER_FRAME),
         ] {
-            let at = src
-                .find(needle)
-                .unwrap_or_else(|| panic!("{needle} missing"))
-                + needle.len();
-            let lit: String = src[at..]
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
-                .collect();
-            assert_eq!(lit.parse::<f32>().unwrap(), v, "{needle}");
+            assert_eq!(number_after(&src, needle), v, "{needle}");
         }
         let src = ts_source("client/src/features/visualisation/memoryCloud/cloudData.ts");
         assert!(src.contains("const NAMESPACE_PICKS = 3;"));
@@ -1459,7 +1464,7 @@ mod tests {
 
     #[test]
     fn sprite_size_matches_desktop_point_maths() {
-        let s = sprite_local_size(7.5, 75.0, 5.0);
+        let s = sprite_local_size(1.5, 75.0);
         assert!((s - 7.5 * (37.5f32.to_radians()).tan() / 5.0).abs() < 1e-6);
         assert!((s - 1.1509).abs() < 1e-3);
     }

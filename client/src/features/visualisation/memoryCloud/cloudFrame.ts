@@ -10,28 +10,30 @@
  * Instead the cloud is framed on the graph: an outer group sits at the
  * graph's robust centre and scales the cloud's robust radius to the graph's,
  * and an inner group shifts the cloud so its own robust centre is the pivot
- * (rotation turns the core in place). `cloudScale` keeps its meaning as the
- * size knob: the default 5 makes the two radii equal, and it scales linearly
- * from there.
+ * (rotation turns the core in place). `radiusInGraphs` is the cloud's radius
+ * counted in graph radii.
  *
  * The layout is always separated (ADR-2135, operator decision 2026-10-08):
  * the knowledge graph and ontology sit on two vertices of a ground-plane
  * triangle and the cloud takes the third (`triLayout.ts`, the memory vertex
  * at the back). The graph extent is measured on positions folded back into
  * each graph's own frame (`graphBoundsFor`), so it is one graph's. The cloud
- * is drawn MEMORY_BODY_SCALE (10) times that size, and the outer group sits
+ * is drawn `radiusInGraphs` times that size (10 as shipped), and the outer group sits
  * on the memory vertex's ray far enough out that the enlarged cloud clears
  * both graphs (`memoryCentre`). The route, beads and rings live inside the
  * groups, so they grow with the cloud.
  */
 
+import { DEFAULT_EMBEDDING_CLOUD } from '@/api/settings/defaults';
 import { robustBounds, type RobustBounds } from '@/utils/robustBounds';
-import { separatedFrame, foldPositions, memoryCentre, LIVE_GRAPH_RADIUS, MEMORY_BODY_SCALE } from '../../graph/triLayout';
+import { separatedFrame, foldPositions, memoryCentre, LIVE_GRAPH_RADIUS } from '../../graph/triLayout';
 
 export type Vec3 = [number, number, number];
 
-/** settings default for `embeddingCloud.cloudScale`; this value draws the cloud MEMORY_BODY_SCALE graphs wide */
-export const DEFAULT_CLOUD_SCALE = 5;
+/** settings default for `embeddingCloud.radiusInGraphs` */
+export const DEFAULT_RADIUS_IN_GRAPHS = DEFAULT_EMBEDDING_CLOUD.radiusInGraphs;
+/** Cloud scale per stored radius while there is no graph to measure against. */
+const UNFRAMED_SCALE = 5;
 
 export interface CloudPlacement {
   /** outer group position: the graph's centre (world) */
@@ -44,21 +46,20 @@ export interface CloudPlacement {
 
 /**
  * Placement of the cloud given its own bounds (cloud-local) and the graph's
- * (world, measured with `graphBoundsFor`). At the default `cloudScale` the
- * cloud's radius is MEMORY_BODY_SCALE times the graph's, linear from there.
- * Without a graph the cloud keeps the old size rule (`cloudScale` times
- * MEMORY_BODY_SCALE) and clears a live-sized graph. Either way it sits at
+ * (world, measured with `graphBoundsFor`): the cloud's radius is `radiusInGraphs`
+ * times the graph's. Without a graph its size is UNFRAMED_SCALE per unit and it
+ * clears a live-sized graph. Either way it sits at
  * `memoryCentre`: on the memory vertex's ray, clear of both graphs.
  */
 export function cloudPlacement(
   cloud: RobustBounds | null,
   graph: RobustBounds | null,
-  cloudScale: number,
+  radiusInGraphs: number,
 ): CloudPlacement {
-  const k = Number.isFinite(cloudScale) ? Math.max(0.1, cloudScale) : DEFAULT_CLOUD_SCALE;
+  const k = Number.isFinite(radiusInGraphs) ? Math.max(0.2, radiusInGraphs) : DEFAULT_RADIUS_IN_GRAPHS;
   const offset: Vec3 = cloud ? [-cloud.centre[0], -cloud.centre[1], -cloud.centre[2]] : [0, 0, 0];
   const framed = cloud !== null && graph !== null;
-  const scale = framed ? MEMORY_BODY_SCALE * (k / DEFAULT_CLOUD_SCALE) * (graph.radius / cloud.radius) : MEMORY_BODY_SCALE * k;
+  const scale = framed ? k * (graph.radius / cloud.radius) : UNFRAMED_SCALE * k;
   const m = memoryCentre(separatedFrame(), graph ? graph.radius : LIVE_GRAPH_RADIUS, cloud ? scale * cloud.radius : 0);
   const base: Vec3 = framed ? graph.centre : [0, 0, 0];
   return { position: [base[0] + m[0], base[1] + m[1], base[2] + m[2]], scale, offset };
@@ -75,13 +76,12 @@ export function graphBoundsFor(positions: ArrayLike<number>, count: number): Rob
 }
 
 /**
- * World point size for the cloud's points. `sizeAttenuation` ignores object
- * scale, so a fixed size would turn into blobs as the cloud shrinks to fit a
- * small graph. Scaling it with the placement keeps the `pointSize` setting's
- * look relative to the cloud's spread (the old fixed placement was ×5).
+ * World point size for the cloud's points. The stored `pointSizeInCloud` is in the
+ * cloud's own units; `sizeAttenuation` ignores object scale, so the placement's
+ * scale is applied here, as it is to everything else in the cloud.
  */
-export function cloudPointSize(pointSize: number, placementScale: number): number {
-  return Math.max(0.5, (pointSize * placementScale) / DEFAULT_CLOUD_SCALE);
+export function cloudPointSize(pointSizeInCloud: number, placementScale: number): number {
+  return Math.max(0.5, pointSizeInCloud * placementScale);
 }
 
 /** smallest on-screen point diameter, CSS pixels, however far the camera is */
@@ -90,20 +90,19 @@ export const MIN_POINT_PX = 2;
 /**
  * World size the cloud's points draw at this frame. Points are
  * size-attenuated (on screen: size × halfHeightPx / distance), so they keep
- * their size relative to the cloud (`cloudPointSize`: the `pointSize`
- * setting, scaled with the placement) while the camera is near; when the
+ * their size relative to the cloud (`cloudPointSize`) while the camera is near; when the
  * camera is far enough that a point would drop under MIN_POINT_PX, the size
  * grows to hold that floor, so a zoomed-out cloud still reads as a field
  * rather than vanishing. `distance` is camera to cloud centre, `halfHeightPx`
  * half the canvas height in CSS pixels; bad values skip the floor.
  */
 export function cloudPointWorldSize(
-  pointSize: number,
+  pointSizeInCloud: number,
   placementScale: number,
   distance: number,
   halfHeightPx: number,
 ): number {
-  const world = cloudPointSize(pointSize, placementScale);
+  const world = cloudPointSize(pointSizeInCloud, placementScale);
   if (!(distance > 0) || !(halfHeightPx > 0) || !Number.isFinite(distance) || !Number.isFinite(halfHeightPx)) return world;
   return Math.max(world, (MIN_POINT_PX * distance) / halfHeightPx);
 }

@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { REGISTRY, ALL_FIELDS, ALL_PATHS, SOURCE_GROUPS, testIdFor } from '../settingsRegistry';
 import { buildManifest, buildIa, serverBucketFor, scopeFor, scopeForField, PANELS } from '../manifest';
 import { SECTION_DEFS, placeField } from '../placement';
-import { ADR_2189_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS, RENAMED_PATHS } from '../../../../store/settings/retiredPaths';
+import { ADR_2189_REMOVED_PATHS, ALL_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS, RENAMED_PATHS } from '../../../../store/settings/retiredPaths';
 import { MACRO_PATHS, MACROS } from '../macros';
 import manifestJson from '../settings-manifest.json';
 // The SOURCE OF TRUTH for the frozen backend contract. Captured from the legacy
 // ControlPanel/unifiedSettingsConfig.ts (now deleted — WP5 cutover) before deletion.
 // Every registry path must equal one of these, and vice versa — zero drift.
 import legacyFixture from './legacy-paths.fixture.json';
+import { RETIRED_UNIT_PATHS } from '../../../../api/settings/convertVisual';
 import semanticDoc from '../semanticFields.json';
 
 // vite-node here cannot resolve static `fs`/`path` imports; take them from the runtime
@@ -20,24 +21,24 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   motion: 86, // + the two stored ontology-constraint keys (ADR-2192)
-  look: 23,
+  look: 26, // + knowledge node size, Gem Glow and Gem Pulse (ADR-2271)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
-  quality: 35, // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
+  quality: 36, // + Hull Outline (ADR-2271); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 32,
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
   agents: 26,
   provenance: 4,
-  graphView: 22,
+  graphView: 23,
 };
 
 /** Fields per SECTION (ADR-2189): what the rail, the dock and hotkeys 1..7 open. */
 const EXPECTED_SECTION_COUNTS: Record<string, number> = {
-  layers: 16, // + Community Labels and Highlight Bridges (ADR-2206)
+  layers: 17, // + Community Labels and Highlight Bridges (ADR-2206)
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 82, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 50,
+  look: 54,
   agents: 30,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
@@ -120,7 +121,7 @@ const SEMANTIC_PATHS: string[] = (semanticDoc as { fields: { path: string }[] })
 const GRAPH_VIEW_PATHS: string[] = [
   'fitTarget',
   'overviewEdges.enabled', 'overviewEdges.widthPx', 'overviewEdges.maxWidthPx', 'overviewEdges.fadeNearPx',
-  'overviewEdges.fadeFarPx', 'overviewEdges.minOpacity', 'overviewEdges.glassAtCloseZoom', 'overviewEdges.capacity',
+  'overviewEdges.fadeFarPx', 'overviewEdges.opacity', 'overviewEdges.minOpacity', 'overviewEdges.glassAtCloseZoom', 'overviewEdges.capacity',
   'nodes.spriteSizePx', 'nodes.gemLodDistance', 'nodes.bloomScope',
   'explore.colorBy', 'explore.sizeBy', 'explore.showLegend', 'explore.hideFiltered', 'explore.greyoutOpacity', 'explore.greyoutMix',
   'labels.budget', 'labels.dynamicBudget', 'labels.selectedBudget', 'labels.fontPx',
@@ -182,8 +183,28 @@ const ADR_2206_PATHS: string[] = [
   'visualisation.clusterHulls.bridgesEnabled',
 ];
 
+/** ADR-2271: settings whose unit changed have a new path in place of the frozen one, */
+const NEW_UNIT_PATHS: string[] = [
+  'visualisation.graphs.knowledge.labels.maxWidthEm',
+  'visualisation.embeddingCloud.radiusInGraphs',
+  'visualisation.embeddingCloud.pointSizeInCloud',
+  'visualisation.embeddingCloud.rotationRate',
+  'visualisation.animations.waveRate',
+];
+/** and what one setting used to move through a formula is a setting of its own. */
+const OWN_VALUE_PATHS: string[] = [
+  'visualisation.clusterHulls.outlineOpacity',
+  'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize',
+  'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow',
+  'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse',
+];
+const ADR_2271_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS];
+
+const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
+  .map((q) => q.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.'));
+
 const TOTAL_FIELDS =
-  168 - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
+  168 + ADR_2271_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
   + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
@@ -250,7 +271,7 @@ function legacyPaths(): string[] {
     p.startsWith('visualisation.graphs.logseq.')
       ? p.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.')
       : p,
-  ).filter((p) => !RETIRED_PATHS.includes(p) && !ADR_2189_REMOVED_PATHS.includes(p));
+  ).filter((p) => !RETIRED_PATHS.includes(p) && !ALL_REMOVED_PATHS.includes(p));
 }
 
 /** Every field (path or localKey/action) declared in the legacy config. */
@@ -322,7 +343,7 @@ describe('control-center settings registry', () => {
       expect(ADR_2189_REMOVED_PATHS).toContain(from);
       expect(ALL_PATHS, to).toContain(to);
     }
-    for (const p of ADR_2189_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
+    for (const p of ALL_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
     // the empty groups went with them
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('xr');
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('decisions');
@@ -385,7 +406,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2271_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 
@@ -648,7 +669,7 @@ describe('settings audit 2026-11-06: opacity, misfiled controls and dead control
     }
     return null;
   };
-  const EDGE_OPACITY = 'visualisation.graphs.knowledge.edges.opacity';
+  const EDGE_OPACITY = 'visualisation.graphView.overviewEdges.opacity';
   const LONG_EDGE = 'visualisation.graphView.overviewEdges.minOpacity';
 
   it('Edge Opacity sits next to the long-edge fade floor in Look › Edges', () => {

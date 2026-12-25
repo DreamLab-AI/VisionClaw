@@ -15,6 +15,7 @@
  */
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../api/settings/defaults';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphTypeVisualsSettings, QualityGatesSettings } from '../../settings/config/settings';
@@ -52,7 +53,7 @@ interface Key {
 export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap }: NodeEncodingSyncInputs): void {
   const colorScheme = useSettingsStore((s) => s.get<string>('visualisation.graphs.knowledge.nodes.colorScheme')) ?? 'type';
   const baseNodeColor = useSettingsStore((s) => s.get<string>('visualisation.graphs.knowledge.nodes.baseColor'));
-  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphs.knowledge.nodes.nodeSize')) ?? 1.0;
+  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')) ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
   const qualityGates = useSettingsStore((s) => s.get<QualityGatesSettings>('qualityGates'));
   const graphTypeVisuals = useSettingsStore((s) => s.get<GraphTypeVisualsSettings>('visualisation.graphTypeVisuals'));
 

@@ -179,6 +179,7 @@ const K = 'visualisation.graphs.knowledge.';
 export const PATH_PLACEMENT: Record<string, Placement> = {
   // Look › Nodes held both encoding and rendering: node size is a render gain.
   [`${K}nodes.nodeSize`]: ['look', 'Nodes'],
+  'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize': ['look', 'Nodes'],
   // Lighting & Rendering held two performance budgets.
   'visualisation.rendering.maxEdgesCeiling': ['system', 'Performance'],
   'visualisation.rendering.softwareFallback': ['system', 'Performance'],
@@ -195,11 +196,11 @@ export const PATH_PLACEMENT: Record<string, Placement> = {
 
 /**
  * Within a subsection fields keep declaration order, except these: path → the path it is
- * shown immediately before. Edge Opacity (declared in look.ts) sits right before the
- * long-edge fade floor (graphView.ts), so the two opacity controls read as a pair.
+ * shown immediately before. The tubes' opacity (declared in look.ts) sits right before the
+ * switch that draws tubes at all (graphView.ts).
  */
 export const PATH_BEFORE: Record<string, string> = {
-  [`${K}edges.opacity`]: 'visualisation.graphView.overviewEdges.minOpacity',
+  [`${K}edges.opacity`]: 'visualisation.graphView.overviewEdges.glassAtCloseZoom',
 };
 
 /** Bespoke panels (not registry fields) and the section/subsection that hosts their launcher. */

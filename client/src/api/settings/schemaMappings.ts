@@ -3,6 +3,7 @@
 // Also houses the transform from flat API response to nested client structure
 
 import type { AllSettings, PhysicsSettings, ConstraintSettings, RenderingSettings, NodeFilterSettings } from './types';
+import { fillNewKeys } from './convertVisual';
 import { NODE_FILTER_DEFAULTS } from '../../features/graph/explore/nodeFilter';
 import {
   DEFAULT_GLOW_SETTINGS,
@@ -53,7 +54,9 @@ export function deepMergeVisual(
 export function transformApiToClientSettings(
   apiResponse: AllSettings
 ): Record<string, unknown> {
-  const v = (apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
+  // Before the defaults go under it: a missing new key must be seen as missing.
+  const v = structuredClone(apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
+  fillNewKeys(v);
   const vGraphs = (v.graphs || {}) as Record<string, Record<string, unknown> | undefined>;
   // Paths under visual.graphs the client writes (toVisualKey keeps the graph segment for
   // anything outside nodes/edges/labels). The stale `logseq` subtree is not read.

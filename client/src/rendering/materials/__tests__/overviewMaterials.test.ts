@@ -69,8 +69,8 @@ describe('overview node material', () => {
   });
 
   it('sprite size: spriteSizePx for the smallest node, larger nodes larger, clamped', () => {
-    expect(spriteSizePx(2.5 * 0.4, 0.4, 4)).toBe(4);
-    expect(spriteSizePx(5 * 0.4, 0.4, 4)).toBe(8);
+    expect(spriteSizePx(1.0, 1.0, 4)).toBe(4);
+    expect(spriteSizePx(2.0, 1.0, 4)).toBe(8);
     expect(spriteSizePx(1e6, 1, 4)).toBe(SPRITE_MAX_PX);
     expect(spriteSizePx(0, 1, 1)).toBe(SPRITE_MIN_PX);
   });

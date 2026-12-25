@@ -4,7 +4,7 @@
  *
  * The per-frame edge loop used to resolve, for every edge on every frame, the
  * rendered-set membership, both node indices, both node radii
- * (`computeNodeScale`, twice per edge) and the edge-type colour. None of that
+ * (`nodeWorldScale`, twice per edge) and the edge-type colour. None of that
  * depends on node positions: it changes only when the graph, the filters or
  * the scaling settings change. On the live graph (9,473 nodes, 144,674 edges)
  * that redundant work cost about 490 ms a frame and accounted for most of the
@@ -21,7 +21,7 @@ import type { GraphData } from '../managers/graphDataManager'
 import type { GraphVisualMode } from './useGraphVisualState'
 import { getEdgeTypeColor } from './useGraphNodeColors'
 import { relationKey, type RelationCount } from '../state/relationVisibility'
-import { computeNodeScale } from '../utils/nodeScaling'
+import { nodeWorldScale } from '../utils/nodeScaling'
 
 /** Everything the plan depends on. A change to any of these needs a new plan. */
 export interface EdgePlanInputs {
@@ -30,11 +30,12 @@ export interface EdgePlanInputs {
   nodeIdToIndexMap: Map<string, number>
   connectionCountMap: Map<string, number>
   perNodeVisualModeMap: Map<string, GraphVisualMode>
-  hierarchyMap: NonNullable<Parameters<typeof computeNodeScale>[3]>
+  hierarchyMap: NonNullable<Parameters<typeof nodeWorldScale>[3]>
   graphMode: GraphVisualMode
   /** IDs of rendered nodes; an edge is planned only when both ends are in it. */
   visibleNodeIds: Set<string>
-  graphTypeVisuals: Parameters<typeof computeNodeScale>[4]
+  graphTypeVisuals: Parameters<typeof nodeWorldScale>[4]
+  /** `nodes.nodeSize`, for the populations without a size of their own. */
   nodeSize: number
 }
 
@@ -46,7 +47,7 @@ export interface EdgePlan {
   count: number
   srcIdx: Int32Array
   tgtIdx: Int32Array
-  /** Surface radius of each endpoint: `computeNodeScale(...) * nodeSize`. */
+  /** Surface radius of each endpoint: `nodeWorldScale(...)`. */
   srcR: Float64Array
   tgtR: Float64Array
   /** Edge-type colour, 3 floats per edge. */
@@ -66,7 +67,7 @@ export function relationCounts(plan: EdgePlan): RelationCount[] {
     .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type))
 }
 
-type ScaleFn = typeof computeNodeScale
+type ScaleFn = typeof nodeWorldScale
 
 /**
  * Resolve the position-invariant part of every renderable edge.
@@ -76,7 +77,7 @@ type ScaleFn = typeof computeNodeScale
  * the id string because the original loop looked the visual mode up by that
  * string, and the string determines the index.
  */
-export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = computeNodeScale): EdgePlan {
+export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = nodeWorldScale): EdgePlan {
   const {
     nodes, edges, nodeIdToIndexMap, connectionCountMap, perNodeVisualModeMap,
     hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSize,
@@ -97,7 +98,7 @@ export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = compute
     let r = radiusById.get(id)
     if (r === undefined) {
       const mode = perNodeVisualModeMap.get(id) || graphMode
-      r = scaleFn(nodes[idx], connectionCountMap, mode, hierarchyMap, graphTypeVisuals) * nodeSize
+      r = scaleFn(nodes[idx], connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize)
       radiusById.set(id, r)
     }
     return r

@@ -1,10 +1,10 @@
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
+import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../api/settings/defaults';
 
-// Default scaling parameters matching the original hardcoded values.
-// These are used when settings are not yet loaded or fields are missing.
-const KG_DEFAULTS = { authorityScaleFactor: 0.5, connectionInfluence: 0.8, globalScaleMultiplier: 2.5 };
+// The shipped defaults, for when settings are not loaded yet or a field is missing.
+const KG_DEFAULTS = DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph;
 // Ontology coefficients. The ontology branch is now feature-driven (no global
 // multiplier): scale is composed from real, available signals so it lands in the
 // same world-unit ballpark as the KG branch (~2.5–19) without any magic factor.
@@ -17,7 +17,7 @@ const KG_DEFAULTS = { authorityScaleFactor: 0.5, connectionInfluence: 0.8, globa
 //   - minScale             → floor on the depth refinement factor.
 const ONTO_DEFAULTS = {
   hierarchyScaleFactor: 0.15,
-  minScale: 0.75,
+  minScale: DEFAULT_GRAPH_TYPE_VISUALS.ontology.minScale,
   instanceCountInfluence: 0.1,
   connectionInfluence: 0.8,
   sizeInfluence: 0.9,
@@ -92,15 +92,30 @@ export const computeNodeScale = (
 
   // Knowledge graph (default)
   // Scaling uses sqrt for stronger size distinction between hubs and leaves:
-  //   degree 1  → scale ~2.5  (small)
-  //   degree 10 → scale ~5.8  (medium)
-  //   degree 50 → scale ~11.5 (large)
-  //   degree 149→ scale ~19.0 (very large, ~7.6x smallest)
+  //   degree 1 → 1.4, degree 10 → 2.3, degree 50 → 3.8, degree 149 → 5.9
   const cfg = visuals?.knowledgeGraph;
   const auth = node.metadata?.authority ?? node.metadata?.authorityScore ?? 0;
   const cc = connectionCountMap.get(id) || 0;
   const connInfl = cfg?.connectionInfluence ?? KG_DEFAULTS.connectionInfluence;
   const authFactor = cfg?.authorityScaleFactor ?? KG_DEFAULTS.authorityScaleFactor;
-  const globalMult = cfg?.globalScaleMultiplier ?? KG_DEFAULTS.globalScaleMultiplier;
-  return base * (1 + Math.sqrt(cc) * connInfl) * (1 + auth * authFactor) * globalMult;
+  return base * (1 + Math.sqrt(cc) * connInfl) * (1 + auth * authFactor);
+};
+
+/**
+ * World-unit scale of a node: `computeNodeScale` times the stored size of its population.
+ * Knowledge nodes have a size of their own (`graphTypeVisuals.knowledgeGraph.nodeSize`);
+ * the others share `nodes.nodeSize`, given as `sharedNodeSize`.
+ */
+export const nodeWorldScale = (
+  node: GraphNode,
+  connectionCountMap: Map<string, number>,
+  graphMode: GraphVisualMode,
+  hierarchyMap: Map<string, any> | undefined,
+  visuals: GraphTypeVisualsSettings | undefined,
+  sharedNodeSize: number,
+): number => {
+  const size = graphMode === 'knowledge_graph'
+    ? visuals?.knowledgeGraph?.nodeSize ?? KG_DEFAULTS.nodeSize
+    : sharedNodeSize;
+  return computeNodeScale(node, connectionCountMap, graphMode, hierarchyMap, visuals) * size;
 };

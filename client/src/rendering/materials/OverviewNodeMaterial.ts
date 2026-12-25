@@ -194,19 +194,17 @@ export async function createTslOverviewNodeMaterial(
 
 /**
  * Sprite size in CSS px from the encoded size (ADR-2182 D1, "spriteSizePx ×
- * nodeEncoding size"). The encoder's size is computeNodeScale × nodeSize; the
- * smallest knowledge node is computeNodeScale ≈ SPRITE_SIZE_REF, so dividing
- * by nodeSize × SPRITE_SIZE_REF makes the smallest node exactly spriteSizePx
+ * nodeEncoding size"). Sprites are knowledge nodes; the smallest encodes to
+ * their stored size, so dividing by it draws that one at exactly spriteSizePx
  * and larger nodes proportionally larger, clamped to [MIN, MAX] px.
  */
-export const SPRITE_SIZE_REF = 2.5;
 export const SPRITE_MIN_PX = 2;
 export const SPRITE_MAX_PX = 24;
 
 export function spriteSizePx(encodedSize: number, nodeSize: number, spritePx: number): number {
   const base = spritePx > 0 ? spritePx : 4;
   const gain = nodeSize > 0 ? nodeSize : 1;
-  const rel = encodedSize > 0 ? encodedSize / (gain * SPRITE_SIZE_REF) : 1;
+  const rel = encodedSize > 0 ? encodedSize / gain : 1;
   const px = base * Math.max(1, rel);
   return px < SPRITE_MIN_PX ? SPRITE_MIN_PX : px > SPRITE_MAX_PX ? SPRITE_MAX_PX : px;
 }

@@ -85,8 +85,6 @@ function allGreyedIn(nodeIdToIndexMap: ReadonlyMap<string, number>): (ids: reado
   });
 }
 
-/** Outline strength for a fill opacity: solid at the shipped 0.08, gone when the user takes the fill to 0. */
-const outlineOpacity = (fill: number): number => Math.min(0.85, fill * 10);
 /** A greyed-out group keeps this much of its fill and no outline. */
 const GREYED_FILL = 0.3;
 
@@ -239,6 +237,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   const clusterHullsEnabled = settings?.visualisation?.clusterHulls?.enabled;
   const enabled = clusterHullsEnabled;
   const opacity = settings?.visualisation?.clusterHulls?.opacity ?? DEFAULT_CLUSTER_HULLS.opacity;
+  const outlineOpacity = settings?.visualisation?.clusterHulls?.outlineOpacity ?? DEFAULT_CLUSTER_HULLS.outlineOpacity;
   const padding = settings?.visualisation?.clusterHulls?.padding ?? DEFAULT_CLUSTER_HULLS.padding;
   const maxHulls = settings?.visualisation?.clusterHulls?.maxHulls ?? DEFAULT_CLUSTER_HULLS.maxHulls;
   // Z half-thickness of each hull slab. After the disc projection flattens z to
@@ -557,7 +556,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
           />
         </mesh>
       ))}
-      <HullOutlines hulls={hulls} opacity={outlineOpacity(opacity)} />
+      <HullOutlines hulls={hulls} opacity={outlineOpacity} />
     </group>
   );
 };

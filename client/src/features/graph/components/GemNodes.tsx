@@ -24,7 +24,7 @@ import {
 } from '../../analytics/analyticsLayout';
 
 const logger = createLogger('GemNodes');
-import { computeNodeScale } from '../utils/nodeScaling';
+import { nodeWorldScale } from '../utils/nodeScaling';
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
 import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED, HIGHLIGHT_PATH } from '../state/highlightMask';
 import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type GreyoutStyle } from '../overview/highlightVisual';
@@ -33,7 +33,9 @@ import { PositionSnapshot } from '../hooks/edgeBufferPlan';
 import { isOverviewLive } from '../overview/overviewLive';
 import { anomalyRgb, centralityRank, rampColor } from '../state/analyticColours';
 import { clusterColours, communityColours } from '../state/groupColours';
-import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
+import {
+  DEFAULT_ANIMATION_SETTINGS, DEFAULT_GLOW_SETTINGS, DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW, DEFAULT_NODES_SETTINGS,
+} from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
 import { attentionHeat } from '../../visualisation/attentionHeat';
@@ -730,17 +732,18 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const visSettings = settings?.visualisation as Record<string, unknown> | undefined;
     const graphsKnowledge = (visSettings?.graphs as Record<string, unknown> | undefined)?.knowledge as Record<string, unknown> | undefined;
     const nodeSettings = graphsKnowledge?.nodes as Record<string, unknown> | undefined;
-    // 1:1 — the slider value IS the global size gain; no hidden multiplier.
+    // Knowledge nodes have a stored size of their own; the others share nodes.nodeSize.
     // Per-node magnitude comes from computeNodeScale (degree + content size).
-    const baseScale = (nodeSettings?.nodeSize as number | undefined) ?? 1.0;
+    const nodeSize = (nodeSettings?.nodeSize as number | undefined) ?? DEFAULT_NODES_SETTINGS.nodeSize;
+    const knowledgeNodeSize = (visSettings?.graphTypeVisuals as GraphTypeVisualsSettings | undefined)?.knowledgeGraph?.nodeSize ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
     const texBuf = metaTexRef.current?.image?.data as Float32Array | undefined;
 
     // Read animation settings for pulse/wave control
     const anims = visSettings?.animations as Record<string, unknown> | undefined;
     const animEnabled = (anims?.enableNodeAnimations as boolean | undefined) ?? true;
     const pEnabled = animEnabled && ((anims?.pulseEnabled as boolean | undefined) ?? true);
-    const pSpeed = (anims?.pulseSpeed as number | undefined) ?? 1.2;
-    const pStrength = (anims?.pulseStrength as number | undefined) ?? 0.8;
+    const pSpeed = (anims?.pulseSpeed as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseSpeed;
+    const pStrength = (anims?.pulseStrength as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseStrength;
 
     // Per-frame emissive modulation (replaces TSL which breaks InstancedMesh on WebGPU).
     // Gentle breathing pulse on the shared material — all instances share it but
@@ -748,10 +751,9 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const currentMat = inst.material as THREE.MeshPhysicalMaterial;
     if (currentMat.emissiveIntensity !== undefined) {
       const u = uniforms as Record<string, { value: number }>;
-      // Read glow intensity from settings; fall back to conservative default
       const vis = settings?.visualisation as Record<string, unknown> | undefined;
       const glow = vis?.glow as Record<string, unknown> | undefined;
-      const glowBase = (glow?.intensity as number | undefined) ?? 0.3;
+      const glowBase = (glow?.intensity as number | undefined) ?? DEFAULT_GLOW_SETTINGS.intensity;
 
       // Read per-type visual settings — no hardcoded multipliers
       const typeVisuals = vis?.graphTypeVisuals as GraphTypeVisualsSettings | undefined;
@@ -761,15 +763,19 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
 
       // Per-type glow strength from settings (defaults from DEFAULT_GRAPH_TYPE_VISUALS)
       const typeGlowStrength =
-        dominant === 'agent' ? (agentVis?.bioluminescentIntensity ?? 0.6) :
-        dominant === 'ontology' ? (ontoVis?.glowStrength ?? 1.8) :
-        (kgVis?.glowStrength ?? 2.5);
+        dominant === 'agent' ? (agentVis?.bioluminescentIntensity ?? 0.6) : (ontoVis?.glowStrength ?? 1.8);
       const agentBaseEmissive = agentVis?.nucleusGlowIntensity ?? 0.6;
       const breathingSpeed = agentVis?.breathingSpeed ?? 1.5;
       const breathingAmplitude = agentVis?.breathingAmplitude ?? 0.4;
       const kgInnerGlow = kgVis?.innerGlowIntensity ?? 0.3;
+      // Gems glow by their own two values; glow.intensity is the bloom.
+      const gemGlow = kgVis?.gemGlow ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemGlow;
+      const gemPulse = kgVis?.gemPulse ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemPulse;
 
-      if (!pEnabled) {
+      if (dominant === 'knowledge_graph') {
+        const breath = pEnabled ? (Math.sin(clock.elapsedTime * pSpeed * breathingSpeed) + 1) * 0.5 : 0;
+        currentMat.emissiveIntensity = gemGlow + breath * gemPulse;
+      } else if (!pEnabled) {
         // Pulse disabled — static emissive from type-specific settings
         currentMat.emissiveIntensity = dominant === 'agent'
           ? agentBaseEmissive * glowBase
@@ -778,7 +784,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         const pulse = Math.pow((Math.sin(clock.elapsedTime * pSpeed * Math.PI) + 1) * 0.5, 4);
         currentMat.emissiveIntensity = agentBaseEmissive * glowBase + pulse * u.activityLevel.value * breathingAmplitude * pStrength;
       } else {
-        // Knowledge graph / ontology: breathing emissive driven by type and glow settings
+        // Ontology: breathing emissive driven by type and glow settings
         const breathDamping = dominant === 'ontology' ? (ontoVis?.nebulaGlowIntensity ?? 0.7) : kgInnerGlow;
         const breath = (Math.sin(clock.elapsedTime * pSpeed * breathingSpeed) + 1) * 0.5;
         currentMat.emissiveIntensity = glowBase * breathDamping * typeGlowStrength
@@ -862,7 +868,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     _greyStyle.greyoutMix = gv.explore?.greyoutMix ?? DEFAULT_GRAPH_VIEW.explore.greyoutMix;
     _greyStyle.greyoutOpacity = gv.explore?.greyoutOpacity ?? DEFAULT_GRAPH_VIEW.explore.greyoutOpacity;
     backgroundFromSetting(backgroundHex ?? '#000000', _greyStyle.background);
-    const scaleHash = `${nodeCount}-${connectionCountMap.size}-${baseScale}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
+    const scaleHash = `${nodeCount}-${connectionCountMap.size}-${nodeSize}-${knowledgeNodeSize}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
     if (scaleHash !== prevScaleHashRef.current) {
       prevScaleHashRef.current = scaleHash;
       memberVersionRef.current++;
@@ -879,7 +885,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         const encoded = mode === props.spriteMode && ri < encSizes.length ? encSizes[ri] : 0;
         const base = encoded > 0
           ? encoded
-          : computeNodeScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals) * baseScale;
+          : nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize);
         const bits = ri < mask.length ? mask[ri] : 0;
         scaleCache[i] = base * highlightVisualFor(bits, 0, 0, 0, _greyStyle, bloomScope, _hv).scale;
       }
@@ -896,7 +902,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       ectx.baseNodeColor = baseNodeColor ?? null;
       ectx.analytics = analyticsRef.current;
       ectx.showAnomalies = qualityGates?.showAnomalies === true;
-      ectx.nodeSize = baseScale;
+      ectx.nodeSize = knowledgeNodeSize;
       ectx.graphTypeVisuals = graphTypeVisuals;
       // Cache the UNHEATED base RGB so the 2Hz heat pass can rescale without
       // recomputing computeColor. Sized to the colour capacity (stride 3).
@@ -998,13 +1004,13 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // resolved to a local index ONCE here (one lookup) so the loop does
     // integer comparisons instead of ~5651 String(node.id) allocations per frame.
     const waveEnabled = animEnabled && ((anims?.selectionWaveEnabled as boolean | undefined) ?? true);
-    const wSpeed = (anims?.waveSpeed as number | undefined) ?? 1.0;
+    const waveRate = (anims?.waveRate as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.waveRate;
     // Local (visibleNodes) index of the selected node, for the wave modulation.
     const selectedLocalIdx = (selectedNodeId && waveEnabled)
       ? currentNodes.findIndex(n => String(n.id) === selectedNodeId)
       : -1;
     const waveScale = selectedLocalIdx >= 0
-      ? 1 + Math.sin(clock.elapsedTime * 3 * wSpeed) * 0.15
+      ? 1 + Math.sin(clock.elapsedTime * waveRate) * 0.15
       : 1;
     // Task #54: when the GPU transform is active (WebGPU), the loop writes the
     // transform texture's typed array (x, y, z, scale) and the positionNode

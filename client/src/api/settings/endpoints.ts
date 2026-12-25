@@ -403,7 +403,8 @@ export const importSettings = (jsonString: string): Record<string, unknown> => {
     );
   }
 
-  return parsed;
+  // An export from before a unit changed carries the old keys.
+  return stripRemovedPaths(parsed);
 };
 
 export const flushPendingUpdates = async (): Promise<void> => {

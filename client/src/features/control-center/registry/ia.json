@@ -53,15 +53,15 @@
             },
             {
               "key": "embeddingCloudScale",
-              "label": "Cloud Scale",
-              "path": "visualisation.embeddingCloud.cloudScale",
+              "label": "Cloud Size (graphs)",
+              "path": "visualisation.embeddingCloud.radiusInGraphs",
               "control": "slider",
               "scope": "server"
             },
             {
               "key": "embeddingPointSize",
               "label": "Point Size",
-              "path": "visualisation.embeddingCloud.pointSize",
+              "path": "visualisation.embeddingCloud.pointSizeInCloud",
               "control": "slider",
               "scope": "server"
             },
@@ -74,8 +74,8 @@
             },
             {
               "key": "embeddingRotation",
-              "label": "Rotation Speed",
-              "path": "visualisation.embeddingCloud.rotationSpeed",
+              "label": "Rotation Speed (rad/s)",
+              "path": "visualisation.embeddingCloud.rotationRate",
               "control": "slider",
               "scope": "server"
             },
@@ -103,6 +103,13 @@
               "key": "clusterHullOpacity",
               "label": "Hull Opacity",
               "path": "visualisation.clusterHulls.opacity",
+              "control": "slider",
+              "scope": "server"
+            },
+            {
+              "key": "clusterHullOutline",
+              "label": "Hull Outline",
+              "path": "visualisation.clusterHulls.outlineOpacity",
               "control": "slider",
               "scope": "server"
             },
@@ -477,9 +484,9 @@
               "scope": "server"
             },
             {
-              "key": "maxLabelWidth",
+              "key": "maxWidthEm",
               "label": "Max Label Width",
-              "path": "visualisation.graphs.knowledge.labels.maxLabelWidth",
+              "path": "visualisation.graphs.knowledge.labels.maxWidthEm",
               "control": "slider",
               "scope": "server"
             },
@@ -1238,8 +1245,15 @@
           "label": "Nodes",
           "fields": [
             {
+              "key": "knowledgeNodeSize",
+              "label": "Node size: knowledge",
+              "path": "visualisation.graphTypeVisuals.knowledgeGraph.nodeSize",
+              "control": "slider",
+              "scope": "server"
+            },
+            {
               "key": "nodeSize",
-              "label": "Node size",
+              "label": "Node size: ontology and agents",
               "path": "visualisation.graphs.knowledge.nodes.nodeSize",
               "control": "slider",
               "scope": "server"
@@ -1296,6 +1310,20 @@
               "key": "gemEmissiveIntensity",
               "label": "Gem Emissive",
               "path": "visualisation.gemMaterial.emissiveIntensity",
+              "control": "slider",
+              "scope": "server"
+            },
+            {
+              "key": "gemGlow",
+              "label": "Gem Glow",
+              "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
+              "control": "slider",
+              "scope": "server"
+            },
+            {
+              "key": "gemPulse",
+              "label": "Gem Pulse",
+              "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemPulse",
               "control": "slider",
               "scope": "server"
             },
@@ -1376,9 +1404,9 @@
               "scope": "server"
             },
             {
-              "key": "edgeOpacity",
-              "label": "Edge Opacity (all edges)",
-              "path": "visualisation.graphs.knowledge.edges.opacity",
+              "key": "overviewEdgeOpacity",
+              "label": "Edge Opacity (overview lines)",
+              "path": "visualisation.graphView.overviewEdges.opacity",
               "control": "slider",
               "scope": "server"
             },
@@ -1386,6 +1414,13 @@
               "key": "overviewEdgeMinOpacity",
               "label": "Long-Edge Fade Floor",
               "path": "visualisation.graphView.overviewEdges.minOpacity",
+              "control": "slider",
+              "scope": "server"
+            },
+            {
+              "key": "edgeOpacity",
+              "label": "Edge Opacity (close-up tubes)",
+              "path": "visualisation.graphs.knowledge.edges.opacity",
               "control": "slider",
               "scope": "server"
             },
@@ -1589,9 +1624,9 @@
               "scope": "server"
             },
             {
-              "key": "waveSpeed",
-              "label": "Wave Speed",
-              "path": "visualisation.animations.waveSpeed",
+              "key": "waveRate",
+              "label": "Wave Speed (rad/s)",
+              "path": "visualisation.animations.waveRate",
               "control": "slider",
               "scope": "server"
             }

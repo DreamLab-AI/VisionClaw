@@ -1,3 +1,4 @@
+import { DEFAULT_RADIUS_IN_GRAPHS } from '../../visualisation/memoryCloud/cloudFrame';
 import { heldCamera } from '../state/heldView';
 import { LAYOUT_PLACED_EVENT } from '../managers/dataManager/layoutFollow';
 import { useRef, useEffect, useCallback } from 'react';
@@ -122,7 +123,7 @@ export function cloudFitInput(): CloudFitInput | null {
   if (!snapshot) return null;
   const bounds = robustBounds(snapshot.positions, snapshot.count);
   if (!bounds) return null;
-  return { bounds, cloudScale: settings.get<number>('visualisation.embeddingCloud.cloudScale') ?? 5 };
+  return { bounds, radiusInGraphs: settings.get<number>('visualisation.embeddingCloud.radiusInGraphs') ?? DEFAULT_RADIUS_IN_GRAPHS };
 }
 
 /**
@@ -133,7 +134,7 @@ export function cloudFitInput(): CloudFitInput | null {
  *   optionally with a one-shot target override
  * - Once when the stored fit scope changes
  * - Under the 'scene' scope only: once the memory cloud's framing input
- *   settles (it turns on, a snapshot loads, cloudScale changes). Under the
+ *   settles (it turns on, a snapshot loads, radiusInGraphs changes). Under the
  *   other scopes toggling the cloud leaves the camera alone (ADR-2180 D3).
  *
  * Returns `tickFit`, called once per frame from GraphManager's useFrame, and
@@ -154,10 +155,10 @@ export function useCameraAutoFit(
   fitTargetRef.current = fitTarget;
   const prevFitTargetRef = useRef<FitTarget>(fitTarget);
   const cloudEnabled = useSettingsStore((s) => s.get<boolean>('visualisation.embeddingCloud.enabled')) === true;
-  const cloudScale = useSettingsStore((s) => s.get<number>('visualisation.embeddingCloud.cloudScale')) ?? 5;
+  const radiusInGraphs = useSettingsStore((s) => s.get<number>('visualisation.embeddingCloud.radiusInGraphs')) ?? DEFAULT_RADIUS_IN_GRAPHS;
   const snapshotId = useMemoryCloudStore((s) => s.snapshot?.snapshotId);
   const cloudKeyRef = useRef('');
-  cloudKeyRef.current = cloudFitKey(cloudEnabled, snapshotId, cloudScale);
+  cloudKeyRef.current = cloudFitKey(cloudEnabled, snapshotId, radiusInGraphs);
   const settleRef = useRef(createSettleTrigger(CLOUD_SETTLE_MS));
 
   // The first fit runs before the drawer and legend are on screen, and often

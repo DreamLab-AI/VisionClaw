@@ -13,6 +13,8 @@
  *  - the old-blob migration test.
  */
 
+import { RETIRED_UNIT_PATHS, fillNewKeys, storePath } from '../../api/settings/convertVisual';
+
 const K = 'visualisation.graphs.knowledge.';
 const V = 'visualisation.graphs.visionclaw.';
 const A = 'visualisation.graphTypeVisuals.agent.';
@@ -118,6 +120,9 @@ export const RENAMED_PATHS: Readonly<Record<string, string>> = {
 /** Every path ADR-2189 removed from the menus and from persisted settings. */
 export const ADR_2189_REMOVED_PATHS: readonly string[] = [...DEAD_PATHS, ...REPLACED_PATHS, ...MERGED_PATHS];
 
+/** Every path a stored document may still carry and nothing reads: those, and the old units of ADR-2271. */
+export const ALL_REMOVED_PATHS: readonly string[] = [...ADR_2189_REMOVED_PATHS, ...RETIRED_UNIT_PATHS];
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -127,9 +132,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * left alone, so any blob an older client wrote still loads. Branches emptied by
  * the removal (e.g. `xr`, `decisions`, `perplexity`) are dropped too.
  */
-export function stripRemovedPaths<T>(settings: T, paths: readonly string[] = ADR_2189_REMOVED_PATHS): T {
+export function stripRemovedPaths<T>(settings: T, paths: readonly string[] = ALL_REMOVED_PATHS): T {
   if (!isRecord(settings)) return settings;
   const root = structuredCloneSafe(settings);
+  // A value whose unit changed goes to its new key, converted, before the old key is dropped.
+  fillNewKeys(root as Record<string, unknown>, storePath);
   // Renames first: carry a stored value to its new home.
   for (const path of paths) {
     const to = RENAMED_PATHS[path];

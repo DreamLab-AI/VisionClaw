@@ -46,6 +46,7 @@ import { resolveTubeLod, type GlassTubeLod } from '../overview/tubeSelect'
 import { selectedTubeSettings } from '../overview/edgeStyle'
 import { spritePopulation, type OverviewPopulationMode } from '../overview/gemLod'
 import { setHoveredNodeEmphasis } from '../explore/filterRegistry'
+import { DEFAULT_EDGES_SETTINGS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults'
 import type { GraphViewSettings } from '../../settings/config/settings'
 
 const logger = createLogger('GraphManager')
@@ -489,7 +490,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     graphMode,
     visibleNodeIds: renderedNodeIds,
     graphTypeVisuals,
-    nodeSize: nodeSettings?.nodeSize ?? 0.5,
+    nodeSize: nodeSettings?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize,
     // A path is drawn by PathLine; the end node's other links would only hide it.
     selectedNodeId: pathIds ? null : selectedNodeId,
     edgeFlowRef,
@@ -527,22 +528,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     onDragStateChange,
     setSelectedNodeId,
   )
-
-  const defaultEdgeSettings: EdgeSettings = {
-    arrowSize: 0.5,
-    baseWidth: 0.1,
-    enableArrows: true,
-    opacity: 0.15,
-    widthRange: [0.1, 0.3],
-    quality: 'medium',
-    enableFlowEffect: false,
-    flowSpeed: 1,
-    flowIntensity: 1,
-    glowStrength: 1,
-    distanceIntensity: 0.5,
-    useGradient: false,
-    gradientColors: ['#ff0000', '#0000ff'],
-  }
 
   useEffect(() => {
     if (debugSettings?.enableNodeDebug) {
@@ -685,7 +670,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         ref={edgeFlowRef}
         pointsRef={edgePointsRef}
         pointsVersion={edgePointsVersion}
-        settings={settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings}
+        settings={settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || DEFAULT_EDGES_SETTINGS}
         colorOverride={
           graphMode === 'knowledge_graph'
             ? settings?.visualisation?.graphTypeVisuals?.knowledgeGraph?.edgeColor
@@ -702,7 +687,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         ref={highlightEdgeFlowRef}
         pointsRef={highlightPointsRef}
         pointsVersion={highlightPointsVersion}
-        settings={selectedTubeSettings(settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings)}
+        settings={selectedTubeSettings(settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || DEFAULT_EDGES_SETTINGS)}
         colorOverride={settings?.visualisation?.interaction?.selectionHighlightColor || '#00FFFF'}
         bloom
       />

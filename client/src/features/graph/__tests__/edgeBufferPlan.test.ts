@@ -2,16 +2,16 @@
  * Edge buffer plan — equivalence and cost contract.
  *
  * The per-frame edge loop used to resolve visibility, node indices, node radii
- * (computeNodeScale) and edge colours for every edge on every frame: about
+ * (nodeWorldScale) and edge colours for every edge on every frame: about
  * 490 ms a frame on the live 9,473-node / 144,674-edge graph, nearly all of it
- * computeNodeScale called twice per edge. The plan moves that node- and
+ * nodeWorldScale called twice per edge. The plan moves that node- and
  * topology-invariant work out of the frame. These tests pin that the frame
  * output stays identical to the original algorithm (copied verbatim below as
  * the reference) and that the radius work is per node, not per edge.
  */
 import { describe, it, expect, vi } from 'vitest'
 import * as THREE from 'three'
-import { computeNodeScale } from '../utils/nodeScaling'
+import { nodeWorldScale } from '../utils/nodeScaling'
 import { getEdgeTypeColor } from '../hooks/useGraphNodeColors'
 import type { GraphVisualMode } from '../hooks/useGraphVisualState'
 import {
@@ -133,8 +133,8 @@ function referenceFrame(
     const targetNode = nodes[targetNodeIndex]
     const srcMode = perNodeVisualModeMap.get(sourceStr) || graphMode
     const tgtMode = perNodeVisualModeMap.get(targetStr) || graphMode
-    const srcR = computeNodeScale(sourceNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals) * nodeSize
-    const tgtR = computeNodeScale(targetNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals) * nodeSize
+    const srcR = nodeWorldScale(sourceNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSize)
+    const tgtR = nodeWorldScale(targetNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSize)
     tempSrcOff.copy(tempVec3).addScaledVector(tempDirection, srcR)
     tempTgtOff.copy(tempPosition).addScaledVector(tempDirection, -tgtR)
     if (tempSrcOff.distanceTo(tempTgtOff) > 0.1) {
@@ -167,8 +167,8 @@ function referenceFrame(
       const tgtNode = nodes[targetIdx]
       const srcMode = perNodeVisualModeMap.get(sourceStr) || graphMode
       const tgtMode = perNodeVisualModeMap.get(targetStr) || graphMode
-      const srcR = computeNodeScale(srcNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals) * nodeSize
-      const tgtR = computeNodeScale(tgtNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals) * nodeSize
+      const srcR = nodeWorldScale(srcNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSize)
+      const tgtR = nodeWorldScale(tgtNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSize)
       tempSrcOff.copy(tempVec3).addScaledVector(tempDirection, srcR)
       tempTgtOff.copy(tempPosition).addScaledVector(tempDirection, -tgtR)
       if (tempSrcOff.distanceTo(tempTgtOff) > 0.2) {
@@ -230,7 +230,7 @@ describe('edgeBufferPlan equivalence with the original per-frame loop', () => {
       ...inputs,
       graphMode: 'ontology',
       nodeSize: 1.75,
-      graphTypeVisuals: { ontology: { connectionInfluence: 0.4, sizeInfluence: 0.3 }, knowledgeGraph: { globalScaleMultiplier: 1.5 } } as any,
+      graphTypeVisuals: { ontology: { connectionInfluence: 0.4, sizeInfluence: 0.3 }, knowledgeGraph: { nodeSize: 2.6 } } as any,
     }
     const ref = referenceFrame(varied, positions, '3')
     const got = runPlan(varied, positions, '3')
@@ -251,7 +251,7 @@ describe('edgeBufferPlan equivalence with the original per-frame loop', () => {
 describe('edgeBufferPlan cost contract', () => {
   it('computes node scale once per distinct endpoint at plan time, never per frame', () => {
     const { inputs, positions } = makeFixture(3)
-    const spy = vi.fn(computeNodeScale)
+    const spy = vi.fn(nodeWorldScale)
     const plan = buildEdgePlan(inputs, spy)
     const planCalls = spy.mock.calls.length
     // Bounded by distinct visible endpoints (≤ node count), not edge count.

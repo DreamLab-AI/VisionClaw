@@ -233,7 +233,8 @@ export interface AnimationSettings {
   pulseEnabled: boolean;
   pulseSpeed: number;
   pulseStrength: number;
-  waveSpeed: number;
+  /** Selected node's wave, radians per second. */
+  waveRate: number;
 }
 
 // Label settings
@@ -244,7 +245,8 @@ export interface LabelSettings {
   textPadding: number;
   billboardMode: 'camera' | 'vertical';
   showMetadata?: boolean;
-  maxLabelWidth?: number;
+  /** Wrap width of a label, in ems. */
+  maxWidthEm?: number;
 }
 
 
@@ -273,7 +275,8 @@ export interface GlowSettings {
   
   
   nodeGlowStrength: number;
-  edgeGlowStrength: number;
+  /** Emission of an edge tube at rest. */
+  edgeEmission: number;
   environmentGlowStrength: number;
 }
 
@@ -416,12 +419,17 @@ export interface KnowledgeGraphVisualSettings {
   edgeColor?: string;  // default '#4FC3F7'
   metalness?: number;
   roughness?: number;
-  glowStrength?: number;
+  /** Emission of a gem at rest. */
+  gemGlow?: number;
+  /** What the pulse adds to a gem's emission at its height. */
+  gemPulse?: number;
+  /** Read for ontology and agent bodies while Pulse is off. */
   innerGlowIntensity?: number;
   facetDetail?: number;
   authorityScaleFactor?: number;
   connectionInfluence?: number;
-  globalScaleMultiplier?: number;
+  /** World-unit size of the smallest knowledge node. */
+  nodeSize?: number;
   showDomainBadge?: boolean;
   showQualityStars?: boolean;
   showRecencyIndicator?: boolean;
@@ -550,12 +558,12 @@ export interface ClusterHullSettings {
 // Embedding cloud layer settings (live RuVector memory cloud + query trajectory explorer)
 export interface EmbeddingCloudSettings {
   enabled: boolean;
-  pointSize: number;       // 0.5-25, default 7.5
+  pointSizeInCloud: number; // point diameter in the cloud's own units, default 1.5
   opacity: number;         // 0-1, default 0.12 (30k overlapping points: higher saturates dense clusters)
   colorBy: 'namespace' | 'sourceType' | 'age';
-  rotationSpeed: number;   // rad/frame, default 0.0005 (paused while a query route is shown)
+  rotationRate: number;    // rad/s, default 0.03 (paused while a query route is shown)
   maxPoints: number;       // cap on rendered points, default 50000
-  cloudScale: number;      // size relative to the graph, default 5.0 = cloud radius equals the graph's (cloudFrame.ts)
+  radiusInGraphs: number;  // cloud radius in graph radii, default 10 (cloudFrame.ts)
   // Memory explorer (query trajectory over the in-browser HNSW of the sample)
   trajectoryView?: 'space' | 'canopy' | 'tree' | 'hyper'; // default 'canopy'
   routeGlow?: number;            // 0-3, route / comet / bead brightness, default 1.2
@@ -583,6 +591,8 @@ export interface GraphViewSettings {
     enabled: boolean;
     widthPx: number;
     maxWidthPx: number;
+    /** Of a line, before the density rule and the fade; default 0.6. */
+    opacity: number;
     /** On-screen length (px) below which an edge is fully opaque. */
     fadeNearPx: number;
     /** On-screen length (px) at which an edge reaches minOpacity. */

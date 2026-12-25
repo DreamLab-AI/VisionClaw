@@ -75,7 +75,7 @@ vi.mock('../autoSaveManager', () => ({
 
 // Need to import AFTER mocks are set up
 import { useSettingsStore } from '../settingsStore';
-import { ADR_2189_REMOVED_PATHS, stripRemovedPaths } from '../settings/retiredPaths';
+import { ALL_REMOVED_PATHS, stripRemovedPaths } from '../settings/retiredPaths';
 
 /**
  * ADR-2189 deleted 40 settings nothing read. A browser that ran an older client
@@ -137,7 +137,7 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     await useSettingsStore.persist.rehydrate();
     const { settings, partialSettings, loadedPaths } = useSettingsStore.getState();
 
-    for (const p of ADR_2189_REMOVED_PATHS) {
+    for (const p of ALL_REMOVED_PATHS) {
       expect(get(settings, p), p).toBeUndefined();
       expect(get(partialSettings, p), p).toBeUndefined();
       expect(loadedPaths.has(p), p).toBe(false);
@@ -146,12 +146,15 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     expect(get(settings, 'visualisation.graphs.knowledge.nodes.baseColor')).toBe('#c25b5b');
     expect(get(settings, 'visualisation.graphs.knowledge.nodes.colorScheme')).toBe('sssp');
     expect(get(settings, 'visualisation.graphs.knowledge.edges.opacity')).toBe(0.3);
-    expect(get(settings, 'visualisation.graphs.knowledge.labels.maxLabelWidth')).toBe(7);
+    expect(get(settings, 'visualisation.graphs.knowledge.labels.maxWidthEm')).toBe(17.5);
     expect(get(settings, 'visualisation.graphs.visionclaw.nodes.baseColor')).toBe('#3498DB');
     expect(get(settings, 'visualisation.graphTypeVisuals.ontology.glowStrength')).toBe(1.8);
     expect(get(settings, 'visualisation.graphTypeVisuals.agent.beamRadius')).toBe(0.35);
     expect(get(settings, 'visualisation.embeddingCloud.enabled')).toBe(false);
     expect(get(settings, 'qualityGates.showAnomalies')).toBe(true);
+    // the unit changed (ADR-2271): the new key is filled from the old value
+    expect(get(settings, 'visualisation.graphView.overviewEdges.opacity')).toBe(1);
+    expect(get(settings, 'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')).toBe(0.625);
     // merged: the generic knowledge edge colour moved to agent mode's own colour
     expect(get(settings, 'visualisation.graphTypeVisuals.agent.edgeColor')).toBe('#a30000');
     expect(get(settings, 'pocketTts.defaultVoice')).toBe('alba');
@@ -169,7 +172,7 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     // force a write through the persist middleware
     useSettingsStore.setState({ isPowerUser: false });
     const written = JSON.parse(localStorage.getItem('graph-viz-settings-v2') as string);
-    for (const p of ADR_2189_REMOVED_PATHS) expect(get(written.state.partialSettings, p), p).toBeUndefined();
+    for (const p of ALL_REMOVED_PATHS) expect(get(written.state.partialSettings, p), p).toBeUndefined();
     expect(get(written.state.partialSettings, 'visualisation.graphs.knowledge.nodes.baseColor')).toBe('#c25b5b');
   });
 });
