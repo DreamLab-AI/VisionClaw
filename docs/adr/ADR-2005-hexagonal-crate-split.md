@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: c34365721ea15c7c013da11fa4e65a5ddde5fb67
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1289,3 +1289,9 @@ The task orchestrator tells a task that has ended from one that could not be sto
 The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
+
+**The decision holds.**
