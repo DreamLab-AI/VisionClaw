@@ -222,32 +222,6 @@ pub async fn get_agent_visualization_snapshot(
         .body(init_json))
 }
 
-#[derive(Deserialize)]
-pub struct InitializeSwarmRequest {
-    pub topology: String,
-    pub max_agents: u32,
-    pub agent_types: Vec<String>,
-    pub custom_prompt: Option<String>,
-}
-
-pub async fn initialize_swarm_visualization(
-    req: web::Json<InitializeSwarmRequest>,
-    _app_state: web::Data<AppState>,
-) -> Result<HttpResponse, actix_web::Error> {
-    info!(
-        "Initializing swarm visualization with topology: {}",
-        req.topology
-    );
-
-    ok_json!(json!({
-        "success": true,
-        "message": "Swarm initialization started",
-        "swarm_id": "swarm-001",
-        "topology": req.topology,
-        "max_agents": req.max_agents
-    }))
-}
-
 // ---------------------------------------------------------------------------
 // Mock Agent Injection
 // ---------------------------------------------------------------------------
@@ -410,13 +384,25 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route(
                 "/agents/snapshot",
                 web::get().to(get_agent_visualization_snapshot),
-            )
-            .route(
-                "/swarm/initialize",
-                web::post().to(initialize_swarm_visualization),
             ),
     );
     // Mock agent injection — outside /visualization scope, under /bots (no /api prefix;
     // this configure_routes is called inside the /api scope in main.rs)
     cfg.route("/bots/mock-agents", web::post().to(inject_mock_agents));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{http::StatusCode, test, App};
+
+    /// It said "initialization started" and started nothing (ADR-2238).
+    #[actix_rt::test]
+    async fn no_route_claims_to_start_a_swarm() {
+        let app = test::init_service(App::new().configure(configure_routes)).await;
+        let body = json!({ "topology": "mesh", "max_agents": 1, "agent_types": [] });
+        let request = test::TestRequest::post().uri("/visualization/swarm/initialize");
+        let reply = test::call_service(&app, request.set_json(body).to_request()).await;
+        assert_eq!(reply.status(), StatusCode::NOT_FOUND);
+    }
 }

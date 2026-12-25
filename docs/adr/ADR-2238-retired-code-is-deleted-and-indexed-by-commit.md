@@ -273,6 +273,14 @@ history and must not be reused.
 | Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
 | Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
 
+### Swarm route that started nothing, 2026-12-25
+
+`git show 0554853f3:<path>` has it: the last commit on main that does.
+
+| Feature | Where | Now |
+|---|---|---|
+| `POST /api/visualization/swarm/initialize`, which answered "Swarm initialization started" and did nothing; nothing in this repository or agentbox called it | `initialize_swarm_visualization` in `src/handlers/bots_visualization_handler.rs` | `POST /api/bots/initialize-swarm`, which creates the task |
+
 ## Verification
 
 At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none failing; the
