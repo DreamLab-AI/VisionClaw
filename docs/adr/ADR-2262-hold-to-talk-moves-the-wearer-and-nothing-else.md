@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -101,5 +101,14 @@ Decision 10 gained its last two sentences after a review found that a redirect t
 - Planted and caught: redirects followed (speech, voice intent), any content type played, no bound (2.7 MB were kept), a lost connection that does not silence, and voice turned off that still believes the server speaks.
 - The real speech service answers `audio/pcm`.
 - **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
+
+Decision 10: a proxy named in the environment is not used, and `audio/L16` is no longer taken for the samples that were asked for.
+
+- `cargo test --test speech_socket_auth`: 75 tests. All passed but the new one of the bound, whose own mistake was corrected; it and the one of what is not sound then passed. Library tests of speech and voice: 69 passed, 2 ignored.
+- Planted and caught, one test each: the speech client and the voice loop's client through a proxy, the 4 MB bound taken out (6 MB came), the older way playing a web page, `audio/L16` played.
 
 **The decision holds.**

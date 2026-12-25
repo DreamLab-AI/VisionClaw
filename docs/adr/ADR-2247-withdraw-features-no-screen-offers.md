@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -139,5 +139,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 `speech_socket_handler.rs` bounds the sound kept for one socket, the older `tts` sound included. Nothing that was withdrawn comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
+
+`speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
 
 **The decision holds.** Checked by reading the diff.
