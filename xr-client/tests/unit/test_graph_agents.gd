@@ -243,3 +243,40 @@ func _say_of(scene: Node3D, who: int, at: int, payload: String) -> void:
 	b.encode_u32(14, at)
 	b.append_array(text)
 	scene._binary_client.ingest(b)
+
+
+# The titles, the bodies and the roster each cost milliseconds, and so do the badges' places. Two of
+# them in one step are a frame too late (ADR-2268).
+func test_slow_chores_take_turns_and_leave_the_badges_step_alone() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	scene.spawn_agent("a0", "Planner", "did:nostr:" + "a".repeat(64), false)
+	var due: int = 0
+	var done: int = 0
+	var placed: int = 0
+	for i: int in 90:
+		var waiting: int = scene._chores.size()
+		var clock: float = scene._label_accum
+		scene._physics_process(1.0 / 90.0)
+		if scene._label_accum < clock:
+			assert_eq(waiting, 0, "the last ones were all done in time")
+			waiting = 3
+			due += 3
+		var now: int = waiting - scene._chores.size()
+		done += now
+		assert_between(now, 0, 1, "one in a step")
+		if scene._badge_clock == 0.0:
+			placed += 1
+			assert_eq(now, 0, "none in the step of the badges")
+	assert_between(due, 9, 12, "four times a second")
+	assert_between(done, due - 3, due)
+	assert_between(placed, 7, 8)
+	# Steps longer than the time between two placings: every one places the badges.
+	scene._chores.clear()
+	scene._label_accum = 0.0
+	for i: int in 8:
+		scene._physics_process(0.2)
+	assert_lt(scene._chores.size(), 3, "a slow machine does its chores all the same")
+	scene.queue_free()
+	await get_tree().process_frame
