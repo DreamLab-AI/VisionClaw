@@ -23,7 +23,7 @@ use log::{error, info, warn};
 use std::path::Path;
 use std::sync::Arc;
 
-use visionclaw_server::adapters::OxigraphOntologyRepository;
+use visionclaw_server::adapters::{OxigraphOntologyRepository, SqliteSettingsRepository};
 use visionclaw_server::ports::ontology_repository::{
     OntologyRepository, OwlAxiom, OwlClass, OwlProperty,
 };
@@ -90,18 +90,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
         };
+        let rules = visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary));
+        let meta = visionclaw_domain::vault::parse(&content, rules);
         match parse_page(&content, &page.path, source.base_paths()) {
             // The same §V4 gate the sync applies, and the same public boundary
             // `vault build` projects the ontology through.
-            Ok(Some(parsed))
-                if visionclaw_domain::vault::parse(
-                    &content,
-                    visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary)),
-                )
-                .is_kg_included() =>
-            {
-                ontology_pages.push(parsed)
-            }
+            Ok(Some(parsed)) if meta.is_kg_included() => ontology_pages.push(parsed),
             Ok(Some(_)) => stats.private_skipped += 1,
             Ok(None) => {}
             Err(e) => {
@@ -118,6 +112,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         projection.classes.len(),
         projection.axioms.len()
     );
+    // Before the IRIs are there: the reads could not tell whose they are.
+    let settings = Path::new(&data_dir).join("settings.sqlite3");
+    let settings = SqliteSettingsRepository::open(&settings).await?;
+    settings.put_written_links(projection.written).await?;
     match persist(&ontology_repo, &projection.classes, &[], &projection.axioms).await {
         Ok(()) => {
             stats.classes_persisted = projection.classes.len();

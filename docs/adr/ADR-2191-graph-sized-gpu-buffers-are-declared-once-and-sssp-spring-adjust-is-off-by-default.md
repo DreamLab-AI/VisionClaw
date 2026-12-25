@@ -427,3 +427,9 @@ semantic_dag agrees with its reference on the processor. semantic_production has
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
+
+The settings store has a table for these targets. No GPU buffer or default changed.
+
+**The decision holds.** Checked by reading the diff.

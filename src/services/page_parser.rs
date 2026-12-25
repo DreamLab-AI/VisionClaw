@@ -12,11 +12,12 @@
 //! `ontology/vocabulary.yaml` declares. Neither `key:: value` lines nor
 //! `json-ld` fences carry meaning.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::models::canonical_entity::{CanonicalEntity, EntityKind, OutboundLink};
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OwlAxiom, OwlClass};
+use visionclaw_domain::utils::visibility_filter::{name_key, page_key};
 
 pub use vault_core::page::Page;
 
@@ -161,6 +162,11 @@ pub struct OntologyProjection {
     pub classes: Vec<OwlClass>,
     /// `class SubClassOf parent` for every target of the taxonomy relation.
     pub axioms: Vec<OwlAxiom>,
+    /// The targets that are no page of these, as they were written. Their IRI is made of their
+    /// slug, which does not tell any more whether a private page was meant: `TCP/IP` may lead to
+    /// `IP`, and `tcp-ip` does not say so. The reads need them for that
+    /// (`WithheldNames::with_written`).
+    pub written: BTreeSet<String>,
 }
 
 /// The page a link target names: `Page` in `Page#Heading`, `Page^block` and `Page.md`. A target
@@ -185,6 +191,7 @@ fn page_of(target: &str) -> &str {
 /// fills `parent_classes` and yields the `SubClassOf` axioms; the others fill
 /// the class's relationship lists.
 pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyProjection {
+    let mut by_key: HashMap<String, String> = HashMap::new();
     let mut by_name: HashMap<String, String> = HashMap::new();
     for parsed in pages {
         let Some(iri) = parsed.entity.class_iri.clone() else {
@@ -195,17 +202,23 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
             parsed.entity.title.clone(),
             parsed.entity.slug.clone(),
         ] {
+            by_key.entry(page_key(&name)).or_insert_with(|| iri.clone());
             by_name
                 .entry(name.to_lowercase())
                 .or_insert_with(|| iri.clone());
         }
     }
-    let resolve = |target: &str| {
+    let mut written = BTreeSet::new();
+    let mut resolve = |target: &str| {
         let known = |name: &str| by_name.get(&name.to_lowercase()).cloned();
         let page = page_of(target);
         known(target)
             .or_else(|| known(page))
-            .unwrap_or_else(|| format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(page)))
+            .or_else(|| by_key.get(&name_key(page)).cloned())
+            .unwrap_or_else(|| {
+                written.insert(page.to_string());
+                format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(page))
+            })
     };
     let taxonomy = vocab.taxonomy_key();
 
@@ -267,6 +280,7 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
         }
         out.classes.push(class);
     }
+    out.written = written;
     out
 }
 
@@ -363,6 +377,37 @@ A fixture class. See [[Body Only]].
         ]
         .concat();
         assert_eq!(slugs, expected);
+    }
+
+    /// However a link spells a page it is that page. What names none gives the slug of what was
+    /// written, and what was written is told.
+    #[test]
+    fn a_relation_names_the_page_however_it_is_spelt() {
+        let page = |name: &str, front: &str| {
+            let text = format!("---\ntype: Class\ntitle: {name}\n{front}\n---\n");
+            parse_page(&text, &format!("knowledge/{name}.md"), &bases())
+                .unwrap()
+                .unwrap()
+        };
+        let links = [
+            ("Caf%C3%A9%20Rouge", "red"),
+            ("Cafe\u{301} Rouge", "red"),
+            ("Mine Alone.md#Part", "mine-alone"),
+            ("TCP/IP", "tcp-ip"),
+            ("Folder/Nobody", "folder-nobody"),
+        ];
+        let written = links.map(|(link, _)| format!("'[[{link}]]'")).join(", ");
+        let out = project_ontology(
+            &[
+                page("Caf\u{e9} Rouge", "resource: urn:ngm:class:red"),
+                page("Child", &format!("is-a: [{written}]")),
+            ],
+            &test_vocabulary(),
+        );
+        let told = ["Folder/Nobody", "Mine Alone", "TCP/IP"];
+        assert_eq!(out.written, told.map(String::from).into());
+        let expected = links.map(|(_, slug)| format!("{CLASS_NAMESPACE}{slug}"));
+        assert_eq!(out.classes[1].parent_classes, expected);
     }
 
     #[test]

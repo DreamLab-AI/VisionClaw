@@ -131,6 +131,10 @@ CREATE TABLE IF NOT EXISTS withheld_pages (
 ) WITHOUT ROWID;
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0003_withheld_pages');
+
+CREATE TABLE IF NOT EXISTS written_links (target TEXT PRIMARY KEY) WITHOUT ROWID;
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0004_written_links');
 "#;
 
 /// The `sync_config` key that says how far `withheld_pages` goes.
@@ -637,6 +641,42 @@ impl SqliteSettingsRepository {
                         gone: row.get(2)?,
                     })
                 })?;
+                rows.collect()
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Add link targets that class IRIs were made of. They stay: a store keeps its IRIs, and
+    /// whether one goes is judged by the pages of the day.
+    pub async fn put_written_links(
+        &self,
+        targets: impl IntoIterator<Item = String>,
+    ) -> Result<(), SettingsRepositoryError> {
+        let targets: Vec<String> = targets.into_iter().collect();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                {
+                    let sql = "INSERT OR IGNORE INTO written_links (target) VALUES (?1)";
+                    let mut stmt = tx.prepare_cached(sql)?;
+                    for target in &targets {
+                        stmt.execute([target])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Every target of [`Self::put_written_links`].
+    pub async fn written_links(&self) -> Result<Vec<String>, SettingsRepositoryError> {
+        self.conn
+            .call(|c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached("SELECT target FROM written_links")?;
+                let rows = stmt.query_map([], |row| row.get(0))?;
                 rows.collect()
             })
             .await

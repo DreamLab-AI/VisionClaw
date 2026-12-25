@@ -19,6 +19,7 @@ use visionclaw_domain::utils::visibility_filter::{
 };
 use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
+use crate::services::graph_serialization::{dot_quoted, dot_unquoted};
 use crate::services::page_claims::FILE_TOKEN_KEY;
 
 /// A stored file as it may be shown today.
@@ -190,28 +191,38 @@ impl<'a> Today<'a> {
     /// name of its page, or its number.
     fn cut_title(&self, id: &str, title: &str, pages: Option<&Pages>) -> Option<String> {
         let left = self.hidden_links.as_ref()?.cut_value(title)?;
-        let name = || {
-            let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
-            let leaf = identity.and_then(|identity| identity.rsplit('/').next());
-            leaf.unwrap_or(id).to_string()
-        };
-        Some(
-            Some(left)
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(name),
-        )
+        let left = Some(left).filter(|t| !t.trim().is_empty());
+        Some(left.unwrap_or_else(|| page_name(id, pages)))
     }
 
-    /// Whether the slug of `node`, as it is stored, was made of a title that has been cut since: it
-    /// is not of the title it has, and today's page does not have both.
+    /// Whether the title `written` in a DOT file means one thing with quoting and another without
+    /// it, and names a page the maker does not see in either. Nobody can say then what to cut.
+    fn dot_title_is_undecidable(&self, written: &str) -> bool {
+        let unquoted = dot_unquoted(written);
+        let hidden = self.hidden_links.as_ref().filter(|_| unquoted != written);
+        let names_one = |title| hidden.is_some_and(|links| links.cut_value(title).is_some());
+        names_one(written) || names_one(&unquoted)
+    }
+
+    /// Whether the slug of `node`, as it is stored, may have been made of a title that has been cut
+    /// since: it is not of the title beside it, and is not one the author gave today's page.
     fn slug_of_former_title(&self, node: &Node) -> bool {
+        let of = |title: &str| vault_core::slug::slugify(title);
         node.metadata.get(SLUG_KEY).is_some_and(|slug| {
-            let now = self.page(&node.metadata_id);
-            *slug != vault_core::slug::slugify(&node.label)
-                && !now.is_some_and(|now| {
-                    now.label == node.label && now.metadata.get(SLUG_KEY) == Some(slug)
-                })
+            let authored = self.page(&node.metadata_id).is_some_and(|now| {
+                now.metadata.get(SLUG_KEY) == Some(slug) && *slug != of(&now.label)
+            });
+            *slug != of(&node.label) && !authored
         })
+    }
+
+    /// The title of a node in a DOT file. The first files have it as it is, without quoting.
+    fn dot_title(&self, written: &str) -> String {
+        if self.titles.contains_key(written) {
+            written.to_string()
+        } else {
+            dot_unquoted(written)
+        }
     }
 
     /// The page of this identity that the maker sees.
@@ -501,6 +512,13 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
     Ok(Some((text, held - nodes.len())))
 }
 
+/// What stands for the title of the node `id` of a file: the name of its page, or its number.
+fn page_name(id: &str, pages: Option<&Pages>) -> String {
+    let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
+    let leaf = identity.and_then(|identity| identity.rsplit('/').next());
+    leaf.unwrap_or(id).to_string()
+}
+
 /// The titles of `nodes` that lose a link, by node id, as they are without it.
 fn cut_titles<'t>(
     nodes: &'t [(&'t str, String)],
@@ -615,6 +633,7 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
     let mut nodes = Vec::new();
     let mut links = Vec::new();
     let mut statements = Vec::new();
+    let mut undecidable = Vec::new();
     let unknown = || anyhow!("an unknown line in the stored graph");
     let mut rest = text.strip_prefix("graph G {\n").with_context(unknown)?;
     while rest != "}\n" {
@@ -624,7 +643,10 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
             .with_context(unknown)?;
         let (length, ends) = if let Some(titled) = after.strip_prefix("[label=\"") {
             let end = titled.find(NODE_END).with_context(unknown)?;
-            nodes.push((id, titled[..end].to_string()));
+            nodes.push((id, today.dot_title(&titled[..end])));
+            if today.dot_title_is_undecidable(&titled[..end]) {
+                undecidable.push(id);
+            }
             let start = rest.len() - titled.len();
             (start + end + NODE_END.len(), (id, None))
         } else {
@@ -649,7 +671,8 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         rest = next;
     }
     let unseen = today.unseen(&nodes, &links, pages);
-    let titles = cut_titles(&nodes, pages, today);
+    let mut titles = cut_titles(&nodes, pages, today);
+    titles.extend(undecidable.iter().map(|id| (*id, page_name(id, pages))));
     if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
@@ -662,7 +685,7 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         .map(|(ends, statement)| match ends {
             (id, None) => titles.get(id).map_or_else(
                 || statement.to_string(),
-                |title| format!("  {id} [label=\"{title}{NODE_END}"),
+                |title| format!("  {id} [label=\"{}{NODE_END}", dot_quoted(title)),
             ),
             _ => statement.to_string(),
         })
@@ -1146,10 +1169,84 @@ mod tests {
                 assert!(text.contains(&format!("label=\"{title}\"")), "{text}");
             }
         }
+        // The other page is not in the file, so every node of it stays.
+        let without = graph(whole.nodes[..3].to_vec(), &[]);
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let contents = open_new(&without, format, &today);
+            assert_eq!(contents.left_out, 0);
+            let text = says(contents);
+            assert!(!text.to_lowercase().contains("gull"), "{text}");
+            assert!(
+                text.contains("After ") && text.contains("3D Asset"),
+                "{text}"
+            );
+        }
         for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
             let text = says(open_new(&whole, format, &whole));
             assert!(text.contains("After [[Operation Gull]]"), "public: {text}");
         }
+    }
+
+    /// The name of the page stands in for a title that was nothing but a link.
+    #[test]
+    fn a_page_name_with_a_quote_does_not_end_the_label() {
+        let mut one = page(0, "Say \"so\" \\ now");
+        one.label = "[[Operation Gull]]".into();
+        let mut other = page(1, "Gull");
+        other.label = "Operation Gull".into();
+        other.metadata.remove("public");
+        let made = graph(vec![one.clone()], &[]);
+        let today = graph(vec![one, other], &[]);
+        let dot = open_new(&made, ExportFormat::Dot, &today).bytes;
+        let dot = String::from_utf8(dot).unwrap();
+        let line = r#"  0 [label="Say \"so\" \\ now"];"#;
+        assert_eq!(dot, format!("graph G {{\n{line}\n}}\n"));
+        let gexf = open_new(&made, ExportFormat::Gexf, &today).bytes;
+        let gexf = String::from_utf8(gexf).unwrap();
+        assert!(gexf.contains("Say &quot;so&quot; \\ now"), "{gexf}");
+    }
+
+    /// A title with quotes is one string in the file, and is known again, in the first files too.
+    #[test]
+    fn a_title_with_a_quote_stays_and_does_not_break_the_file() {
+        for title in [
+            "The \"so called\" plan",
+            "C:\\new \\",
+            "Two\nlines",
+            "\"];\n}\n",
+        ] {
+            let mut one = page(0, "One");
+            one.label = title.into();
+            let made = graph(vec![one, page(1, "Gone")], &[]);
+            let today = graph(made.nodes[..1].to_vec(), &[]);
+            let file = stored(&made, ExportFormat::Dot, false);
+            let text = String::from_utf8(file.clone()).unwrap();
+            assert_eq!(text.lines().count(), 4, "{text}");
+            let seen = open(&file, ExportFormat::Dot, &today);
+            assert_eq!(seen.left_out, 1, "{title:?}");
+            let line = format!("  0 [label=\"{}\"];", dot_quoted(title));
+            let seen = String::from_utf8(seen.bytes).unwrap();
+            assert_eq!(seen, format!("graph G {{\n{line}\n}}\n"));
+            assert_eq!(dot_unquoted(&dot_quoted(title)), title);
+        }
+        let first = b"graph G {\n  0 [label=\"The \"so called\" C:\\\\new\"];\n}\n";
+        let mut one = page(0, "One");
+        one.label = "The \"so called\" C:\\\\new".into();
+        let seen = open(first, ExportFormat::Dot, &graph(vec![one], &[]));
+        assert_eq!((seen.left_out, seen.bytes.as_slice()), (0, &first[..]));
+    }
+
+    /// The author gave the slug, so it says nothing of a title.
+    #[test]
+    fn a_slug_of_its_own_stays_when_the_title_changes() {
+        let mut then = page(0, "Asset");
+        then.label = "3D Asset".into();
+        then.metadata.insert("slug".into(), "3-d-asset".into());
+        let mut now = then.clone();
+        now.label = "Asset in 3D".into();
+        let made = graph(vec![then], &[]);
+        let seen = open_new(&made, ExportFormat::Json, &graph(vec![now], &[]));
+        assert_eq!(json(&seen)["nodes"][0]["metadata"]["slug"], "3-d-asset");
     }
 
     /// The first records had an identity and whether it was a page, and no token.
@@ -1243,11 +1340,19 @@ mod tests {
             odd.label = label.into();
             stored(&graph(vec![odd], &[]), ExportFormat::Dot, false)
         };
-        // A title over several lines is one node.
-        let seen = open(&with(&odd.label), ExportFormat::Dot, &today());
-        assert_eq!(seen.bytes, b"graph G {\n}\n");
+        // A title over several lines is one node, also in the first files, which did not quote.
+        let first =
+            |label: &str| format!("graph G {{\n  0 [label=\"{label}\"];\n}}\n").into_bytes();
+        for file in [
+            with(&odd.label),
+            first(&odd.label),
+            with("One\"];\nWithdrawn"),
+        ] {
+            let seen = open(&file, ExportFormat::Dot, &today());
+            assert_eq!(seen.bytes, b"graph G {\n}\n");
+        }
         // One that ends the node early leaves a line nobody can explain.
-        let broken = with("One\"];\nWithdrawn");
+        let broken = first("One\"];\nWithdrawn");
         for (format, bytes) in [
             (ExportFormat::Dot, broken.as_slice()),
             (ExportFormat::Json, b"not json"),

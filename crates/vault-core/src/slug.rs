@@ -8,15 +8,6 @@
 //!   re-slugification, matching `pipeline/reason.py::ref_slug`;
 //! * [`iri_for`] builds `urn:ngm:class:<slug>` from a title.
 
-use std::sync::OnceLock;
-
-use regex::Regex;
-
-fn non_slug_re() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("static slug regex"))
-}
-
 /// Kebab-case a title: lowercase, collapse every non-`[a-z0-9]` run to `-`,
 /// trim leading and trailing `-`.
 ///
@@ -27,9 +18,17 @@ fn non_slug_re() -> &'static Regex {
 /// ```
 #[must_use]
 pub fn slugify(s: &str) -> String {
-    let lower = s.to_lowercase();
-    let replaced = non_slug_re().replace_all(&lower, "-");
-    replaced.trim_matches('-').to_owned()
+    // Not with a regex: the server slugs every name of a corpus.
+    let mut slug = String::with_capacity(s.len());
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.truncate(slug.trim_end_matches('-').len());
+    slug
 }
 
 /// The slug of an IRI: everything after the last `:`.
@@ -109,6 +108,26 @@ mod tests {
         assert_eq!(slugify("A/B Testing"), "a-b-testing");
         assert_eq!(slugify("---"), "");
         assert_eq!(slugify("TCP/IP"), "tcp-ip");
+    }
+
+    #[test]
+    fn slugify_does_what_the_regex_does() {
+        let regex = regex::Regex::new(r"[^a-z0-9]+").unwrap();
+        // Letters whose lower case is ASCII, or comes apart, too.
+        let pieces = [
+            "", "a", "Z", "9", "-", "--", " ", "/", "%20", "_", "\u{dc}", "U\u{308}", "\u{130}",
+            "\u{212a}", "\u{df}", "\u{4e2d}", "\n", "\u{fb01}",
+        ];
+        for a in pieces {
+            for b in pieces {
+                for c in pieces {
+                    let text = format!("{a}{b}{c}{a}");
+                    let lower = text.to_lowercase();
+                    let expected = regex.replace_all(&lower, "-");
+                    assert_eq!(slugify(&text), expected.trim_matches('-'), "{text:?}");
+                }
+            }
+        }
     }
 
     #[test]

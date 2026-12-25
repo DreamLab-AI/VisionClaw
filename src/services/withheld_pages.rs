@@ -6,6 +6,9 @@
 //! ([`visionclaw_domain::utils::withheld_names`]), nothing sends it, and a log line may give its
 //! size but not its names.
 //!
+//! Beside them it has the links that `load_ontology` made class IRIs of, because such an IRI does
+//! not tell any more which page the link may lead to.
+//!
 //! A page is on the record from the sync that first refuses it until it becomes public. The names
 //! of a deleted page are kept for the shares made while it existed.
 
@@ -161,9 +164,10 @@ pub async fn install(db: &SqliteSettingsRepository) -> Result<(), String> {
         Ok::<_, crate::ports::settings_repository::SettingsRepositoryError>((
             reach.filter(|_| !open),
             db.withheld_pages().await?,
+            db.written_links().await?,
         ))
     };
-    let (reach, record) = match read.await {
+    let (reach, record, written) = match read.await {
         Ok(read) => read,
         Err(e) => {
             forget_withheld_names();
@@ -185,11 +189,12 @@ pub async fn install(db: &SqliteSettingsRepository) -> Result<(), String> {
         );
         let names = |rows: &mut dyn Iterator<Item = &Withheld>| {
             let pages = rows.map(|row| &row.page);
-            if complete {
+            let names = if complete {
                 WithheldNames::complete(pages)
             } else {
                 WithheldNames::incomplete(pages)
-            }
+            };
+            names.with_written(written.iter().cloned())
         };
         let now = Arc::new(names(&mut here.iter()));
         let ever = if gone.is_empty() {

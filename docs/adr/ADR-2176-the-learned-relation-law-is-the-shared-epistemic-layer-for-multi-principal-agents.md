@@ -352,3 +352,27 @@ After five failed steps in a row, or a layout that ran away, the settlement answ
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+How class IRIs are judged for a reader changed (ADR-2040). What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
+
+The search of a class IRI for names is limited by their length, with the same answers. What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
+
+An IRI is judged by the links it was made of. Nothing here reads or writes relation laws.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
+
+The merge joins two changes to how the text of a page is judged. Relation laws are not touched.
+
+**The decision holds.** Checked by reading the diff.

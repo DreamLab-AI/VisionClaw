@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7969cf7082b33bcf8ff76cd65c4712f5eb935b07
+verified_commit: ce2be27ac314e940cd4992213620302db38509e7
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -26,13 +26,13 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 - The graph and the markdown mirror already follow the corpus (ADR-2040).
 
 ## Decision
-1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML, `obsidian://` address) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. In a GEXF or DOT file that is the title of a node. A slug that is not of the title beside it goes from a JSON file unless the page has both today: it can be of a title that was cut. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
+1. **A share is judged when it is opened**, against the graph loaded then. A page that is not in it, or that the maker could not see in it, is left out with its links, its text and the links in the text of other nodes that lead to it, however they are written (wikilink, embed, Markdown, reference, HTML, `obsidian://` address) and whichever of its names they use: title, file name, path, slug or alias, in any case or encoding. A link of which nobody can tell where it leads goes too. In a GEXF or DOT file that is the title of a node. A title in a DOT file can be read in two ways, as the first files did not quote: if it names a hidden page in either, the name of the node's own page stands for the whole title, or its number. A slug that is not of the title beside it goes from a JSON file, because it can be of a title that was cut, unless the author gave the page this slug today. The code is the one that withholds names in the graph itself (`visibility_filter.rs`), so the graph's own views follow it too. The stored file, its record and the formats do not change, so a page that returns is shown again.
 2. **The maker's view decides, not the reader's.** A share of the maker's own private pages works for as long as the maker sees them. A share without a recorded maker shows public pages only.
 3. **A node that never was a page stays** (an agent, a class added at runtime), unless it is in the graph and hidden from the maker.
 4. **No graph, no share.** If the graph or the file cannot be read, the answer is an error, and no access is counted.
 5. **Only the maker is told how many nodes were left out** (`X-Nodes-Left-Out`). It is not a secret: the nodes that stay keep their numbers, and gaps in these show any reader that nodes are missing, as in every partial view of the graph. The edges of a GEXF file are numbered anew.
 6. **The 24-hour exports follow the same rule**, by the same code.
-7. **What a format can tell.** JSON holds whole nodes and is judged by page identity, and by the token of the page's file (`file_token`). If today's page has another token, or one of the two has none, the page is shown only if it says nothing that today's page does not say, and its links only if they are there today. That is so when another file has the identity, when the file was renamed, for shares from before the tokens, and after the settings database was lost or restored from an older copy. GEXF and DOT hold only a title, and so only that is compared. With a new file of these formats the server therefore records which page each node was, beside the file and never given out (`<file>.pages.json`), and judges by identity too. A record from before the tokens is read as one without them. For an older file every node goes whose title the maker does not see today, and every link unless the maker sees one today between two nodes of these titles. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
+7. **What a format can tell.** A DOT file has its titles quoted; the first files had them as they were, and both are read. JSON holds whole nodes and is judged by page identity, and by the token of the page's file (`file_token`). If today's page has another token, or one of the two has none, the page is shown only if it says nothing that today's page does not say, and its links only if they are there today. That is so when another file has the identity, when the file was renamed, for shares from before the tokens, and after the settings database was lost or restored from an older copy. GEXF and DOT hold only a title, and so only that is compared. With a new file of these formats the server therefore records which page each node was, beside the file and never given out (`<file>.pages.json`), and judges by identity too. A record from before the tokens is read as one without them. For an older file every node goes whose title the maker does not see today, and every link unless the maker sees one today between two nodes of these titles. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
 
 ## Consequences
 - From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
@@ -107,5 +107,35 @@ Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a
 ## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
 
 The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`caecf5877`, quoted titles in DOT)
+
+Titles in DOT files are quoted when they are written, and read back with or without quoting. What a share shows did not change.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
+
+Decision 1 is extended: a title in a DOT file is judged with and without quoting, and the name of the node's page stands for one that may not be shown in either.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
+
+The rule for class IRIs asks the links on record as well. Which pages a share shows did not change.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
+
+The merge joins main's rule for values with this branch's rules for names. What a share shows follows both.
 
 **The decision holds.** Checked by reading the diff.
