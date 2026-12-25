@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -375,5 +375,11 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `graph_scene.gd`: one line, which tells the texts when a memory route is shown. How a volume is entered is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
+
+`space_portals.gd`: each space keeps what both hands did to it (`remember_by_hand`). `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. `hud.gd`: the words of its hint. The refusal noted on 2026-12-23 is withdrawn; item 5 says what holds now. One grip still moves no box in a room, and leaving still restores the ring exactly.
 
 **The decision holds.** Checked by reading the diff.
