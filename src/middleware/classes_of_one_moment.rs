@@ -15,11 +15,10 @@ use std::future::Future;
 use actix_web::body::{BoxBody, MessageBody};
 use actix_web::dev::{ServiceRequest, ServiceResponse};
 use actix_web::middleware::Next;
-use actix_web::{web, Error};
+use actix_web::{web, Error, HttpResponse};
 use visionclaw_domain::ports::ontology_repository::OntologyRepository;
 
 use crate::app_state::AppState;
-use crate::handlers::graph_access::pages_not_loaded;
 
 tokio::task_local! {
     /// The last addition when the read going on worked out what is hidden, once it did.
@@ -60,6 +59,18 @@ pub async fn unless_overtaken<T>(
     (answer, good)
 }
 
+/// The same code as while no page is loaded: what the caller should do is the same. `why` goes to the
+/// log only.
+fn refusal(why: &str) -> HttpResponse {
+    log::warn!("An ontology read was refused: {why}");
+    HttpResponse::ServiceUnavailable()
+        .insert_header(("Retry-After", "1"))
+        .json(serde_json::json!({
+            "error": "graph_loading",
+            "message": "The classes changed during this read; retry shortly."
+        }))
+}
+
 /// The layer, for `actix_web::middleware::from_fn`.
 pub async fn classes_of_one_moment(
     req: ServiceRequest,
@@ -73,6 +84,30 @@ pub async fn classes_of_one_moment(
     let answer = answer?.map_into_boxed_body();
     Ok(match good {
         Ok(()) => answer,
-        Err(why) => answer.into_response(pages_not_loaded(why).error_response()),
+        Err(why) => answer.into_response(refusal(&why)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::ontology_visibility::HiddenClasses;
+    use crate::test_helpers::MockOntologyRepository;
+
+    /// A class that comes right after the record was read is in no answer to what is hidden. So the
+    /// last addition has to be noted before that.
+    #[actix_web::test]
+    async fn an_addition_right_after_the_record_was_read_is_noticed() {
+        let graph = Default::default();
+        for sync_after_each_reading in [false, true] {
+            let ontology = MockOntologyRepository {
+                sync_after_each_reading,
+                ..Default::default()
+            };
+            let read = HiddenClasses::none().with_unknown(&graph, None, &ontology);
+            let (hidden, good) = unless_overtaken(&ontology, read).await;
+            assert!(hidden.unwrap().is_empty());
+            assert_eq!(good.is_err(), sync_after_each_reading, "{good:?}");
+        }
+    }
 }

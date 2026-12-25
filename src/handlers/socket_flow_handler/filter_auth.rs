@@ -537,7 +537,9 @@ pub(crate) fn handle_ontology_validation(
             let (reply, good) = unless_overtaken(whole.as_ref(), reply).await;
             if let Err(why) = good {
                 warn!("[WebSocket] The validation report is withheld: {why}");
-                return report_unavailable();
+                let mut told = report_unavailable();
+                told["message"] = "The classes changed during this read; ask again".into();
+                return told;
             }
             reply
         };

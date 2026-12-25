@@ -209,6 +209,7 @@ async fn whoever_is_overtaken_asks_again_over_http_and_over_the_socket() {
         let told = report().await;
         assert!(!told.to_string().contains(NEW), "{told}");
         if told["status"] == "error" {
+            assert!(told["message"].as_str().unwrap().contains("ask again"));
             for count in ["violations", "inferredTriples", "constraints"] {
                 assert!(told.get(count).is_none(), "{told}");
             }
