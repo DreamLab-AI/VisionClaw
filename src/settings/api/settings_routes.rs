@@ -578,6 +578,17 @@ pub(crate) async fn apply_physics_patch(
         )));
     }
 
+    // ADR-2272: a row the start could not archive is not written over unarchived.
+    if let Err(e) =
+        crate::actors::gpu::physics_restore::keep_row_before_write(settings_repo.as_ref()).await
+    {
+        error!("Physics settings not changed, the stored ones could not be archived: {e}");
+        return Err(PhysicsPatchError::Internal(
+            "Nothing was changed: the stored physics settings could not be archived first"
+                .to_string(),
+        ));
+    }
+
     // Apply merged physics to the same snapshot and write back atomically
     full_settings.visualisation.graphs.knowledge.physics = new_physics.clone();
     match state
@@ -1808,6 +1819,18 @@ pub async fn reset_layout(
     settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
 ) -> impl Responder {
     info!("Reset layout requested — sending ResetPositions + canonical physics defaults");
+
+    // ADR-2272: a row the start could not archive is not written over unarchived.
+    if let Err(e) =
+        crate::actors::gpu::physics_restore::keep_row_before_write(settings_repo.get_ref().as_ref())
+            .await
+    {
+        error!("Layout not reset, the stored physics settings could not be archived: {e}");
+        return HttpResponse::InternalServerError().json(ErrorResponse {
+            error: "Nothing was changed: the stored physics settings could not be archived first"
+                .to_string(),
+        });
+    }
 
     // 1. Re-apply the canonical physics defaults (the single source of truth)
     // before re-randomizing positions. No hand-coded literals: PhysicsSettings::

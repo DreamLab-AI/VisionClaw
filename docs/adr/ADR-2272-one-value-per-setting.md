@@ -42,7 +42,9 @@ This amends ADR-2140 and extends its first decision to all settings.
    reads becomes its default, and the others (physics on or off, auto-pause, the detector, the ontology
    constraints, the position stream) stay. Mending the one number alone would let the rest begin to act and
    change the picture. The row as it was is kept under `physics.archive.adr-2272`, and the old numbers are
-   in the log; if it cannot be archived it is not replaced. Two limits. A process that was already running
+   in the log. No row is replaced unarchived: neither by the start (a moved layout mode or constraint
+   strength and a row that cannot be read included) nor by the first write or layout reset after it, which
+   is refused and changes nothing. Two limits. A process that was already running
    when such a number got in went on with the last set it had taken; that set is stored nowhere, and any
    restart ended it, so the defaults are what the store can say. And the damping the orchestrator lends the
    layout while it settles was refused with the rest and is now taken: the way to rest differs, the
