@@ -34,6 +34,40 @@ fn credentialed_url(download_url: &str) -> Result<reqwest::Url, String> {
     ))
 }
 
+/// The markdown files of a tree listing: the pages, each with its entry, and the paths of the
+/// others. A page lies under ANY of `base_paths` (an empty one or `/` is the whole repository) and
+/// outside the furniture, backup and app-config folders: the one ingest rule (ADR-2040 D6), the
+/// same one the local walk prunes with.
+fn split_tree<'a>(
+    tree: &'a [Value],
+    base_paths: &[String],
+) -> (Vec<(&'a str, &'a Value)>, Vec<String>) {
+    let prefixes: Vec<String> = base_paths
+        .iter()
+        .map(|p| p.trim_matches('/'))
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("{p}/"))
+        .collect();
+    let mut pages = Vec::new();
+    let mut others = Vec::new();
+    for entry in tree {
+        let path = entry["path"].as_str().unwrap_or("");
+        if entry["type"].as_str() != Some("blob") || !path.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let in_base = prefixes.is_empty() || prefixes.iter().any(|p| path.starts_with(p.as_str()));
+        if in_base
+            && path.ends_with(".md")
+            && !visionclaw_domain::vault::is_repo_path_excluded_from_ingest(path, base_paths)
+        {
+            pages.push((path, entry));
+        } else {
+            others.push(path.to_string());
+        }
+    }
+    (pages, others)
+}
+
 #[derive(Clone)]
 pub struct EnhancedContentAPI {
     client: Arc<GitHubClient>,
@@ -98,17 +132,6 @@ impl EnhancedContentAPI {
     pub async fn list_markdown_files_via_tree(
         &self,
     ) -> VisionClawResult<Vec<GitHubFileBasicMetadata>> {
-        // Dual-source ingest: a single recursive tree call returns the whole
-        // repo; keep every .md file under ANY configured source path. An empty
-        // / "/" prefix means no filtering (whole repo).
-        let base_prefixes: Vec<String> = self
-            .client
-            .base_paths()
-            .iter()
-            .map(|p| p.trim_matches('/').to_string())
-            .filter(|p| !p.is_empty() && p != "/")
-            .map(|p| format!("{}/", p))
-            .collect();
         let branch = self.client.branch();
 
         // Git Trees API with recursive=1 returns the entire tree in one call
@@ -160,39 +183,10 @@ impl EnhancedContentAPI {
             tree.len()
         );
 
+        let (pages, left_out) = split_tree(tree, self.client.base_paths());
         let mut markdown_files = Vec::new();
-        let mut left_out = Vec::new();
 
-        for entry in tree {
-            let entry_type = entry["type"].as_str().unwrap_or("");
-            let entry_path = entry["path"].as_str().unwrap_or("");
-
-            // Only process blob (file) entries that are .md files under a source path
-            if entry_type != "blob" || !entry_path.ends_with(".md") {
-                continue;
-            }
-
-            // Keep the file if it sits under ANY configured source path. An
-            // empty prefix list means no filtering (ingest the whole repo).
-            if !base_prefixes.is_empty()
-                && !base_prefixes
-                    .iter()
-                    .any(|prefix| entry_path.starts_with(prefix.as_str()))
-            {
-                left_out.push(entry_path.to_string());
-                continue;
-            }
-
-            // Skip furniture, backup and app-config paths: the one ingest rule (ADR-2040 D6),
-            // the same one the local walk prunes with.
-            if visionclaw_domain::vault::is_repo_path_excluded_from_ingest(
-                entry_path,
-                self.client.base_paths(),
-            ) {
-                left_out.push(entry_path.to_string());
-                continue;
-            }
-
+        for (entry_path, entry) in pages {
             let sha = entry["sha"].as_str().unwrap_or("").to_string();
             let size = entry["size"].as_u64().unwrap_or(0);
 
@@ -221,7 +215,7 @@ impl EnhancedContentAPI {
         info!(
             "list_markdown_files_via_tree: Found {} markdown files under sources {:?}",
             markdown_files.len(),
-            base_prefixes
+            self.client.base_paths()
         );
         *self.left_out.lock().unwrap_or_else(|e| e.into_inner()) = Some(left_out);
         Ok(markdown_files)
@@ -763,5 +757,40 @@ mod credential_tests {
             _ = second.accept() => panic!("the redirect was followed"),
             got = request.send() => assert_eq!(got.unwrap().status(), 302),
         }
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::split_tree;
+
+    #[test]
+    fn what_is_no_page_is_named_and_not_listed() {
+        let entry = |path: &str, kind: &str| serde_json::json!({"path": path, "type": kind});
+        let tree = [
+            entry("knowledge/A.md", "blob"),
+            entry("knowledge/Folder.md", "tree"),
+            entry("knowledge/a.png", "blob"),
+            entry("knowledge/B.MD", "blob"),
+            entry("working/journals/2026-12-24.md", "blob"),
+            entry("private/Plan.md", "blob"),
+        ];
+        let split = |bases: &[&str]| {
+            let bases: Vec<String> = bases.iter().map(|b| b.to_string()).collect();
+            let (pages, others) = split_tree(&tree, &bases);
+            let pages: Vec<String> = pages.iter().map(|(path, _)| path.to_string()).collect();
+            (pages, others)
+        };
+        let (pages, others) = split(&["knowledge", "/working/"]);
+        assert_eq!(pages, ["knowledge/A.md"]);
+        assert_eq!(
+            others,
+            [
+                "knowledge/B.MD",
+                "working/journals/2026-12-24.md",
+                "private/Plan.md"
+            ]
+        );
+        assert!(split(&["/"]).0.contains(&"private/Plan.md".to_string()));
     }
 }
