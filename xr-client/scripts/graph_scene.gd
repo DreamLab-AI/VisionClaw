@@ -1146,6 +1146,7 @@ var _travel_marker: MeshInstance3D = null
 var _xr_focused: bool = true
 var _app_paused: bool = false
 var _worn: bool = true
+var _opened_unworn: bool = false  # both grips were seen open since then
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
@@ -3802,8 +3803,24 @@ func _build_hands() -> void:
 
 func _on_worn(worn: bool) -> void:
 	_worn = worn
+	_opened_unworn = false
 	if not worn:
 		_end_two_hand()
+
+
+# A faulty sensor may say "not worn" and never take it back. Both grips opened and then both
+# closed, with the session in focus and both hands tracked, are somebody at it. That squeeze
+# itself takes nothing, so a single one beside a headset that lies on the table moves nothing.
+func _look_for_wearer() -> void:
+	if not _hand_tracked(left_controller) or not _hand_tracked(right_controller):
+		_opened_unworn = false
+		return
+	var l: float = left_controller.get_float("grip")
+	var r: float = right_controller.get_float("grip")
+	if l < GRIP_MANIP_RELEASE and r < GRIP_MANIP_RELEASE:
+		_opened_unworn = true
+	elif _opened_unworn and l >= GRIP_MANIP_ENGAGE and r >= GRIP_MANIP_ENGAGE:
+		_worn = true
 
 
 func _set_hands_focus(on: bool) -> void:
@@ -4467,6 +4484,8 @@ func _update_two_hand_manip(_delta: float) -> void:
 	var rc := right_controller
 	if not _xr_focused or _app_paused or not _worn or (_portals != null and _portals.is_transitioning()):
 		_end_two_hand()
+		if not _worn and _xr_focused and not _app_paused:
+			_look_for_wearer()
 		return
 	if _manip_spent:
 		for c: XRController3D in [lc, rc]:
