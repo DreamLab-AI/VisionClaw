@@ -143,20 +143,6 @@ impl Clone for UpdateGPUGraphData {
 
 #[derive(Message)]
 #[rtype(result = "Result<(), String>")]
-pub struct UpdateGPUPositions {
-    pub positions: Vec<(f32, f32, f32)>,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UploadPositions {
-    pub positions_x: Vec<f32>,
-    pub positions_y: Vec<f32>,
-    pub positions_z: Vec<f32>,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
 pub struct UploadConstraintsToGPU {
     pub constraint_data: Vec<crate::models::constraints::ConstraintData>,
     /// Optional correlation ID for message tracking (H4)

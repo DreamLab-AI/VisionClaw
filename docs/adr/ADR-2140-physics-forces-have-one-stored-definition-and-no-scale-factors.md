@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
+verified_commit: 086b6828d22242d2e7bb23a3b9892370c1a6da93
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -647,5 +647,14 @@ and the GPU actor share one answer to "does this setting change the layout"; a c
 weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
+
+UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
+them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
+are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
+Not run on a card yet.
 
 **The decision holds.**

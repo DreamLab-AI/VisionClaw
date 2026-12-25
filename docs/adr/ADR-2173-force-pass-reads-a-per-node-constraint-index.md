@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
+verified_commit: 086b6828d22242d2e7bb23a3b9892370c1a6da93
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -380,5 +380,14 @@ and the GPU actor share one answer to "does this setting change the layout"; a c
 weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
+
+UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
+them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
+are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
+Not run on a card yet.
 
 **The decision holds.**

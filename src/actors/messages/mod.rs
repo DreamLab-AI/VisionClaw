@@ -110,12 +110,10 @@ pub use physics_messages::{
     UpdateConstraints,
     UpdateForceParams,
     UpdateGPUGraphData,
-    UpdateGPUPositions,
     UpdateOntologyConstraintBuffer,
     UpdateSimulationParams,
     UpdateVisualAnalyticsParams,
     UploadConstraintsToGPU,
-    UploadPositions,
 };
 #[cfg(any(debug_assertions, feature = "dev-auth"))]
 pub use physics_messages::{GetLayoutExperiment, LayoutExperimentReport, SetLayoutExperiment};

@@ -1212,4 +1212,11 @@ Not run on a card yet: the two card tests of a layout that ran away.
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
+## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
+
+UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
+them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
+are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
+Not run on a card yet.
+
 **The decision holds.**
