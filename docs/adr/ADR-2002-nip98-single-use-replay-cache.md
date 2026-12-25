@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4c186ac6efb9d358773ebb5973172086bbeb39df
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -466,5 +466,11 @@ Reports are refused while no page is loaded; no decision changed.
 ## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
 
 They answer 503 while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
 
 **The decision holds.**

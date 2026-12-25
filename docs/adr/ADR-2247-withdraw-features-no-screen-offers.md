@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 37132a939298679fce0fb016c2f08752726b02e9
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -121,5 +121,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`37132a939`, answers to a restricted caller)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
 
 **The decision holds.**

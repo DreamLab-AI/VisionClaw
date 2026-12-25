@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -212,3 +212,9 @@ The .env reader, two argument checks and the help of the vault commands changed;
 `src/handlers/ontology_agent_handler.rs` passes the ontology on when it asks what is hidden from the caller. How proposals are made and decided is as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**

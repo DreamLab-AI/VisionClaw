@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0b2378ce19c7a6a4ff84336f0a36415c8eaa67fb
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -75,6 +75,12 @@ Share records from before the tokens are read; no decision changed.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`0b2378ce1`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
