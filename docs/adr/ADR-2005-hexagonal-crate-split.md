@@ -1277,3 +1277,15 @@ semantic_dag agrees with its reference on the processor. semantic_production has
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
+
+The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
+
+The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
+
+**The decision holds.** Checked by reading the diff.
