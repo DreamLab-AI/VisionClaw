@@ -122,6 +122,22 @@
   color: hsl(var(--muted-foreground));
 }
 
+/* The number of a slider: reads like the plain figure until one points at it or types. */
+.cc-value-input {
+  margin-left: -4px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+}
+.cc-value-input:hover:enabled {
+  border-color: hsl(var(--border));
+}
+.cc-value-input:focus-visible {
+  border-color: hsl(var(--ring));
+  outline: none;
+}
+
 .cc-helper-text {
   font-size: 9px;
   color: hsl(var(--muted-foreground));

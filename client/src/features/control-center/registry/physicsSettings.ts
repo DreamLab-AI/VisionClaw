@@ -4,7 +4,7 @@
  * steps and defaults are read from here and typed in nowhere else; the headset loads the same
  * document. Free of React and lucide, so the manifest emitter can import it.
  */
-import type { RegistryField } from './types';
+import type { Accepts, RegistryField } from './types';
 import doc from './physicsFields.json';
 
 export interface PhysicsFieldRow {
@@ -12,7 +12,10 @@ export interface PhysicsFieldRow {
   path: string;
   default: number;
   /** what the server takes; a missing end is open */
-  accepts: { min?: number; max?: number };
+  accepts: Accepts;
+  /** stored as an integer */
+  whole?: boolean;
+  /** what the slider spans: the range one normally moves in */
   min?: number;
   max?: number;
   step?: number;
@@ -38,7 +41,7 @@ export function physicsField(name: string): PhysicsFieldRow {
   return row;
 }
 
-type SliderText = Omit<RegistryField, 'type' | 'path' | 'min' | 'max' | 'step' | 'track' | 'default'>;
+type SliderText = Omit<RegistryField, 'type' | 'path' | 'min' | 'max' | 'step' | 'track' | 'default' | 'accepts' | 'whole'>;
 
 /** A slider for the physics field `text.key`: only its words are written by hand. */
 export function physicsSlider(text: SliderText): RegistryField {
@@ -50,6 +53,8 @@ export function physicsSlider(text: SliderText): RegistryField {
     min: row.min,
     max: row.max,
     step: row.step,
+    accepts: row.accepts,
+    ...(row.whole ? { whole: true } : {}),
     ...(row.track === 'log' ? { track: 'log' as const } : {}),
     path: `${PHYSICS_PREFIX}${row.path}`,
     description: `${words}. Default ${row.default}.`,

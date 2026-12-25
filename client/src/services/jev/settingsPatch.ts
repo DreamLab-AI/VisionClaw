@@ -8,6 +8,8 @@
  * Protected settings are never offered and never patched.
  */
 import type { SettingCandidate } from './jevClient';
+import { acceptedNumber } from '../../features/control-center/registry/acceptedNumber';
+import type { Accepts } from '../../features/control-center/registry/types';
 import { trackValue } from '../../features/control-center/registry/sliderTrack';
 
 export interface PatchField {
@@ -18,6 +20,8 @@ export interface PatchField {
   max?: number;
   step?: number;
   track?: 'log';
+  accepts?: Accepts;
+  whole?: boolean;
   options?: string[];
   description?: string;
 }
@@ -127,8 +131,16 @@ export function buildPatch(command: string, field: PatchField, current: unknown)
       return { ok: false, reason: 'missing-value' };
     }
     if (!Number.isFinite(target)) return { ok: false, reason: 'bad-value' };
-    const lo = field.min ?? -Infinity;
-    const hi = field.max ?? Infinity;
+    // A number asked for by name may lie beyond the slider, as in the panel's number field; a
+    // share or a direction stays on it, unless the stored value is out there already.
+    if (num && !num.percent && field.accepts) {
+      const stored = acceptedNumber(field, target);
+      if (stored === null) return { ok: false, reason: 'bad-value' };
+      return { ok: true, patch: { path, label: field.label, current, proposed: stored, clamped: stored !== target } };
+    }
+    const reach = field.accepts && !num && Number.isFinite(cur) ? cur : undefined;
+    const lo = Math.min(field.min ?? -Infinity, reach ?? Infinity);
+    const hi = Math.max(field.max ?? Infinity, reach ?? -Infinity);
     const clampedV = Math.min(hi, Math.max(lo, target));
     const proposed = field.track === 'log' ? clampedV : snap(clampedV, field.step);
     const final = Math.min(hi, Math.max(lo, proposed));

@@ -137,7 +137,8 @@ pub enum Track {
     Log,
 }
 
-/// What a control offers.
+/// What a slider spans: the range one normally moves in. The number field next to it takes
+/// everything the server [accepts](PhysicsField::accepts).
 #[derive(Debug, Clone, Copy)]
 pub struct Control {
     pub min: f32,
@@ -185,9 +186,6 @@ const fn ratio(min: f32, max: f32, step: f32) -> Option<Control> {
 const fn whole(b: Bound, step: f32) -> Option<Control> {
     even(b.0, b.1, step)
 }
-const fn whole_ratio(b: Bound, step: f32) -> Option<Control> {
-    ratio(b.0, b.1, step)
-}
 const fn switched(min: f32, max: f32, step: f32, on: f32) -> Option<Control> {
     Some(Control {
         min,
@@ -214,28 +212,27 @@ macro_rules! field {
 /// own table of the same kind ([`super::semantic_config::FIELDS`]).
 #[rustfmt::skip]
 pub const PHYSICS_FIELDS: &[PhysicsField] = &[
-    field!("springK", spring_k, SPRING_K, whole(SPRING_K, 0.5)),
+    field!("springK", spring_k, SPRING_K, even(0.0, 100.0, 0.5)),
     field!("springKKnowledge", spring_k_knowledge, ANY, even(0.0, 10.0, 0.1)),
     field!("springKOntology", spring_k_ontology, ANY, even(0.0, 10.0, 0.1)),
     field!("springKAgent", spring_k_agent, ANY, even(0.0, 10.0, 0.1)),
     field!("repelK", repel_k, REPEL_K, whole(REPEL_K, 10.0)),
     field!("restLength", rest_length, POSITIVE, even(1.0, 400.0, 1.0)),
     field!("centerGravityK", center_gravity_k, NOT_NEGATIVE, even(0.0, 1.0, 0.01)),
-    field!("gravity", gravity, GRAVITY, whole_ratio(GRAVITY, 0.0001)),
-    field!("maxForce", max_force, MAX_FORCE, whole_ratio(MAX_FORCE, 0.1)),
-    field!("maxVelocity", max_velocity, MAX_VELOCITY, whole_ratio(MAX_VELOCITY, 0.1)),
+    field!("gravity", gravity, GRAVITY, even(0.0, 0.01, 0.0001)),
+    field!("maxForce", max_force, MAX_FORCE, even(1.0, 2000.0, 1.0)),
+    field!("maxVelocity", max_velocity, MAX_VELOCITY, even(1.0, 500.0, 1.0)),
     field!("dt", dt, DT, whole(DT, 0.001)),
-    field!("iterations", iterations, NOT_NEGATIVE, even(0.0, 2000.0, 10.0)),
+    field!("iterations", iterations, NOT_NEGATIVE, even(0.0, 1000.0, 10.0)),
     field!("warmupIterations", warmup_iterations, NOT_NEGATIVE, even(0.0, 500.0, 10.0)),
-    field!("coolingRate", cooling_rate, COOLING_RATE, whole_ratio(COOLING_RATE, 0.0001)),
+    field!("coolingRate", cooling_rate, COOLING_RATE, even(0.0, 0.01, 0.0001)),
     field!("globalSpeed", global_speed, ANY, even(0.0, 5.0, 0.01)),
-    // The server also takes a damping below 0.01; the control stops where motion all but stops.
     field!("damping", damping, DAMPING, even(0.01, 1.0, 0.01)),
     field!("temperature", temperature, TEMPERATURE, whole(TEMPERATURE, 0.05)),
-    field!("maxRepulsionDist", max_repulsion_dist, MAX_REPULSION_DIST, whole(MAX_REPULSION_DIST, 10.0)),
-    field!("separationRadius", separation_radius, NOT_NEGATIVE, even(0.0, 50.0, 0.1)),
+    field!("maxRepulsionDist", max_repulsion_dist, MAX_REPULSION_DIST, even(10.0, 800.0, 10.0)),
+    field!("separationRadius", separation_radius, NOT_NEGATIVE, even(0.0, 20.0, 0.1)),
     field!("gridCellSize", grid_cell_size, ANY, even(1.0, 200.0, 1.0)),
-    field!("repulsionSofteningEpsilon", repulsion_softening_epsilon, ANY, even(0.0, 0.01, 0.0001)),
+    field!("repulsionSofteningEpsilon", repulsion_softening_epsilon, ANY, even(0.0, 0.001, 0.00001)),
     field!("boundsSize", bounds_size, BOUNDS_SIZE, whole(BOUNDS_SIZE, 50.0)),
     field!("boundaryDamping", boundary_damping, BOUNDARY_DAMPING, whole(BOUNDARY_DAMPING, 0.01)),
     field!("scalingRatio", scaling_ratio, ANY, ratio(0.01, 100.0, 0.01)),
@@ -249,7 +246,7 @@ pub const PHYSICS_FIELDS: &[PhysicsField] = &[
     field!("layerSpacing", layer_spacing, ANY, even(10.0, 200.0, 10.0)),
     field!("alignmentStrength", alignment_strength, ANY, None),
     field!("constraintRampFrames", constraint_ramp_frames, NOT_NEGATIVE, even(0.0, 300.0, 5.0)),
-    field!("constraintMaxForcePerNode", constraint_max_force_per_node, ANY, even(0.0, 2000.0, 5.0)),
+    field!("constraintMaxForcePerNode", constraint_max_force_per_node, ANY, even(0.0, 500.0, 5.0)),
     field!("ontologyConstraintStrength", ontology_constraint_strength, ONTOLOGY_CONSTRAINT_STRENGTH, whole(ONTOLOGY_CONSTRAINT_STRENGTH, 0.05)),
     field!("hierarchyAffinity", hierarchy_affinity, HIERARCHY_AFFINITY, None),
     field!("hubDamping", hub_damping, HUB_DAMPING, None),
@@ -257,13 +254,13 @@ pub const PHYSICS_FIELDS: &[PhysicsField] = &[
     field!("weightMax", weight_max, WEIGHT_MAX, None),
     field!("clusterStrength", cluster_strength, CLUSTER_STRENGTH, whole(CLUSTER_STRENGTH, 0.0005)),
     field!("clusterCount", cluster_count, NOT_NEGATIVE, None),
-    field!("clusteringResolution", clustering_resolution, CLUSTERING_RESOLUTION, whole(CLUSTERING_RESOLUTION, 0.1)),
+    field!("clusteringResolution", clustering_resolution, CLUSTERING_RESOLUTION, even(0.1, 5.0, 0.1)),
     field!("clusteringIterations", clustering_iterations, CLUSTERING_ITERATIONS, None),
     field!("initialNodeLimit", initial_node_limit, NOT_NEGATIVE, None),
     field!("autoBalanceIntervalMs", auto_balance_interval_ms, NOT_NEGATIVE, None),
     field!("streamChunkNodes", stream_chunk_nodes, STREAM_CHUNK_NODES, whole(STREAM_CHUNK_NODES, 100.0)),
-    field!("streamMoveThreshold", stream_move_threshold, STREAM_MOVE_THRESHOLD, whole(STREAM_MOVE_THRESHOLD, 0.05)),
-    field!("streamAckTimeoutMs", stream_ack_timeout_ms, STREAM_ACK_TIMEOUT_MS, whole(STREAM_ACK_TIMEOUT_MS, 10.0)),
+    field!("streamMoveThreshold", stream_move_threshold, STREAM_MOVE_THRESHOLD, even(0.0, 1.0, 0.01)),
+    field!("streamAckTimeoutMs", stream_ack_timeout_ms, STREAM_ACK_TIMEOUT_MS, even(20.0, 5000.0, 10.0)),
 ];
 
 /// Every number that the server does not accept, in words. Empty when all are fine. One that is the
@@ -301,23 +298,24 @@ pub fn out_of_range(settings: &PhysicsSettings, stored: Option<&PhysicsSettings>
 pub fn physics_fields_json() -> serde_json::Value {
     let clean = super::semantic_config::clean_f32;
     let stored = PhysicsSettings::default();
+    let document = serde_json::to_value(&stored).expect("the defaults serialise");
     let fields: Vec<serde_json::Value> = PHYSICS_FIELDS
         .iter()
         .map(|f| {
             let mut row = serde_json::json!({ "path": f.path, "default": clean((f.get)(&stored)) });
             let mut accepts = serde_json::Map::new();
-            if f.accepts.0 > f32::MIN {
-                let lo = if f.accepts.0 == f32::MIN_POSITIVE {
-                    0.0
-                } else {
-                    f.accepts.0
-                };
-                accepts.insert("min".into(), clean(lo));
+            if f.accepts.0 == f32::MIN_POSITIVE {
+                accepts.insert("above".into(), clean(0.0));
+            } else if f.accepts.0 > f32::MIN {
+                accepts.insert("min".into(), clean(f.accepts.0));
             }
             if f.accepts.1 < f32::MAX {
                 accepts.insert("max".into(), clean(f.accepts.1));
             }
             row["accepts"] = accepts.into();
+            if document[f.path].is_u64() {
+                row["whole"] = true.into();
+            }
             if let Some(c) = f.control {
                 row["min"] = clean(c.min);
                 row["max"] = clean(c.max);
@@ -335,9 +333,7 @@ pub fn physics_fields_json() -> serde_json::Value {
         })
         .collect();
     let mut defaults = serde_json::Map::new();
-    if let serde_json::Value::Object(doc) =
-        serde_json::to_value(&stored).expect("the defaults serialise")
-    {
+    if let serde_json::Value::Object(doc) = document {
         for (key, value) in doc {
             match value {
                 serde_json::Value::Number(n) => {
@@ -414,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn a_control_offers_nothing_the_server_refuses_and_reaches_all_of_a_bounded_range() {
+    fn a_control_offers_nothing_the_server_refuses_and_leaves_the_default_room() {
         for f in PHYSICS_FIELDS {
             let default = (f.get)(&PhysicsSettings::default());
             assert!(within(default, f.accepts), "{} default {default}", f.path);
@@ -436,20 +432,14 @@ mod tests {
                     f.path
                 );
             }
-            if f.accepts.1 < f32::MAX {
-                assert_eq!(
-                    c.max, f.accepts.1,
-                    "{} stops short of the server's top",
-                    f.path
-                );
-                if f.path != "damping" {
-                    assert_eq!(
-                        c.min, f.accepts.0,
-                        "{} stops short of the server's foot",
-                        f.path
-                    );
-                }
-            }
+            // Where the shipped value sits on the slider: a range so wide that all useful values
+            // crowd at its foot is of no use to a hand.
+            let at = match c.track {
+                Track::Linear => (default - c.min) / (c.max - c.min),
+                Track::Log => (default / c.min).ln() / (c.max / c.min).ln(),
+            };
+            let off = default == 0.0;
+            assert!(off || at >= 0.04, "{} default at {at}", f.path);
             if let Some(on) = c.on {
                 assert!(on > c.min && on <= c.max, "{} on", f.path);
             }

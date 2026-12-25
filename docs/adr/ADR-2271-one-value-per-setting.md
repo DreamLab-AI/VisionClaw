@@ -31,12 +31,15 @@ This amends ADR-2140 and extends its first decision to all settings.
 1. **Range, step and default are stated once.** For physics that is `physics_fields::PHYSICS_FIELDS`
    (and `semantic_config::FIELDS`). The server's check walks the table; the JSON emitted from it is
    what the desktop panel, the desktop's defaults and the headset read. No other place types them in.
-2. **A panel offers all of a bounded range; the server is never made narrower** than what an existing
-   document may hold. Where the server never had a bound it still has none, and the slider's range is
-   only what is offered. A stored value beyond the slider stays, and a headset press does not throw it
-   back.
-3. **A log track places the thumb only.** Ranges of several decades (gravity, cooling rate, max force,
-   max velocity, scaling ratio) are spread by ratio. The number shown is the number stored.
+2. **The table holds two ranges: the one normally moved in and the one the server takes.** The slider
+   spans the first, so that its useful part is not a hair's breadth at the foot; the number beside it can
+   be typed over and reaches the second, as does a number asked for in the chat. The server is never made
+   narrower than what an existing document may hold, and has no bound where it never had one. A number
+   already stored outside its range does not block the write of another setting, not even from a client
+   that sends the whole document back. One the simulation cannot run at all (a rest length of 0) kept it
+   on its built-in defaults; at the start such a number is set to its default, with a warning in the log.
+3. **A log track places the thumb only.** The scaling ratio, whose useful values span four decades, is
+   spread by ratio. The number shown is the number stored.
 4. **No scale between a stored value and what is drawn.** Where code multiplied or bent the number, the
    stored number takes that up. Its unit changes, so it gets a **new key**; the table is
    `visual_conversions::VISUAL_CONVERSIONS`, emitted for the browser as `visualConversions.json`.

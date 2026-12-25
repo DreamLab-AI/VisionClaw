@@ -1023,7 +1023,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 500,
+      "max": 100,
       "step": 0.5
     },
     {
@@ -1135,9 +1135,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 5,
-      "step": 0.0001,
-      "track": "log"
+      "max": 0.01,
+      "step": 0.0001
     },
     {
       "key": "maxForce",
@@ -1151,10 +1150,9 @@
       "label": "Max Force",
       "clientOnly": false,
       "server": "physics",
-      "min": 0.1,
-      "max": 5000,
-      "step": 0.1,
-      "track": "log"
+      "min": 1,
+      "max": 2000,
+      "step": 1
     },
     {
       "key": "maxVelocity",
@@ -1168,10 +1166,9 @@
       "label": "Max Velocity",
       "clientOnly": false,
       "server": "physics",
-      "min": 0.1,
-      "max": 1000,
-      "step": 0.1,
-      "track": "log"
+      "min": 1,
+      "max": 500,
+      "step": 1
     },
     {
       "key": "maxRepulsionDist",
@@ -1186,7 +1183,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 10,
-      "max": 5000,
+      "max": 800,
       "step": 10
     },
     {
@@ -1202,7 +1199,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 50,
+      "max": 20,
       "step": 0.1
     },
     {
@@ -1234,8 +1231,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 0.01,
-      "step": 0.0001
+      "max": 0.001,
+      "step": 0.00001
     },
     {
       "key": "constraintRampFrames",
@@ -1266,7 +1263,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 2000,
+      "max": 500,
       "step": 5
     },
     {
@@ -1340,7 +1337,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0.1,
-      "max": 10,
+      "max": 5,
       "step": 0.1
     },
     {
@@ -2148,7 +2145,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 2000,
+      "max": 1000,
       "step": 10
     },
     {
@@ -2180,9 +2177,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 1,
-      "step": 0.0001,
-      "track": "log"
+      "max": 0.01,
+      "step": 0.0001
     },
     {
       "key": "globalSpeed",
@@ -3642,8 +3638,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 100,
-      "step": 0.05
+      "max": 1,
+      "step": 0.01
     },
     {
       "key": "streamAckTimeoutMs",
@@ -3658,7 +3654,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 20,
-      "max": 10000,
+      "max": 5000,
       "step": 10
     },
     {

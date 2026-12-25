@@ -569,7 +569,7 @@ describe('control-center settings registry', () => {
     }
   });
 
-  it('(c6b) the stream settings sit in System › Connection on the physics bucket with the validated ranges', () => {
+  it('(c6b) the stream settings sit in System › Connection on the physics bucket and accept the validated ranges', () => {
     const legacySet = new Set(legacyPaths());
     const systemGroup = REGISTRY.find((g) => g.id === 'system')!;
     const byPath = (p: string) => systemGroup.fields.find((f) => f.path === p)!;
@@ -579,10 +579,10 @@ describe('control-center settings registry', () => {
       expect(f.subgroup).toBe('Connection');
       expect(f.type).toBe('slider');
     }
-    // the same ranges the server validates (physics_bounds::STREAM_*)
-    expect([chunk.min, chunk.max]).toEqual([100, 20000]);
-    expect([thr.min, thr.max]).toEqual([0, 100]);
-    expect([timeout.min, timeout.max]).toEqual([20, 10000]);
+    // the number fields take what the server validates (physics_bounds::STREAM_*)
+    expect(chunk.accepts).toEqual({ min: 100, max: 20000 });
+    expect(thr.accepts).toEqual({ min: 0, max: 100 });
+    expect(timeout.accepts).toEqual({ min: 20, max: 10000 });
     expect(NETWORK_PATHS.filter((p) => legacySet.has(p))).toEqual([]);
     for (const p of NETWORK_PATHS) expect(serverBucketFor(p)).toBe('physics');
     // the group loads the physics subtree, so the sliders show the live values

@@ -21,6 +21,14 @@ export type ControlType =
 /** What a `readonly` field displays (default: the renderer capabilities). */
 export type ReadoutKind = 'renderer' | 'nodeFilterCount';
 
+/** What the server stores for a number; a missing end is open. */
+export interface Accepts {
+  min?: number;
+  max?: number;
+  /** more than this, not equal to it */
+  above?: number;
+}
+
 export interface RegistryField {
   /** unique within its group */
   key: string;
@@ -37,6 +45,10 @@ export interface RegistryField {
   step?: number;
   /** `log` spreads the range by ratio (registry/sliderTrack.ts); the stored number is unchanged. */
   track?: 'log';
+  /** what the number field takes, when that is more than the slider spans (`min`..`max`) */
+  accepts?: Accepts;
+  /** stored as an integer */
+  whole?: boolean;
   options?: string[];
   /** Display labels for `options` (stored value → label). Unlisted options show the stored value. */
   optionLabels?: Record<string, string>;

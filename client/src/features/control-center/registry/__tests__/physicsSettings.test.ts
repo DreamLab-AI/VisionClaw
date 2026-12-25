@@ -4,6 +4,7 @@ import { PHYSICS_FIELD_DEFAULTS, PHYSICS_FIELD_ROWS, PHYSICS_PREFIX, physicsFiel
 import { LOG_TRACK_STEPS, trackPosition, trackValue } from '../sliderTrack';
 import { DEFAULT_PHYSICS_SETTINGS } from '../../../../api/settings/defaults';
 import { buildPatch } from '../../../../services/jev/settingsPatch';
+import { acceptedNumber } from '../acceptedNumber';
 import { MACROS } from '../macros';
 
 const sliders = ALL_FIELDS.filter(
@@ -15,6 +16,7 @@ describe('physics fields: the panel is the server\'s table', () => {
     expect(sliders.length).toBeGreaterThan(35);
     for (const f of sliders) {
       const row = physicsField(f.path!.slice(PHYSICS_PREFIX.length));
+      expect(f.accepts, f.key).toEqual(row.accepts);
       expect([f.min, f.max, f.step, f.track ?? 'linear'], f.key).toEqual([row.min, row.max, row.step, row.track]);
       expect(f.description, f.key).toContain(`Default ${row.default}.`);
       expect(f.description!.match(/default/gi), f.key).toHaveLength(1);
@@ -51,7 +53,7 @@ describe('log track', () => {
   const logs = sliders.filter((f) => f.track === 'log');
 
   it('reaches both ends and comes back to every value within 1%', () => {
-    expect(logs.map((f) => f.key).sort()).toEqual(['coolingRate', 'gravity', 'maxForce', 'maxVelocity', 'scalingRatio']);
+    expect(logs.map((f) => f.key).sort()).toEqual(['scalingRatio']);
     for (const f of logs) {
       expect(trackValue(f, 0)).toBe(f.min);
       expect(trackValue(f, 1)).toBe(f.max);
@@ -73,9 +75,39 @@ describe('log track', () => {
   });
 
   it('a percentage in the chat means the thumb\'s place, not a share of the maximum', () => {
-    const gravity = sliders.find((f) => f.key === 'gravity')!;
-    const half = buildPatch('set gravity to 50%', gravity, 0.002);
-    expect(half.ok && half.patch.proposed).toBe(trackValue(gravity, 0.5));
-    expect(half.ok && (half.patch.proposed as number)).toBeLessThan(0.05);
+    const ratio = sliders.find((f) => f.key === 'scalingRatio')!;
+    const half = buildPatch('set it to 50%', ratio, 0.1);
+    expect(half.ok && half.patch.proposed).toBe(trackValue(ratio, 0.5));
+    expect(half.ok && (half.patch.proposed as number)).toBeCloseTo(1, 1);
   });
+});
+
+describe('a number beyond the slider', () => {
+  const by = (key: string) => sliders.find((f) => f.key === key)!;
+  const asked = (command: string, key: string, current: number) => {
+    const r = buildPatch(command, by(key), current);
+    return r.ok ? r.patch.proposed : r.reason;
+  };
+
+  it('is held only by what the server takes', () => {
+    expect(acceptedNumber(by('springK'), 300)).toBe(300);
+    expect(acceptedNumber(by('springK'), 9000)).toBe(500);
+    expect(acceptedNumber(by('gravity'), 3)).toBe(3);
+    expect(acceptedNumber(by('restLength'), 5000)).toBe(5000);
+    expect(acceptedNumber(by('restLength'), 0)).toBeNull();
+    expect(acceptedNumber(by('warmupIterations'), 12.4)).toBe(12);
+    expect(acceptedNumber({ min: 0, max: 1 }, 4)).toBe(1);
+    expect(acceptedNumber(by('gravity'), NaN)).toBeNull();
+  });
+
+  it('can be asked for in the chat; a share or "more" stays on the slider', () => {
+    expect(asked('set spring to 300', 'springK', 12)).toBe(300);
+    expect(asked('set spring to 50%', 'springK', 12)).toBe(50);
+    expect(asked('more spring', 'springK', 95)).toBe(100);
+    // Stored beyond the slider already: "more" does not throw it back.
+    expect(asked('more spring', 'springK', 300)).toBe(300);
+    expect(asked('less spring', 'springK', 300)).toBe(240);
+    expect(asked('set rest length to 0', 'restLength', 50)).toBe('bad-value');
+  });
+
 });
