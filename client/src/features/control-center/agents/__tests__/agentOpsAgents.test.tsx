@@ -40,7 +40,7 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     });
     expect(screen.getByRole('button', { name: /Architect/, pressed: true })).toBeInTheDocument();
     expect(screen.queryByTestId('detail')).toBeNull();
-    expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('nothing to steer');
+    expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('cannot be stopped from here');
   });
 
   it('says how many agents on the graph have no name there, and tells the graph which one is selected', () => {

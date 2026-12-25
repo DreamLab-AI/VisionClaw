@@ -1148,3 +1148,9 @@ The stored address goes to debug; the document says what the log has; the test c
 Checked by reading the diff.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
+
+The task orchestrator has a typed error for a creation, exported beside its messages, and tries again only where no connection was made. No crate boundary moved.
+
+**The decision holds.** Checked by reading the diff.

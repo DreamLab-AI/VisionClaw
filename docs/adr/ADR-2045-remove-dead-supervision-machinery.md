@@ -363,3 +363,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 The two merges leave what these records decide unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
+
+A re-export and the error type in one test changed. No supervision came back.
+
+**The decision holds.** Checked by reading the diff.

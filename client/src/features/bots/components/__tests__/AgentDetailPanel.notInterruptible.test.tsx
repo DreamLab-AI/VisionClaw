@@ -3,7 +3,7 @@
 // MCP-native claude-flow agent, which has no terminate verb on the MCP surface),
 // it returns a DISTINCT 422 (`resolution: "unresolved"`, `interruptible: false`).
 // The panel must disclose a disabled explanatory state on the FIRST failure —
-// "Externally spawned — not interruptible from here" — rather than leaving a dead
+// "It was not started through the task list…" — rather than leaving a dead
 // retrying button. This test drives that state transition.
 
 import React from 'react';
@@ -63,16 +63,16 @@ describe('AgentDetailPanel interrupt — not-interruptible disclosure (D2)', () 
 
     render(<AgentDetailPanel />);
 
-    const button = await screen.findByText('Interrupt / Stop Agent');
+    const button = await screen.findByText('Stop this agent');
     fireEvent.click(button);
 
     // The button transitions to the disclosed terminal label…
-    const disclosed = await screen.findByText('Not interruptible');
+    const disclosed = await screen.findByText('Cannot be stopped from here');
     // …and is disabled (a <button> renders the label; assert the button itself).
     expect(disclosed.closest('button')).toBeDisabled();
 
     // …with the explanatory message surfaced.
-    await screen.findByText('Externally spawned — not interruptible from here');
+    await screen.findByText('It was not started through the task list, so it cannot be stopped from here.');
 
     // Exactly one call — no retry storm behind a dead button.
     expect(postSpy).toHaveBeenCalledTimes(1);

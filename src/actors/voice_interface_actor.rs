@@ -16,7 +16,7 @@ use actix::prelude::*;
 use log::{info, warn};
 
 use crate::actors::task_orchestrator_actor::TaskOrchestratorActor;
-use crate::actors::CreateTask;
+use crate::actors::{CreateTask, CreateTaskError};
 use crate::handlers::bots_handler::settings_assistant_task;
 use crate::services::speech_service::SpeechService;
 use crate::services::voice_authority::{authorise, VoiceAction};
@@ -195,10 +195,15 @@ impl Handler<VoiceLine> for VoiceInterfaceActor {
                 }
                 Ok(Err(e)) => {
                     warn!("[VoiceInterface] settings assistant dispatch failed: {e}");
-                    act.speak(
-                        "Sorry — the settings assistant is unavailable.".into(),
-                        listener,
-                    );
+                    let words = match e {
+                        CreateTaskError::NotStarted(_) => {
+                            "Sorry — the settings assistant is unavailable."
+                        }
+                        CreateTaskError::Unknown(_) => {
+                            "Sorry — I cannot tell whether the settings assistant has started."
+                        }
+                    };
+                    act.speak(words.into(), listener);
                 }
                 Err(e) => warn!("[VoiceInterface] orchestrator mailbox error: {e}"),
             }),

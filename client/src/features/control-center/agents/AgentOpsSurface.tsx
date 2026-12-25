@@ -1,6 +1,6 @@
 // D2 / D8 steering + observability surface (PRD-023 WP-3).
 //
-// Mounts `AgentDetailPanel` (per-agent steering: submit-task / interrupt) behind
+// Mounts `AgentDetailPanel` (details of one agent, stopping it, and starting a new one) behind
 // a node selection, alongside the `SwarmObservabilityPanel` aggregate (D8). The
 // panel opens when an agent node is selected (`visionclaw:node-selected`
 // resolves to a known agent), and an always-present ambient pill toggles it open
@@ -138,10 +138,10 @@ export const AgentOpsSurface: React.FC = () => {
 
           <div className="pt-2 border-t border-white/10">
             {selectedKey && !selected ? (
-              <p className="text-xs text-muted-foreground">The selected agent has left. Select another to steer it.</p>
+              <p className="text-xs text-muted-foreground">The selected agent has left.</p>
             ) : selected && !selected.rosterId ? (
               <p className="text-xs text-muted-foreground">
-                {selected.name}{selected.demo && <> <DemoBadge /></>} has no roster record, so there is nothing to steer.
+                {selected.name}{selected.demo && <> <DemoBadge /></>} has no roster record, so it cannot be stopped from here.
               </p>
             ) : (
               <AgentDetailPanel
