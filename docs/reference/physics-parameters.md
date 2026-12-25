@@ -16,6 +16,12 @@ canonical boot defaults from `PhysicsSettings::default()` — the values the sim
 starts with whenever the SQLite `physics` key is absent. The [Control Center](../explanation/control-center.md)'s
 Motion & Forces group sliders edit the same fields through `PUT /api/settings/physics`.
 
+Range, step and default of every number are defined once, in
+`crates/visionclaw-domain/src/types/physics_fields.rs` (ADR-2271). The server's check walks that
+table; [`physics-fields.json`](physics-fields.json) is emitted from it, and the desktop panel, its
+defaults and the headset read copies of that file. The ranges below are what a slider offers; the
+server also keeps accepting a stored value beyond them where the file's `accepts` has no end.
+
 The empirical tuning guidance at the foot of this page is folded in from the parameter
 analysis of a 2,242-node knowledge graph and is the recommended starting point for graphs
 of similar size and sparsity.
@@ -60,15 +66,15 @@ apart.
 
 | UI label | Settings key | Type | Range (slider) | Default | Effect |
 |---|---|---|---|---|---|
-| Spring Strength | `springK` | f32 | 0.1 – 100 | **12.0** | Edge spring (Hooke) constant. Pulls connected nodes toward `restLength`. 8–20 suits 2K+ node graphs; rigid above ~40 |
-| Node Spacing | `restLength` | f32 | 1 – 200 | **50.0** | Spring rest length — the target edge length. Small = dense, large = spread. Scale to graph size (see tuning table) |
-| Repulsion | `repelK` | f32 | 0 – 3000 | **120.0** | Coulomb-style node–node repulsion. Balanced against gravity; too high explodes the layout past the bounds |
-| Max Repulsion Dist | `maxRepulsionDist` | f32 | 10 – 2000 | **400.0** | Distance beyond which repulsion is ignored (maps to `SimParams.repulsion_cutoff`). Lower localises repulsion and preserves clusters |
-| Repulsion Softening | `repulsionSofteningEpsilon` | f32 | — | **0.0001** | Plummer-softening epsilon added to `r²` so coincident nodes do not produce infinite force |
-| Cluster Tightness | `centerGravityK` | f32 | 0 – 10 | **0.2** | Linear pull toward the origin. Dominant scale control: reins in disconnected nodes the springs cannot reach. Enables the `ENABLE_CENTERING` flag when > 0 |
-| Gravity | `gravity` | f32 | — | **0.002** | Constant weak pull toward origin, applied on top of `centerGravityK`. Keeps disconnected components from drifting away |
-| Separation Radius | `separationRadius` | f32 | 0.01 – 200 | **2.116** | Minimum enforced node–node separation (collision floor) |
-| Cluster Strength | `clusterStrength` | f32 | 0 – 1 | **0.0** | Community-cohesion force. Opt-in: the Leiden/Louvain detector only runs in the force loop when this exceeds the `> 0.0001` gate, so the default keeps a fresh graph open rather than collapsing each community to its centroid |
+| Spring Strength | `springK` | f32 | 0 – 500 | **12** | Edge spring (Hooke) constant. Pulls connected nodes toward `restLength`. 8–20 suits 2K+ node graphs; rigid above ~40 |
+| Node Spacing | `restLength` | f32 | 1 – 400 | **50** | Spring rest length — the target edge length. Small = dense, large = spread. Scale to graph size (see tuning table) |
+| Repulsion | `repelK` | f32 | 0 – 500 | **120** | Coulomb-style node–node repulsion. Balanced against gravity; too high explodes the layout past the bounds |
+| Max Repulsion Dist | `maxRepulsionDist` | f32 | 10 – 5000 | **400** | Distance beyond which repulsion is ignored (maps to `SimParams.repulsion_cutoff`). Lower localises repulsion and preserves clusters |
+| Repulsion Softening | `repulsionSofteningEpsilon` | f32 | 0 – 0.01 | **0.0001** | Plummer-softening epsilon added to `r²` so coincident nodes do not produce infinite force |
+| Cluster Tightness | `centerGravityK` | f32 | 0 – 1 | **0.2** | Linear pull toward the origin. Dominant scale control: reins in disconnected nodes the springs cannot reach. Enables the `ENABLE_CENTERING` flag when > 0 |
+| Gravity | `gravity` | f32 | 0 – 5 | **0.002** | Constant weak pull toward origin, applied on top of `centerGravityK`. Keeps disconnected components from drifting away |
+| Separation Radius | `separationRadius` | f32 | 0 – 50 | **2.1155233** | Minimum enforced node–node separation (collision floor) |
+| Cluster Strength | `clusterStrength` | f32 | 0 – 0.02 | **0** | Community-cohesion force. Opt-in: the Leiden/Louvain detector only runs in the force loop when this exceeds the `> 0.0001` gate, so the default keeps a fresh graph open rather than collapsing each community to its centroid |
 
 > **No separate `attractionK`**: edge attraction is `spring_k`. Earlier UI builds exposed a
 > distinct "Attraction" slider; the kernel only reads `spring_k`, so prefer `springK` and treat
@@ -81,13 +87,13 @@ apart.
 | UI label | Settings key | Type | Range (slider) | Default | Effect |
 |---|---|---|---|---|---|
 | Time Step | `dt` | f32 | 0.001 – 0.1 | **0.016** | Integration step per iteration (~60 Hz). Larger = faster but less stable |
-| Damping | `damping` | f32 | 0 – 1 | **0.9** | Velocity damping. Lower = more energy/longer settle; higher = faster convergence, risk of premature freeze |
+| Damping | `damping` | f32 | 0.01 – 1 | **0.9** | Velocity damping. Lower = more energy/longer settle; higher = faster convergence, risk of premature freeze |
 | Boundary Damping | `boundaryDamping` | f32 | 0 – 1 | **0.95** | Extra damping applied as nodes approach the world bounds, preventing wall bounce |
-| Max Velocity | `maxVelocity` | f32 | 0.1 – 500 | **100.0** | Per-step speed cap. Lower = smoother settling, fewer overshoots |
-| Max Force | `maxForce` | f32 | 1 – 1000 | **150.0** | Per-node force cap. Lower prevents explosion on high-degree hubs |
-| Temperature | `temperature` | f32 | 0.001 – 100 | **0.0** | Simulated-annealing energy injected per step. 0 = no random jitter (deterministic) |
-| Cooling Rate | `coolingRate` | f32 | 0.00001 – 0.01 | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
-| Iterations | `iterations` | u32 | 1 – 5000 | **50** | Solver iterations per frame in batched modes |
+| Max Velocity | `maxVelocity` | f32 | 0.1 – 1000 | **100** | Per-step speed cap. Lower = smoother settling, fewer overshoots |
+| Max Force | `maxForce` | f32 | 0.1 – 5000 | **150** | Per-node force cap. Lower prevents explosion on high-degree hubs |
+| Temperature | `temperature` | f32 | 0 – 1 | **0** | Simulated-annealing energy injected per step. 0 = no random jitter (deterministic) |
+| Cooling Rate | `coolingRate` | f32 | 0 – 1 | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
+| Iterations | `iterations` | u32 | 0 – 2000 | **50** | Solver iterations per frame in batched modes |
 | Warmup Iterations | `warmupIterations` | u32 | 0 – 500 | **100** | Initial stabilisation steps before convergence is checked, so residual reheat energy does not trigger false early termination |
 
 The runtime also holds a **stability-warmup window** in `ForceComputeActor` independent of
@@ -102,11 +108,11 @@ frames (~30 s) after a parameter change during settle.
 | UI label | Settings key | Type | Range | Default | Effect |
 |---|---|---|---|---|---|
 | LinLog Mode | `linLogMode` | bool | off / on | **on** | Switches edge attraction to logarithmic (`log(1+d)`) so dense communities contract and sparse links stay long — clearer community separation |
-| Scaling Ratio | `scalingRatio` | f32 | 0.01–100 | **0.1** | ForceAtlas2 global scale multiplier applied to repulsion. Default lowered from 10.0 on 2026-11-19 (`c4c2f47e1`): at 10 the repulsion swamped the LinLog attraction and the layout carried no structure (kNN neighbour recall equal to random); the regression test `layout_balance_gpu_tests` pins the shipped default |
+| Scaling Ratio | `scalingRatio` | f32 | 0.01 – 100 | **0.1** | ForceAtlas2 global scale multiplier applied to repulsion. Default lowered from 10.0 on 2026-11-19 (`c4c2f47e1`): at 10 the repulsion swamped the LinLog attraction and the layout carried no structure (kNN neighbour recall equal to random); the regression test `layout_balance_gpu_tests` pins the shipped default |
 | Adaptive Speed | `adaptiveSpeed` | bool | off / on | **on** | Per-node swing/traction scales the global integration step: high-energy regions slow, converged regions speed up. Forwarded as `SimParams.adaptive_speed`; a change re-uploads params and reheats |
-| Global Speed | `globalSpeed` | f32 | — | **1.0** | Base global step multiplier the adaptive controller scales from. Default raised from 0.4 on 2026-11-19 (`c4c2f47e1`); a held node still floors it at 2.0 (ADR-2169) |
+| Global Speed | `globalSpeed` | f32 | 0 – 5 | **1** | Base global step multiplier the adaptive controller scales from. Default raised from 0.4 on 2026-11-19 (`c4c2f47e1`); a held node still floors it at 2.0 (ADR-2169) |
 | Repulsion Mode | `repulsionMode` | enum | `uniform` / `strength` | **uniform** | FA2 repulsion weighting (ADR-2204 D4). `uniform` repels every node alike; `strength` weights each node by `1 + Σ w` of its edges. Host-side only: written to its own device buffer by `upload_repulsion`, so a mode switch does not reset positions or velocities |
-| Hierarchy Affinity | `hierarchyAffinity` | f32 | 0–4 | **0** | Ontology layout mode (ADR-2204 D5): extra pull of an asserted `subClassOf` edge, scaled by the parent's information content. 0 is off. Host-side only (shapes uploaded edge weights, not `SimParams`) |
+| Hierarchy Affinity | `hierarchyAffinity` | f32 | 0 – 4 | **0** | Ontology layout mode (ADR-2204 D5): extra pull of an asserted `subClassOf` edge, scaled by the parent's information content. 0 is off. Host-side only (shapes uploaded edge weights, not `SimParams`) |
 
 ---
 
@@ -119,9 +125,9 @@ node is `spring_k × spring_k_<population>`.
 
 | Settings key | Type | Default | Effect |
 |---|---|---|---|
-| `springKKnowledge` | f32 | **1.0** | Spring multiplier for Knowledge (page / linked-page) nodes |
-| `springKOntology` | f32 | **1.0** | Spring multiplier for Ontology (OWL class) nodes |
-| `springKAgent` | f32 | **1.0** | Spring multiplier for Agent / bot nodes |
+| `springKKnowledge` | f32 | **1** | Spring multiplier for Knowledge (page / linked-page) nodes |
+| `springKOntology` | f32 | **1** | Spring multiplier for Ontology (OWL class) nodes |
+| `springKAgent` | f32 | **1** | Spring multiplier for Agent / bot nodes |
 
 ---
 
@@ -153,7 +159,7 @@ by separation and flatten.
 
 | UI label | Settings key | Type | Range (slider) | Default | Effect |
 |---|---|---|---|---|---|
-| Axis Compression (Z) | `axisCompressionZ` | f32 | 0 – 1 | **0.9** | Flattens Knowledge + Ontology toward `z=0` (`pos.z *= 1 - axisCompressionZ`) to form discs; Agent nodes keep full-3D depth so they visibly bridge the discs. 0 = no compression, 1 = fully flat |
+| Axis Compression (Z) | `axisCompressionZ` | f32 | 0.05 – 1 | **1** | Z scale of the layout: 1 = fully 3D, 0.05 = nearly flat. Agent nodes keep full depth, so they bridge the discs |
 | Flatten to Planes | `zDamping` | f32 | 0 – 0.1 | 0.0 | Legacy client-side Z squash (`0` = full 3D, `0.1` = flat). Superseded by `axisCompressionZ`; prefer the latter |
 
 ---
@@ -162,9 +168,9 @@ by separation and flatten.
 
 | Settings key | Type | Default | Effect |
 |---|---|---|---|
-| `boundsSize` | f32 | **400.0** | Soft world-cube half-extent (`SimParams.viewport_bounds` when `enableBounds` is on). Forces ramp up near the wall |
+| `boundsSize` | f32 | **1600** | Soft world-cube half-extent (`SimParams.viewport_bounds` when `enableBounds` is on). Forces ramp up near the wall |
 | `enableBounds` | bool | **on** | When off, `viewport_bounds` is fed to the kernel as 0 (unbounded) |
-| `gridCellSize` | f32 | **50.0** | Spatial-hash cell size for the neighbour grid used by repulsion. Tune near `restLength` |
+| `gridCellSize` | f32 | **50** | Spatial-hash cell size for the neighbour grid used by repulsion. Tune near `restLength` |
 | `ssspEnabled` | bool | **off** | Whether the SSSP rest-length adjustment is on (`ENABLE_SSSP_SPRING_ADJUST`). Off by default since ADR-2191 (2026-11-10): SSSP reads spring stiffness as path length until the two are separate buffers; a stored `true` is honoured, and in LinLog mode the term has no effect. Stored in `physics.*` (ADR-2140); `POST /sssp/toggle` is a physics patch (`ssspEnabled`, optional `ssspAlpha`) through the one write path, `apply_physics_patch`, shared with `PUT /api/settings/physics`. Documents stored before the field existed load the default (off) |
 | `layoutMode` | enum | **`forceDirected`** | The active layout mode (see "Layout mode (ADR-2140)"). Stored in `physics.*`; `POST /api/layout/mode` is a physics patch through `apply_physics_patch` |
 | `ssspAlpha` | f32 | **1.5** | Weight of single-source-shortest-path graph distance in the SSSP-adjusted rest length (`ENABLE_SSSP_SPRING_ADJUST`). Makes spring rest length ontology-aware: topologically distant nodes rest farther apart |
@@ -179,7 +185,7 @@ over the first frames after a constraint set is applied, avoiding a snap.
 | Settings key | Type | Default | Effect |
 |---|---|---|---|
 | `constraintRampFrames` | u32 | **60** | Frames over which constraint force ramps from 0 to full |
-| `constraintMaxForcePerNode` | f32 | **50.0** | Per-node cap on constraint force, preventing a constraint from overpowering the base layout |
+| `constraintMaxForcePerNode` | f32 | **50** | Per-node cap on constraint force, preventing a constraint from overpowering the base layout |
 | `ontologyConstraintsEnabled` | bool | **true** | Apply the reasoner-derived ontology constraints (subClassOf attraction, disjointWith separation, sameAs colocation). Off removes them from the GPU; on re-applies the last sync's set without re-reasoning (ADR-2192). Not a `SimParams` field: sent to the constraint actor. Kept by a layout reset |
 | `ontologyConstraintStrength` | f32 | **0.6** | Weight multiplier on those constraints, 0–1 (`physics_bounds::ONTOLOGY_CONSTRAINT_STRENGTH`). Applied live; each change re-uploads the set and restarts the ramp (ADR-2192) |
 
@@ -363,7 +369,7 @@ graph of different size or density.
 | `maxVelocity` | 100 | 50 – 100 | Lower = smoother settling |
 | `maxForce` | 150 | 150 – 200 | Caps hub forces to prevent explosion |
 | `maxRepulsionDist` | 400 | 150 – 400 | Lower localises repulsion (maps to `repulsion_cutoff`) |
-| `temperature` | 0.0 | 0.0 – 0.5 | Small random energy can help escape symmetric minima |
+| `temperature` | 0 | 0.0 – 0.5 | Small random energy can help escape symmetric minima |
 | `coolingRate` | 0.001 | 0.001 – 0.005 | Faster cooling → more stable final layout |
 
 **Why a uniform ball appears**: with one repulsion scale and one spring scale, fast-settle

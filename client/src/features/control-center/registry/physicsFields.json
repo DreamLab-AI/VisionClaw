@@ -1,0 +1,575 @@
+{
+  "defaults": {
+    "adaptiveSpeed": true,
+    "alignmentStrength": 0.0,
+    "autoBalance": false,
+    "autoBalanceIntervalMs": 500.0,
+    "axisCompressionZ": 1.0,
+    "boundaryDamping": 0.95,
+    "boundsSize": 1600.0,
+    "centerGravityK": 0.2,
+    "clusterCount": 5.0,
+    "clusterStrength": 0.0,
+    "clusteringAlgorithm": "leiden",
+    "clusteringIterations": 50.0,
+    "clusteringResolution": 1.0,
+    "constraintMaxForcePerNode": 50.0,
+    "constraintRampFrames": 60.0,
+    "coolingRate": 0.001,
+    "dagBiasK": 0.0,
+    "dagLevelDistance": 60.0,
+    "damping": 0.9,
+    "dt": 0.016,
+    "enableBounds": true,
+    "enableDualDiscLayout": false,
+    "enabled": true,
+    "globalSpeed": 1.0,
+    "gravity": 0.002,
+    "gridCellSize": 50.0,
+    "hierarchyAffinity": 0.0,
+    "hubDamping": 0.0,
+    "initialNodeLimit": 0.0,
+    "iterations": 50.0,
+    "layerBiasK": 0.0,
+    "layerSpacing": 60.0,
+    "layoutMode": "forceDirected",
+    "linLogMode": true,
+    "maxForce": 150.0,
+    "maxRepulsionDist": 400.0,
+    "maxVelocity": 100.0,
+    "ontologyConstraintStrength": 0.6,
+    "ontologyConstraintsEnabled": true,
+    "planeBiasK": 0.0,
+    "planeSpacing": 60.0,
+    "repelK": 120.0,
+    "repulsionMode": "uniform",
+    "repulsionSofteningEpsilon": 0.0001,
+    "restLength": 50.0,
+    "scalingRatio": 0.1,
+    "separationRadius": 2.1155233,
+    "springK": 12.0,
+    "springKAgent": 1.0,
+    "springKKnowledge": 1.0,
+    "springKOntology": 1.0,
+    "ssspAlpha": 1.5,
+    "ssspEnabled": false,
+    "streamAckTimeoutMs": 500.0,
+    "streamChunkNodes": 2500.0,
+    "streamMoveThreshold": 0.05,
+    "temperature": 0.0,
+    "warmupIterations": 100.0,
+    "weightMax": 4.0,
+    "weightMin": 0.25,
+    "weightingMode": "legacy"
+  },
+  "fields": [
+    {
+      "accepts": {
+        "max": 500.0,
+        "min": 0.0
+      },
+      "default": 12.0,
+      "max": 500.0,
+      "min": 0.0,
+      "path": "springK",
+      "step": 0.5,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 1.0,
+      "max": 10.0,
+      "min": 0.0,
+      "path": "springKKnowledge",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 1.0,
+      "max": 10.0,
+      "min": 0.0,
+      "path": "springKOntology",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 1.0,
+      "max": 10.0,
+      "min": 0.0,
+      "path": "springKAgent",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 500.0,
+        "min": 0.0
+      },
+      "default": 120.0,
+      "max": 500.0,
+      "min": 0.0,
+      "path": "repelK",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 50.0,
+      "max": 400.0,
+      "min": 1.0,
+      "path": "restLength",
+      "step": 1.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 0.2,
+      "max": 1.0,
+      "min": 0.0,
+      "path": "centerGravityK",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 5.0,
+        "min": 0.0
+      },
+      "default": 0.002,
+      "max": 5.0,
+      "min": 0.0,
+      "path": "gravity",
+      "step": 0.0001,
+      "track": "log"
+    },
+    {
+      "accepts": {
+        "max": 5000.0,
+        "min": 0.1
+      },
+      "default": 150.0,
+      "max": 5000.0,
+      "min": 0.1,
+      "path": "maxForce",
+      "step": 0.1,
+      "track": "log"
+    },
+    {
+      "accepts": {
+        "max": 1000.0,
+        "min": 0.1
+      },
+      "default": 100.0,
+      "max": 1000.0,
+      "min": 0.1,
+      "path": "maxVelocity",
+      "step": 0.1,
+      "track": "log"
+    },
+    {
+      "accepts": {
+        "max": 0.1,
+        "min": 0.001
+      },
+      "default": 0.016,
+      "max": 0.1,
+      "min": 0.001,
+      "path": "dt",
+      "step": 0.001,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 50.0,
+      "max": 2000.0,
+      "min": 0.0,
+      "path": "iterations",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 100.0,
+      "max": 500.0,
+      "min": 0.0,
+      "path": "warmupIterations",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 0.0
+      },
+      "default": 0.001,
+      "max": 1.0,
+      "min": 0.0,
+      "path": "coolingRate",
+      "step": 0.0001,
+      "track": "log"
+    },
+    {
+      "accepts": {},
+      "default": 1.0,
+      "max": 5.0,
+      "min": 0.0,
+      "path": "globalSpeed",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 1e-6
+      },
+      "default": 0.9,
+      "max": 1.0,
+      "min": 0.01,
+      "path": "damping",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 0.0
+      },
+      "default": 0.0,
+      "max": 1.0,
+      "min": 0.0,
+      "path": "temperature",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 5000.0,
+        "min": 10.0
+      },
+      "default": 400.0,
+      "max": 5000.0,
+      "min": 10.0,
+      "path": "maxRepulsionDist",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 2.1155233,
+      "max": 50.0,
+      "min": 0.0,
+      "path": "separationRadius",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 50.0,
+      "max": 200.0,
+      "min": 1.0,
+      "path": "gridCellSize",
+      "step": 1.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.0001,
+      "max": 0.01,
+      "min": 0.0,
+      "path": "repulsionSofteningEpsilon",
+      "step": 0.0001,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 2000.0,
+        "min": 100.0
+      },
+      "default": 1600.0,
+      "max": 2000.0,
+      "min": 100.0,
+      "path": "boundsSize",
+      "step": 50.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 0.0
+      },
+      "default": 0.95,
+      "max": 1.0,
+      "min": 0.0,
+      "path": "boundaryDamping",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.1,
+      "max": 100.0,
+      "min": 0.01,
+      "path": "scalingRatio",
+      "step": 0.01,
+      "track": "log"
+    },
+    {
+      "accepts": {
+        "max": 5.0,
+        "min": 0.0
+      },
+      "default": 1.5,
+      "max": 5.0,
+      "min": 0.0,
+      "path": "ssspAlpha",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 1.0,
+      "max": 1.0,
+      "min": 0.05,
+      "path": "axisCompressionZ",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.0,
+      "max": 2.0,
+      "min": 0.0,
+      "on": 0.6,
+      "path": "dagBiasK",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 60.0,
+      "max": 200.0,
+      "min": 10.0,
+      "path": "dagLevelDistance",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.0,
+      "max": 2.0,
+      "min": 0.0,
+      "on": 1.0,
+      "path": "planeBiasK",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 60.0,
+      "max": 200.0,
+      "min": 0.0,
+      "path": "planeSpacing",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.0,
+      "max": 2.0,
+      "min": 0.0,
+      "path": "layerBiasK",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 60.0,
+      "max": 200.0,
+      "min": 10.0,
+      "path": "layerSpacing",
+      "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 0.0,
+      "path": "alignmentStrength"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 60.0,
+      "max": 300.0,
+      "min": 0.0,
+      "path": "constraintRampFrames",
+      "step": 5.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {},
+      "default": 50.0,
+      "max": 2000.0,
+      "min": 0.0,
+      "path": "constraintMaxForcePerNode",
+      "step": 5.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 0.0
+      },
+      "default": 0.6,
+      "max": 1.0,
+      "min": 0.0,
+      "path": "ontologyConstraintStrength",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 4.0,
+        "min": 0.0
+      },
+      "default": 0.0,
+      "path": "hierarchyAffinity"
+    },
+    {
+      "accepts": {
+        "max": 2.0,
+        "min": 0.0
+      },
+      "default": 0.0,
+      "path": "hubDamping"
+    },
+    {
+      "accepts": {
+        "max": 1.0,
+        "min": 0.01
+      },
+      "default": 0.25,
+      "path": "weightMin"
+    },
+    {
+      "accepts": {
+        "max": 100.0,
+        "min": 1.0
+      },
+      "default": 4.0,
+      "path": "weightMax"
+    },
+    {
+      "accepts": {
+        "max": 0.02,
+        "min": 0.0
+      },
+      "default": 0.0,
+      "max": 0.02,
+      "min": 0.0,
+      "path": "clusterStrength",
+      "step": 0.0005,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 5.0,
+      "path": "clusterCount"
+    },
+    {
+      "accepts": {
+        "max": 10.0,
+        "min": 0.1
+      },
+      "default": 1.0,
+      "max": 10.0,
+      "min": 0.1,
+      "path": "clusteringResolution",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 1000.0,
+        "min": 1.0
+      },
+      "default": 50.0,
+      "path": "clusteringIterations"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 0.0,
+      "path": "initialNodeLimit"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 500.0,
+      "path": "autoBalanceIntervalMs"
+    },
+    {
+      "accepts": {
+        "max": 20000.0,
+        "min": 100.0
+      },
+      "default": 2500.0,
+      "max": 20000.0,
+      "min": 100.0,
+      "path": "streamChunkNodes",
+      "step": 100.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 100.0,
+        "min": 0.0
+      },
+      "default": 0.05,
+      "max": 100.0,
+      "min": 0.0,
+      "path": "streamMoveThreshold",
+      "step": 0.05,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "max": 10000.0,
+        "min": 20.0
+      },
+      "default": 500.0,
+      "max": 10000.0,
+      "min": 20.0,
+      "path": "streamAckTimeoutMs",
+      "step": 10.0,
+      "track": "linear"
+    }
+  ],
+  "generatedFrom": "visionclaw_domain::types::physics_fields::PHYSICS_FIELDS",
+  "layoutModes": [
+    "forceDirected",
+    "hierarchical",
+    "radial",
+    "dagLeftRight",
+    "typeClustering",
+    "spectral",
+    "temporal",
+    "clustered"
+  ]
+}

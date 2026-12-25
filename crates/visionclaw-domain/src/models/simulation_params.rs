@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::layout::LayoutMode;
 use crate::types::physics_config::{AutoBalanceConfig, AutoPauseConfig, PhysicsSettings};
+use crate::types::physics_fields as fields;
 
 /// Default radial-shell strength used when the active mode is `radial` and the stored
 /// `dagBiasK` is 0 or less (ADR-2140: a stored 0 means "the mode's default").
@@ -370,16 +371,18 @@ impl SimulationParams {
         if self.gravity < 0.0 {
             errors.push(format!("gravity must be >= 0, got {}", self.gravity));
         }
-        if self.max_repulsion_dist < 10.0 || self.max_repulsion_dist > 5000.0 {
+        let (lo, hi) = fields::MAX_REPULSION_DIST;
+        if self.max_repulsion_dist < lo || self.max_repulsion_dist > hi {
             errors.push(format!(
-                "max_repulsion_dist must be in [10, 5000], got {}",
+                "max_repulsion_dist must be in [{lo}, {hi}], got {}",
                 self.max_repulsion_dist
             ));
         }
         // cluster_strength is the raw kernel coefficient (no scale factor).
-        if self.cluster_strength < 0.0 || self.cluster_strength > 0.02 {
+        let (lo, hi) = fields::CLUSTER_STRENGTH;
+        if self.cluster_strength < lo || self.cluster_strength > hi {
             errors.push(format!(
-                "cluster_strength must be in [0, 0.02], got {}",
+                "cluster_strength must be in [{lo}, {hi}], got {}",
                 self.cluster_strength
             ));
         }
@@ -387,8 +390,9 @@ impl SimulationParams {
             Some(a) if !a.is_finite() => {
                 errors.push(format!("sssp_alpha must be finite, got {}", a));
             }
-            Some(a) if a < 0.0 || a > 5.0 => {
-                errors.push(format!("sssp_alpha must be in [0, 5], got {}", a));
+            Some(a) if !fields::within(a, fields::SSSP_ALPHA) => {
+                let (lo, hi) = fields::SSSP_ALPHA;
+                errors.push(format!("sssp_alpha must be in [{lo}, {hi}], got {a}"));
             }
             _ => {}
         }

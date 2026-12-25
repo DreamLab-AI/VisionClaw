@@ -144,124 +144,10 @@ pub fn validate_for_gpu(
 }
 
 pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), String> {
-    let mut errors = Vec::new();
-
-    // Helper closure: check finite
-    let check_finite = |val: f32, name: &str, errs: &mut Vec<String>| {
-        if !val.is_finite() {
-            errs.push(format!(
-                "{} must be a finite number (not NaN or Infinity)",
-                name
-            ));
-        }
-    };
-
-    // Helper closure: check range (inclusive)
-    let check_range = |val: f32, name: &str, min: f32, max: f32, errs: &mut Vec<String>| {
-        if !val.is_finite() {
-            errs.push(format!(
-                "{} must be a finite number (not NaN or Infinity)",
-                name
-            ));
-        } else if val < min || val > max {
-            errs.push(format!(
-                "{} must be between {} and {} (got {})",
-                name, min, max, val
-            ));
-        }
-    };
-
-    // Range-checked fields read their (MIN, MAX) from the single source of
-    // truth, `crate::actors::gpu::physics_bounds`, so this route validator can
-    // never diverge from the OptimizedSettingsActor path-pattern caps or the
-    // canonical client defaults again (T4 ceiling-consistency fix, 2026-06-03).
     use crate::actors::gpu::physics_bounds as bounds;
 
-    check_range(
-        settings.gravity,
-        "gravity",
-        bounds::GRAVITY.0,
-        bounds::GRAVITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.damping,
-        "damping",
-        bounds::DAMPING.0,
-        bounds::DAMPING.1,
-        &mut errors,
-    );
-    check_range(
-        settings.spring_k,
-        "spring_k",
-        bounds::SPRING_K.0,
-        bounds::SPRING_K.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_velocity,
-        "max_velocity",
-        bounds::MAX_VELOCITY.0,
-        bounds::MAX_VELOCITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_force,
-        "max_force",
-        bounds::MAX_FORCE.0,
-        bounds::MAX_FORCE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.dt,
-        "timestep (dt)",
-        bounds::DT.0,
-        bounds::DT.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_repulsion_dist,
-        "max_repulsion_dist",
-        bounds::MAX_REPULSION_DIST.0,
-        bounds::MAX_REPULSION_DIST.1,
-        &mut errors,
-    );
-    check_range(
-        settings.cooling_rate,
-        "cooling_rate",
-        bounds::COOLING_RATE.0,
-        bounds::COOLING_RATE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.boundary_damping,
-        "boundary_damping",
-        bounds::BOUNDARY_DAMPING.0,
-        bounds::BOUNDARY_DAMPING.1,
-        &mut errors,
-    );
-    // cluster_strength is the raw kernel coefficient (no scale factor applied).
-    check_range(
-        settings.cluster_strength,
-        "cluster_strength",
-        bounds::CLUSTER_STRENGTH.0,
-        bounds::CLUSTER_STRENGTH.1,
-        &mut errors,
-    );
-    check_range(
-        settings.clustering_resolution,
-        "clustering_resolution",
-        bounds::CLUSTERING_RESOLUTION.0,
-        bounds::CLUSTERING_RESOLUTION.1,
-        &mut errors,
-    );
-    check_range(
-        settings.clustering_iterations as f32,
-        "clustering_iterations",
-        bounds::CLUSTERING_ITERATIONS.0,
-        bounds::CLUSTERING_ITERATIONS.1,
-        &mut errors,
-    );
+    // Every number is checked against the one table both panels are built from.
+    let mut errors = bounds::out_of_range(settings);
     if bounds::detector(&settings.clustering_algorithm).is_none() {
         errors.push(format!(
             "clustering_algorithm must be one of {} (got \"{}\")",
@@ -269,109 +155,6 @@ pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), Strin
             settings.clustering_algorithm
         ));
     }
-    check_range(
-        settings.sssp_alpha,
-        "sssp_alpha",
-        bounds::SSSP_ALPHA.0,
-        bounds::SSSP_ALPHA.1,
-        &mut errors,
-    );
-    // repel_k now has a bounded range from the shared source of truth (was
-    // previously finite-only here, while the actor capped it at 100 — the exact
-    // divergence this fix resolves).
-    check_range(
-        settings.repel_k,
-        "repel_k",
-        bounds::REPEL_K.0,
-        bounds::REPEL_K.1,
-        &mut errors,
-    );
-    check_range(
-        settings.bounds_size,
-        "bounds_size",
-        bounds::BOUNDS_SIZE.0,
-        bounds::BOUNDS_SIZE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.temperature,
-        "temperature",
-        bounds::TEMPERATURE.0,
-        bounds::TEMPERATURE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_chunk_nodes as f32,
-        "stream_chunk_nodes",
-        bounds::STREAM_CHUNK_NODES.0,
-        bounds::STREAM_CHUNK_NODES.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_move_threshold,
-        "stream_move_threshold",
-        bounds::STREAM_MOVE_THRESHOLD.0,
-        bounds::STREAM_MOVE_THRESHOLD.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_ack_timeout_ms as f32,
-        "stream_ack_timeout_ms",
-        bounds::STREAM_ACK_TIMEOUT_MS.0,
-        bounds::STREAM_ACK_TIMEOUT_MS.1,
-        &mut errors,
-    );
-    check_range(
-        settings.hierarchy_affinity,
-        "hierarchy_affinity",
-        bounds::HIERARCHY_AFFINITY.0,
-        bounds::HIERARCHY_AFFINITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.hub_damping,
-        "hub_damping",
-        bounds::HUB_DAMPING.0,
-        bounds::HUB_DAMPING.1,
-        &mut errors,
-    );
-    check_range(
-        settings.weight_min,
-        "weight_min",
-        bounds::WEIGHT_MIN.0,
-        bounds::WEIGHT_MIN.1,
-        &mut errors,
-    );
-    check_range(
-        settings.weight_max,
-        "weight_max",
-        bounds::WEIGHT_MAX.0,
-        bounds::WEIGHT_MAX.1,
-        &mut errors,
-    );
-    check_range(
-        settings.ontology_constraint_strength,
-        "ontology_constraint_strength",
-        bounds::ONTOLOGY_CONSTRAINT_STRENGTH.0,
-        bounds::ONTOLOGY_CONSTRAINT_STRENGTH.1,
-        &mut errors,
-    );
-
-    // All other f32 fields: reject NaN/Infinity
-    check_finite(settings.separation_radius, "separation_radius", &mut errors);
-    check_finite(settings.rest_length, "rest_length", &mut errors);
-    check_finite(
-        settings.repulsion_softening_epsilon,
-        "repulsion_softening_epsilon",
-        &mut errors,
-    );
-    check_finite(settings.center_gravity_k, "center_gravity_k", &mut errors);
-    check_finite(settings.grid_cell_size, "grid_cell_size", &mut errors);
-    check_finite(
-        settings.constraint_max_force_per_node,
-        "constraint_max_force_per_node",
-        &mut errors,
-    );
 
     if errors.is_empty() {
         Ok(())
@@ -2292,9 +2075,9 @@ mod tests {
     }
 
     #[test]
-    fn values_only_the_gpu_actor_rejects_are_refused_before_they_are_stored() {
-        // Found by sweeping extreme values through every numeric field: the route-level
-        // check passes all of these, `SimulationParams::validate` (the actor) refuses them.
+    fn what_the_gpu_actor_rejects_is_refused_before_it_is_stored() {
+        // Both checks run on a write; the route's, which walks the settings table, must not let
+        // through what `SimulationParams::validate` (the actor) refuses.
         let cases: [(&str, PhysicsSettings); 4] = [
             (
                 "rest_length",
@@ -2326,13 +2109,10 @@ mod tests {
             ),
         ];
         for (field, bad) in cases {
-            assert!(
-                validate_physics_settings(&bad).is_ok(),
-                "{field}: the route-level check lets this through"
-            );
-            let err = validate_for_gpu(&bad)
-                .expect_err("the actor's validation must be applied up front");
-            assert!(err.contains(field), "{field}: {err}");
+            for refused in [validate_physics_settings(&bad), validate_for_gpu(&bad).map(|_| ())] {
+                let err = refused.expect_err(field);
+                assert!(err.contains(field), "{field}: {err}");
+            }
         }
     }
 

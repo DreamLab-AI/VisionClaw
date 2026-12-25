@@ -5,6 +5,7 @@ pub mod claude_flow;
 pub mod layout;
 pub mod mcp_responses;
 pub mod physics_config;
+pub mod physics_fields;
 pub mod semantic_config;
 pub mod speech;
 pub mod user_context;

@@ -543,7 +543,7 @@ pub struct PhysicsSettings {
     #[serde(default = "default_lin_log_mode", alias = "lin_log_mode")]
     pub lin_log_mode: bool,
 
-    /// FA2 repulsion scaling ratio (default 10.0).
+    /// FA2 repulsion scaling ratio.
     #[serde(default = "default_scaling_ratio", alias = "scaling_ratio")]
     pub scaling_ratio: f32,
 

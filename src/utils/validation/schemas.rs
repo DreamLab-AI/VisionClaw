@@ -1,3 +1,4 @@
+use crate::actors::gpu::physics_bounds as bounds;
 use super::errors::DetailedValidationError;
 use super::{ValidationContext, ValidationResult, ValidationUtils};
 use serde_json::Value;
@@ -465,6 +466,13 @@ impl std::fmt::Display for FieldType {
 
 pub struct ApiSchemas;
 
+/// A number inside the range the physics settings accept.
+fn physics_number(b: bounds::Bound) -> FieldValidator {
+    FieldValidator::number()
+        .min_value(b.0 as f64)
+        .max_value(b.1 as f64)
+}
+
 impl ApiSchemas {
     pub fn settings_update() -> ValidationSchema {
         ValidationSchema::new()
@@ -478,21 +486,19 @@ impl ApiSchemas {
         ValidationSchema::new()
             .add_optional_field(
                 "damping",
-                FieldValidator::number().min_value(0.0).max_value(1.0),
+                physics_number(bounds::DAMPING),
             )
             .add_optional_field(
                 "iterations",
-                FieldValidator::number().min_value(1.0).max_value(10000.0),
+                physics_number(bounds::ITERATIONS),
             )
             .add_optional_field(
                 "springK",
-                FieldValidator::number().min_value(0.0001).max_value(10.0),
+                physics_number(bounds::SPRING_K),
             )
             .add_optional_field(
                 "repelK",
-                FieldValidator::number()
-                    .min_value(0.0001)
-                    .max_value(10000.0),
+                physics_number(bounds::REPEL_K),
             )
             .add_optional_field(
                 "attractionK",
@@ -500,7 +506,7 @@ impl ApiSchemas {
             )
             .add_optional_field(
                 "boundsSize",
-                FieldValidator::number().min_value(1.0).max_value(100000.0),
+                physics_number(bounds::BOUNDS_SIZE),
             )
             .add_optional_field(
                 "separationRadius",
@@ -508,7 +514,7 @@ impl ApiSchemas {
             )
             .add_optional_field(
                 "maxVelocity",
-                FieldValidator::number().min_value(0.001).max_value(1000.0),
+                physics_number(bounds::MAX_VELOCITY),
             )
             .add_optional_field(
                 "massScale",
@@ -516,23 +522,23 @@ impl ApiSchemas {
             )
             .add_optional_field(
                 "boundaryDamping",
-                FieldValidator::number().min_value(0.0).max_value(1.0),
+                physics_number(bounds::BOUNDARY_DAMPING),
             )
             .add_optional_field(
                 "timeStep",
-                FieldValidator::number().min_value(0.001).max_value(1.0),
+                physics_number(bounds::DT),
             )
             .add_optional_field(
                 "dt",
-                FieldValidator::number().min_value(0.001).max_value(1.0),
+                physics_number(bounds::DT),
             )
             .add_optional_field(
                 "temperature",
-                FieldValidator::number().min_value(0.0).max_value(100.0),
+                physics_number(bounds::TEMPERATURE),
             )
             .add_optional_field(
                 "gravity",
-                FieldValidator::number().min_value(-100.0).max_value(100.0),
+                physics_number(bounds::GRAVITY),
             )
             .add_optional_field(
                 "updateThreshold",

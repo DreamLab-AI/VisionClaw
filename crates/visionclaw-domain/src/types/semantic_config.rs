@@ -483,17 +483,19 @@ pub const FIELDS: &[FieldSpec] = &[
     slider("crossDomain.restLength", "Cross-Domain Links", "Rest Length", "Rest length of cross-domain links", 5.0, 1000.0, 5.0),
 ];
 
+/// f32 -> the shortest decimal that round-trips as an f32 (0.03, not 0.029999999329447746).
+pub(crate) fn clean_f32(v: f32) -> serde_json::Value {
+    serde_json::Value::from(
+        format!("{v}")
+            .parse::<f64>()
+            .expect("a finite f32 prints as a number"),
+    )
+}
+
 /// The field table as the JSON document the web registry and the XR HUD load, with each field's
 /// default taken from [`SemanticForces::default`] so the table cannot disagree with it.
 pub fn fields_json() -> serde_json::Value {
-    // f32 -> the shortest decimal that round-trips as an f32 (0.03, not 0.029999999329447746).
-    let clean = |v: f32| -> serde_json::Value {
-        serde_json::Value::from(
-            format!("{v}")
-                .parse::<f64>()
-                .expect("a finite f32 prints as a number"),
-        )
-    };
+    let clean = clean_f32;
     let defaults = serde_json::to_value(SemanticForces::default()).expect("defaults serialise");
     let rows: Vec<serde_json::Value> = FIELDS
         .iter()
@@ -527,7 +529,7 @@ pub fn fields_json() -> serde_json::Value {
 /// `preserve_order` feature, which cargo then unifies into this crate too (`vault` and
 /// `vault-core` do). Inserting in sorted order gives the same document either way, so the
 /// committed copies do not depend on which crates were compiled alongside this one.
-fn sort_keys(v: serde_json::Value) -> serde_json::Value {
+pub(crate) fn sort_keys(v: serde_json::Value) -> serde_json::Value {
     match v {
         serde_json::Value::Object(map) => {
             let mut entries: Vec<(String, serde_json::Value)> = map.into_iter().collect();
