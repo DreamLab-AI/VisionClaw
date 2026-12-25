@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -89,5 +89,17 @@ Decision 10 is new. The audio paths of decisions 3 and 4 are unchanged; a senten
 - Four faults were planted in the headset (a press, Mute or an approval case that does not silence the reply; a reply said into a press). Each failed a test.
 - **Real services, synthetic speech, no headset:** the Piper voice `jarvis-high` began to sound after 0.10 to 0.75 s, once after 1.0 s. The recogniser understood its short commands but not always a name: "violet gate" came back as "vile cape". "Send it." said alone was not recognised at all; "Yes, send it." with quiet around it was.
 - **Not tried:** a headset. Whether its microphone still hears the last tenth of a second of a reply is unknown.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+Decision 10 gained its last two sentences after a review found that a redirect took the sentence to another host, that a web page was played as sound, and that a client which does not read could make the server keep megabytes.
+
+- `cargo test --test speech_socket_auth`: 74 passed, two of them new. Library tests of speech and voice: 68 passed, 2 ignored.
+- GUT, headless: 1,203 tests, 1,200 passed, 3 pending. The headset's Rust tests pass; one new test has its real socket answer the server's pings. The shipping scene draws at most 38 calls a frame on software rendering.
+- Planted and caught: redirects followed (speech, voice intent), any content type played, no bound (2.7 MB were kept), a lost connection that does not silence, and voice turned off that still believes the server speaks.
+- The real speech service answers `audio/pcm`.
+- **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
 
 **The decision holds.**
