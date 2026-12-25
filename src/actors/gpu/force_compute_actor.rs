@@ -885,10 +885,7 @@ impl ForceComputeActor {
             .collect()
     }
 
-    pub(crate) fn compute_dag_ranks(
-        num_nodes: usize,
-        hierarchy_edges: &[(usize, usize)],
-    ) -> Vec<f32> {
+    fn compute_dag_ranks(num_nodes: usize, hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
         let mut ranks = vec![-1.0f32; num_nodes];
         if num_nodes == 0 || hierarchy_edges.is_empty() {
             return ranks;
@@ -1812,6 +1809,8 @@ impl ForceComputeActor {
                     graph_data,
                     &self.simulation_params.semantic,
                 );
+                self.semantic_engine
+                    .tell_if_too_tall(&self.simulation_params);
                 if let Some(before) = &self.semantic_graph {
                     self.holds
                         .renumber(&new_numbers(before, graph_data), Instant::now());
@@ -3445,7 +3444,12 @@ impl ForceComputeActor {
                 || (self.simulation_params.spring_k_agent - msg.params.spring_k_agent).abs() >= eps;
 
         let semantic_changed = self.simulation_params.semantic != msg.params.semantic;
+        let bounds_changed = self.simulation_params.viewport_bounds != msg.params.viewport_bounds;
         self.update_simulation_parameters(msg.params);
+        if semantic_changed || bounds_changed {
+            self.semantic_engine
+                .tell_if_too_tall(&self.simulation_params);
+        }
 
         // The stored semantic group goes to the device as it is: no scaling, no clamping.
         if semantic_changed {

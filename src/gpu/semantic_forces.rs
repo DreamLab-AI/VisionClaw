@@ -8,12 +8,14 @@
 //! a force either runs on the GPU from the stored settings or does not run.
 
 use crate::services::semantic_type_registry::SemanticTypeRegistry;
-use log::{debug, info};
-use std::collections::HashMap;
+use log::{debug, info, warn};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::actors::gpu::force_compute_actor::ForceComputeActor;
 use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::models::simulation_params::SimulationParams;
+use visionclaw_domain::utils::visibility_filter::node_is_visible;
 
 // The force configuration is the central settings store's `physics.semantic` group; see
 // `visionclaw_domain::types::semantic_config`. This module only DERIVES the per-node and
@@ -98,10 +100,8 @@ impl SemanticForcesEngine {
             .iter()
             .map(|edge| self.edge_type_to_int(&edge.edge_type))
             .collect();
-        let index_of = graph.nodes.iter().enumerate();
-        let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
         self.node_cross_domain_count = self.calculate_cross_domain_counts(graph);
-        self.node_hierarchy_levels = Self::levels(graph, &index_of);
+        self.node_hierarchy_levels = Self::levels(graph);
 
         self.initialized = true;
         info!("Semantic metadata derived");
@@ -255,18 +255,90 @@ impl SemanticForcesEngine {
         counts
     }
 
-    /// The level of each node in the class hierarchy, 0 at the top and -1 outside it: the ranks the
-    /// radial layout uses, read from the subclass links.
-    fn levels(graph: &GraphData, index_of: &HashMap<u32, usize>) -> Vec<i32> {
-        let pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, index_of);
-        let ranks = ForceComputeActor::compute_dag_ranks(graph.nodes.len(), &pairs);
-        ranks.into_iter().map(|rank| rank as i32).collect()
+    /// The level of each node in the class hierarchy, 0 at the top and -1 outside it: the longest
+    /// way down through the subclass links, so a class lies below all its parents. The radial
+    /// layout has ranks of its own, by the shortest way.
+    ///
+    /// A public node counts only public parents. Its level, and so its height, then says nothing
+    /// about pages that are hidden from most readers (ADR-060).
+    pub(crate) fn levels(graph: &GraphData) -> Vec<i32> {
+        let index_of = graph.nodes.iter().enumerate();
+        let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
+        let public = graph.nodes.iter().map(|n| node_is_visible(n, None));
+        let public: Vec<bool> = public.collect();
+        let mut pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, &index_of);
+        pairs.retain(|&(parent, child)| parent != child && (public[parent] || !public[child]));
+        Self::longest_ways_down(graph.nodes.len(), &pairs)
     }
-}
 
-impl Default for SemanticForcesEngine {
-    fn default() -> Self {
-        Self::new()
+    /// [`Self::levels`] from `(parent, child)` pairs. Each node waits for all its parents. Where
+    /// only cycles are left, one member of a cycle stops waiting, and what is below gets a level.
+    fn longest_ways_down(nodes: usize, pairs: &[(usize, usize)]) -> Vec<i32> {
+        let mut levels = vec![-1; nodes];
+        let mut waiting = vec![0usize; nodes];
+        let mut children = vec![Vec::new(); nodes];
+        let mut parents = vec![Vec::new(); nodes];
+        for &(parent, child) in pairs {
+            children[parent].push(child);
+            parents[child].push(parent);
+            waiting[child] += 1;
+            levels[parent] = 0;
+            levels[child] = 0;
+        }
+        let roots = (0..nodes).filter(|&i| levels[i] == 0 && waiting[i] == 0);
+        let mut ready: Vec<usize> = roots.collect();
+        let mut first_waiting = 0;
+        loop {
+            while let Some(parent) = ready.pop() {
+                for &child in &children[parent] {
+                    if waiting[child] > 0 {
+                        levels[child] = levels[child].max(levels[parent] + 1);
+                        waiting[child] -= 1;
+                        if waiting[child] == 0 {
+                            ready.push(child);
+                        }
+                    }
+                }
+            }
+            while first_waiting < nodes && waiting[first_waiting] == 0 {
+                first_waiting += 1;
+            }
+            if first_waiting == nodes {
+                return levels;
+            }
+            // Up through parents that wait themselves, until one comes twice: it is on a cycle.
+            let mut at = first_waiting;
+            let mut seen = HashSet::new();
+            while seen.insert(at) {
+                let up = parents[at].iter().find(|&&p| waiting[p] > 0);
+                at = *up.unwrap_or(&at);
+            }
+            waiting[at] = 0;
+            ready.push(at);
+        }
+    }
+
+    /// How far the outer planes of "DAG Layering" lie from the middle, if that is outside the
+    /// world bounds. Nothing is squeezed: the settings act as they are stored.
+    fn too_tall(&self, spacing: f32, bounds: f32) -> Option<f32> {
+        let deepest = self.node_hierarchy_levels.iter().copied().max();
+        let reach = deepest.unwrap_or(0).max(0) as f32 / 2.0 * spacing;
+        (bounds > 0.0 && reach > bounds).then_some(reach)
+    }
+
+    /// Say in the log when the levels do not fit into the world.
+    pub fn tell_if_too_tall(&self, params: &SimulationParams) {
+        let dag = &params.semantic.dag;
+        if !dag.enabled {
+            return;
+        }
+        if let Some(reach) = self.too_tall(dag.vertical_spacing, params.viewport_bounds) {
+            warn!(
+                "DAG Layering does not fit: at a level spacing of {} its outer planes lie {reach} \
+                 from the middle, and the world ends at {}. Lower the spacing or raise the bounds.",
+                dag.vertical_spacing, params.viewport_bounds
+            );
+        }
     }
 }
 
@@ -343,6 +415,58 @@ mod tests {
             ],
         );
         assert_eq!(derived(&graph).hierarchy_levels(), &[0, 1, 2, -1, -1]);
+    }
+
+    #[test]
+    fn a_class_lies_below_all_its_parents() {
+        let ways = SemanticForcesEngine::longest_ways_down;
+        // 3 is a child of the root 0 and also of 2, two steps down.
+        assert_eq!(ways(5, &[(0, 1), (1, 2), (0, 3), (2, 3)]), [0, 1, 2, 3, -1]);
+        // A cycle beside a root: it is opened, and 4 below it still lies below.
+        let levels = ways(5, &[(0, 1), (2, 3), (3, 2), (3, 4)]);
+        assert_eq!(&levels[..2], &[0, 1]);
+        assert!(levels[2..].iter().all(|l| *l >= 0), "{levels:?}");
+        assert!(levels[4] > levels[3], "{levels:?}");
+    }
+
+    #[test]
+    fn a_public_class_does_not_count_a_hidden_parent() {
+        use visionclaw_domain::models::edge::RDFS_SUBCLASS_OF_IRI;
+        let link = |from, to| {
+            Edge::new(from, to, 1.0)
+                .with_edge_type("hierarchical".to_string())
+                .with_owl_property_iri(RDFS_SUBCLASS_OF_IRI.to_string())
+        };
+        // 1 is hidden and on top; 2 and 3 are public; 4 is hidden and at the bottom.
+        let mut graph = graph(&[""; 4], vec![link(2, 1), link(3, 2), link(4, 3)]);
+        for i in [1, 2] {
+            let node = &mut graph.nodes[i];
+            node.metadata.insert("public".into(), "true".into());
+        }
+        assert_eq!(SemanticForcesEngine::levels(&graph), [-1, 0, 1, 2]);
+    }
+
+    #[test]
+    fn levels_that_do_not_fit_the_world_are_told() {
+        let mut engine = SemanticForcesEngine::new();
+        engine.node_hierarchy_levels = vec![0, 18, -1];
+        assert_eq!(engine.too_tall(100.0, 400.0), Some(900.0));
+        assert_eq!(engine.too_tall(100.0, 1600.0), None);
+        assert_eq!(engine.too_tall(35.0, 400.0), None);
+        assert_eq!(engine.too_tall(100.0, 0.0), None, "a world without an end");
+    }
+
+    #[test]
+    fn levels_of_a_large_graph_take_no_time_to_speak_of() {
+        // 10,000 classes with three parents each, and a cycle through the first hundred.
+        let mut pairs: Vec<_> = (1..10_000)
+            .flat_map(|c| [c / 2, c / 3, c - 1].map(|p| (p, c)))
+            .collect();
+        pairs.push((99, 0));
+        let started = std::time::Instant::now();
+        let levels = SemanticForcesEngine::longest_ways_down(10_000, &pairs);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(levels.iter().all(|l| *l >= 0));
     }
 
     #[test]

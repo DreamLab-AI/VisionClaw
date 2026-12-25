@@ -22,33 +22,18 @@ use crate::services::semantic_type_registry::{RelationshipForceConfig, SEMANTIC_
 use crate::AppState;
 use crate::{error_json, ok_json};
 
-/// The hierarchy-levels reply for one caller. The GPU answers per position; when `gate` is
-/// set (something is hidden from the caller) the levels are keyed by visible node id only and
-/// `maxLevel` / `levelCounts` are recounted over those, so a hidden node reads exactly as an
-/// absent one (ADR-060). With nothing hidden the reply is the GPU's, unchanged.
-fn hierarchy_levels_reply(
-    levels: crate::actors::messages::HierarchyLevels,
-    gate: Option<&crate::handlers::graph_access::CallerGate>,
-) -> serde_json::Value {
-    let Some(gate) = gate else {
-        return json!({
-            "status": "success",
-            "maxLevel": levels.max_level,
-            "nodeLevels": levels.node_levels,
-            "levelCounts": levels.level_counts
-        });
-    };
-    let node_levels: std::collections::BTreeMap<u32, i32> = levels
-        .node_levels
-        .iter()
-        .enumerate()
-        .filter_map(|(slot, &level)| gate.id_at_slot(slot).map(|id| (id, level)))
-        .collect();
-    let max_level = node_levels.values().copied().max().unwrap_or(-1).max(0);
+/// The hierarchy levels for a caller from whom something is hidden: derived from what they see, not
+/// picked from the levels of the whole graph, and keyed by node id, so a hidden node reads
+/// exactly as an absent one, also in the level of a node below it (ADR-060).
+fn visible_levels_reply(view: &visionclaw_domain::models::graph::GraphData) -> serde_json::Value {
+    let levels = crate::gpu::semantic_forces::SemanticForcesEngine::levels(view);
+    let max_level = levels.iter().copied().max().unwrap_or(-1).max(0);
     let mut level_counts = vec![0usize; max_level as usize + 1];
-    for &l in node_levels.values().filter(|l| **l >= 0) {
+    for &l in levels.iter().filter(|l| **l >= 0) {
         level_counts[l as usize] += 1;
     }
+    let ids = view.nodes.iter().map(|n| n.id);
+    let node_levels: std::collections::BTreeMap<u32, i32> = ids.zip(levels).collect();
     json!({
         "status": "success",
         "maxLevel": max_level,
@@ -77,6 +62,10 @@ pub async fn get_hierarchy_levels(
         }
     };
 
+    if let Some(gate) = gate {
+        return ok_json!(visible_levels_reply(gate.view()));
+    }
+
     let gpu_manager = match state.gpu_manager_addr.as_ref() {
         Some(manager) => manager,
         None => {
@@ -86,7 +75,12 @@ pub async fn get_hierarchy_levels(
     };
 
     match gpu_manager.send(GetHierarchyLevels).await {
-        Ok(Ok(levels)) => ok_json!(hierarchy_levels_reply(levels, gate.as_ref())),
+        Ok(Ok(levels)) => ok_json!(json!({
+            "status": "success",
+            "maxLevel": levels.max_level,
+            "nodeLevels": levels.node_levels,
+            "levelCounts": levels.level_counts
+        })),
         Ok(Err(e)) => {
             error!("Failed to get hierarchy levels: {}", e);
             error_json!(json!({
@@ -469,64 +463,43 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod hierarchy_gate_tests {
     use super::*;
-    use crate::actors::messages::HierarchyLevels;
     use crate::handlers::graph_access::gate_for_graph_with;
     use std::sync::Arc;
+    use visionclaw_domain::models::edge::{Edge, RDFS_SUBCLASS_OF_IRI};
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
 
-    fn graph(with_hidden: bool) -> Arc<GraphData> {
-        let mut nodes: Vec<Node> = (0..2)
-            .map(|id| {
-                let mut n = Node::new_with_id(format!("n{id}"), None);
-                n.id = id;
-                n.metadata.insert("public".into(), "true".into());
-                n
-            })
-            .collect();
-        if with_hidden {
-            let mut n = Node::new_with_id("n2".to_string(), None);
-            n.id = 2;
-            nodes.push(n);
+    /// Classes 1 to 4 in a chain, 4 at the top, and those of `hidden` not public.
+    fn chain(hidden: &[u32]) -> Arc<GraphData> {
+        let mut graph = GraphData::default();
+        for id in 1..=4 {
+            let mut n = Node::new_with_id(format!("n{id}"), Some(id));
+            let public = !hidden.contains(&id);
+            n.metadata.insert("public".into(), public.to_string());
+            graph.nodes.push(n);
         }
-        Arc::new(GraphData {
-            nodes,
-            ..GraphData::default()
-        })
+        for id in 1..4 {
+            let link = Edge::new(id, id + 1, 1.0).with_edge_type("hierarchical".to_string());
+            let link = link.with_owl_property_iri(RDFS_SUBCLASS_OF_IRI.to_string());
+            graph.edges.push(link);
+        }
+        Arc::new(graph)
     }
 
-    /// The hidden node 2 sits at the deepest level; with it gone the GPU would report two
-    /// nodes at levels 0 and 1.
-    fn reply(with_hidden: bool) -> serde_json::Value {
-        let g = graph(with_hidden);
-        let levels = if with_hidden {
-            HierarchyLevels {
-                node_levels: vec![0, 1, 2],
-                max_level: 2,
-                level_counts: vec![1, 1, 1],
-            }
-        } else {
-            HierarchyLevels {
-                node_levels: vec![0, 1],
-                max_level: 1,
-                level_counts: vec![1, 1],
-            }
-        };
-        let gate = gate_for_graph_with(&g, None, true);
-        // The all-visible corpus has no gate, so key its reply the same way for comparison.
-        let gate = gate.or_else(|| {
-            let mut probe = (*g).clone();
-            let mut n = Node::new_with_id("probe".to_string(), None);
-            n.id = 99;
-            probe.nodes.push(n);
-            gate_for_graph_with(&Arc::new(probe), None, true)
-        });
-        hierarchy_levels_reply(levels, gate.as_ref())
+    fn reply(hidden: &[u32]) -> serde_json::Value {
+        let gate = gate_for_graph_with(&chain(hidden), None, true).expect("something is hidden");
+        visible_levels_reply(gate.view())
     }
 
     #[test]
     fn a_hidden_node_reads_in_hierarchy_levels_exactly_as_an_absent_one() {
-        assert_eq!(reply(true), reply(false));
-        assert_eq!(reply(true)["nodeLevels"], json!({ "0": 0, "1": 1 }));
+        // The class above all others is hidden: the next one is the top.
+        let top = reply(&[4]);
+        assert_eq!(top["nodeLevels"], json!({"1": 2, "2": 1, "3": 0}));
+        assert_eq!(top["levelCounts"], json!([1, 1, 1]));
+        // One in the middle: what is left on either side stands for itself.
+        let middle = reply(&[3]);
+        assert_eq!(middle["nodeLevels"], json!({"1": 1, "2": 0, "4": -1}));
+        assert_eq!(middle["maxLevel"], json!(1));
     }
 }

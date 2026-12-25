@@ -446,8 +446,8 @@ const fn toggle(
 }
 
 pub const FIELDS: &[FieldSpec] = &[
-    toggle("dag.enabled", "DAG Layering", "DAG Layering", "Pull nodes onto the plane for their hierarchy level. Imposes layers: meaningful only for hierarchical corpora"),
-    slider("dag.verticalSpacing", "DAG Layering", "Level Spacing", "Distance between hierarchy levels", 10.0, 1000.0, 10.0),
+    toggle("dag.enabled", "DAG Layering", "DAG Layering", "Pull each class onto the plane for its level: the most general on top, every class below all its parents. Imposes layers: meaningful only for hierarchical corpora"),
+    slider("dag.verticalSpacing", "DAG Layering", "Level Spacing", "Distance between hierarchy levels. If all levels together are taller than the world bounds, the outer ones press against the edge: lower it, or raise the bounds", 10.0, 1000.0, 10.0),
     slider("dag.horizontalSpacing", "DAG Layering", "Sibling Spacing", "Minimum separation between siblings on one level", 10.0, 1000.0, 10.0),
     slider("dag.levelAttraction", "DAG Layering", "Level Attraction", "Pull toward the level plane", 0.0, 1.0, 0.005),
     slider("dag.siblingRepulsion", "DAG Layering", "Sibling Repulsion", "Push between same-level nodes closer than the sibling spacing", 0.0, 5.0, 0.01),

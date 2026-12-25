@@ -22,6 +22,7 @@
 /// sparse compute mask (D3.1 / P2). Pure and GPU-free so it is unit-testable
 /// without a device.
 pub mod hardening;
+pub mod level_groups;
 pub mod ptx_loader;
 /// Build-time PTX acceptance policy (ADR-2030) — pure, dependency-free logic
 /// shared by `build.rs` and the library's test suite.

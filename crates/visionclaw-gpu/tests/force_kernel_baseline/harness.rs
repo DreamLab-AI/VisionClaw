@@ -20,6 +20,7 @@ use cust::memory::{CopyDestination, DeviceBuffer, DeviceCopy, DevicePointer};
 use cust::module::Module;
 use cust::stream::{Stream, StreamFlags};
 
+use visionclaw_gpu::level_groups::LevelGroups;
 use visionclaw_gpu::ptx_loader::{load_ptx_module_sync, PTXModule};
 
 use crate::fixtures::Fixture;
@@ -821,6 +822,10 @@ impl Gpu {
         let forces = up(&vec![0f32; n * 3]);
         let types = up(&fx.node_type);
         let levels = up(&fx.hierarchy_level);
+        let groups = LevelGroups::new(&fx.hierarchy_level);
+        // An empty buffer cannot be allocated.
+        let members = up(&[groups.members.as_slice(), &[0]].concat());
+        let starts = up(&groups.start);
         let phys = up(&fx.physicality);
         let role = up(&fx.role);
         let maturity = up(&fx.maturity);
@@ -845,7 +850,8 @@ impl Gpu {
                 SemanticKernel::Dag => {
                     let k = k("apply_dag_force");
                     launch!(k<<<grid(n), BLOCK, 0, stream>>>(
-                        levels.as_device_ptr(), types.as_device_ptr(), p, f, ni))
+                        levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
+                        groups.middle, p, f, ni))
                     .expect("apply_dag_force");
                 }
                 SemanticKernel::TypeCluster => {
@@ -926,6 +932,10 @@ impl Gpu {
         let pz = up(&fx.pos.iter().map(|p| p[2]).collect::<Vec<_>>());
         let types = up(&fx.node_type);
         let levels = up(&fx.hierarchy_level);
+        let groups = LevelGroups::new(&fx.hierarchy_level);
+        // An empty buffer cannot be allocated.
+        let members = up(&[groups.members.as_slice(), &[0]].concat());
+        let starts = up(&groups.start);
         let phys = up(&fx.physicality);
         let role = up(&fx.role);
         let maturity = up(&fx.maturity);
@@ -976,7 +986,8 @@ impl Gpu {
             }
             let k_dag = k("apply_dag_force");
             launch!(k_dag<<<grid(n), BLOCK, 0, stream>>>(
-                levels.as_device_ptr(), types.as_device_ptr(), pf3, f, ni))
+                levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
+                groups.middle, pf3, f, ni))
             .expect("dag");
             let k_type = k("apply_type_cluster_force");
             launch!(k_type<<<grid(n), BLOCK, 0, stream>>>(
