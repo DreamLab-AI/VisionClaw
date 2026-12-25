@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: 8defe02e41dfc018939fc6b065b3efac6bfc0aad
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -79,5 +79,11 @@ The grammar gains sentences: go back, fit view, show or hide a population, the n
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `voice_control.gd`: "fit view" says so when the view is still changing. The words that are understood, and what they may do, are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
+
+Decision 3 as amended above, with its consequences. What voice may do is untouched.
 
 **The decision holds.** Checked by reading the diff.

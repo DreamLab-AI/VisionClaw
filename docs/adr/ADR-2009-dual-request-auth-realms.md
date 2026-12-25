@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: da419449ed704d5cb749090c3d814cf963246caf
+verified_commit: 8defe02e41dfc018939fc6b065b3efac6bfc0aad
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -217,5 +217,11 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 ## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
 
 `authInterceptor.ts`: when a signature cannot be had, the request still goes out without one, as before; it is now marked, so that the client does not take a 401 to it for a refusal of the person. Both sign-in realms and the headers are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
+
+`nostr_service.rs`: the part that finds whose request a validated token makes it is its own function, now shared with the answer to a challenge. Both realms and the session-key rules are untouched.
 
 **The decision holds.** Checked by reading the diff.
