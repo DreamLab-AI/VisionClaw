@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 48e882542803cd3b92c2fb53a618986cd00810d4
+verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -186,3 +186,9 @@ Decisions are plain functions now and drags are tested against the engine; no de
 The settings file and tests; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+In `graph_service_supervisor.rs` one comment changed.
+
+**The decision holds.** Checked by reading the diff.

@@ -375,3 +375,9 @@ A re-export and the error type in one test changed. No supervision came back.
 Steer says what it does.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+In `graph_service_supervisor.rs` one comment changed.
+
+**The decision holds.** Checked by reading the diff.

@@ -636,3 +636,15 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 A longer value counts as not written. The record says what a page without a domain costs in the layout.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs`: a sync also reads every page if the graph store has none of the published pages, although the settings database knows them. A page counts as published if it was read and is not on the record of the unpublished ones, so a corpus without a public page is not read again at every start. Every page passes the same gate. Test: `tests/a_store_that_was_emptied.rs`.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note never empties the store. Every page passes the same gate, also one that was made private meanwhile. A store that lost only a part of its pages is not noticed; the deployment guide says what to do then.
+
+**The decision holds.** Checked by reading the diff.

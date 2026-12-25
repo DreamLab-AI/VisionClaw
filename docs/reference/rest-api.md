@@ -1203,6 +1203,8 @@ Three older routes run the same sync and reload for a power user and keep their 
 
 `unread_pages` in the statistics is the number of pages that no sync could ever read. While it is not 0, every view leaves out links to pages the reader cannot see, also to pages that do not exist, because one of them may be an unread page (ADR-2040).
 
+`every_page_read_because` in the statistics lists why the sync read every page and not only the changed ones, and is empty if it did not. `store_replaced` says whether it emptied the store and built it anew; classes and nodes made at run time are gone then. An ordinary sync does that too when the last full one was stopped, and `message` says so. When the graph store has none of the pages that were published, although the settings database knows them, the sync reads every page again without emptying anything. If it is stopped or fails before its outcome is recorded, the next one reads every page again too.
+
 One sync runs at a time. A request that comes while another sync runs waits for it, then runs its own.
 
 All four routes clear the graph before reading it again when `FORCE_FULL_SYNC` is set or the configured base path has changed, as `?force_full=true` does.

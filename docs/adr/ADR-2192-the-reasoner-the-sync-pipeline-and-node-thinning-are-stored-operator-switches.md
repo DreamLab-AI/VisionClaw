@@ -657,3 +657,15 @@ Not run on a card yet.
 engine-breaks 030047862 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs` changed in when it reads every page and in what its answer says. The operator switches are read as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The operator switches are read as before.
+
+**The decision holds.** Checked by reading the diff.

@@ -1226,3 +1226,9 @@ Not run on a card yet.
 engine-breaks 030047862 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+In `graph_service_supervisor.rs` one comment changed. No crate gained or lost a dependency.
+
+**The decision holds.** Checked by reading the diff.
