@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 
-const graph = vi.hoisted(() => ({ change: undefined as undefined | ((g: unknown) => void) }));
+const graph = vi.hoisted(() => ({ change: undefined as undefined | ((g: unknown) => void), population: null as string | null }));
 const socket = vi.hoisted(() => ({ updated: undefined as undefined | (() => void) }));
 vi.mock('../../graph/managers/graphDataManager', () => ({
-  graphDataManager: { onGraphDataChange: (f: (g: unknown) => void) => { graph.change = f; return () => { graph.change = undefined; }; } },
+  graphDataManager: { getGraphTypeFilter: () => graph.population, onGraphDataChange: (f: (g: unknown) => void) => { graph.change = f; return () => { graph.change = undefined; }; } },
 }));
 vi.mock('../../../store/websocketStore', () => ({
   webSocketService: { on: (name: string, f: () => void) => { if (name === 'graphUpdated') socket.updated = f; return () => { socket.updated = undefined; }; } },
@@ -13,6 +13,8 @@ vi.mock('../../../store/websocketStore', () => ({
 
 import { AgentActionType } from '../../../services/binaryProtocol/frameTypes';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
+import { useSettingsStore } from '../../../store/settingsStore';
+import { doubtMark, raiseDoubt, settleDoubt } from '../../../store/websocket/graphDoubt';
 import { useAgentActivityStore } from '../agentActivityStore';
 import { buildAgentRows } from '../agentRows';
 import { useForgetPages } from '../useForgetPages';
@@ -24,6 +26,7 @@ const said = (id: number, targetNodeId: number, payload: object) => ({
 const load = (pages: Record<number, string>) => act(() => graph.change!({
   nodes: Object.entries(pages).map(([id, page]) => ({ id, label: page, metadataId: page })), edges: [],
 }));
+const nodeFilter = (f: object) => useSettingsStore.setState({ settings: { nodeFilter: f } as never });
 const lines = () => useAgentActivityStore.getState().entries.map(e => [e.targetNodeId, e.intent]);
 const row = () => {
   const { targets, seenAt, agents } = useAgentTargetStore.getState();
@@ -32,6 +35,8 @@ const row = () => {
 
 describe('useForgetPages', () => {
   beforeEach(() => {
+    graph.population = null;
+    nodeFilter({ enabled: false });
     useAgentActivityStore.getState().clear();
     useAgentTargetStore.getState().clear();
     renderHook(() => useForgetPages());
@@ -66,7 +71,47 @@ describe('useForgetPages', () => {
   it('drops the lines of a page that has left the graph, and only those', () => {
     load({ 9: 'b.md' });
     expect(lines()).toEqual([[0, 'about a.md'], [9, 'tidying']]);
-    expect(row().intent).toBeUndefined();
+    expect(row()).toMatchObject({ intent: undefined, targetNodeId: undefined });
+  });
+
+  it.each([
+    ['a population', () => { graph.population = 'knowledge'; }],
+    ['removal on the server', () => nodeFilter({ enabled: true, serverRemove: true, filterByQuality: true })],
+  ])('keeps the lines of a page hidden by %s, and drops them if it is still missing without', (_, hide) => {
+    hide();
+    load({ 9: 'b.md' });
+    expect(lines()).toHaveLength(3);
+    expect(row().targetNodeId).toBe(7);
+    graph.population = null;
+    nodeFilter({ enabled: false });
+    load({ 9: 'b.md', 11: 'd.md' });
+    expect(lines()).toEqual([[0, 'about a.md'], [9, 'tidying']]);
+  });
+
+  it('keeps the lines of a page that is only linked to, when those are hidden', () => {
+    nodeFilter({ enabled: false, includeLinkedPages: true });
+    act(() => graph.change!({ nodes: [{ id: '7', metadataId: 'a.md', type: 'linked_page' }, { id: '9', metadataId: 'b.md' }], edges: [] }));
+    nodeFilter({ enabled: false });
+    load({ 9: 'b.md' });
+    expect(lines()).toHaveLength(3);
+  });
+
+  it('waits for the whole graph before it takes a page for gone', () => {
+    act(() => raiseDoubt());
+    load({ 9: 'b.md' }); // the capped load that starts a connection
+    expect(lines()).toHaveLength(3);
+    load({ 7: 'a.md', 9: 'b.md' });
+    act(() => settleDoubt(doubtMark()));
+    expect(lines()).toHaveLength(3);
+    act(() => raiseDoubt());
+    load({ 9: 'b.md' });
+    act(() => settleDoubt(doubtMark()));
+    expect(lines()).toHaveLength(2);
+  });
+
+  it('forgets the work node too when its number goes to another page', () => {
+    load({ 7: 'c.md', 9: 'b.md' });
+    expect(row()).toMatchObject({ stateText: 'blocked', targetNodeId: undefined });
   });
 
   it('keeps everything over a load of the same pages, a rename, more pages, and an empty graph', () => {

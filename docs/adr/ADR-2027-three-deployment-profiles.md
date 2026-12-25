@@ -625,6 +625,40 @@ The cited code holds.
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)

@@ -37,6 +37,8 @@ vi.mock('../../services/api/UnifiedApiClient', async (original) => ({
   },
 }));
 
+// Static: loading it inside the test ate the test's own time on a busy machine.
+import { autoSaveManager } from '../autoSaveManager';
 import { createPhysicsSlice } from '../settings/physicsSlice';
 import type { SettingsState, GPUPhysicsParams } from '../settings/settingsTypes';
 import type { Settings } from '../../features/settings/config/settings';
@@ -108,7 +110,6 @@ describe('REPRO T2(a): physics slider commit must produce exactly one PUT', () =
 
     // The canonical debounced path (autoSaveManager → updateSettingsByPaths →
     // settingsApi.updatePhysics) is the SOLE persister and fires exactly once.
-    const { autoSaveManager } = await import('../autoSaveManager');
     autoSaveManager.setInitialized(true);
     autoSaveManager.queueChange('visualisation.graphs.knowledge.physics.repelK', 110);
 

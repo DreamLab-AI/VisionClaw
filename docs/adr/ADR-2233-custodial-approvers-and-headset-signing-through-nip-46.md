@@ -804,4 +804,14 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
+## Re-verified 2026-12-24 (`2faff63d8`, half-written work at sign-out)
+
+`AcspCaseQueue.tsx`: a case with a reason typed but not sent is reported, without its words, as unsaved work when the person signs out. What is shown, signed and sent for a decision is unchanged.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
 **The decision holds.**

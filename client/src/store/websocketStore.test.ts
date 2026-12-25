@@ -52,7 +52,8 @@ vi.mock('../services/BinaryWebSocketProtocol', () => ({
 vi.mock('../services/nostrAuthService', () => ({
   nostrAuth: {
     getSessionToken: vi.fn(() => null),
-    getCurrentUser: vi.fn(() => null)
+    getCurrentUser: vi.fn(() => null),
+    followOtherTabs: () => false
   }
 }));
 

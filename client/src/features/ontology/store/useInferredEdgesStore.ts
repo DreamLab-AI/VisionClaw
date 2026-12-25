@@ -20,6 +20,7 @@ import {
   type InferredTriple,
   EMPTY_REASONING_REPORT,
 } from '../services/inferredAxiomsService';
+import { sessionEpoch } from '../../../services/session';
 import { createLogger } from '../../../utils/loggerConfig';
 
 const logger = createLogger('InferredEdgesStore');
@@ -75,15 +76,18 @@ export const useInferredEdgesStore = create<InferredEdgesState>((set) => ({
   toggleShowInferred: () => set((s) => ({ showInferred: !s.showInferred })),
 
   refresh: async () => {
+    const epoch = sessionEpoch();
     set({ loading: true });
     try {
       const report = await fetchReasoningReport();
+      if (epoch !== sessionEpoch()) return;
       set({
         report,
         inferredEdges: deriveEdges(report.triples),
         loading: false,
       });
     } catch (err) {
+      if (epoch !== sessionEpoch()) return;
       // fetchReasoningReport is itself empty-safe, but guard the store too.
       logger.debug('Inferred-edges refresh failed; keeping empty state');
       set({ report: EMPTY_REASONING_REPORT, inferredEdges: [], loading: false });

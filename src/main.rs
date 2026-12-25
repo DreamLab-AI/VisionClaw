@@ -152,8 +152,8 @@ fn enforce_release_env_hygiene() {
 fn enforce_release_env_hygiene() {}
 
 /// How long a stop waits for open connections. A WebSocket never ends by itself, so with one page
-/// open every stop takes this long. The layout and the last checkpoint are written afterwards, and
-/// must be done before Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
+/// open every stop takes this long. A checkpoint in progress ends afterwards, and should before
+/// Docker (10 s) or supervisord (30 s, `supervisord.dev.conf`) kills the process.
 const OPEN_CONNECTIONS_WAIT_SECS: u64 = 5;
 
 #[actix_web::main]
@@ -511,7 +511,7 @@ async fn main() -> std::io::Result<()> {
     let corpus_source = visionclaw_server::services::corpus_source::source_from_env_with_github(
         enhanced_content_api,
     );
-    let github_sync_service = GitHubSyncService::new(
+    let github_sync_service = GitHubSyncService::for_server(
         corpus_source,
         app_state.graph_adapter.clone()
             as Arc<
@@ -521,10 +521,7 @@ async fn main() -> std::io::Result<()> {
         app_state.sqlite_settings_repository.clone(),
         app_state.ontology_inference_engine.clone(),
     );
-    let github_sync_service = Arc::new(
-        github_sync_service
-            .with_mirror(visionclaw_server::services::markdown_mirror::MirrorPaths::from_env()),
-    );
+    let github_sync_service = Arc::new(github_sync_service);
     // PRD-018 WS-3 / ADR-098 D1: this is the instance registered as web::Data and
     // used by POST /api/admin/sync. Wire it to the GPUManagerActor so a manual
     // re-sync re-dispatches materialised OWL axioms as GPU constraints. Without
@@ -940,7 +937,9 @@ async fn main() -> std::io::Result<()> {
     {
         Ok(paths) => {
             for path in &paths {
-                if let Err(e) = std::fs::remove_file(path) {
+                if let Err(e) =
+                    visionclaw_server::services::share_contents::remove_stored(path.as_ref())
+                {
                     warn!("main: failed to remove expired share file {}: {}", path, e);
                 }
             }
@@ -954,6 +953,7 @@ async fn main() -> std::io::Result<()> {
         app_state_data.data_dir.clone(),
         app_state_data.share_repository.clone(),
     ));
+    let stopping_state = app_state_data.clone();
     let server =
         HttpServer::new(move || {
             // CORS configuration with security-aware origin handling
@@ -1172,7 +1172,15 @@ async fn main() -> std::io::Result<()> {
             }
         }
         info!("Initiating graceful shutdown");
-        server_handle.stop(true).await;
+        // The layout first: what waits below may take longer than the process is given.
+        let save = async {
+            if let Some(engine) = stopping_state.get_gpu_compute_addr().await {
+                let _ = engine
+                    .send(visionclaw_server::actors::messages::SaveLayout)
+                    .await;
+            }
+        };
+        tokio::join!(save, server_handle.stop(true));
     });
 
     info!("main: HTTP server startup sequence complete. Server is now running.");

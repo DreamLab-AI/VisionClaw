@@ -41,6 +41,23 @@ export function buildNodeById(nodes: readonly GraphNode[]): Map<string, GraphNod
   return out;
 }
 
+/** The page's vault identity; both spellings are on the wire (restClient.ts). Not every node has one. */
+export function pageIdFrom(node: GraphNode | undefined): string | undefined {
+  const n = node as { metadataId?: string; metadata_id?: string } | undefined;
+  return n?.metadataId ?? n?.metadata_id;
+}
+
+/**
+ * The number `page` has now, for something that was `id` when it was chosen: a new graph can give the
+ * number to another page. Null when it has, and `page` is gone; `id` itself while neither is held.
+ */
+export function idOfPage(nodeById: ReadonlyMap<string, GraphNode>, id: string, page: string | undefined): string | null {
+  const there = pageIdFrom(nodeById.get(id));
+  if (page === undefined || there === page) return id;
+  for (const [other, node] of nodeById) if (pageIdFrom(node) === page) return other;
+  return there === undefined ? id : null;
+}
+
 export function buildEdgesByNode(edges: readonly GraphEdge[]): Map<string, GraphEdge[]> {
   const out = new Map<string, GraphEdge[]>();
   const add = (id: string, e: GraphEdge) => {

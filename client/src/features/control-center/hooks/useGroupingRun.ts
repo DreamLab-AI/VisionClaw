@@ -7,6 +7,7 @@
  * the settings panel does not lose a run, and the button and the Ask box agree.
  */
 import { create } from 'zustand';
+import { sessionEpoch } from '../../../services/session';
 import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 export type GroupingPhase = 'idle' | 'running' | 'completed' | 'failed';
@@ -52,8 +53,9 @@ export async function runGrouping(method: string, params: Record<string, number>
   if (useGroupingRun.getState().phase === 'running') {
     return { ok: false, message: 'A grouping run is already in progress' };
   }
+  const epoch = sessionEpoch();
   const settle = (ok: boolean, message: string): GroupingOutcome => {
-    useGroupingRun.setState({ phase: ok ? 'completed' : 'failed', message });
+    if (epoch === sessionEpoch()) useGroupingRun.setState({ phase: ok ? 'completed' : 'failed', message });
     return { ok, message };
   };
 
@@ -74,6 +76,7 @@ export async function runGrouping(method: string, params: Record<string, number>
   let errors = 0;
   for (let waited = 0; waited < GIVE_UP_MS; waited += POLL_MS) {
     await wait(POLL_MS);
+    if (epoch !== sessionEpoch()) return settle(false, 'The person signed in has changed');
     try {
       const res = await unifiedApiClient.get(
         `/analytics/clustering/status?task_id=${encodeURIComponent(taskId)}`,

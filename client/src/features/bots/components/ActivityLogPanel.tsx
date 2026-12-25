@@ -42,6 +42,8 @@ interface ActivityLineProps {
 const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label, count, since }) => {
   const verb = agentActionVerb(entry.actionType);
   const target = entry.targetNodeId;
+  // What is said about a page goes only with the page: it can name one that may no longer be read.
+  const { intent, verification } = target && label === undefined ? { intent: undefined, verification: undefined } : entry;
   const targetText = target ? label ?? `node #${getActualNodeId(target)} (not loaded)` : '';
   const demo = isVirtualAgentId(entry.sourceAgentId);
   const at = new Date(entry.ts);
@@ -57,15 +59,15 @@ const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label, count,
       <span className="block break-words">
         {verb} <span className={label ? 'text-primary' : 'text-muted-foreground'}>{targetText}</span>
         {repeated && <span className="text-muted-foreground"> · {repeated}</span>}
-        {entry.intent && <span className="text-muted-foreground"> · {entry.intent}</span>}
-        {entry.verification && <span className="ml-1 rounded bg-emerald-500/15 px-1 text-emerald-300">verified: {entry.verification}</span>}
+        {intent && <span className="text-muted-foreground"> · {intent}</span>}
+        {verification && <span className="ml-1 rounded bg-emerald-500/15 px-1 text-emerald-300">verified: {verification}</span>}
       </span>
     </>
   );
   const box = `block w-full rounded border-l-2 bg-white/5 px-1.5 py-1 text-left text-[11px] ${ACTION_ACCENT[entry.actionType] ?? 'border-l-sky-400'}`;
   // The label replaces the button's content for a screen reader, so it carries everything the line shows.
   const spoken = [
-    `${name} ${verb} ${label}`, demo && 'demo agent', repeated, entry.intent, entry.verification && `verified: ${entry.verification}`, time,
+    `${name} ${verb} ${label}`, demo && 'demo agent', repeated, intent, verification && `verified: ${verification}`, time,
   ].filter(Boolean).join(', ');
   return (
     <li data-testid="activity-row">

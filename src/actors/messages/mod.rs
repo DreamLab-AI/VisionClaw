@@ -85,6 +85,7 @@ pub use physics_messages::{
     ResetGPUInitFlag,
     // Layout reset
     ResetPositions,
+    SaveLayout,
     SetAdvancedGPUContext,
     SetAppGpuComputeAddr,
     SetComputeMode,

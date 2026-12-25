@@ -1,7 +1,9 @@
 //! Enter a presence room as the headset does, and say what the server answered.
 //!
 //! It runs the headset's own code ([`spawn_presence`]) with a key made for this one run, which is
-//! never printed. `tests/presence_relay.rs` of the server uses it as the headset.
+//! never printed. `tests/presence_relay.rs` of the server uses it as the headset, and gives it a
+//! key of its own making in `HANDSHAKE_TEST_SECRET` (hex), to see that it enters as that key. The
+//! headset's stored key is never read.
 //!
 //!   XR_BACKEND_WS=ws://127.0.0.1:4000 cargo run --example live_handshake
 //!
@@ -31,7 +33,7 @@ fn main() {
         url,
         room,
         "live-handshake-probe".to_string(),
-        String::new(),
+        std::env::var("HANDSHAKE_TEST_SECRET").unwrap_or_default(), // empty: one is made
         inbox.clone(),
         state.subscribe(),
     );

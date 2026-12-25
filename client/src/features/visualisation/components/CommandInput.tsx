@@ -13,6 +13,7 @@ import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
 import type { InsightAnswer } from './insightAnalysis';
 import { AnswerNodes } from './AnswerNodes';
+import { onSettledGraph } from '../../graph/utils/hiddenPages';
 import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
@@ -686,6 +687,18 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
       return [...kept, { id, text, timestamp: Date.now(), isAnswer, about }];
     });
   }, []);
+
+  // An answer names concepts by the numbers and names of its graph. Once one of them is no longer
+  // there under that name, the whole answer goes: its sentence can hold the name too.
+  useEffect(() => onSettledGraph(({ nodes }) => {
+    setStatusLines(prev => {
+      if (!prev.some(l => l.about)) return prev;
+      const names = new Map(nodes.map(n => [String(n.id), n.label]));
+      const kept = prev.filter(({ about }) => !about
+        || (about.ids.every(id => names.has(id)) && about.nodes.every(n => (names.get(n.id) || n.id) === n.label)));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }), []);
 
   const processCommand = useCallback(async (cmd: string) => {
     setIsProcessing(true);

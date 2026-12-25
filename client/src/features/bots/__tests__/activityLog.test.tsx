@@ -47,6 +47,14 @@ describe('agent activity feed', () => {
     }
   });
 
+  it('repeats nothing that was said about a page that is not in the graph', () => {
+    render(<ActivityLogPanel />);
+    const said = (words: object) => ({ payload: new TextEncoder().encode(JSON.stringify(words)) });
+    push([action(DEMO, { targetNodeId: 99, ...said({ intent: 'merge Private plan', verification: 'read Private plan' }) }), action(REAL, said({ intent: 'tidy links' }))]);
+    expect(document.body.innerHTML).not.toContain('Private plan');
+    expect(screen.getByText(/tidy links/)).toBeInTheDocument();
+  });
+
   it('flies to the node when a line is activated', () => {
     const focus = vi.fn();
     window.addEventListener('visionclaw:search', focus);
