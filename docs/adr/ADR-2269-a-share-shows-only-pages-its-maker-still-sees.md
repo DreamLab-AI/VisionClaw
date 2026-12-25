@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aea51631fbabcd9ec23d7ef48e3c4e8d84f62f2d
+verified_commit: e0a99537f4279e314b55c17fccaa0dfed0053d28
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -55,5 +55,11 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
 What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e0a99537f`, One file has the node of a shared name)
+
+Share records from before the tokens are read; no decision changed.
 
 **The decision holds.**
