@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cde8366c5e79e5cfefd74c18bd283401e3ba9f13
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -432,5 +432,11 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**

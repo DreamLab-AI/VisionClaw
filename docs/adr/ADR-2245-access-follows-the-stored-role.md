@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cde8366c5e79e5cfefd74c18bd283401e3ba9f13
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -77,5 +77,11 @@ The first start-up check refuses the same variables as the profile check. The ci
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**

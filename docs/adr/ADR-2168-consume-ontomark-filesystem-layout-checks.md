@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -254,3 +254,9 @@ The cited code holds.
 `Cargo.lock` names two crates that were in it already as dependencies of `visionclaw-domain`. The pinned ontomark revision is the same.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**
