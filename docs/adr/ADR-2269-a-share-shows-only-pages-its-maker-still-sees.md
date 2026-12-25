@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4761828d607570270461cb76b4f1c4c76c7c774b
+verified_commit: caecf58778f0d936c425104cd021b2b668f49005
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -107,5 +107,11 @@ Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
 A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`caecf5877`, quoted titles in DOT)
+
+Titles in DOT files are quoted when they are written, and read back with or without quoting. What a share shows did not change.
 
 **The decision holds.** Checked by reading the diff.
