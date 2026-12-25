@@ -525,18 +525,22 @@ func set_merged_scale(mult: float, head_world: Vector3) -> bool:
 func _end_space_through_dim() -> void:
 	_entered = &""
 	_dwell = 0.0
+	_through_dim(_apply_leave)
+	entered_changed.emit(_entered)
+
+
+func _through_dim(change: Callable) -> void:
 	match _phase:
 		Phase.IDLE:
-			_begin_dim(_apply_leave)
+			_begin_dim(change)
 		Phase.DIM_OUT:
 			# The dim already running goes dark first; swap what lands there.
-			_pending = _apply_leave
+			_pending = change
 		Phase.DIM_IN:
 			# Go dark again from the current opacity (the smoothstep is symmetric).
-			_pending = _apply_leave
+			_pending = change
 			_phase = Phase.DIM_OUT
 			_phase_t = FADE_SEC - _phase_t
-	entered_changed.emit(_entered)
 
 
 ## Leaves at once with no transition. Only for Reset Layout, which rebuilds the
@@ -596,6 +600,15 @@ func remember_by_hand() -> void:
 		return
 	var p := _placement()
 	_by_hand[_space_key()] = p.affine_inverse() * arrangement.transform * p
+
+
+## Another server, and perhaps another person: every space has its own size and place again.
+## One that is still stood in (the scanned scene needs no server) goes back in the dark.
+func forget_by_hand() -> void:
+	_by_hand.clear()
+	if _entered == &"" or _phase == Phase.DIM_OUT or arrangement.transform.is_equal_approx(Transform3D.IDENTITY):
+		return
+	_through_dim(func() -> void: arrangement.transform = Transform3D.IDENTITY)
 
 
 # The merged space and the scanned scene's own room are two spaces with one entered id.
