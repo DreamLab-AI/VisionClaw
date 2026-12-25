@@ -4,6 +4,8 @@ import { UNIFIED_SETTINGS_CONFIG } from '../../control-center/registry/commandIn
 import { ALL_PATHS } from '../../control-center/registry/settingsRegistry';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { ALL_FIELDS } from '../../control-center/registry/settingsRegistry';
+import { actingField } from '../../control-center/registry/nodeSizePair';
+import { largestSet } from '../../graph/state/largestSet';
 import { commandRegistry } from '../../command-palette/CommandRegistry';
 import { planJevCommand, type JevReview } from '../../../services/jev/commandFlow';
 import { applySettingWrites, physicsWrites, type SettingWrite } from '../../control-center/state/settingWrites';
@@ -17,7 +19,7 @@ import { onSettledGraph } from '../../graph/utils/hiddenPages';
 import { certainlyNot, statusOf } from '../../bots/agentOrders';
 import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
-import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
+import { DEFAULT_EDGES_SETTINGS, DEFAULT_GRAPH_VIEW, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
 
 interface CommandInputProps {
   isCollapsed: boolean;
@@ -111,7 +113,8 @@ function buildSettingsContext(): string {
   let used = 0;
   for (const section of Object.values(UNIFIED_SETTINGS_CONFIG)) {
     const fields = (section as unknown as { fields?: Array<Record<string, unknown>> }).fields ?? [];
-    for (const f of fields) {
+    for (const declared of fields) {
+      const f = actingField(declared, largestSet()) as Record<string, unknown>;
       const path = f.path as string | undefined;
       if (!path) continue;
       let current: unknown;
@@ -189,33 +192,36 @@ const UNDERSTOOD =
   + 'orphans, knowledge or ontology; edge opacity 40%; group by topic; find a concept; what are the '
   + 'main themes; which concepts are outliers; show agents.';
 
-/** Edge Opacity slider range (registry look.ts `edgeOpacity`): 0 to 0.3. */
-const EDGE_OPACITY_MAX = 0.3;
-const EDGE_OPACITY_DEFAULT = DEFAULT_EDGES_SETTINGS.opacity;
+/** Top of the tubes' opacity slider (registry look.ts `edgeOpacity`). */
+const TUBE_OPACITY_MAX = 0.3;
 
 /**
- * Edge opacity a chat command asks for, in the Edge Opacity setting's own
- * units, or null when the command is not about edge transparency. A stated
+ * What a chat command about the edges writes: the opacity of the overview lines and that of the
+ * close-up tubes, each on its own slider; null when it is not about edge transparency. A stated
  * value is read as a fraction or percentage of the slider's range;
  * "transparency"/"transparent" inverts it (70% transparent = 30% opaque).
  * Without a number, fainter words halve the default and stronger words raise it.
  */
-export function edgeOpacityFromCommand(lower: string): number | null {
+export function edgeOpacityFromCommand(lower: string): { lines: number; tubes: number } | null {
   if (!/\b(edges?|links?|lines?|connections?)\b/.test(lower)) return null;
   const transparencyWords = /transparen|fainter|faint|subtle|lighter|dimmer|see.?through/;
   const opacityWords = /opacit|opaque|visible|stronger|bolder|solid|darker/;
   if (!transparencyWords.test(lower) && !opacityWords.test(lower)) return null;
-  const round = (v: number) => Math.round(Math.min(EDGE_OPACITY_MAX, Math.max(0, v)) * 1000) / 1000;
+  const both = (lines: number, tubes: number) => ({
+    lines: Math.round(Math.min(1, lines) * 1000) / 1000,
+    tubes: Math.round(Math.min(TUBE_OPACITY_MAX, tubes) * 1000) / 1000,
+  });
   const match = lower.match(/(\d+\.?\d*)\s*(%|percent)?/);
   if (match) {
     let v = parseFloat(match[1]);
     if (match[2] || v > 1) v = v / 100;
     v = Math.min(1, Math.max(0, v));
     const opacity = /transparen/.test(lower) ? 1 - v : v;
-    return round(opacity * EDGE_OPACITY_MAX);
+    return both(opacity, opacity * TUBE_OPACITY_MAX);
   }
   const stronger = /less transparen|more opaque|more visible|stronger|bolder|solid|darker/.test(lower);
-  return round(stronger ? EDGE_OPACITY_DEFAULT * 1.6 : EDGE_OPACITY_DEFAULT * 0.5);
+  const times = stronger ? 1.6 : 0.5;
+  return both(DEFAULT_GRAPH_VIEW.overviewEdges.opacity * times, DEFAULT_EDGES_SETTINGS.opacity * times);
 }
 
 function parseCommandToActions(cmd: string): SettingsAction[] {
@@ -344,8 +350,11 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
   const edgeOpacityValue = edgeOpacityFromCommand(lower);
   if (edgeOpacityValue !== null) {
     actions.push({
-      description: `Setting edge opacity to ${edgeOpacityValue}`,
-      writes: [{ path: 'visualisation.graphs.knowledge.edges.opacity', value: edgeOpacityValue }],
+      description: `Setting edge opacity to ${edgeOpacityValue.lines}`,
+      writes: [
+        { path: 'visualisation.graphView.overviewEdges.opacity', value: edgeOpacityValue.lines },
+        { path: 'visualisation.graphs.knowledge.edges.opacity', value: edgeOpacityValue.tubes },
+      ],
     });
   } else if (/\bnodes?\b/.test(lower) && /opacit|opaque|transparen|see.?through/.test(lower)) {
     // There is no node opacity: neither the overview sprites nor the close-up gems read
@@ -655,7 +664,8 @@ const StatusText: React.FC<{ text: string; timestamp: number; isAnswer?: boolean
 // patch assembly. Protected settings are filtered again in shortlistSettings.
 function jevFields() {
   const ss = useSettingsStore.getState();
-  return ALL_FIELDS.filter((f) => f.path).map((f) => {
+  return ALL_FIELDS.filter((f) => f.path).map((declared) => {
+    const f = actingField(declared, largestSet());
     let current: unknown;
     try { current = ss.get(f.path as never); } catch { current = undefined; }
     return { ...f, current };

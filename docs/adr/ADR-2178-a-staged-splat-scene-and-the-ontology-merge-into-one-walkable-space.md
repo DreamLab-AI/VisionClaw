@@ -335,6 +335,22 @@ The scanned scene keeps its 6 m as a room of its own, and the merged space its l
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. The splat scene is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`graph_scene.gd`: a press on Spread moves the stored numbers by a ratio and the opposite press restores them; Spheres writes nothing in a layout mode that brings its own. The splat scene is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
+
 **The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)

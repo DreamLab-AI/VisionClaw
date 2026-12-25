@@ -7,6 +7,7 @@ const BackendCaps := preload("res://scripts/backend_caps.gd")
 # need the native library built for this host (see xr-client/README.md).
 
 const ParityScript := preload("res://scripts/graph_parity.gd")
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 const TABS := "HudViewport/HudControl/Root/Tabs"
 
 
@@ -17,6 +18,10 @@ class StubScene:
 	var _physics_pending: bool = false
 	var _repel_k: float = 120.0
 	var _rest_length: float = 50.0
+	var _scaling_ratio: float = 0.1
+	var _lin_log: bool = true
+	var _center_gravity_k: float = NAN
+	var _layout_mode_idx: int = 0
 	var _dag_bias_on: bool = false
 	var _dag_level_distance: float = 60.0
 	var _plane_bias_k: float = 0.0
@@ -189,8 +194,12 @@ func test_physics_category_queues_a_read_and_the_body_syncs_hud_state() -> void:
 	assert_eq(parity.physics_refetches, 1, "GET dispatched once the gate clears")
 	# The response body maps onto the tracked HUD state; nothing is written back.
 	var view: Dictionary = parity.apply_physics_body(
-		"{\"repelK\":320.0,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
-	assert_eq(view.size(), 5, "a retired graphSeparationX is ignored (ADR-2135, 2026-10-08)")
+		"{\"layoutMode\":\"radial\",\"linLogMode\":false,\"scalingRatio\":0.4,\"repelK\":320.0,\"centerGravityK\":0.13,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
+	assert_false(scene._lin_log)
+	assert_eq(PhysicsFields.layout_modes()[scene._layout_mode_idx], "radial", "the button starts from the server's mode")
+	assert_almost_eq(scene._scaling_ratio, 0.4, 0.001)
+	assert_almost_eq(scene._center_gravity_k, 0.13, 1e-9)
+	assert_eq(view.size(), 7, "a retired graphSeparationX is ignored (ADR-2135, 2026-10-08)")
 	assert_almost_eq(scene._repel_k, 320.0, 0.001)
 	assert_almost_eq(scene._rest_length, 70.0, 0.001)
 	assert_true(scene._dag_bias_on)
@@ -508,12 +517,13 @@ func test_a_server_body_fills_the_page_and_stepping_puts_one_nested_field() -> v
 	var hud: StubHud = p[2]
 	parity.apply_physics_body('{"semantic":{"dag":{"verticalSpacing":100,"horizontalSpacing":50,"levelAttraction":0.03,"siblingRepulsion":0.05,"enabled":false}}}')
 	var shown: Dictionary = hud.forces.back()
-	assert_eq(shown["group"], "DAG Layering")
+	assert_eq(shown["group"], "Levels")
 	assert_eq(shown["enabled"], false)
-	assert_eq(shown["rows"][2]["label"], "Level Attraction")
+	assert_eq(shown["rows"][2]["label"], "Levels: pull")
+	assert_eq(shown["rows"][2]["idle"], "Levels", "off: the row says which switch makes it act")
 	assert_eq(shown["rows"][2]["value"], "0.030")
 
-	# "+" on Level Attraction: one step of 0.005, sent as a nested single-field patch
+	# "+" on the pull: one step of 0.005, sent as a nested single-field patch
 	assert_true(parity.handle_control("forces_step:2:1"))
 	assert_eq(scene.put_bodies.size(), 1)
 	assert_eq(scene.put_bodies[0], {"semantic": {"dag": {"levelAttraction": 0.035}}})
@@ -533,6 +543,7 @@ func test_the_toggle_flips_enabled_only_and_a_refused_put_changes_nothing() -> v
 	scene.put_accepts = true
 	parity.handle_control("forces_toggle")
 	assert_eq(hud.forces.back()["enabled"], true)
+	assert_eq(hud.forces.back()["rows"][2]["idle"], "")
 
 
 func test_stepping_a_value_not_yet_read_does_nothing() -> void:
@@ -552,7 +563,7 @@ func test_group_navigation_wraps_and_names_each_force() -> void:
 		parity.handle_control("forces_next")
 		seen.append(hud.forces.back()["group"])
 	assert_eq(seen.size(), 8)
-	assert_eq(hud.forces.back()["group"], "DAG Layering", "eight steps forward wrap to the first force")
+	assert_eq(hud.forces.back()["group"], "Levels", "eight steps forward wrap to the first force")
 	parity.handle_control("forces_prev")
 	assert_eq(hud.forces.back()["index"], 7)
 

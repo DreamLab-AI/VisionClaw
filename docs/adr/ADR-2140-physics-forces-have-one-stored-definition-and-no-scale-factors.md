@@ -680,7 +680,8 @@ be recorded anew because the force changed.
 
 At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
 fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
-Type-checked only: it needs a card and runs with the eighth bundle on the HP.
+It ran on the HP's GPU 0 at `4f3d8d33f`: 6.45 and 6.50 ms a step without the levels, 7.12 and 7.18 ms with
+them.
 
 **The decision holds.**
 
@@ -751,3 +752,24 @@ most. The tests hold the lock from a second connection; without the cure both fa
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **The decision holds.**
+
+## Amendment (2026-12-25)
+[ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`physics_restore.rs`, `settings_routes.rs`: a row that does not say what runs is archived before anything replaces it. One stored definition per force, and no scale factors.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**The decision holds.** Checked by reading the diff.

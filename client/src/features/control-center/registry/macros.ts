@@ -9,6 +9,8 @@ import type { LucideIcon } from 'lucide-react';
 import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
+import { physicsField } from './physicsSettings';
+import { spreadPosition, spreadStep, spreadWrites } from './spread';
 import { scopeFor, strongestScope } from './manifest';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
 
@@ -20,19 +22,15 @@ const num = (get: SettingGetter, path: string, fallback: number): number => {
 
 const P = 'visualisation.graphs.knowledge.physics.';
 const S = 'visualisation.sceneEffects.';
+/** The stored physics value, or the server's default until it has loaded. */
+const physics = (get: SettingGetter, key: string): number => num(get, `${P}${key}`, physicsField(key).default);
 
 const G = 'visualisation.graphView.';
+const KG = 'visualisation.graphTypeVisuals.knowledgeGraph.';
 
 /** ADR-2186 overview-label budget range the Labels dial spans, on the registry slider's step grid. */
 const LABEL_BUDGET_MAX = 120;
 const LABEL_BUDGET_STEP = 5;
-
-/**
- * Spread in LinLog mode: scalingRatio 0.01 → 1 on a log scale, so the shipped 0.1
- * sits mid-dial. The slider goes to 100, but 10 already scatters the layout.
- */
-const spreadToScalingRatio = (t: number): number => Number((0.01 * 100 ** t).toFixed(4));
-const scalingRatioToSpread = (v: number): number => clamp01(Math.log10(Math.max(v, 0.01) / 0.01) / 2);
 
 /**
  * The five dock dials (ADR-2189 §3). Ids are stable (`macro-<id>` test ids and the
@@ -45,35 +43,27 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     // Was "Density": turning it up spreads nodes APART, so the old name read backwards.
     label: 'Spread',
     icon: Atom,
-    // Writes the repulsion the current mode reads. centerGravityK acts in both modes.
-    apply: (t, get) => [
-      ...(linLogOn(get)
-        ? [{ path: `${P}scalingRatio`, value: spreadToScalingRatio(t) }]
-        : [
-            { path: `${P}repelK`, value: 40 + t * 360 },    // 40 → 400
-            { path: `${P}restLength`, value: 20 + t * 100 }, // 20 → 120
-          ]),
-      { path: `${P}centerGravityK`, value: 0.4 - t * 0.3 }, // 0.40 → 0.10
-    ],
-    derive: (get) =>
-      linLogOn(get)
-        ? scalingRatioToSpread(num(get, `${P}scalingRatio`, 0.1))
-        : clamp01((num(get, `${P}repelK`, 120) - 40) / 360),
+    // Moves the stored numbers the current mode reads; registry/spread.ts has the rule.
+    apply: (t, get) => spreadWrites(t - spreadPosition(get), get, 'stop'),
+    step: spreadStep,
+    derive: spreadPosition,
     describe: (get) =>
       linLogOn(get)
-        ? `repulsion ${num(get, `${P}scalingRatio`, 0.1).toFixed(2)}, centre gravity ${num(get, `${P}centerGravityK`, 0.2).toFixed(2)}`
-        : `repulsion ${Math.round(num(get, `${P}repelK`, 120))}, spacing ${Math.round(num(get, `${P}restLength`, 50))}`,
+        ? `repulsion ${physics(get, 'scalingRatio').toFixed(2)}, centre gravity ${physics(get, 'centerGravityK').toFixed(2)}`
+        : `repulsion ${Math.round(physics(get, 'repelK'))}, spacing ${Math.round(physics(get, 'restLength'))}`,
   },
   {
     id: 'luminosity',
     // Was "Luminosity". ADR-2182 limits bloom to emphasis, so the dial no longer
-    // switches bloom on or off: it sets glow strength and ambient light. What glows
+    // switches bloom on or off: it sets glow strength, the gems' own glow and pulse, and ambient light. What glows
     // is graphView.nodes.bloomScope (Look › Emphasis glow): emphasised nodes by
     // default, the whole scene, or nothing.
     label: 'Glow',
     icon: Sun,
     apply: (t) => [
       { path: 'visualisation.glow.intensity', value: Math.round(1.5 * t * 20) / 20 },                 // 0 → 1.5, step 0.05
+      { path: `${KG}gemGlow`, value: Math.round(1.125 * t * 40) / 40 },                                 // 0 → 1.125, step 0.025
+      { path: `${KG}gemPulse`, value: Math.round(0.3 * t * 100) / 100 },                                // 0 → 0.3, step 0.01
       { path: 'visualisation.rendering.ambientLightIntensity', value: Math.round((0.2 + t * 1.2) * 10) / 10 }, // 0.2 → 1.4, step 0.1
     ],
     derive: (get) => clamp01(num(get, 'visualisation.glow.intensity', 0) / 1.5),
@@ -95,12 +85,12 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     // Read back the value that acts: globalSpeed with adaptive speed on, damping without it.
     derive: (get) =>
       adaptiveSpeedOn(get)
-        ? clamp01((num(get, `${P}globalSpeed`, 1.0) - 0.05) / 1.95)
-        : clamp01((0.98 - num(get, `${P}damping`, 0.9)) / 0.33),
+        ? clamp01((physics(get, 'globalSpeed') - 0.05) / 1.95)
+        : clamp01((0.98 - physics(get, 'damping')) / 0.33),
     describe: (get) =>
       adaptiveSpeedOn(get)
-        ? `speed ${num(get, `${P}globalSpeed`, 1.0).toFixed(2)}`
-        : `damping ${num(get, `${P}damping`, 0.9).toFixed(2)}`,
+        ? `speed ${physics(get, 'globalSpeed').toFixed(2)}`
+        : `damping ${physics(get, 'damping').toFixed(2)}`,
   },
   {
     id: 'focus',

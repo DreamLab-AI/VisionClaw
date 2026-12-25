@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::layout::LayoutMode;
 use crate::types::physics_config::{AutoBalanceConfig, AutoPauseConfig, PhysicsSettings};
+use crate::types::physics_fields as fields;
 
 /// Default radial-shell strength used when the active mode is `radial` and the stored
 /// `dagBiasK` is 0 or less (ADR-2140: a stored 0 means "the mode's default").
@@ -370,16 +371,18 @@ impl SimulationParams {
         if self.gravity < 0.0 {
             errors.push(format!("gravity must be >= 0, got {}", self.gravity));
         }
-        if self.max_repulsion_dist < 10.0 || self.max_repulsion_dist > 5000.0 {
+        let (lo, hi) = fields::MAX_REPULSION_DIST;
+        if self.max_repulsion_dist < lo || self.max_repulsion_dist > hi {
             errors.push(format!(
-                "max_repulsion_dist must be in [10, 5000], got {}",
+                "max_repulsion_dist must be in [{lo}, {hi}], got {}",
                 self.max_repulsion_dist
             ));
         }
         // cluster_strength is the raw kernel coefficient (no scale factor).
-        if self.cluster_strength < 0.0 || self.cluster_strength > 0.02 {
+        let (lo, hi) = fields::CLUSTER_STRENGTH;
+        if self.cluster_strength < lo || self.cluster_strength > hi {
             errors.push(format!(
-                "cluster_strength must be in [0, 0.02], got {}",
+                "cluster_strength must be in [{lo}, {hi}], got {}",
                 self.cluster_strength
             ));
         }
@@ -387,8 +390,9 @@ impl SimulationParams {
             Some(a) if !a.is_finite() => {
                 errors.push(format!("sssp_alpha must be finite, got {}", a));
             }
-            Some(a) if a < 0.0 || a > 5.0 => {
-                errors.push(format!("sssp_alpha must be in [0, 5], got {}", a));
+            Some(a) if !fields::within(a, fields::SSSP_ALPHA) => {
+                let (lo, hi) = fields::SSSP_ALPHA;
+                errors.push(format!("sssp_alpha must be in [{lo}, {hi}], got {a}"));
             }
             _ => {}
         }
@@ -535,6 +539,34 @@ impl SimulationParams {
         if mode == LayoutMode::TypeClustering && self.cluster_strength <= 0.0 {
             self.cluster_strength = TYPE_CLUSTERING_DEFAULT_CLUSTER_STRENGTH;
         }
+    }
+
+    /// What [`Self::resolve_mode_defaults`] makes of a stored 0 in `mode`, by wire name. The panels
+    /// show these numbers, so that a 0 on a slider does not read as "off" where it is not.
+    pub fn numbers_for_a_stored_zero(mode: LayoutMode) -> Vec<(&'static str, f32)> {
+        let p = Self::from(&PhysicsSettings {
+            layout_mode: mode,
+            dag_bias_k: 0.0,
+            dag_level_distance: 0.0,
+            layer_bias_k: 0.0,
+            layer_spacing: 0.0,
+            center_gravity_k: 0.0,
+            sssp_alpha: 0.0,
+            cluster_strength: 0.0,
+            ..PhysicsSettings::default()
+        });
+        [
+            ("dagBiasK", p.dag_bias_k),
+            ("dagLevelDistance", p.dag_level_distance),
+            ("layerBiasK", p.layer_bias_k),
+            ("layerSpacing", p.layer_spacing),
+            ("centerGravityK", p.center_gravity_k),
+            ("ssspAlpha", p.sssp_alpha.unwrap_or(0.0)),
+            ("clusterStrength", p.cluster_strength),
+        ]
+        .into_iter()
+        .filter(|(_, v)| *v > 0.0)
+        .collect()
     }
 
     /// Field-for-field copy of the stored document, before mode defaults.
@@ -754,6 +786,34 @@ mod layout_mode_resolution_tests {
         assert_eq!(
             SimulationParams::from(&stored(LayoutMode::ForceDirected)).cluster_strength,
             0.0
+        );
+    }
+
+    #[test]
+    fn the_numbers_shown_for_a_stored_zero_are_those_that_act() {
+        let shown = SimulationParams::numbers_for_a_stored_zero;
+        assert!(shown(LayoutMode::ForceDirected).is_empty());
+        assert_eq!(
+            shown(LayoutMode::Radial),
+            [
+                ("dagBiasK", 1.0),
+                ("dagLevelDistance", 60.0),
+                ("centerGravityK", 0.1),
+                ("ssspAlpha", 0.5)
+            ]
+        );
+        assert_eq!(
+            shown(LayoutMode::Hierarchical),
+            [
+                ("layerBiasK", 1.0),
+                ("layerSpacing", 60.0),
+                ("centerGravityK", 0.1),
+                ("ssspAlpha", 0.5)
+            ]
+        );
+        assert_eq!(
+            shown(LayoutMode::TypeClustering),
+            [("clusterStrength", 0.01)]
         );
     }
 
@@ -1000,7 +1060,7 @@ mod tests {
     }
 
     // cluster_strength is the raw kernel coefficient and the community-cohesion
-    // force is opt-in, so the contract default is 0.0 (below the >0.0001 gate).
+    // force is opt-in, so the contract default is 0.0 (off).
     #[test]
     fn test_cluster_strength_default_is_raw_coefficient() {
         let physics = PhysicsSettings::default();

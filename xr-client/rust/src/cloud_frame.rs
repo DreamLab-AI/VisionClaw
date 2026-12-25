@@ -8,9 +8,8 @@
 //!   ([`robust_bounds`]), so a few far outliers cannot shrink the fit;
 //! - an outer node sits at the graph's robust centre and scales the cloud's
 //!   robust radius to the graph's; an inner node shifts the cloud so its own
-//!   robust centre is the pivot ([`cloud_placement`]). `cloud_scale` keeps its
-//!   desktop meaning: the default 5 makes the two radii equal, linear from
-//!   there;
+//!   robust centre is the pivot ([`cloud_placement`]). `radius_in_graphs`
+//!   is the desktop's stored value, the cloud's radius in graph radii;
 //! - the graph extent is re-read once a second while physics moves it, and the
 //!   cloud glides to each new placement over ~0.8 s (snapping on the first
 //!   placement and under reduced motion) so it never jitters
@@ -19,7 +18,7 @@
 //! - the layout is always separated (ADR-2135, operator decision
 //!   2026-10-08): the graph extent is measured on positions folded back into
 //!   each graph's own frame ([`graph_bounds_for`]), the cloud is drawn
-//!   [`MEMORY_BODY_SCALE`] graphs wide, and it sits on the memory vertex's
+//!   ten graphs wide as shipped, and it sits on the memory vertex's
 //!   ray far enough out to clear both graphs (`TriangleFrame::memory_centre`
 //!   in the shared `visionclaw-tri-layout` crate the server projects with).
 //!   Route tubes, beads and rings are in cloud-local units, so they grow
@@ -35,11 +34,12 @@
 pub use visionclaw_tri_layout::MEMORY_BODY_SCALE;
 use visionclaw_tri_layout::{TriangleFrame, LIVE_GRAPH_RADIUS};
 
-/// `cloudFrame.ts` `DEFAULT_CLOUD_SCALE`: the `cloudScale` that draws the
-/// cloud [`MEMORY_BODY_SCALE`] graph radii wide.
-pub const DEFAULT_CLOUD_SCALE: f32 = 5.0;
-/// Smallest accepted `cloudScale` (`Math.max(0.1, cloudScale)`).
-pub const MIN_CLOUD_SCALE: f32 = 0.1;
+/// The desktop's `embeddingCloud.radiusInGraphs` as shipped: the cloud's radius in graph radii.
+pub const DEFAULT_RADIUS_IN_GRAPHS: f32 = MEMORY_BODY_SCALE;
+/// Smallest accepted radius (`Math.max(0.2, radiusInGraphs)`).
+pub const MIN_RADIUS_IN_GRAPHS: f32 = 0.2;
+/// `cloudFrame.ts` `UNFRAMED_SCALE`: cloud scale per stored radius without a graph.
+pub const UNFRAMED_SCALE: f32 = 5.0;
 /// Percentile box of [`robust_bounds`] (`robustBounds.ts` defaults).
 pub const LOW_FRACTION: f64 = 0.05;
 pub const HIGH_FRACTION: f64 = 0.95;
@@ -118,35 +118,31 @@ pub struct CloudPlacement {
     pub offset: Vec3,
 }
 
-/// The `cloudScale` actually applied (`Number.isFinite` guard, 0.1 floor).
-pub fn effective_cloud_scale(cloud_scale: f32) -> f32 {
-    if cloud_scale.is_finite() {
-        cloud_scale.max(MIN_CLOUD_SCALE)
+/// The radius actually applied (`Number.isFinite` guard, floor).
+pub fn effective_radius_in_graphs(radius_in_graphs: f32) -> f32 {
+    if radius_in_graphs.is_finite() {
+        radius_in_graphs.max(MIN_RADIUS_IN_GRAPHS)
     } else {
-        DEFAULT_CLOUD_SCALE
+        DEFAULT_RADIUS_IN_GRAPHS
     }
 }
 
-/// `cloudFrame.ts` `cloudPlacement`. At the default `cloud_scale` the
-/// cloud's radius is [`MEMORY_BODY_SCALE`] times the graph's, linear from
-/// there. Without a graph (or a cloud) the scale is `cloud_scale` ×
-/// [`MEMORY_BODY_SCALE`] and the cloud clears a live-sized graph
+/// `cloudFrame.ts` `cloudPlacement`: the cloud's radius is `radius_in_graphs`
+/// times the graph's. Without a graph (or a cloud) the scale is
+/// [`UNFRAMED_SCALE`] per unit and the cloud clears a live-sized graph
 /// ([`LIVE_GRAPH_RADIUS`]). Either way it sits at
 /// [`TriangleFrame::memory_centre`]: on the memory vertex's ray, clear of
 /// both graphs.
 pub fn cloud_placement(
     cloud: Option<RobustBounds>,
     graph: Option<RobustBounds>,
-    cloud_scale: f32,
+    radius_in_graphs: f32,
 ) -> CloudPlacement {
-    let k = effective_cloud_scale(cloud_scale);
+    let k = effective_radius_in_graphs(radius_in_graphs);
     let offset = cloud.map_or([0.0; 3], |c| [-c.centre[0], -c.centre[1], -c.centre[2]]);
     let (scale, base) = match (cloud, graph) {
-        (Some(c), Some(g)) => (
-            MEMORY_BODY_SCALE * (k / DEFAULT_CLOUD_SCALE) * (g.radius / c.radius),
-            g.centre,
-        ),
-        _ => (MEMORY_BODY_SCALE * k, [0.0; 3]),
+        (Some(c), Some(g)) => (k * (g.radius / c.radius), g.centre),
+        _ => (UNFRAMED_SCALE * k, [0.0; 3]),
     };
     let m = TriangleFrame::separated().memory_centre(
         graph.map_or(LIVE_GRAPH_RADIUS, |g| g.radius),
@@ -174,8 +170,8 @@ where
 /// `cloudFrame.ts` `cloudPointSize`: the desktop's world point size for a
 /// placement scale (size attenuation ignores object scale, so the size follows
 /// the placement; floored at [`MIN_POINT_SIZE`]).
-pub fn cloud_point_size(point_size: f32, placement_scale: f32) -> f32 {
-    (point_size * placement_scale / DEFAULT_CLOUD_SCALE).max(MIN_POINT_SIZE)
+pub fn cloud_point_size(point_size_in_cloud: f32, placement_scale: f32) -> f32 {
+    (point_size_in_cloud * placement_scale).max(MIN_POINT_SIZE)
 }
 
 /// Sprite diameter in cloud-local units for a placement scale: the desktop
@@ -183,9 +179,9 @@ pub fn cloud_point_size(point_size: f32, placement_scale: f32) -> f32 {
 /// (`size · tan(fov/2)`, `memory_cloud::sprite_local_size`) divided by the
 /// placement scale. Above the floor this is independent of the scale, exactly
 /// as on the desktop.
-pub fn sprite_local_for_scale(point_size: f32, fov_deg: f32, placement_scale: f32) -> f32 {
+pub fn sprite_local_for_scale(point_size_in_cloud: f32, fov_deg: f32, placement_scale: f32) -> f32 {
     let half = (fov_deg.to_radians() * 0.5).tan();
-    cloud_point_size(point_size, placement_scale) * half / placement_scale.max(1e-6)
+    cloud_point_size(point_size_in_cloud, placement_scale) * half / placement_scale.max(1e-6)
 }
 
 /// The desktop placement loop: re-read the graph at 1 Hz, glide to the target.
@@ -209,7 +205,7 @@ impl Default for PlacementGlide {
             since_read: f32::INFINITY,
             placed: false,
             position: [0.0; 3],
-            scale: DEFAULT_CLOUD_SCALE,
+            scale: 1.0,
         }
     }
 }
@@ -243,8 +239,8 @@ impl PlacementGlide {
     /// by `min(1, dt / PLACE_GLIDE_S)` towards the target; the first placement
     /// and reduced motion snap. The inner offset is applied at once (it only
     /// changes with the snapshot).
-    pub fn step(&mut self, dt: f32, cloud_scale: f32, reduced_motion: bool) -> CloudPlacement {
-        let target = cloud_placement(self.cloud, self.graph, cloud_scale);
+    pub fn step(&mut self, dt: f32, radius_in_graphs: f32, reduced_motion: bool) -> CloudPlacement {
+        let target = cloud_placement(self.cloud, self.graph, radius_in_graphs);
         let f = if !self.placed || reduced_motion {
             1.0
         } else {
@@ -321,8 +317,8 @@ mod godot_api_impl {
         /// offset: Vector3, sprite: float}` (sprite = cloud-local diameter
         /// for the desktop default point size).
         #[func]
-        fn step(&mut self, dt: f32, cloud_scale: f32, reduced_motion: bool) -> Dictionary {
-            let p = self.glide.step(dt, cloud_scale, reduced_motion);
+        fn step(&mut self, dt: f32, radius_in_graphs: f32, reduced_motion: bool) -> Dictionary {
+            let p = self.glide.step(dt, radius_in_graphs, reduced_motion);
             let mut d = Dictionary::new();
             d.set(
                 "position",
@@ -336,7 +332,7 @@ mod godot_api_impl {
             d.set(
                 "sprite",
                 sprite_local_for_scale(
-                    crate::memory_cloud::DESKTOP_POINT_SIZE,
+                    crate::memory_cloud::DESKTOP_POINT_SIZE_IN_CLOUD,
                     crate::memory_cloud::DESKTOP_FOV_DEG,
                     p.scale,
                 ),
@@ -402,18 +398,22 @@ mod tests {
     #[test]
     fn constants_match_cloud_frame_ts_and_the_layer() {
         let frame = ts_source("client/src/features/visualisation/memoryCloud/cloudFrame.ts");
+        let defaults = ts_source("client/src/api/settings/defaults.ts");
         assert_eq!(
-            literal_after(&frame, "export const DEFAULT_CLOUD_SCALE = "),
-            DEFAULT_CLOUD_SCALE
+            literal_after(&defaults, "  radiusInGraphs: "),
+            DEFAULT_RADIUS_IN_GRAPHS
         );
-        assert!(
-            frame.contains("Math.max(0.1, cloudScale)"),
-            "cloudScale floor"
+        assert_eq!(
+            literal_after(&frame, "const UNFRAMED_SCALE = "),
+            UNFRAMED_SCALE
         );
-        assert_eq!(MIN_CLOUD_SCALE, 0.1);
+        assert_eq!(
+            literal_after(&frame, "Number.isFinite(radiusInGraphs) ? Math.max("),
+            MIN_RADIUS_IN_GRAPHS
+        );
         assert!(
             frame.contains(
-                "const scale = framed ? MEMORY_BODY_SCALE * (k / DEFAULT_CLOUD_SCALE) * (graph.radius / cloud.radius) : MEMORY_BODY_SCALE * k;"
+                "const scale = framed ? k * (graph.radius / cloud.radius) : UNFRAMED_SCALE * k;"
             ),
             "placement scale formula, with the no-graph fallback"
         );
@@ -438,7 +438,7 @@ mod tests {
             "inner offset"
         );
         assert!(
-            frame.contains("Math.max(0.5, (pointSize * placementScale) / DEFAULT_CLOUD_SCALE)"),
+            frame.contains("Math.max(0.5, pointSizeInCloud * placementScale)"),
             "cloudPointSize"
         );
         assert_eq!(MIN_POINT_SIZE, 0.5);
@@ -464,15 +464,6 @@ mod tests {
         assert!(rb.contains("const hi = Math.max(lo, Math.ceil(n * highFraction) - 1);"));
         assert!(rb.contains("radius: Math.max(0.5 * diag, 1)"));
         assert!(rb.contains("Number.isFinite(x)"), "non-finite rows skipped");
-    }
-
-    /// The memory_cloud default scale and this module's must be one value.
-    #[test]
-    fn default_scale_is_the_memory_cloud_one() {
-        assert_eq!(
-            DEFAULT_CLOUD_SCALE,
-            crate::memory_cloud::DESKTOP_CLOUD_SCALE
-        );
     }
 
     // ── robust bounds ──
@@ -603,7 +594,7 @@ mod tests {
     fn default_scale_draws_the_cloud_ten_graphs_wide_and_scales_linearly() {
         let cloud = rb([10.0, -4.0, 2.0], 60.0);
         let graph = rb([90.0, -3.0, -14.0], 300.0);
-        let p = cloud_placement(cloud, graph, DEFAULT_CLOUD_SCALE);
+        let p = cloud_placement(cloud, graph, DEFAULT_RADIUS_IN_GRAPHS);
         assert_eq!(MEMORY_BODY_SCALE, 10.0);
         let m = TriangleFrame::separated().memory_centre(300.0, p.scale * 60.0);
         let c = graph.unwrap().centre;
@@ -618,10 +609,10 @@ mod tests {
             (p.scale * 60.0 - 3000.0).abs() < 1e-2,
             "cloud radius × scale = 10 graph radii"
         );
-        let p2 = cloud_placement(cloud, graph, 10.0);
+        let p2 = cloud_placement(cloud, graph, 20.0);
         assert!(
             (p2.scale - 2.0 * p.scale).abs() < 1e-4,
-            "linear in cloudScale"
+            "linear in the stored radius"
         );
     }
 
@@ -632,7 +623,7 @@ mod tests {
         let f = TriangleFrame::separated();
         let cloud = rb([0.0; 3], 100.0);
         for r in [20.0, 93.0, 152.0, 300.0] {
-            for k in [DEFAULT_CLOUD_SCALE, 2.0 * DEFAULT_CLOUD_SCALE] {
+            for k in [DEFAULT_RADIUS_IN_GRAPHS, 2.0 * DEFAULT_RADIUS_IN_GRAPHS] {
                 let p = cloud_placement(cloud, rb([0.0; 3], r), k);
                 let rc = p.scale * 100.0;
                 let want =
@@ -649,11 +640,11 @@ mod tests {
 
     #[test]
     fn without_a_graph_the_scale_rule_holds_at_a_live_graph_memory_centre() {
-        let p = cloud_placement(rb([10.0, 0.0, 0.0], 60.0), None, 5.0);
+        let p = cloud_placement(rb([10.0, 0.0, 0.0], 60.0), None, 10.0);
         assert_eq!((p.scale, p.offset), (50.0, [-10.0, 0.0, 0.0]));
         let want = TriangleFrame::separated().memory_centre(LIVE_GRAPH_RADIUS, 50.0 * 60.0);
         assert!(dist(p.position, want) < 1e-3);
-        let q = cloud_placement(None, rb([1.0, 1.0, 1.0], 3.0), 5.0);
+        let q = cloud_placement(None, rb([1.0, 1.0, 1.0], 3.0), 10.0);
         assert_eq!(q.offset, [0.0; 3]);
         let mv = TriangleFrame::separated().vertex(visionclaw_tri_layout::Vertex::Memory);
         let half = mv.map(|x| visionclaw_tri_layout::MEMORY_DISTANCE_FACTOR * x);
@@ -663,25 +654,25 @@ mod tests {
         );
         assert_eq!(
             cloud_placement(None, None, f32::NAN).scale,
-            MEMORY_BODY_SCALE * DEFAULT_CLOUD_SCALE
+            UNFRAMED_SCALE * DEFAULT_RADIUS_IN_GRAPHS
         );
         assert_eq!(
             cloud_placement(None, None, 0.0).scale,
-            MEMORY_BODY_SCALE * MIN_CLOUD_SCALE
+            UNFRAMED_SCALE * MIN_RADIUS_IN_GRAPHS
         );
     }
 
     #[test]
     fn sprite_size_is_scale_independent_above_the_floor() {
-        let a = sprite_local_for_scale(7.5, 75.0, 5.0);
+        let a = sprite_local_for_scale(1.5, 75.0, 5.0);
         assert!(
-            (a - crate::memory_cloud::sprite_local_size(7.5, 75.0, 5.0)).abs() < 1e-6,
+            (a - crate::memory_cloud::sprite_local_size(1.5, 75.0)).abs() < 1e-6,
             "same as the old fixed ×5"
         );
-        let b = sprite_local_for_scale(7.5, 75.0, 2.0);
+        let b = sprite_local_for_scale(1.5, 75.0, 2.0);
         assert!((a - b).abs() < 1e-6, "{a} vs {b}");
-        // floor: pointSize · s / 5 < 0.5 → s < 1/3 for the default 7.5
-        let tiny = sprite_local_for_scale(7.5, 75.0, 0.1);
+        // floor: pointSizeInCloud · s < 0.5 → s < 1/3 for the default 1.5
+        let tiny = sprite_local_for_scale(1.5, 75.0, 0.1);
         assert!(
             tiny > a,
             "floored sprites grow in cloud-local units as the cloud shrinks"
@@ -695,14 +686,14 @@ mod tests {
         let mut g = PlacementGlide::default();
         g.set_cloud(rb([0.0; 3], 50.0));
         g.set_graph(rb([100.0, 0.0, 0.0], 250.0));
-        let p = g.step(1.0 / 90.0, 5.0, false);
-        let at = cloud_placement(rb([0.0; 3], 50.0), rb([100.0, 0.0, 0.0], 250.0), 5.0);
+        let p = g.step(1.0 / 90.0, 10.0, false);
+        let at = cloud_placement(rb([0.0; 3], 50.0), rb([100.0, 0.0, 0.0], 250.0), 10.0);
         assert_eq!(p.position, at.position, "snap on the first placement");
         assert!((p.scale - 50.0).abs() < 1e-4);
         // physics moves the graph by 40 units: one 90 Hz frame moves 1/72 of it
         g.set_graph(rb([140.0, 0.0, 0.0], 250.0));
         let dt = 1.0 / 90.0;
-        let q = g.step(dt, 5.0, false);
+        let q = g.step(dt, 10.0, false);
         assert!(
             (q.position[0] - (at.position[0] + 40.0 * dt / PLACE_GLIDE_S)).abs() < 1e-3,
             "{q:?}"
@@ -710,7 +701,7 @@ mod tests {
         // exponential approach, time constant 0.8 s: within 0.1 after 8 s
         let mut last = q;
         for _ in 0..720 {
-            last = g.step(dt, 5.0, false);
+            last = g.step(dt, 10.0, false);
         }
         assert!(
             (last.position[0] - (at.position[0] + 40.0)).abs() < 0.1,
@@ -723,17 +714,17 @@ mod tests {
         let mut g = PlacementGlide::default();
         g.set_cloud(rb([0.0; 3], 50.0));
         g.set_graph(rb([0.0; 3], 250.0));
-        g.step(0.011, 5.0, false);
+        g.step(0.011, 10.0, false);
         g.set_graph(rb([60.0, 0.0, 0.0], 250.0));
-        let want = cloud_placement(rb([0.0; 3], 50.0), rb([60.0, 0.0, 0.0], 250.0), 5.0).position;
+        let want = cloud_placement(rb([0.0; 3], 50.0), rb([60.0, 0.0, 0.0], 250.0), 10.0).position;
         assert!(
-            dist(g.step(0.011, 5.0, true).position, want) < 1e-2,
+            dist(g.step(0.011, 10.0, true).position, want) < 1e-2,
             "reduced motion: no glide"
         );
         g.set_graph(rb([0.0; 3], 250.0));
         g.set_cloud(rb([5.0, 0.0, 0.0], 25.0));
-        let p = g.step(0.011, 5.0, false);
-        let want = cloud_placement(rb([5.0, 0.0, 0.0], 25.0), rb([0.0; 3], 250.0), 5.0).position;
+        let p = g.step(0.011, 10.0, false);
+        let want = cloud_placement(rb([5.0, 0.0, 0.0], 25.0), rb([0.0; 3], 250.0), 10.0).position;
         assert!(
             dist(p.position, want) < 1e-2,
             "new sample snaps: {p:?} vs {want:?}"
@@ -746,11 +737,8 @@ mod tests {
         let mut g = PlacementGlide::default();
         g.set_cloud(rb([0.0; 3], 50.0));
         g.set_graph(rb([0.0; 3], 250.0));
-        let p = g.step(0.011, 2.5, false);
-        assert!(
-            (p.scale - 25.0).abs() < 1e-4,
-            "cloudScale 2.5 = five graph radii"
-        );
+        let p = g.step(0.011, 5.0, false);
+        assert!((p.scale - 25.0).abs() < 1e-4, "five graph radii");
     }
 
     #[test]
@@ -781,7 +769,7 @@ mod tests {
             if g.read_due(1.0 / 90.0) {
                 g.set_graph(rb([wob, 0.0, 0.0], 250.0));
             }
-            let x = g.step(1.0 / 90.0, 5.0, false).position[0];
+            let x = g.step(1.0 / 90.0, 10.0, false).position[0];
             if let Some(p) = prev {
                 max_step = max_step.max((x - p).abs());
             }
@@ -803,7 +791,9 @@ mod tests {
         let layer =
             ts_source("client/src/features/visualisation/components/EmbeddingCloudLayer.tsx");
         assert!(layer.contains("if (ps.sinceRead >= GRAPH_BOUNDS_EVERY) {"));
-        assert!(layer.contains("const place = cloudPlacement(cloudBounds, ps.graph, cloudScale);"));
+        assert!(
+            layer.contains("const place = cloudPlacement(cloudBounds, ps.graph, radiusInGraphs);")
+        );
         assert!(!layer.contains("graphSeparationX"), "no separation setting");
     }
 
@@ -821,8 +811,8 @@ mod tests {
         for case in fx["memory_centre"].as_array().unwrap() {
             let g = case["graph_radius"].as_f64().unwrap() as f32;
             let m = case["memory_radius"].as_f64().unwrap() as f32;
-            // pick cloud_scale so the drawn radius is the fixture's memory radius
-            let k = DEFAULT_CLOUD_SCALE * m / (MEMORY_BODY_SCALE * g);
+            // pick the radius so the drawn radius is the fixture's memory radius
+            let k = m / g;
             let p = cloud_placement(Some(cloud), rb([0.0; 3], g), k);
             assert!((p.scale * cloud.radius - m).abs() < 1e-2, "{g}/{m}");
             for k in 0..3 {

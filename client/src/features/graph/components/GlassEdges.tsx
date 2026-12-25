@@ -6,6 +6,7 @@ import {
   createGlassEdgeMaterial,
   createGlassEdgeGeometry,
 } from '../../../rendering/materials/GlassEdgeMaterial';
+import { DEFAULT_GLOW_SETTINGS } from '../../../api/settings/defaults';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GemMaterialSettings, GlowSettings } from '../../settings/config/settings';
 
@@ -26,7 +27,7 @@ import type { GemMaterialSettings, GlowSettings } from '../../settings/config/se
  *
  * Phase 6 (ADR-04 D2 / T2): surface-to-surface offset for edge endpoints
  * is applied by the caller (GraphManager.tsx) which has per-node access
- * to compute `srcR = computeNodeScale(node, ...) * nodeSize` for each
+ * to compute `srcR = nodeWorldScale(node, ...)` for each
  * edge. The `points` buffer arriving here therefore already encodes
  * surface-to-surface endpoints. This file documents that contract; the
  * matrix composition below assumes the two endpoints are the
@@ -213,6 +214,9 @@ function allocateMesh(
   m.instanceColor = new THREE.InstancedBufferAttribute(colorArray, 3);
   return { mesh: m, uniforms: result.uniforms };
 }
+
+/** How far the pulse swings a tube's emission about its resting value. */
+const EDGE_PULSE_DEPTH = 0.08 / 0.15;
 
 export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
   ({ pointsRef, pointsVersion, settings, colorOverride, bloom = false }, ref) => {
@@ -565,12 +569,10 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
           // Per-edge type colours now own edge hue. Force the base white so the
           // instanceColor multiply renders TRUE (a non-white base would re-tint
           // the whole palette into one colour — the original grey/white wash).
-          // Emissive stays a neutral grey so the glow tracks each tube's own
+          // Emissive stays neutral so the glow tracks each tube's own
           // instanceColor intensity rather than imposing a shared hue.
           mat.color.setRGB(1, 1, 1);
-          const edgeEmissiveBase = glowSettingsRef.current?.edgeGlowStrength ?? 0.3;
-          const normalizedEmissive = Math.min(edgeEmissiveBase / 3, 1.0);
-          mat.emissive.setRGB(normalizedEmissive, normalizedEmissive, normalizedEmissive);
+          mat.emissive.setRGB(1, 1, 1); // the strength is emissiveIntensity, below
         }
       },
       [],
@@ -586,11 +588,9 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
       const mat = m?.material as THREE.MeshPhysicalMaterial | undefined;
       if (mat) {
         const gs = glowSettingsRef.current;
-        const edgeGlow = gs?.edgeGlowStrength ?? 1.0;
-        const pulseSpeed = gs?.pulseSpeed ?? 0.8;
-        const emissiveBase = 0.15 * edgeGlow;
-        const emissiveAmplitude = 0.08 * edgeGlow;
-        mat.emissiveIntensity = emissiveBase + Math.sin(clock.elapsedTime * pulseSpeed) * emissiveAmplitude;
+        const rest = gs?.edgeEmission ?? DEFAULT_GLOW_SETTINGS.edgeEmission;
+        const pulseSpeed = gs?.pulseSpeed ?? DEFAULT_GLOW_SETTINGS.pulseSpeed;
+        mat.emissiveIntensity = rest * (1 + EDGE_PULSE_DEPTH * Math.sin(clock.elapsedTime * pulseSpeed));
       }
 
       // Progressive edge reveal: ramp up each frame (initial prop-based load only).

@@ -21,6 +21,14 @@ export type ControlType =
 /** What a `readonly` field displays (default: the renderer capabilities). */
 export type ReadoutKind = 'renderer' | 'nodeFilterCount';
 
+/** What the server stores for a number; a missing end is open. */
+export interface Accepts {
+  min?: number;
+  max?: number;
+  /** more than this, not equal to it */
+  above?: number;
+}
+
 export interface RegistryField {
   /** unique within its group */
   key: string;
@@ -35,6 +43,12 @@ export interface RegistryField {
   min?: number;
   max?: number;
   step?: number;
+  /** `log` spreads the range by ratio (registry/sliderTrack.ts); the stored number is unchanged. */
+  track?: 'log';
+  /** what the number field takes, when that is more than the slider spans (`min`..`max`) */
+  accepts?: Accepts;
+  /** stored as an integer */
+  whole?: boolean;
   options?: string[];
   /** Display labels for `options` (stored value → label). Unlisted options show the stored value. */
   optionLabels?: Record<string, string>;
@@ -47,9 +61,12 @@ export interface RegistryField {
   isPowerUserOnly?: boolean;
   /**
    * The setting that must hold for this value to act, and the short reason the row
-   * shows when it does not. The control stays usable: the value is still stored.
+   * shows when it does not. The control stays usable: the value is still stored. A number holds
+   * while what acts of it is above 0 (`equals: 'above0'`; see `zeroIs`). `shipped` stands for a switch not read yet; without it, on.
    */
-  actsWhen?: { path: string; equals: boolean; otherwise: string };
+  actsWhen?: { path: string; equals: boolean | string; otherwise: string; shipped?: boolean };
+  /** what a stored 0 stands for, by layout mode; the row shows the number that acts */
+  zeroIs?: Record<string, number>;
   /** id of a macro that co-drives this path (dims the row while macro active) */
   macro?: string;
   /**
@@ -102,6 +119,8 @@ export interface MacroDef {
   /** forward write: t in [0..1] → path writes. `get` reads the settings, because which
    *  layout value acts depends on two of them (layoutModes.ts). */
   apply: (t: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
+  /** one key press, by a share of the turn; nothing when it cannot be taken back. Without it a press is `apply`. */
+  step?: (by: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
   /** read-back: derive dial position [0..1] from current settings */
   derive: (get: (path: string) => unknown) => number;
   /** strongest scope over the paths `apply` writes (derived in macros.ts, never hand-set) */
@@ -126,6 +145,8 @@ export interface ManifestEntry {
   min?: number;
   max?: number;
   step?: number;
+  /** on a `log` slider the native input holds the thumb's place, not the value */
+  track?: 'log';
   action?: string;
   clientOnly: boolean;
   /** inferred endpoint bucket: physics|rendering|qualityGates|nodeFilter|constraints|visual|null */

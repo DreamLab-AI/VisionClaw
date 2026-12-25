@@ -867,8 +867,8 @@ Layout › Arrange and Shape drive the backend layout engine. Six modes cycle th
 `layout_handler.rs:10`): `forceDirected, hierarchical, radial, spectral,
 temporal, clustered`. Radial shells POST `/api/layout/radial` with a mode of
 `dagRank | typeTier | ego` (`graph_scene.gd:734-742`, `_post_radial` at 983;
-server at `layout_handler.rs:135-166`). The Hierarchy toggle PUTs `dagBiasK`
-(0.6 on / 0.0 off) and Shells ± nudge `dagLevelDistance` (`graph_scene.gd:888-910`).
+server at `layout_handler.rs:135-166`). The Spheres switch PUTs `dagBiasK`
+(0.6 on / 0.0 off) and "Spheres: distance between spheres" ± nudge `dagLevelDistance` (`graph_scene.gd:888-910`).
 
 **DAG ranks are derived from subclass provenance, not from the edge label**
 (ADR-2035, amended 2026-10-02). `edge_type` is a force category: the ingest
@@ -1303,7 +1303,7 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   (`graph_scene.gd`) falls back to `PHYSICS_BEARER` when no
   real secret is present; the server refuses it for any non-loopback peer (the
   HP is never loopback), so on the headset every server-routed HUD write
-  (View 3D/Flat, Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset)
+  (View 3D/Flat, Spheres and their distance, Spread, Planes, Radial, Layout Mode, Reset)
   401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
   default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
   also flashes the rejection and its remedy in the HUD bottom strip

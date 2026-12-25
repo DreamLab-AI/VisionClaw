@@ -409,4 +409,8 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 `spatial_volume.gd` gains one value, a volume's own room size. The three bodies and what separates them are untouched.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`cloudScale` (5 = ten graph radii) became `radiusInGraphs` (10), the cloud's radius counted in graph radii; where this record says `cloudScale`, read that. The old value is converted once, tests hold the placement before and after equal, and a screenshot shows the same cloud.
+
 **The decision holds.** Checked by reading the diff.

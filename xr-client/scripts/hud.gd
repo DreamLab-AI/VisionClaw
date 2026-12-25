@@ -856,13 +856,13 @@ func set_layout_mode_label(text: String) -> void:
 	layout_pages.set_mode(text)
 
 
-func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool) -> void:
-	layout_pages.set_states(hierarchy_on, is_flat, planes_on)
+func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool, by_mode: bool = false) -> void:
+	layout_pages.set_states(hierarchy_on, is_flat, planes_on, by_mode)
 
 
 ## The values behind the steppers, after each press.
 func set_control_values(v: Dictionary) -> void:
-	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"])
+	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"], v.get("shells_act", true))
 	show_pages.set_sizes(v["node_size"], v["edge_share"])
 	settings_pages.details.text = v["details"]
 

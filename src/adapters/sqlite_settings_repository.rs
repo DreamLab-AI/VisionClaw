@@ -154,7 +154,7 @@ pub(crate) const SETTINGS_ARCHIVE: &str = "CREATE TABLE IF NOT EXISTS settings_a
 
 /// Marker of the one-time migration that turns stored `ssspEnabled: true` off (ADR-2191).
 pub const SSSP_SPRING_ADJUST_MIGRATION: &str = "0003_sssp_spring_adjust_off";
-/// Marker of the one-time migration that turns a stored "DAG Layering" off (ADR-2256).
+/// Marker of the one-time migration that turns a stored "Levels" (`semantic.dag`) off (ADR-2256).
 pub const DAG_LAYERING_MIGRATION: &str = "0004_dag_layering_off";
 
 /// A switch of the stored physics that is turned off once, because its "on" is from a time when
@@ -186,7 +186,7 @@ const TURNED_OFF: [TurnedOff; 2] = [
         name: "semantic.dag.enabled",
         adr: "ADR-2256",
         paths: &[&["semantic", "dag", "enabled"]],
-        then: "It had no effect before; switch \"DAG Layering\" on to see the graph in levels.",
+        then: "It had no effect before; switch \"Levels\" on to see the graph in levels.",
     },
 ];
 
@@ -1496,7 +1496,11 @@ fn seed_physics_from_blob(
     };
     crate::actors::gpu::physics_restore::migrate_layout_mode(&mut blob, quality_gates);
     match serde_json::from_value::<crate::config::PhysicsSettings>(blob) {
-        Ok(physics) => settings.visualisation.graphs.knowledge.physics = physics,
+        // What acts, not what was refused (ADR-2272): the same as the start writes back.
+        Ok(physics) => {
+            settings.visualisation.graphs.knowledge.physics =
+                crate::actors::gpu::physics_restore::usable_physics(physics).0
+        }
         Err(e) => log::warn!("stored physics document is unusable as the settings snapshot ({e})"),
     }
 }
@@ -1678,6 +1682,26 @@ mod layout_mode_snapshot_tests {
         let loaded = repo.load_all_settings().await.unwrap().unwrap();
         let p = loaded.visualisation.graphs.knowledge.physics;
         assert_eq!((p.layout_mode, p.repel_k), (LayoutMode::Radial, 321.0));
+    }
+
+    /// A row the simulation refuses: the settings served are those that act.
+    #[tokio::test]
+    async fn a_refused_row_is_served_as_what_acts() {
+        use super::{SettingValue, SettingsRepository, SqliteSettingsRepository};
+        let repo = SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+            .await
+            .expect("open in-memory repo");
+        let mut row = document("radial", 321.0);
+        row["restLength"] = serde_json::json!(0.0);
+        repo.set_setting("physics", SettingValue::Json(row), Some("test"))
+            .await
+            .unwrap();
+        let loaded = repo.load_all_settings().await.unwrap().unwrap();
+        let p = loaded.visualisation.graphs.knowledge.physics;
+        assert_eq!(
+            (p.layout_mode, p.repel_k, p.rest_length),
+            (LayoutMode::ForceDirected, 120.0, 50.0)
+        );
     }
 
     /// A store that also holds frozen leaves (an older install): the row still wins.

@@ -125,25 +125,245 @@ pub async fn load_quality_gates_json(repo: &dyn SettingsRepository) -> Option<se
     }
 }
 
+/// Storage key under which a physics row that does not say what runs is archived, unchanged,
+/// before it is replaced (ADR-2272). A second, different one gets `.2`, and so on.
+pub const PHYSICS_ARCHIVE_KEY: &str = "physics.archive.adr-2272";
+
+/// The settings the force actor's parameters do not decide: they reach the orchestrator, the
+/// constraint actor, the detector or the position stream another way, and acted as stored even
+/// while the force actor refused the rest.
+const ACT_WITHOUT_THE_FORCE_ACTOR: &[&str] = &[
+    "enabled",
+    "autoPause",
+    "autoBalanceIntervalMs",
+    "autoBalanceConfig",
+    "ontologyConstraintsEnabled",
+    "ontologyConstraintStrength",
+    "clusteringAlgorithm",
+    "clusterCount",
+    "clusteringResolution",
+    "clusteringIterations",
+    "initialNodeLimit",
+    "streamChunkNodes",
+    "streamMoveThreshold",
+    "streamAckTimeoutMs",
+];
+
+/// The settings that act when `physics` is what is stored, and each one that differs, as
+/// `restLength 0.0 -> 50.0`.
+///
+/// The force actor takes all of its parameters or none. With one it refuses (a rest length of 0,
+/// say) it has always run on its built-in defaults, whatever else was stored. So all of them
+/// become their defaults here, not that one alone: otherwise the others would begin to act and
+/// change the picture. The community detector's settings become what the engine runs for them.
+pub fn usable_physics(physics: PhysicsSettings) -> (PhysicsSettings, Vec<String>) {
+    use super::physics_bounds::usable_detector;
+    use crate::models::simulation_params::SimulationParams;
+
+    let (algorithm, resolution, iterations) = usable_detector(
+        &physics.clustering_algorithm,
+        physics.clustering_resolution,
+        physics.clustering_iterations,
+    );
+    let detector_runs = algorithm.eq_ignore_ascii_case(&physics.clustering_algorithm)
+        && resolution == physics.clustering_resolution
+        && iterations == physics.clustering_iterations;
+    let refused = SimulationParams::from(&physics).validate().is_err();
+    if detector_runs && !refused {
+        return (physics, Vec::new());
+    }
+
+    let mut usable = physics.clone();
+    if refused {
+        usable = acting_while_refused(&physics);
+    }
+    usable.clustering_algorithm = algorithm.to_string();
+    usable.clustering_resolution = resolution;
+    usable.clustering_iterations = iterations;
+
+    let doc = |p: &PhysicsSettings| serde_json::to_value(p).unwrap_or_default();
+    let (old, new) = (doc(&physics), doc(&usable));
+    let changed = old.as_object().into_iter().flatten();
+    let changed = changed
+        .filter(|(key, value)| new[key.as_str()] != **value)
+        .map(|(key, value)| format!("{key} {value} -> {}", new[key.as_str()]))
+        .collect();
+    (usable, changed)
+}
+
+/// The defaults, with what acts whether or not the force actor takes its parameters.
+fn acting_while_refused(physics: &PhysicsSettings) -> PhysicsSettings {
+    let shipped = PhysicsSettings::default();
+    let (Ok(stored), Ok(mut acting)) = (
+        serde_json::to_value(physics),
+        serde_json::to_value(&shipped),
+    ) else {
+        return shipped;
+    };
+    for key in ACT_WITHOUT_THE_FORCE_ACTOR {
+        acting[*key] = stored[*key].clone();
+    }
+    serde_json::from_value(acting).unwrap_or(shipped)
+}
+
+/// What runs for a stored physics row.
+struct Reading {
+    physics: PhysicsSettings,
+    /// The quality-gate strength was moved into it (ADR-2192), so that row is archived as well.
+    strength_moved: bool,
+    /// The stored document does not say what runs: a mode or strength was moved into it, or
+    /// something in it cannot be run.
+    differs: bool,
+}
+
+/// `None` when the row is no physics document.
+fn read_row(row: &SettingValue, gates: Option<&serde_json::Value>) -> Option<Reading> {
+    let SettingValue::Json(json) = row else {
+        warn!("saved physics settings row is not JSON");
+        return None;
+    };
+    let mut json = json.clone();
+    let mode_moved = migrate_layout_mode(&mut json, gates).is_some();
+    let strength_moved = migrate_ontology_strength(&mut json, gates).is_some();
+    let physics = match serde_json::from_value(json) {
+        Ok(physics) => physics,
+        Err(e) => {
+            warn!("saved physics settings are unreadable ({e})");
+            return None;
+        }
+    };
+    let (physics, changed) = usable_physics(physics);
+    if !changed.is_empty() {
+        warn!(
+            "stored physics settings cannot be run; what acts instead: {}",
+            changed.join(", ")
+        );
+    }
+    Some(Reading {
+        physics,
+        strength_moved,
+        differs: mode_moved || strength_moved || !changed.is_empty(),
+    })
+}
+
+/// The physics settings to start with. When the stored row does not say what runs, it is
+/// archived and then replaced, once, so that every reader of the store sees what the device runs
+/// (ADR-2272). Without an archive nothing is replaced: the same is then worked out again at the
+/// next start.
+pub async fn physics_at_start(repo: &dyn SettingsRepository) -> PhysicsSettings {
+    let row = match repo.get_setting(PHYSICS_SETTINGS_KEY).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            info!("no stored physics settings; storing the defaults");
+            let physics = PhysicsSettings::default();
+            store_at_start(repo, &physics).await;
+            return physics;
+        }
+        Err(e) => {
+            warn!("could not read the stored physics settings ({e}); running the defaults, storing nothing");
+            return PhysicsSettings::default();
+        }
+    };
+    let gates = load_quality_gates_json(repo).await;
+    let reading = read_row(&row, gates.as_ref());
+    if let Some(Reading {
+        physics,
+        differs: false,
+        ..
+    }) = reading
+    {
+        return physics;
+    }
+    let archived = archive_rows(repo, row, gates, reading.as_ref()).await;
+    let physics = reading.map(|r| r.physics).unwrap_or_default();
+    match archived {
+        Ok(key) => {
+            warn!("the physics settings as they were are kept under '{key}'");
+            store_at_start(repo, &physics).await;
+        }
+        Err(e) => {
+            warn!("could not archive the stored physics settings ({e}); they stay as they are")
+        }
+    }
+    physics
+}
+
+async fn store_at_start(repo: &dyn SettingsRepository, physics: &PhysicsSettings) {
+    let why = "Physics simulation settings (boot seed, migration or repair)";
+    let stored = match serde_json::to_value(physics) {
+        Ok(json) => repo
+            .set_setting(PHYSICS_SETTINGS_KEY, SettingValue::Json(json), Some(why))
+            .await
+            .map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    if let Err(e) = stored {
+        warn!("could not store the physics settings at the start ({e})");
+    }
+}
+
+/// To be called before the physics row is written over: when it still does not say what runs
+/// (the start could not archive it), it is archived now. `Err`: it is not to be written over.
+pub async fn keep_row_before_write(repo: &dyn SettingsRepository) -> Result<(), String> {
+    let row = repo.get_setting(PHYSICS_SETTINGS_KEY).await;
+    let Some(row) = row.map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let gates = load_quality_gates_json(repo).await;
+    let reading = read_row(&row, gates.as_ref());
+    if reading.as_ref().is_some_and(|r| !r.differs) {
+        return Ok(());
+    }
+    archive_rows(repo, row, gates, reading.as_ref())
+        .await
+        .map(|key| info!("the physics settings as they were are kept under '{key}'"))
+}
+
+/// Archive the physics row, after the quality-gate row when a strength was moved out of that.
+async fn archive_rows(
+    repo: &dyn SettingsRepository,
+    row: SettingValue,
+    gates: Option<serde_json::Value>,
+    reading: Option<&Reading>,
+) -> Result<String, String> {
+    if let (true, Some(gates)) = (reading.is_some_and(|r| r.strength_moved), gates) {
+        archive_quality_gates(repo, gates).await?;
+    }
+    archive_physics(repo, row).await
+}
+
+/// Keep `row` under the first archive key that is free or already holds it.
+async fn archive_physics(
+    repo: &dyn SettingsRepository,
+    row: SettingValue,
+) -> Result<String, String> {
+    let mut n = 1;
+    loop {
+        let key = match n {
+            1 => PHYSICS_ARCHIVE_KEY.to_string(),
+            _ => format!("{PHYSICS_ARCHIVE_KEY}.{n}"),
+        };
+        match repo.get_setting(&key).await.map_err(|e| e.to_string())? {
+            Some(kept) if kept == row => return Ok(key),
+            Some(_) => n += 1,
+            None => {
+                let why = "Physics settings as stored before the server replaced them (ADR-2272)";
+                repo.set_setting(&key, row, Some(why))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                return Ok(key);
+            }
+        }
+    }
+}
+
 /// The saved physics settings, or `None` if there is no readable row (the
 /// actor then keeps its defaults, which is what a fresh install has anyway).
 pub async fn load_saved_physics(repo: &dyn SettingsRepository) -> Option<PhysicsSettings> {
     match repo.get_setting(PHYSICS_SETTINGS_KEY).await {
-        Ok(Some(SettingValue::Json(mut json))) => {
+        Ok(Some(row)) => {
             let gates = load_quality_gates_json(repo).await;
-            migrate_layout_mode(&mut json, gates.as_ref());
-            migrate_ontology_strength(&mut json, gates.as_ref());
-            match serde_json::from_value(json) {
-                Ok(physics) => Some(physics),
-                Err(e) => {
-                    warn!("saved physics settings are unreadable ({e}); keeping defaults");
-                    None
-                }
-            }
-        }
-        Ok(Some(_)) => {
-            warn!("saved physics settings row is not JSON; keeping defaults");
-            None
+            read_row(&row, gates.as_ref()).map(|r| r.physics)
         }
         Ok(None) => None,
         Err(e) => {
@@ -234,6 +454,291 @@ mod layout_migration_tests {
         assert_eq!(
             migrate_layout_mode(&mut not_object, Some(&json!({"layoutMode": "spectral"}))),
             None
+        );
+    }
+}
+
+#[cfg(test)]
+mod usable_physics_tests {
+    use super::*;
+    use crate::adapters::SqliteSettingsRepository;
+    use crate::models::simulation_params::SimulationParams;
+    use crate::settings::api::settings_routes::validate_for_gpu;
+    use serde_json::{json, Value};
+
+    /// A tuned document with a rest length the simulation refuses.
+    fn refused() -> PhysicsSettings {
+        PhysicsSettings {
+            rest_length: 0.0,
+            repel_k: 77.0,
+            spring_k: 33.0,
+            auto_balance: true,
+            enabled: false,
+            ontology_constraint_strength: 1.0,
+            stream_chunk_nodes: 321,
+            ..PhysicsSettings::default()
+        }
+    }
+
+    /// The parameters a new force actor is left with after `sent`: it starts on the defaults and
+    /// takes all or nothing.
+    fn acting(sent: &PhysicsSettings) -> SimulationParams {
+        let sent = SimulationParams::from(sent);
+        match sent.validate() {
+            Ok(()) => sent,
+            Err(_) => SimulationParams::default(),
+        }
+    }
+
+    #[test]
+    fn the_repair_gives_exactly_what_acted() {
+        let bad: [fn(&mut PhysicsSettings); 5] = [
+            |p| p.rest_length = 0.0,
+            |p| p.separation_radius = -1.0,
+            |p| p.center_gravity_k = -2.0,
+            |p| p.damping = 0.0,
+            |p| p.semantic.dag.level_attraction = 50.0,
+        ];
+        for spoil in bad {
+            let mut stored = PhysicsSettings {
+                enabled: true,
+                rest_length: 80.0,
+                ..refused()
+            };
+            assert!(validate_for_gpu(&stored).is_ok());
+            spoil(&mut stored);
+            assert!(validate_for_gpu(&stored).is_err());
+
+            let before = format!("{:?}", acting(&stored));
+            let (usable, changed) = usable_physics(stored.clone());
+            assert!(validate_for_gpu(&usable).is_ok());
+            assert_eq!(format!("{:?}", acting(&usable)), before);
+            assert!(!changed.is_empty());
+            assert_eq!(usable_physics(usable).1, Vec::<String>::new(), "once");
+        }
+    }
+
+    #[test]
+    fn what_acts_without_the_force_actor_stays_as_stored() {
+        let (usable, mut changed) = usable_physics(refused());
+        changed.sort();
+        assert!(!usable.enabled);
+        assert_eq!(usable.ontology_constraint_strength, 1.0);
+        assert_eq!(usable.stream_chunk_nodes, 321);
+        assert_eq!((usable.repel_k, usable.spring_k), (120.0, 12.0));
+        assert_eq!(
+            changed,
+            [
+                "autoBalance true -> false",
+                "repelK 77.0 -> 120.0",
+                "restLength 0.0 -> 50.0",
+                "springK 33.0 -> 12.0"
+            ]
+        );
+    }
+
+    /// The list names every setting that does not change the force actor's parameters, and
+    /// besides those only what the orchestrator acts on by itself.
+    #[test]
+    fn the_list_of_what_acts_without_the_force_actor_is_complete() {
+        let shipped = PhysicsSettings::default();
+        let doc = serde_json::to_value(&shipped).unwrap();
+        for (key, value) in doc.as_object().unwrap() {
+            let other = match value {
+                Value::Bool(b) => json!(!b),
+                Value::Number(n) if n.is_u64() => json!(n.as_u64().unwrap() + 1),
+                Value::Number(n) => json!(n.as_f64().unwrap() + 0.5),
+                _ => continue,
+            };
+            let mut changed = doc.clone();
+            changed[key] = other;
+            let changed: PhysicsSettings = serde_json::from_value(changed).unwrap();
+            let of = |p: &PhysicsSettings| format!("{:?}", SimulationParams::from(p));
+            let elsewhere = of(&changed) == of(&shipped)
+                || ["enabled", "autoBalanceIntervalMs"].contains(&key.as_str());
+            assert_eq!(
+                ACT_WITHOUT_THE_FORCE_ACTOR.contains(&key.as_str()),
+                elsewhere,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_document_the_simulation_runs_is_returned_as_it_is() {
+        let row = include_str!("test_fixtures/live_physics_settings.json");
+        let live: PhysicsSettings = serde_json::from_str(row).unwrap();
+        // Above its range, but run as stored until now.
+        let above = PhysicsSettings {
+            spring_k: 900.0,
+            ..live.clone()
+        };
+        // A server's numbers that lay past the sliders of its day.
+        let past_the_sliders = PhysicsSettings {
+            rest_length: 221.57,
+            max_force: 841.0,
+            max_velocity: 419.0,
+            repel_k: 135.26,
+            bounds_size: 1600.0,
+            dag_level_distance: 80.0,
+            ..live.clone()
+        };
+        for stored in [live, above, past_the_sliders] {
+            let (usable, changed) = usable_physics(stored.clone());
+            assert!(changed.is_empty(), "{changed:?}");
+            assert_eq!(
+                serde_json::to_value(&usable).unwrap(),
+                serde_json::to_value(&stored).unwrap()
+            );
+        }
+    }
+
+    /// The numbers at the width the settings have: reading JSON may miss an f64's last bit.
+    fn narrow(value: Value) -> Value {
+        match value {
+            Value::Number(n) if n.is_f64() => json!(n.as_f64().unwrap() as f32),
+            Value::Array(all) => all.into_iter().map(narrow).collect(),
+            Value::Object(all) => all.into_iter().map(|(k, v)| (k, narrow(v))).collect(),
+            other => other,
+        }
+    }
+
+    async fn at(repo: &SqliteSettingsRepository, key: &str) -> Option<Value> {
+        match repo.get_setting(key).await.unwrap() {
+            Some(SettingValue::Json(v)) => Some(narrow(v)),
+            Some(other) => panic!("{key} holds {other:?}"),
+            None => None,
+        }
+    }
+
+    /// The shipped document with these keys set, as [`at`] would read it.
+    fn shipped_with(changes: Value) -> Value {
+        let mut doc = serde_json::to_value(PhysicsSettings::default()).unwrap();
+        for (key, value) in changes.as_object().unwrap() {
+            doc[key] = value.clone();
+        }
+        narrow(doc)
+    }
+
+    async fn put(repo: &SqliteSettingsRepository, key: &str, value: Value) {
+        repo.set_setting(key, SettingValue::Json(value), None)
+            .await
+            .unwrap();
+    }
+
+    fn second_archive() -> String {
+        format!("{PHYSICS_ARCHIVE_KEY}.2")
+    }
+
+    #[tokio::test]
+    async fn the_start_stores_what_runs_and_keeps_the_row_as_it_was() {
+        let repo = SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+            .await
+            .expect("repo");
+        // Nothing stored: the defaults are, and nothing is archived. A sound row stays.
+        for _ in 0..2 {
+            physics_at_start(&repo).await;
+            assert_eq!(at(&repo, "physics").await, Some(shipped_with(json!({}))));
+        }
+        let mut sparse = shipped_with(json!({ "repelK": 77.0 }));
+        sparse.as_object_mut().unwrap().remove("boundsSize");
+        put(&repo, "physics", sparse.clone()).await;
+        assert_eq!(physics_at_start(&repo).await.repel_k, 77.0);
+        assert_eq!(at(&repo, "physics").await, Some(sparse));
+        assert_eq!(at(&repo, PHYSICS_ARCHIVE_KEY).await, None);
+
+        // A refused one is replaced by what runs; its archive is the row itself, with what the
+        // settings type does not know.
+        let row = shipped_with(json!({
+            "restLength": 0.0, "repelK": 77.0, "clusterCount": 9, "fromAnOldServer": 7
+        }));
+        for _ in 0..2 {
+            put(&repo, "physics", row.clone()).await;
+            let runs = physics_at_start(&repo).await;
+            assert_eq!((runs.rest_length, runs.repel_k), (50.0, 120.0));
+            assert_eq!(runs.cluster_count, 9, "it acted all along");
+            let stored = shipped_with(json!({ "clusterCount": 9 }));
+            assert_eq!(at(&repo, "physics").await, Some(stored));
+        }
+        assert_eq!(at(&repo, PHYSICS_ARCHIVE_KEY).await, Some(row.clone()));
+        assert_eq!(at(&repo, &second_archive()).await, None);
+
+        // Another one later does not overwrite the first; one that cannot be read is kept too.
+        let unreadable = json!({ "repelK": "much" });
+        put(&repo, "physics", unreadable.clone()).await;
+        physics_at_start(&repo).await;
+        assert_eq!(at(&repo, PHYSICS_ARCHIVE_KEY).await, Some(row));
+        assert_eq!(at(&repo, &second_archive()).await, Some(unreadable));
+    }
+
+    /// Every way a row can come to be replaced, on a store that takes no archive.
+    #[tokio::test]
+    async fn without_an_archive_nothing_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = shipped_with(json!({}));
+        let without = |key: &str| {
+            let mut doc = sound.clone();
+            doc.as_object_mut().unwrap().remove(key);
+            doc
+        };
+        let gates = json!({
+            "layoutMode": "dag-radial", "ontologyPhysics": true, "ontologyStrength": 0.25
+        });
+        for (n, row) in [
+            without("layoutMode"),
+            without("ontologyConstraintStrength"),
+            shipped_with(json!({ "restLength": 0.0 })),
+            json!({ "repelK": "much" }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let file = dir.path().join(format!("{n}.db"));
+            let repo = SqliteSettingsRepository::open(&file).await.expect("repo");
+            put(&repo, "quality_gates", gates.clone()).await;
+            put(&repo, "physics", row.clone()).await;
+            let db = rusqlite::Connection::open(&file).unwrap();
+            db.execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON settings WHEN NEW.key LIKE '%archive%' \
+                 BEGIN SELECT RAISE(ABORT, 'full'); END",
+            )
+            .unwrap();
+
+            physics_at_start(&repo).await;
+            assert_eq!(at(&repo, "physics").await, Some(row.clone()), "start {n}");
+            assert!(keep_row_before_write(&repo).await.is_err(), "write {n}");
+
+            // Room again: the first write keeps the row, and after it there is nothing to keep.
+            db.execute_batch("DROP TRIGGER full").unwrap();
+            keep_row_before_write(&repo).await.unwrap();
+            assert_eq!(at(&repo, PHYSICS_ARCHIVE_KEY).await, Some(row), "{n}");
+            put(&repo, "physics", sound.clone()).await;
+            keep_row_before_write(&repo).await.unwrap();
+            assert_eq!(at(&repo, &second_archive()).await, None, "{n}");
+        }
+    }
+
+    /// Both routes that write the physics row ask first, before anything is changed.
+    #[test]
+    fn a_write_keeps_the_row_before_it_changes_anything() {
+        let routes = include_str!("../../settings/api/settings_routes.rs");
+        for (name, first_change) in [
+            ("async fn apply_physics_patch(", ".send(UpdateSettings {"),
+            (
+                "pub async fn reset_layout(",
+                "apply_ontology_constraint_policy(",
+            ),
+        ] {
+            let from = routes.find(name).unwrap();
+            let body = &routes[from..from + routes[from..].find("\n}\n").unwrap()];
+            let kept = body.find("keep_row_before_write(").expect(name);
+            assert!(kept < body.find(first_change).unwrap(), "{name}");
+        }
+        let start = include_str!("../../app_state.rs");
+        assert!(start.contains("physics_restore::physics_at_start("));
+        assert!(
+            !start.contains("\"physics\""),
+            "the start writes the row in one place"
         );
     }
 }

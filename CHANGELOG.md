@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 2026-12-25: a wide room, voice at home without encryption, and orders that say what became of them
+### 2026-12-25: a wide room, voice at home without encryption, and one stored number per setting
 
 **Update server and headsets together.** A headset of this release needs this server for voice on an
 unencrypted connection, and learns the size of its room from it.
@@ -15,7 +15,9 @@ unencrypted connection, and learns the size of its room from it.
 - **A room one enters is 60 m wide** (ADR-2271); it was 6 m. The size is a stored setting, `headset.roomWidthM`, 6 to
   66 m: for everybody at the desk under Look, Headset, and for oneself in the headset under Show, In view.
 - **Voice works without encryption on a home network** (ADR-2075, ADR-2262). While it is on, the headset says
-  that others on the network could listen. Such a connection can do held speech and nothing else.
+  that others on the network could listen. Such a connection carries held speech and the spoken reply, nothing
+  else, and by voice the headset then refuses what would ask the server for something private, such as "show
+  memory" or "agents". By hand both still open.
 - The headset signs each write together with its body, so another body under that signature is refused.
 - The voice card says when the microphone is losing sound. The headset also says why the layout stands still,
   and when a source of agents has fallen silent.
@@ -24,6 +26,20 @@ unencrypted connection, and learns the size of its room from it.
 - A page's name is the same name however a link spells it, and exported DOT files quote their titles.
 - The server's five SQLite stores wait up to ten seconds for another writer. Four waited five seconds, and none
   waited while a new file was being opened: that failed at once with "database is locked".
+- **Each setting is one stored number, applied as shown** (ADR-2272). For most servers there is nothing to do; a
+  stored picture carries over. Reload open browser tabs: what an old tab writes to a replaced key is not kept.
+  - Visual settings whose unit changed (label width, overview edge and hull outline opacity, memory cloud, node
+    size, gem glow and others) get a new key, filled once from the old one, which is then no longer written.
+  - If the stored physics held a number the simulation cannot run, such as a rest length of 0, the server was
+    already running on its defaults. The store now says so. The row as it was is kept under
+    `physics.archive.adr-2272`, and the old numbers are in the log. To have those settings back, enter them again
+    with a usable number.
+  - Sliders have new ranges, and the number beside one can be typed past its end. Spread moves the stored numbers by a
+    ratio, and the opposite press restores them.
+  - Where ontology or agents are the largest set, at 1,000 nodes or more, their edges and labels follow the drawn
+    node size.
+  - **A stored cluster strength between 0 and 0.0001 now acts**; it was ignored. Set it to 0 if you do not want it.
+  - Iterations, gem emissive intensity and maturity vertical spacing left the panels, because they moved nothing.
 
 ### 2026-12-25: levels that follow the graph, an engine that recovers, and spoken replies
 

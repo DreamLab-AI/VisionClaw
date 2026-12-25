@@ -926,3 +926,15 @@ most. The tests hold the lock from a second connection; without the cure both fa
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`hud.gd` passes on whether the hierarchy's spheres act. Signing is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
+
+**The decision holds.** Checked by reading the diff.

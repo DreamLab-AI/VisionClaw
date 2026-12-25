@@ -141,6 +141,9 @@ impl NodeFilter {
 pub struct PhysicsView {
     pub repel_k: Option<f32>,
     pub rest_length: Option<f32>,
+    pub scaling_ratio: Option<f32>,
+    /// Whether the scaling ratio is the repulsion that acts (`linLogMode`).
+    pub lin_log_mode: Option<bool>,
     pub dag_bias_k: Option<f32>,
     pub dag_level_distance: Option<f32>,
     pub plane_bias_k: Option<f32>,
@@ -159,6 +162,8 @@ impl PhysicsView {
         Some(Self {
             repel_k: num(v.get("repelK")),
             rest_length: num(v.get("restLength")),
+            scaling_ratio: num(v.get("scalingRatio")),
+            lin_log_mode: v.get("linLogMode").and_then(Value::as_bool),
             dag_bias_k: num(v.get("dagBiasK")),
             dag_level_distance: num(v.get("dagLevelDistance")),
             plane_bias_k: num(v.get("planeBiasK")),
@@ -167,11 +172,13 @@ impl PhysicsView {
         })
     }
 
-    /// `(name, value)` for every present field, names as GDScript keys.
+    /// `(name, value)` for every present field, names as GDScript keys; a switch is 1 or 0.
     pub fn fields(&self) -> Vec<(&'static str, f32)> {
         [
             ("repel_k", self.repel_k),
             ("rest_length", self.rest_length),
+            ("scaling_ratio", self.scaling_ratio),
+            ("lin_log_mode", self.lin_log_mode.map(|on| on as u8 as f32)),
             ("dag_bias_k", self.dag_bias_k),
             ("dag_level_distance", self.dag_level_distance),
             ("plane_bias_k", self.plane_bias_k),
@@ -725,17 +732,19 @@ mod tests {
     #[test]
     fn physics_view_takes_present_numeric_fields_only() {
         let v = PhysicsView::parse(
-            r#"{"repelK":250.5,"restLength":90,"dagBiasK":0.6,"dagLevelDistance":"80","planeSpacing":null,"axisCompressionZ":0.3,"graphSeparationX":250,"damping":0.9}"#,
+            r#"{"repelK":250.5,"restLength":90,"linLogMode":true,"scalingRatio":0.1,"dagBiasK":0.6,"dagLevelDistance":"80","planeSpacing":null,"axisCompressionZ":0.3,"graphSeparationX":250,"damping":0.9}"#,
         )
         .unwrap();
         assert_eq!(v.repel_k, Some(250.5));
         assert_eq!(v.rest_length, Some(90.0));
         assert_eq!(v.dag_bias_k, Some(0.6));
+        assert_eq!((v.lin_log_mode, v.scaling_ratio), (Some(true), Some(0.1)));
+        assert!(v.fields().contains(&("lin_log_mode", 1.0)));
         assert_eq!(v.dag_level_distance, None, "string is not a number here");
         assert_eq!(v.plane_spacing, None);
         assert_eq!(v.plane_bias_k, None);
         assert_eq!(v.axis_compression_z, Some(0.3));
-        assert_eq!(v.fields().len(), 4, "a retired graphSeparationX is ignored");
+        assert_eq!(v.fields().len(), 6, "a retired graphSeparationX is ignored");
         assert!(v.fields().iter().all(|(k, _)| !k.contains("separation")));
         assert!(PhysicsView::parse("[1]").is_none());
         assert!(PhysicsView::parse("<html>").is_none());

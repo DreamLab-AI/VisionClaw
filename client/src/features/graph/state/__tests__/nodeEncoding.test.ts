@@ -17,7 +17,10 @@ import { NodeEncoding, DEFAULT_NODE_ENCODER, COLOR_BY_SCHEME, isSchemeColorBy, t
 import { DEFAULT_GRAPH_VIEW, DEFAULT_NODES_SETTINGS } from '../../../../api/settings/defaults';
 import { clusterColours, communityColours, countGroups } from '../groupColours';
 import { getTypeColor, getDomainColor } from '../../hooks/useGraphNodeColors';
-import { computeNodeScale } from '../../utils/nodeScaling';
+import { computeNodeScale, nodeWorldScale } from '../../utils/nodeScaling';
+import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../../api/settings/defaults';
+import type { GraphTypeVisualsSettings } from '../../../settings/config/settings';
+import type { GraphVisualMode } from '../../hooks/useGraphVisualState';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
 
 
@@ -47,6 +50,8 @@ const ANALYTICS = new Float32Array([
 
 const SCHEMES = ['domain', 'type', 'base', 'community', 'cluster', 'centrality'] as const;
 
+const sized = (nodeSize: number) => ({ ...DEFAULT_GRAPH_TYPE_VISUALS, knowledgeGraph: { ...DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph, nodeSize } }) as unknown as GraphTypeVisualsSettings;
+
 function encode(ctx: EncodingContext) {
   const enc = new NodeEncoding(() => idx);
   enc.encodeAll(NODES, ctx);
@@ -60,14 +65,23 @@ describe('default node encoder (ADR-2184 D4) reproduces GemNodes', () => {
   });
   afterAll(() => { communityColours.clear(); clusterColours.clear(); });
 
-  it('size: computeNodeScale(...) * nodeSize, as GemNodes.tsx:863', () => {
-    const enc = encode({ connectionCountMap: CC, nodeSize: 0.4 });
+  it('size: nodeWorldScale(...), as GemNodes', () => {
+    const enc = encode({ connectionCountMap: CC, graphTypeVisuals: sized(0.4) });
     NODES.forEach((n, i) => {
-      expect(enc.sizes[i]).toBe(Math.fround(computeNodeScale(n, CC, 'knowledge_graph', undefined, undefined) * 0.4));
+      expect(enc.sizes[i]).toBe(Math.fround(computeNodeScale(n, CC, 'knowledge_graph', undefined, sized(0.4)) * 0.4));
     });
     // GemNodes falls back to a 1.0 gain when nodeSize is unset.
     const enc1 = encode({ connectionCountMap: CC });
     expect(enc1.sizes[0]).toBe(Math.fround(computeNodeScale(NODES[0], CC, 'knowledge_graph') * 1.0));
+  });
+
+  it('size: each node by the size of its own population', () => {
+    const modes = new Map<string, GraphVisualMode>([['1', 'ontology'], ['2', 'agent']]);
+    const nodeSizes = { shared: 0.4, largestSet: 1.5, largestMode: 'ontology' as const };
+    const enc = encode({ connectionCountMap: CC, modes, nodeSizes, graphMode: 'knowledge_graph' });
+    NODES.forEach((n, i) => {
+      expect(enc.sizes[i]).toBe(Math.fround(nodeWorldScale(n, CC, modes.get(String(n.id)) ?? 'knowledge_graph', undefined, undefined, nodeSizes)));
+    });
   });
 
   it('GOLDEN: pinned linear RGB for the domain, type and base schemes', () => {
@@ -111,9 +125,9 @@ describe('default node encoder (ADR-2184 D4) reproduces GemNodes', () => {
     const versions: number[] = [];
     enc.subscribe((v) => versions.push(v));
     enc.setEncoder({ color: (_n, _i, _c, out) => { out.setRGB(1, 0, 0); } });
-    enc.encodeAll(NODES, { connectionCountMap: CC, nodeSize: 1 });
+    enc.encodeAll(NODES, { connectionCountMap: CC });
     expect(Array.from(enc.colors.slice(0, 3))).toEqual([1, 0, 0]);
-    expect(enc.sizes[0]).toBe(Math.fround(DEFAULT_NODE_ENCODER.size(NODES[0], 0, { connectionCountMap: CC, nodeSize: 1 })));
+    expect(enc.sizes[0]).toBe(Math.fround(DEFAULT_NODE_ENCODER.size(NODES[0], 0, { connectionCountMap: CC })));
     enc.setEncoder(null);
     enc.encodeAll(NODES, { connectionCountMap: CC });
     // setEncoder bumps and notifies too (so the renderer re-encodes at once)

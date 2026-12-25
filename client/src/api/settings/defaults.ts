@@ -4,6 +4,7 @@
 import type { PhysicsSettings, QualityGateSettings, SemanticForceSettings } from './types';
 import semanticDoc from '../../features/control-center/registry/semanticFields.json';
 import headsetDoc from '../../features/control-center/registry/headsetFields.json';
+import { PHYSICS_FIELD_DEFAULTS } from '../../features/control-center/registry/physicsSettings';
 
 /**
  * Defaults of the physics `semantic` group, taken from the document the Rust definition emits
@@ -19,85 +20,16 @@ export function semanticDefaults(): SemanticForceSettings {
   return out;
 }
 
-// ============================================================================
-// Physics defaults — must mirror Rust SimParams defaults exactly
-// ============================================================================
-
+// =====================================================================// Physics defaults
+// =====================================================================
+/** The server's own defaults, from the document its settings table emits. */
 export const DEFAULT_PHYSICS_SETTINGS: Partial<PhysicsSettings> = {
+  ...(PHYSICS_FIELD_DEFAULTS as Partial<PhysicsSettings>),
   semantic: semanticDefaults(),
-  // --- Simulation control ---
-  enabled: true,
-  autoBalance: false,
-  dt: 0.016,
-  iterations: 50,
-  warmupIterations: 100,
-  coolingRate: 0.001,
-  globalSpeed: 1.0,
-  damping: 0.9,
-
-  // --- Core forces (canonical compact profile — settles within ~400u bounds) ---
-  springK: 12.0,
-  repelK: 120.0,
-  restLength: 50.0,
-  centerGravityK: 0.2,
-  gravity: 0.002,
-  maxForce: 150.0,
-  maxVelocity: 100.0,
-
-  // --- Repulsion & spacing ---
-  maxRepulsionDist: 400.0,
-  separationRadius: 2.1155233,
-  gridCellSize: 50.0,
-  repulsionSofteningEpsilon: 0.0001,
-
-  // --- Bounds ---
-  // Soft-cube containment sized to the ~400-unit graph envelope. Client fallback
-  // only — the backend PhysicsSettings::default() is the single source of truth
-  // and is hydrated over these on connect.
-  enableBounds: true,
-  boundsSize: 1600.0,
-  boundaryDamping: 0.95,
-
-  // --- Layout forces (FA2 / dual-graph) ---
-  linLogMode: true,
-  scalingRatio: 0.1,
-  adaptiveSpeed: true,
-  ssspAlpha: 1.5,
-  axisCompressionZ: 1.0,
-  enableDualDiscLayout: false,
-  dagBiasK: 0.0,
-  dagLevelDistance: 60.0,
-  layoutMode: 'forceDirected',
-
-  // --- Per-population spring strength (independent KG/ontology/agent layout control) ---
-  springKKnowledge: 1.0,
-  springKOntology: 1.0,
-  springKAgent: 1.0,
-  streamChunkNodes: 2500,
-  streamMoveThreshold: 0.05,
-  streamAckTimeoutMs: 500,
-
-  // --- Constraints ---
-  constraintRampFrames: 60,
-  constraintMaxForcePerNode: 50.0,
-  ontologyConstraintsEnabled: true,
-  ontologyConstraintStrength: 0.6,
-  hierarchyAffinity: 0.0,
-  weightingMode: 'legacy',
-  repulsionMode: 'uniform',
-  hubDamping: 0.0,
-  weightMin: 0.25,
-  weightMax: 4.0,
-  clusterStrength: 0.0,
-
-  // --- Misc ---
-  temperature: 0.0,
 };
 
-// ============================================================================
-// Visual effect defaults (used when API doesn't provide them)
-// ============================================================================
-
+// =====================================================================// Visual effect defaults (used when API doesn't provide them)
+// =====================================================================
 export const DEFAULT_GLOW_SETTINGS = {
   enabled: true,
   intensity: 0.5,
@@ -112,7 +44,8 @@ export const DEFAULT_GLOW_SETTINGS = {
   pulseSpeed: 1.0,
   flowSpeed: 0.5,
   nodeGlowStrength: 0.6,
-  edgeGlowStrength: 0.3,
+  // emission of a tube at rest; drawn as stored
+  edgeEmission: 0.0045,
   environmentGlowStrength: 0.2
 };
 
@@ -123,6 +56,12 @@ export const DEFAULT_HOLOGRAM_SETTINGS = {
   sphereSizes: [100, 150] as [number, number],
   globalRotationSpeed: 0.5,
   ringRotationSpeed: 0.5,
+};
+
+/** The server's `RenderingSettings` defaults, for the frames before its document arrives. */
+export const DEFAULT_LIGHTS = {
+  ambientLightIntensity: 0.5,
+  directionalLightIntensity: 0.4,
 };
 
 export const DEFAULT_GEM_MATERIAL = {
@@ -159,6 +98,7 @@ export const DEFAULT_CLUSTER_HULLS = {
   // an outline 0.12 was invisible at the auto-fit zoom, and the 0.25 that fixed
   // it hid the nodes, so the two go together.
   opacity: 0.08,
+  outlineOpacity: 0.8,
   padding: 0.15,
   updateInterval: 30,
   maxHulls: 32,
@@ -204,12 +144,15 @@ export const DEFAULT_EMBEDDING_CLOUD = {
   // 50k-point field that obscures the graph itself at rest (operator call,
   // 2026-07-17 — 'to get a clear view'). Opt in via Atmosphere → Embedding Cloud.
   enabled: false,
-  pointSize: 7.5,
+  // point diameter in the cloud's own units
+  pointSizeInCloud: 1.5,
   opacity: 0.12,
   colorBy: 'namespace' as const,
-  rotationSpeed: 0.0005,
+  // radians per second
+  rotationRate: 0.03,
   maxPoints: 50000,
-  cloudScale: 5.0,
+  // radius of the cloud, counted in radii of the graph
+  radiusInGraphs: 10,
   trajectoryView: 'canopy' as const,
   routeGlow: 1.2,
   playbackSpeed: 1,
@@ -235,6 +178,7 @@ export const DEFAULT_GRAPH_VIEW = {
     enabled: true,
     widthPx: 1,
     maxWidthPx: 3,
+    opacity: 0.6,
     // ADR-2181 D2: cosmos.gl's linkVisibilityDistanceRange [50, 150] and
     // linkVisibilityMinTransparency 0.25.
     fadeNearPx: 50,
@@ -249,7 +193,7 @@ export const DEFAULT_GRAPH_VIEW = {
     // LIVE_GRAPH_RADIUS = 152 (triLayout.ts) at fov 75° sits at about
     // 152 / tan(37.5°) ≈ 200 world units. A sphere of radius r at distance d
     // covers ≈ 704·r/d px on a 1080 px viewport. The smallest knowledge gem is
-    // computeNodeScale ≈ 2.5 × nodeSize 0.4 = 1.0 world unit, so it reaches 8 px
+    // computeNodeScale 1 × its stored size 1.0 = 1.0 world unit, so it reaches 8 px
     // (twice the 4 px sprite, where gem facets start to read) at d ≈ 88. At 90
     // the fit frame is all sprites and every gem drawn is at least ~8 px.
     gemLodDistance: 90,
@@ -284,7 +228,8 @@ export const DEFAULT_ANIMATION_SETTINGS = {
   pulseEnabled: true,
   pulseSpeed: 1.0,
   pulseStrength: 0.5,
-  waveSpeed: 1.0,
+  // radians per second
+  waveRate: 3.0,
 };
 
 export const DEFAULT_INTERACTION_SETTINGS = {
@@ -305,6 +250,7 @@ export const DEFAULT_NODES_SETTINGS = {
   opacity: 1.0,
   roughness: 0.6,
   nodeSize: 0.4,
+  largestSetSize: 1.0,
   quality: 'high' as const,
   enableInstancing: true,
   enableMetadataVisualisation: true,
@@ -338,19 +284,21 @@ export const DEFAULT_LABELS_SETTINGS = {
   textPadding: 0.3,
   billboardMode: 'camera' as const,
   showMetadata: true,
-  maxLabelWidth: 5.0
+  maxWidthEm: 12.5
 };
 
 export const DEFAULT_GRAPH_TYPE_VISUALS = {
   knowledgeGraph: {
     metalness: 0.6,
     roughness: 0.15,
-    glowStrength: 2.5,
+    // emission of a gem at rest, and how much its pulse adds
+    gemGlow: 0.375,
+    gemPulse: 0.1,
     innerGlowIntensity: 0.3,
     facetDetail: 2,
     authorityScaleFactor: 0.5,
     connectionInfluence: 0.4,
-    globalScaleMultiplier: 2.5,
+    nodeSize: 1.0,
     showDomainBadge: true,
     showQualityStars: true,
     showRecencyIndicator: true,

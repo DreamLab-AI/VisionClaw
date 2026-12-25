@@ -724,122 +724,12 @@ impl AppState {
         // graph supervisor keeps its address to forward swarm rosters to it.
         let agent_beam_addr = AgentBeamActor::new(client_manager_addr.clone()).start();
 
-        // Read persisted physics from SQLite (same source the API GET uses) so a fresh
-        // boot applies runtime-persisted controls (axis_compression_z, enable_dual_disc_layout,
-        // adaptive_speed, etc). Fall back to YAML/defaults when nothing is persisted yet.
-        let physics_settings = {
-            use crate::ports::settings_repository::SettingValue;
-            // When SQLite has no usable "physics" row, seed it from the canonical
-            // PhysicsSettings::default() and write it back, so the persisted store
-            // and the live GPU actor share one source of truth (enable_dual_disc_layout=false → natural 3D). Without this, a
-            // fresh boot served defaults to the actor but left SQLite empty/stale,
-            // so GET /api/settings/physics could report different values than
-            // the running simulation.
-            let seed_canonical = |reason: &str| -> crate::config::PhysicsSettings {
-                let default_physics = crate::config::PhysicsSettings::default();
-                info!(
-                    "[AppState::new] {} — seeding SQLite physics from canonical default (axis_compression_z={}, enable_dual_disc_layout={})",
-                    reason, default_physics.axis_compression_z, default_physics.enable_dual_disc_layout
-                );
-                default_physics
-            };
-
-            // The quality-gate row to archive before a migration from it is written back.
-            let mut archive_gates: Option<serde_json::Value> = None;
-            let resolved = match sqlite_settings_repository.get_setting("physics").await {
-                Ok(Some(SettingValue::Json(mut json))) => {
-                    // ADR-2140: a document stored before `layoutMode` existed takes the mode
-                    // from the legacy quality-gate string.
-                    let gates = crate::actors::gpu::physics_restore::load_quality_gates_json(
-                        sqlite_settings_repository.as_ref(),
-                    )
-                    .await;
-                    let migrated = crate::actors::gpu::physics_restore::migrate_layout_mode(
-                        &mut json,
-                        gates.as_ref(),
-                    );
-                    // ADR-2192: the retired quality-gate strength, when it was in force.
-                    let strength_migrated =
-                        crate::actors::gpu::physics_restore::migrate_ontology_strength(
-                            &mut json,
-                            gates.as_ref(),
-                        )
-                        .is_some();
-                    if strength_migrated {
-                        archive_gates = gates.clone();
-                    }
-                    match serde_json::from_value::<crate::config::PhysicsSettings>(json) {
-                        Ok(persisted) => {
-                            info!("[AppState::new] Loaded persisted physics from SQLite (axis_compression_z={}, enable_dual_disc_layout={}, adaptive_speed={})", persisted.axis_compression_z, persisted.enable_dual_disc_layout, persisted.adaptive_speed);
-                            // A migrated document is written back once, so every reader of
-                            // the stored row sees the same layout mode as the device.
-                            (persisted, migrated.is_some() || strength_migrated)
-                        }
-                        Err(e) => (
-                            seed_canonical(&format!(
-                                "Persisted physics JSON failed to deserialize ({})",
-                                e
-                            )),
-                            true,
-                        ),
-                    }
-                }
-                Ok(Some(_)) => (
-                    seed_canonical("Persisted physics row had a non-JSON value"),
-                    true,
-                ),
-                Ok(None) => (seed_canonical("No persisted physics row in SQLite"), true),
-                Err(e) => (
-                    seed_canonical(&format!(
-                        "Failed to read persisted physics from SQLite ({})",
-                        e
-                    )),
-                    true,
-                ),
-            };
-
-            let (physics, mut needs_seed) = resolved;
-            // ADR-2192: archive the quality-gate row, unchanged, before the migrated strength
-            // is written back; if the archive cannot be written, the migration is not
-            // persisted (it is redone, in memory, at the next boot).
-            if let Some(gates) = archive_gates {
-                if let Err(e) = crate::actors::gpu::physics_restore::archive_quality_gates(
-                    sqlite_settings_repository.as_ref(),
-                    gates,
-                )
-                .await
-                {
-                    warn!("[AppState::new] Could not archive quality gates ({e}); ontologyStrength migration not persisted");
-                    needs_seed = false;
-                }
-            }
-            if needs_seed {
-                match serde_json::to_value(&physics) {
-                    Ok(physics_json) => {
-                        if let Err(e) = sqlite_settings_repository
-                            .set_setting(
-                                "physics",
-                                SettingValue::Json(physics_json),
-                                Some("Physics simulation settings (boot seed, or layoutMode migration)"),
-                            )
-                            .await
-                        {
-                            warn!(
-                                "[AppState::new] Failed to seed canonical physics into SQLite: {}",
-                                e
-                            );
-                        } else {
-                            info!("[AppState::new] Seeded canonical physics default into SQLite (first boot / stale row)");
-                        }
-                    }
-                    Err(e) => warn!(
-                        "[AppState::new] Failed to serialize canonical physics for boot seed: {}",
-                        e
-                    ),
-                }
-            }
-            physics
-        };
+        // The stored physics settings, from the same row the API reads, so that the store and the
+        // GPU actor have one source; a row that does not say what runs is replaced there.
+        let physics_settings = crate::actors::gpu::physics_restore::physics_at_start(
+            sqlite_settings_repository.as_ref(),
+        )
+        .await;
 
         info!("[AppState::new] Starting GraphServiceSupervisor (refactored architecture)");
 

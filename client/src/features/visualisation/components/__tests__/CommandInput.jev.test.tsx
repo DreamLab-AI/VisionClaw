@@ -168,5 +168,6 @@ describe('CommandInput: node opacity is not a setting', () => {
     await waitFor(() => expect(applyWrites).toHaveBeenCalled());
     const paths = applyWrites.mock.calls.flatMap((c) => (c[0] as Array<{ path: string }>).map((w) => w.path));
     expect(paths).toContain('visualisation.graphs.knowledge.edges.opacity');
+    expect(paths).toContain('visualisation.graphView.overviewEdges.opacity');
   });
 });

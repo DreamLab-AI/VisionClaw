@@ -14,7 +14,7 @@ vi.mock('../../../services/api/UnifiedApiClient', async (original) => ({
 }));
 
 import { getSettingsByPaths } from '../endpoints';
-import { ADR_2189_REMOVED_PATHS } from '../../../store/settings/retiredPaths';
+import { ALL_REMOVED_PATHS } from '../../../store/settings/retiredPaths';
 
 const at = (root: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), root);
@@ -33,10 +33,10 @@ describe('getSettingsByPaths drops ADR-2189 removed paths from the server docume
       },
     });
     const all = await getSettingsByPaths(['visualisation', 'qualityGates']);
-    for (const p of ADR_2189_REMOVED_PATHS) expect(at(all, p), p).toBeUndefined();
+    for (const p of ALL_REMOVED_PATHS) expect(at(all, p), p).toBeUndefined();
     expect(at(all, 'visualisation.graphs.knowledge.nodes.baseColor')).toBe('#123456');
     expect(at(all, 'visualisation.graphs.knowledge.edges.opacity')).toBe(0.2);
-    expect(at(all, 'visualisation.graphs.knowledge.labels.maxLabelWidth')).toBe(7);
+    expect(at(all, 'visualisation.graphs.knowledge.labels.maxWidthEm')).toBe(17.5);
     expect(at(all, 'visualisation.graphTypeVisuals.ontology.glowStrength')).toBe(2);
     expect(at(all, 'visualisation.graphTypeVisuals.agent.beamOpacity')).toBe(0.5);
     expect(at(all, 'qualityGates.autoAdjust')).toBe(false);

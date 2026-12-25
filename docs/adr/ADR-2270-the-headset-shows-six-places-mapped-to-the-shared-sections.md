@@ -93,6 +93,16 @@ The shared section Look gains a row that the headset shows on Show › In view, 
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`ia.json`: three settings left the list and the hierarchy's words changed. `hud.gd` passes on whether the hierarchy's spheres act. The six places are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
+
 **The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)

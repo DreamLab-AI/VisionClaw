@@ -10,7 +10,7 @@
  *
  * The cloud frames itself on the graph (cloudFrame.ts): an outer group sits at
  * the graph's robust centre and scales the cloud's robust radius to the
- * graph's (times cloudScale / 5); an inner group recentres the cloud on its
+ * graph's times `radiusInGraphs`; an inner group recentres the cloud on its
  * dense core. Points draw as instanced disc sprites (cloudSprites.ts; the
  * THREE.Points beneath them is kept for picking), sized relative to the cloud with a
  * screen-size floor (cloudPointWorldSize). The layout is always separated
@@ -42,6 +42,7 @@ import { directorClock } from '../memoryCloud/memoryCloudStore';
 import TrajectoryLayer from '../memoryCloud/TrajectoryLayer';
 import MemoryCameraRig from '../memoryCloud/MemoryCameraRig';
 import { useReducedMotion } from '../memoryCloud/useReducedMotion';
+import { DEFAULT_EMBEDDING_CLOUD } from '../../../api/settings/defaults';
 import { cloudPlacement, cloudPointSize, cloudPointWorldSize, discSpritePixels, graphBoundsFor } from '../memoryCloud/cloudFrame';
 import { createCloudSprites, type CloudSprites } from '../memoryCloud/cloudSprites';
 import { robustBounds, type RobustBounds } from '@/utils/robustBounds';
@@ -150,12 +151,12 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
     s => s.settings?.visualisation?.embeddingCloud,
   ) as EmbeddingCloudSettings | undefined;
 
-  const pointSize = settings?.pointSize ?? 7.5;
+  const pointSizeInCloud = settings?.pointSizeInCloud ?? DEFAULT_EMBEDDING_CLOUD.pointSizeInCloud;
   const opacity = settings?.opacity ?? 0.12;
   const colorBy = settings?.colorBy ?? 'namespace';
-  const rotationSpeed = settings?.rotationSpeed ?? 0.0005;
+  const rotationRate = settings?.rotationRate ?? DEFAULT_EMBEDDING_CLOUD.rotationRate;
   const maxPoints = settings?.maxPoints ?? 50000;
-  const cloudScale = settings?.cloudScale ?? 5.0;
+  const radiusInGraphs = settings?.radiusInGraphs ?? DEFAULT_EMBEDDING_CLOUD.radiusInGraphs;
   const routeGlow = settings?.routeGlow ?? 1.2;
   const showRejected = settings?.showRejected ?? true;
   const dimOffRoute = settings?.dimOffRoute ?? 0.75;
@@ -242,7 +243,7 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
   useEffect(() => {
     placeState.current.sinceRead = Infinity;
     placeState.current.placed = false;
-  }, [cloudBounds, cloudScale]);
+  }, [cloudBounds, radiusInGraphs]);
 
   // round point sprite: a white disc, so vertex colours and size still apply
   const sprite = useMemo(() => {
@@ -355,7 +356,7 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
         ps.sinceRead = 0;
         ps.graph = readGraphBounds();
       }
-      const place = cloudPlacement(cloudBounds, ps.graph, cloudScale);
+      const place = cloudPlacement(cloudBounds, ps.graph, radiusInGraphs);
       // glide while physics settles; snap on first placement or under reduced motion
       const f = !ps.placed || reducedMotion ? 1 : Math.min(1, dt / PLACE_GLIDE);
       outer.position.x += (place.position[0] - outer.position.x) * f;
@@ -366,7 +367,7 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
       ps.placed = true;
       // points keep their size relative to the cloud, with a screen-size floor
       const size = cloudPointWorldSize(
-        pointSize,
+        pointSizeInCloud,
         outer.scale.x,
         camera.position.distanceTo(outer.getWorldPosition(scratch)),
         viewport.height / 2,
@@ -377,8 +378,8 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
     }
 
     const routeShown = !!run;
-    if (outer && rotationSpeed > 0 && !routeShown && !cinematicActive && !directorClock.active && !reducedMotion) {
-      outer.rotation.y += rotationSpeed;
+    if (outer && rotationRate > 0 && !routeShown && !cinematicActive && !directorClock.active && !reducedMotion) {
+      outer.rotation.y += rotationRate * dt;
     }
 
     // focus pull: fade the dim amount in/out and rewrite colours only while it moves
@@ -466,7 +467,7 @@ const EmbeddingCloudLayer: React.FC<EmbeddingCloudProps> = ({ enabled }) => {
         onPointerOut={onPointerOut}
       >
         <pointsMaterial
-          size={cloudPointSize(pointSize, placeRef.current?.scale.x ?? cloudScale)}
+          size={cloudPointSize(pointSizeInCloud, placeRef.current?.scale.x ?? cloudPlacement(cloudBounds, null, radiusInGraphs).scale)}
           opacity={opacity}
           visible={!sprites}
           map={sprite}

@@ -215,6 +215,8 @@ supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
   `ConstraintActor` / `OntologyConstraintActor`. (`SemanticForcesActor` was removed under
   ADR-2140: the semantic forces are the `physics.semantic` settings group, applied by
   `ForceComputeActor`.)
+  A physics number has its range, step and default in one table, `types/physics_fields.rs` in the
+  domain crate; the server's check and both panels read it (ADR-2272).
 - `AnalyticsSupervisor` → `ClusteringActor`, `AnomalyDetectionActor`,
   `PageRankActor`.
 - `GraphAnalyticsSupervisor` → `ShortestPathActor`, `ConnectedComponentsActor`.

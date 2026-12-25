@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5a1f64439414c8910958d1f87194e7379f19c054
+verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -331,3 +331,9 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `GraphCanvas.tsx`: when the canvas leaves the page its renderer is disposed of, and the handles on `window` are removed. The memory cloud's layer and its data are unchanged.
 
 **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`GraphCanvas.tsx` takes the fallback of the two light strengths from the settings defaults. The memory cloud's source is untouched.
+
+**The decision holds.** Checked by reading the diff.

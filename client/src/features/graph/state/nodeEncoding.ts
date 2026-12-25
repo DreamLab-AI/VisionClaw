@@ -8,7 +8,7 @@
  *
  * The DEFAULT encoder is the knowledge-gem base colour: GemNodes' `computeColor`
  * hands knowledge nodes to it (`knowledgeBaseColour`), and its scale is
- * `computeNodeScale(...) * nodeSize`, as GemNodes sizes gems. It covers the
+ * `nodeWorldScale(...)`, as GemNodes sizes gems. It covers the
  * anomaly overlay, the community / cluster / centrality analytic schemes (the
  * rules in `groupColours.ts` and `analyticColours.ts`; centrality falls through
  * when the node has no value, the group schemes only while no group exists), and
@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
-import { computeNodeScale } from '../utils/nodeScaling';
+import { nodeSizesOf, nodeWorldScale, type NodeSizes } from '../utils/nodeScaling';
 import { getTypeColor, getDomainColor } from '../hooks/useGraphNodeColors';
 import {
   ANALYTICS_STRIDE,
@@ -52,8 +52,10 @@ export interface EncodingContext {
   analytics?: Float32Array | null;
   /** `qualityGates.showAnomalies`: the red anomaly overlay wins over every scheme. */
   showAnomalies?: boolean;
-  /** `visualisation.graphs.knowledge.nodes.nodeSize`; GemNodes falls back to 1.0. */
-  nodeSize?: number;
+  /** The stored sizes (`nodeSizesOf`); without them, the defaults with no largest set. */
+  nodeSizes?: NodeSizes;
+  /** Each node's population; `graphMode` for one that is not in it. */
+  modes?: ReadonlyMap<string, GraphVisualMode>;
   graphMode?: GraphVisualMode;
   hierarchyMap?: Map<string, unknown>;
   graphTypeVisuals?: GraphTypeVisualsSettings;
@@ -131,13 +133,14 @@ function defaultColor(node: GraphNode, index: number, ctx: EncodingContext, out:
 }
 
 function defaultSize(node: GraphNode, _index: number, ctx: EncodingContext): number {
-  return computeNodeScale(
+  return nodeWorldScale(
     node,
     ctx.connectionCountMap as Map<string, number>,
-    ctx.graphMode ?? 'knowledge_graph',
+    ctx.modes?.get(String(node.id)) ?? ctx.graphMode ?? 'knowledge_graph',
     ctx.hierarchyMap as Map<string, any> | undefined,
     ctx.graphTypeVisuals,
-  ) * (ctx.nodeSize ?? 1.0);
+    ctx.nodeSizes ?? nodeSizesOf(undefined, null),
+  );
 }
 
 export const DEFAULT_NODE_ENCODER: NodeEncoder = { color: defaultColor, size: defaultSize };

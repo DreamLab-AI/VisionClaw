@@ -27,10 +27,10 @@ const fields: RegistryField[] = [
   { key: 'atmosphereResolution', subgroup: 'Atmosphere / Fog', label: 'Fog detail', type: 'slider', min: 64, max: 256, step: 32, path: `${S}atmosphereResolution`, description: 'Texture resolution (higher = more detail)' },
   // Embedding Cloud
   { key: 'embeddingCloudEnabled', subgroup: 'Embedding Cloud', label: 'Memory cloud', type: 'toggle', path: `${E}enabled`, description: 'Show RuVector embedding point cloud' },
-  { key: 'embeddingCloudScale', subgroup: 'Embedding Cloud', label: 'Cloud Scale', type: 'slider', min: 0.5, max: 20, step: 0.5, path: `${E}cloudScale`, description: 'Cloud size relative to the graph: 5 matches the graph radius' },
-  { key: 'embeddingPointSize', subgroup: 'Embedding Cloud', label: 'Point Size', type: 'slider', min: 0.5, max: 25, step: 0.5, path: `${E}pointSize`, description: 'Size of embedding points' },
+  { key: 'embeddingCloudScale', subgroup: 'Embedding Cloud', label: 'Cloud Size (graphs)', type: 'slider', min: 1, max: 40, step: 1, path: `${E}radiusInGraphs`, description: 'How many times the graph the memory cloud is across' },
+  { key: 'embeddingPointSize', subgroup: 'Embedding Cloud', label: 'Point Size', type: 'slider', min: 0.1, max: 5, step: 0.1, path: `${E}pointSizeInCloud`, description: 'Size of a memory point in the cloud\'s own units, so it grows with the cloud' },
   { key: 'embeddingOpacity', subgroup: 'Embedding Cloud', label: 'Cloud Opacity', type: 'slider', min: 0, max: 1, step: 0.01, path: `${E}opacity`, description: 'Transparency of embedding points' },
-  { key: 'embeddingRotation', subgroup: 'Embedding Cloud', label: 'Rotation Speed', type: 'slider', min: 0, max: 0.005, step: 0.0001, path: `${E}rotationSpeed`, description: 'Auto-rotation speed' },
+  { key: 'embeddingRotation', subgroup: 'Embedding Cloud', label: 'Rotation Speed (rad/s)', type: 'slider', min: 0, max: 0.3, step: 0.006, path: `${E}rotationRate`, description: 'How fast the cloud turns by itself, the same on every screen: 0.1 is one turn a minute' },
   { key: 'embeddingColorBy', subgroup: 'Embedding Cloud', label: 'Colour By', type: 'select', options: ['namespace', 'sourceType', 'age'], path: `${E}colorBy`, description: 'Colour memory points by namespace, source type, or age (newest brightest)' },
   // Memory Explorer
   { key: 'trajectoryView', subgroup: 'Memory Explorer', label: 'Route View', type: 'select', options: ['space', 'canopy', 'tree', 'hyper'], path: `${E}trajectoryView`, description: 'Where a query route is drawn: in the cloud itself, or as a canopy, tree or hyperbolic layout of the search' },
@@ -46,9 +46,9 @@ const fields: RegistryField[] = [
   { key: 'nodeAnimations', subgroup: 'Animation', label: 'Node Animations', type: 'toggle', path: `${A}enableNodeAnimations`, description: 'Enable node animations' },
   { key: 'pulseEnabled', subgroup: 'Animation', label: 'Pulse Effect', type: 'toggle', path: `${A}pulseEnabled`, description: 'Pulsing effect on nodes' },
   { key: 'pulseSpeed', subgroup: 'Animation', label: 'Pulse Speed', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseSpeed`, description: 'Speed of pulse' },
-  { key: 'pulseStrength', subgroup: 'Animation', label: 'Pulse Strength', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseStrength`, description: 'Intensity of pulse' },
+  { key: 'pulseStrength', subgroup: 'Animation', label: 'Pulse Strength', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseStrength`, description: 'Intensity of the pulse of ontology and agent bodies. Knowledge gems have Gem Pulse' },
   { key: 'selectionWave', subgroup: 'Animation', label: 'Selection Wave', type: 'toggle', path: `${A}selectionWaveEnabled`, description: 'Wave effect on selection' },
-  { key: 'waveSpeed', subgroup: 'Animation', label: 'Wave Speed', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}waveSpeed`, description: 'Speed of selection wave' },
+  { key: 'waveRate', subgroup: 'Animation', label: 'Wave Speed (rad/s)', type: 'slider', min: 0.3, max: 6, step: 0.3, path: `${A}waveRate`, description: 'How fast the selected node swells and shrinks: 6 is about once a second' },
 ];
 
 export const atmosphere: GroupData = {

@@ -1,14 +1,14 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 254,
+  "count": 256,
   "groups": [
     {
       "id": "layers",
       "label": "Layers",
       "testid": "group-layers",
       "hotkey": "1",
-      "fieldCount": 16
+      "fieldCount": 17
     },
     {
       "id": "explore",
@@ -29,14 +29,14 @@
       "label": "Layout",
       "testid": "group-layout",
       "hotkey": "4",
-      "fieldCount": 82
+      "fieldCount": 80
     },
     {
       "id": "look",
       "label": "Look",
       "testid": "group-look",
       "hotkey": "5",
-      "fieldCount": 51
+      "fieldCount": 54
     },
     {
       "id": "agents",
@@ -120,24 +120,24 @@
     },
     {
       "key": "embeddingCloudScale",
-      "path": "visualisation.embeddingCloud.cloudScale",
-      "testid": "setting-visualisation.embeddingCloud.cloudScale",
+      "path": "visualisation.embeddingCloud.radiusInGraphs",
+      "testid": "setting-visualisation.embeddingCloud.radiusInGraphs",
       "control": "slider",
       "group": "layers",
       "sourceGroup": "atmosphere",
       "subgroup": "Memory cloud",
       "scope": "server",
-      "label": "Cloud Scale",
+      "label": "Cloud Size (graphs)",
       "clientOnly": false,
       "server": "visual",
-      "min": 0.5,
-      "max": 20,
-      "step": 0.5
+      "min": 1,
+      "max": 40,
+      "step": 1
     },
     {
       "key": "embeddingPointSize",
-      "path": "visualisation.embeddingCloud.pointSize",
-      "testid": "setting-visualisation.embeddingCloud.pointSize",
+      "path": "visualisation.embeddingCloud.pointSizeInCloud",
+      "testid": "setting-visualisation.embeddingCloud.pointSizeInCloud",
       "control": "slider",
       "group": "layers",
       "sourceGroup": "atmosphere",
@@ -146,9 +146,9 @@
       "label": "Point Size",
       "clientOnly": false,
       "server": "visual",
-      "min": 0.5,
-      "max": 25,
-      "step": 0.5
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
     },
     {
       "key": "embeddingOpacity",
@@ -168,19 +168,19 @@
     },
     {
       "key": "embeddingRotation",
-      "path": "visualisation.embeddingCloud.rotationSpeed",
-      "testid": "setting-visualisation.embeddingCloud.rotationSpeed",
+      "path": "visualisation.embeddingCloud.rotationRate",
+      "testid": "setting-visualisation.embeddingCloud.rotationRate",
       "control": "slider",
       "group": "layers",
       "sourceGroup": "atmosphere",
       "subgroup": "Memory cloud",
       "scope": "server",
-      "label": "Rotation Speed",
+      "label": "Rotation Speed (rad/s)",
       "clientOnly": false,
       "server": "visual",
       "min": 0,
-      "max": 0.005,
-      "step": 0.0001
+      "max": 0.3,
+      "step": 0.006
     },
     {
       "key": "embeddingColorBy",
@@ -223,6 +223,22 @@
       "min": 0,
       "max": 0.5,
       "step": 0.01
+    },
+    {
+      "key": "clusterHullOutline",
+      "path": "visualisation.clusterHulls.outlineOpacity",
+      "testid": "setting-visualisation.clusterHulls.outlineOpacity",
+      "control": "slider",
+      "group": "layers",
+      "sourceGroup": "quality",
+      "subgroup": "Cluster hulls",
+      "scope": "server",
+      "label": "Hull Outline",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 0,
+      "max": 1,
+      "step": 0.05
     },
     {
       "key": "clusterHullMax",
@@ -844,9 +860,9 @@
       "step": 0.05
     },
     {
-      "key": "maxLabelWidth",
-      "path": "visualisation.graphs.knowledge.labels.maxLabelWidth",
-      "testid": "setting-visualisation.graphs.knowledge.labels.maxLabelWidth",
+      "key": "maxWidthEm",
+      "path": "visualisation.graphs.knowledge.labels.maxWidthEm",
+      "testid": "setting-visualisation.graphs.knowledge.labels.maxWidthEm",
       "control": "slider",
       "group": "encode",
       "sourceGroup": "labels",
@@ -855,9 +871,9 @@
       "label": "Max Label Width",
       "clientOnly": false,
       "server": "visual",
-      "min": 2,
-      "max": 20,
-      "step": 0.5
+      "min": 5,
+      "max": 50,
+      "step": 1.25
     },
     {
       "key": "labelBudget",
@@ -1087,7 +1103,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 1,
-      "max": 200,
+      "max": 400,
       "step": 1
     },
     {
@@ -1136,7 +1152,7 @@
       "server": "physics",
       "min": 1,
       "max": 2000,
-      "step": 5
+      "step": 1
     },
     {
       "key": "maxVelocity",
@@ -1183,7 +1199,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 50,
+      "max": 20,
       "step": 0.1
     },
     {
@@ -1215,8 +1231,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 0.01,
-      "step": 0.0001
+      "max": 0.001,
+      "step": 0.00001
     },
     {
       "key": "constraintRampFrames",
@@ -1246,8 +1262,8 @@
       "label": "Constraint Max Force",
       "clientOnly": false,
       "server": "physics",
-      "min": 1,
-      "max": 2000,
+      "min": 0,
+      "max": 500,
       "step": 5
     },
     {
@@ -1367,7 +1383,8 @@
       "server": "physics",
       "min": 0.01,
       "max": 100,
-      "step": 0.01
+      "step": 0.01,
+      "track": "log"
     },
     {
       "key": "adaptiveSpeed",
@@ -1428,38 +1445,6 @@
       "server": "physics"
     },
     {
-      "key": "dagBiasK",
-      "path": "visualisation.graphs.knowledge.physics.dagBiasK",
-      "testid": "setting-visualisation.graphs.knowledge.physics.dagBiasK",
-      "control": "slider",
-      "group": "layout",
-      "sourceGroup": "motion",
-      "subgroup": "Shape",
-      "scope": "shared",
-      "label": "Hierarchy shell force",
-      "clientOnly": false,
-      "server": "physics",
-      "min": 0,
-      "max": 2,
-      "step": 0.05
-    },
-    {
-      "key": "dagLevelDistance",
-      "path": "visualisation.graphs.knowledge.physics.dagLevelDistance",
-      "testid": "setting-visualisation.graphs.knowledge.physics.dagLevelDistance",
-      "control": "slider",
-      "group": "layout",
-      "sourceGroup": "motion",
-      "subgroup": "Shape",
-      "scope": "shared",
-      "label": "Hierarchy shell spacing",
-      "clientOnly": false,
-      "server": "physics",
-      "min": 10,
-      "max": 200,
-      "step": 10
-    },
-    {
       "key": "planeBiasK",
       "path": "visualisation.graphs.knowledge.physics.planeBiasK",
       "testid": "setting-visualisation.graphs.knowledge.physics.planeBiasK",
@@ -1487,6 +1472,38 @@
       "label": "Plane Spacing",
       "clientOnly": false,
       "server": "physics",
+      "min": 0,
+      "max": 200,
+      "step": 10
+    },
+    {
+      "key": "dagBiasK",
+      "path": "visualisation.graphs.knowledge.physics.dagBiasK",
+      "testid": "setting-visualisation.graphs.knowledge.physics.dagBiasK",
+      "control": "slider",
+      "group": "layout",
+      "sourceGroup": "motion",
+      "subgroup": "Hierarchy",
+      "scope": "shared",
+      "label": "Spheres: pull",
+      "clientOnly": false,
+      "server": "physics",
+      "min": 0,
+      "max": 2,
+      "step": 0.05
+    },
+    {
+      "key": "dagLevelDistance",
+      "path": "visualisation.graphs.knowledge.physics.dagLevelDistance",
+      "testid": "setting-visualisation.graphs.knowledge.physics.dagLevelDistance",
+      "control": "slider",
+      "group": "layout",
+      "sourceGroup": "motion",
+      "subgroup": "Hierarchy",
+      "scope": "shared",
+      "label": "Spheres: distance between spheres",
+      "clientOnly": false,
+      "server": "physics",
       "min": 10,
       "max": 200,
       "step": 10
@@ -1498,9 +1515,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Shape",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Sugiyama layer force",
+      "label": "Floors: pull",
       "clientOnly": false,
       "server": "physics",
       "min": 0,
@@ -1514,9 +1531,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Shape",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Sugiyama layer spacing",
+      "label": "Floors: height between floors",
       "clientOnly": false,
       "server": "physics",
       "min": 10,
@@ -1530,9 +1547,9 @@
       "control": "toggle",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Semantic forces › DAG Layering",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "DAG Layering",
+      "label": "Levels",
       "clientOnly": false,
       "server": "physics"
     },
@@ -1543,9 +1560,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Semantic forces › DAG Layering",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Level Spacing",
+      "label": "Levels: height between levels",
       "clientOnly": false,
       "server": "physics",
       "min": 10,
@@ -1559,9 +1576,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Semantic forces › DAG Layering",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Sibling Spacing",
+      "label": "Levels: room between neighbours",
       "clientOnly": false,
       "server": "physics",
       "min": 10,
@@ -1575,9 +1592,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Semantic forces › DAG Layering",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Level Attraction",
+      "label": "Levels: pull",
       "clientOnly": false,
       "server": "physics",
       "min": 0,
@@ -1591,9 +1608,9 @@
       "control": "slider",
       "group": "layout",
       "sourceGroup": "motion",
-      "subgroup": "Semantic forces › DAG Layering",
+      "subgroup": "Hierarchy",
       "scope": "shared",
-      "label": "Sibling Repulsion",
+      "label": "Levels: push between neighbours",
       "clientOnly": false,
       "server": "physics",
       "min": 0,
@@ -1935,22 +1952,6 @@
       "server": "physics"
     },
     {
-      "key": "semantic.maturityLayout.verticalSpacing",
-      "path": "visualisation.graphs.knowledge.physics.semantic.maturityLayout.verticalSpacing",
-      "testid": "setting-visualisation.graphs.knowledge.physics.semantic.maturityLayout.verticalSpacing",
-      "control": "slider",
-      "group": "layout",
-      "sourceGroup": "motion",
-      "subgroup": "Semantic forces › Maturity Layering",
-      "scope": "shared",
-      "label": "Stage Spacing",
-      "clientOnly": false,
-      "server": "physics",
-      "min": 10,
-      "max": 1000,
-      "step": 10
-    },
-    {
       "key": "semantic.maturityLayout.levelAttraction",
       "path": "visualisation.graphs.knowledge.physics.semantic.maturityLayout.levelAttraction",
       "testid": "setting-visualisation.graphs.knowledge.physics.semantic.maturityLayout.levelAttraction",
@@ -2116,22 +2117,6 @@
       "step": 0.001
     },
     {
-      "key": "iterations",
-      "path": "visualisation.graphs.knowledge.physics.iterations",
-      "testid": "setting-visualisation.graphs.knowledge.physics.iterations",
-      "control": "slider",
-      "group": "layout",
-      "sourceGroup": "motion",
-      "subgroup": "Simulation",
-      "scope": "shared",
-      "label": "Iterations",
-      "clientOnly": false,
-      "server": "physics",
-      "min": 0,
-      "max": 2000,
-      "step": 10
-    },
-    {
       "key": "warmupIterations",
       "path": "visualisation.graphs.knowledge.physics.warmupIterations",
       "testid": "setting-visualisation.graphs.knowledge.physics.warmupIterations",
@@ -2161,7 +2146,7 @@
       "server": "physics",
       "min": 0,
       "max": 0.01,
-      "step": 0.0005
+      "step": 0.0001
     },
     {
       "key": "globalSpeed",
@@ -2241,6 +2226,22 @@
       "step": 0.01
     },
     {
+      "key": "knowledgeNodeSize",
+      "path": "visualisation.graphTypeVisuals.knowledgeGraph.nodeSize",
+      "testid": "setting-visualisation.graphTypeVisuals.knowledgeGraph.nodeSize",
+      "control": "slider",
+      "group": "look",
+      "sourceGroup": "look",
+      "subgroup": "Nodes",
+      "scope": "server",
+      "label": "Node size: knowledge",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 0.25,
+      "max": 2.5,
+      "step": 0.125
+    },
+    {
       "key": "nodeSize",
       "path": "visualisation.graphs.knowledge.nodes.nodeSize",
       "testid": "setting-visualisation.graphs.knowledge.nodes.nodeSize",
@@ -2249,7 +2250,7 @@
       "sourceGroup": "look",
       "subgroup": "Nodes",
       "scope": "server",
-      "label": "Node size",
+      "label": "Node size: ontology and agents",
       "clientOnly": false,
       "server": "visual",
       "min": 0.1,
@@ -2353,20 +2354,36 @@
       "step": 0.01
     },
     {
-      "key": "gemEmissiveIntensity",
-      "path": "visualisation.gemMaterial.emissiveIntensity",
-      "testid": "setting-visualisation.gemMaterial.emissiveIntensity",
+      "key": "gemGlow",
+      "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
+      "testid": "setting-visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
       "control": "slider",
       "group": "look",
       "sourceGroup": "look",
       "subgroup": "Close-up nodes (gems)",
       "scope": "server",
-      "label": "Gem Emissive",
+      "label": "Gem Glow",
       "clientOnly": false,
       "server": "visual",
       "min": 0,
-      "max": 2,
-      "step": 0.05
+      "max": 1.5,
+      "step": 0.025
+    },
+    {
+      "key": "gemPulse",
+      "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemPulse",
+      "testid": "setting-visualisation.graphTypeVisuals.knowledgeGraph.gemPulse",
+      "control": "slider",
+      "group": "look",
+      "sourceGroup": "look",
+      "subgroup": "Close-up nodes (gems)",
+      "scope": "server",
+      "label": "Gem Pulse",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 0,
+      "max": 1.2,
+      "step": 0.01
     },
     {
       "key": "gemIridescence",
@@ -2517,20 +2534,20 @@
       "step": 5
     },
     {
-      "key": "edgeOpacity",
-      "path": "visualisation.graphs.knowledge.edges.opacity",
-      "testid": "setting-visualisation.graphs.knowledge.edges.opacity",
+      "key": "overviewEdgeOpacity",
+      "path": "visualisation.graphView.overviewEdges.opacity",
+      "testid": "setting-visualisation.graphView.overviewEdges.opacity",
       "control": "slider",
       "group": "look",
-      "sourceGroup": "look",
+      "sourceGroup": "graphView",
       "subgroup": "Edges",
       "scope": "server",
-      "label": "Edge Opacity (all edges)",
+      "label": "Edge Opacity (overview lines)",
       "clientOnly": false,
       "server": "visual",
       "min": 0,
-      "max": 0.3,
-      "step": 0.005
+      "max": 1,
+      "step": 0.01
     },
     {
       "key": "overviewEdgeMinOpacity",
@@ -2547,6 +2564,22 @@
       "min": 0,
       "max": 1,
       "step": 0.05
+    },
+    {
+      "key": "edgeOpacity",
+      "path": "visualisation.graphs.knowledge.edges.opacity",
+      "testid": "setting-visualisation.graphs.knowledge.edges.opacity",
+      "control": "slider",
+      "group": "look",
+      "sourceGroup": "look",
+      "subgroup": "Edges",
+      "scope": "server",
+      "label": "Edge Opacity (close-up tubes)",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 0,
+      "max": 0.3,
+      "step": 0.005
     },
     {
       "key": "glassAtCloseZoom",
@@ -2919,20 +2952,20 @@
       "server": "visual"
     },
     {
-      "key": "waveSpeed",
-      "path": "visualisation.animations.waveSpeed",
-      "testid": "setting-visualisation.animations.waveSpeed",
+      "key": "waveRate",
+      "path": "visualisation.animations.waveRate",
+      "testid": "setting-visualisation.animations.waveRate",
       "control": "slider",
       "group": "look",
       "sourceGroup": "atmosphere",
       "subgroup": "Animation",
       "scope": "server",
-      "label": "Wave Speed",
+      "label": "Wave Speed (rad/s)",
       "clientOnly": false,
       "server": "visual",
-      "min": 0.1,
-      "max": 2,
-      "step": 0.1
+      "min": 0.3,
+      "max": 6,
+      "step": 0.3
     },
     {
       "key": "tweeningEnabled",
@@ -3573,8 +3606,8 @@
       "clientOnly": false,
       "server": "physics",
       "min": 0,
-      "max": 100,
-      "step": 0.05
+      "max": 1,
+      "step": 0.01
     },
     {
       "key": "streamAckTimeoutMs",
@@ -3589,7 +3622,7 @@
       "clientOnly": false,
       "server": "physics",
       "min": 20,
-      "max": 10000,
+      "max": 5000,
       "step": 10
     },
     {

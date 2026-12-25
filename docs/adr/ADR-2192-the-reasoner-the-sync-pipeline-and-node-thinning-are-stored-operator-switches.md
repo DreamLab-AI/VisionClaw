@@ -732,3 +732,21 @@ Several branches of the headset meet here, each verified on its own above. Where
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+The constraint strength's range, step and default are read from the server's table in both places that show it. The three switches, their keys and defaults are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`settings_routes.rs`: a physics write and a layout reset are refused when a row that was never archived cannot be archived first. The archive of the quality gates still precedes the migrated strength, and the three switches are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. The governed files were changed on one side only.
+
+**The decision holds.** Checked by reading the diff.

@@ -468,4 +468,14 @@ The panel no longer shows the seven sections as tabs. It has six places in plain
 
 The desktop gains one row, Look › Headset › Room Size, in its shared section, and both copies of `ia.json` carry it. The seven sections are unchanged.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+The physics sliders are built from the server's table, the manifest names a slider's track, the hierarchy's three shapes stand under Layout > Hierarchy, three controls that moved nothing are gone from the panel, and `retiredPaths.ts` holds the visual keys whose unit changed. Seven sections, their order and the generator are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`MacroBar.tsx` hands the arrow keys to the Spread dial as steps; `settingWrites.ts` moves the two stored node sizes of ontology and agents together, behind one row under Look. Seven sections, their order and the generator are the same.
+
 **The decision holds.** Checked by reading the diff.

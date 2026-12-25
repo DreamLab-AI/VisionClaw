@@ -8,11 +8,16 @@
  * value changes (macro co-drive, command-palette reveal) sync into the DOM
  * only while the user isn't actively dragging, so the drag never fights
  * React. Commit (pointerup / keyup, not per-tick) fires the echo pulse.
+ *
+ * The number beside it can be typed over: it takes everything the server stores, also beyond the
+ * slider's ends. A stored value out there is shown as it is, with the thumb at the end.
  */
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { RegistryField } from '../registry/types';
+import { acceptedNumber } from '../registry/acceptedNumber';
 import { emitEchoPulse } from '../echo/echoPulseBus';
+import { LOG_TRACK_STEPS, trackPosition, trackValue } from '../registry/sliderTrack';
 import { cn } from '../../../utils/classNameUtils';
 import '../styles/control-center.css';
 
@@ -24,10 +29,20 @@ export interface SettingSliderProps {
   disabled?: boolean;
 }
 
-function formatValue(value: number, step?: number): string {
-  if (step !== undefined && step < 0.01) return value.toFixed(5);
-  if (step !== undefined && step < 1) return value.toFixed(2);
-  return value.toFixed(0);
+function formatValue(value: number, { step, track }: RegistryField): string {
+  if (track === 'log') return String(Number(value.toPrecision(3)));
+  const places = step === undefined || step >= 1 ? 0 : step < 0.01 ? 5 : 2;
+  const shown = value.toFixed(places);
+  // A number between two steps is shown as it is stored, not rounded to the step. Six figures: the
+  // server keeps 32-bit floats, whose noise begins after the seventh.
+  return Math.abs(Number(shown) - value) > 1e-6 * Math.abs(value) ? String(Number(value.toPrecision(6))) : shown;
+}
+
+/** How far the number reaches, when that is further than the slider. */
+function reachOf({ accepts, max }: RegistryField): string {
+  if (!accepts) return 'Type a number';
+  if (accepts.max === undefined) return 'Type a number, also beyond the slider';
+  return accepts.max > (max ?? accepts.max) ? `Type a number, up to ${accepts.max}` : 'Type a number';
 }
 
 export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, value, onChange, disabled }) => {
@@ -36,21 +51,29 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
   const min = field.min ?? 0;
   const max = field.max ?? 100;
   const step = field.step ?? 0.1;
+  // On a log track the native control holds the thumb's position; the store, the readout and
+  // the accessible values always hold the setting itself.
+  const log = field.track === 'log';
+  const toThumb = useCallback(
+    (v: number) => (log ? Math.round(trackPosition(field, v) * LOG_TRACK_STEPS) : v),
+    [field, log]
+  );
 
   // Sync external value changes into the DOM only while the user isn't
   // mid-interaction, so a macro co-drive or palette reveal can move the
   // thumb without fighting an in-progress drag.
   useEffect(() => {
     if (!isDraggingRef.current && inputRef.current) {
-      inputRef.current.value = String(value);
+      inputRef.current.value = String(toThumb(value));
     }
-  }, [value]);
+  }, [value, toThumb]);
 
   const handleInput = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      onChange(Number(e.target.value));
+      const thumb = Number(e.target.value);
+      onChange(log ? trackValue(field, thumb / LOG_TRACK_STEPS) : thumb);
     },
-    [onChange]
+    [onChange, field, log]
   );
 
   const handleCommit = useCallback(() => {
@@ -62,12 +85,39 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
     isDraggingRef.current = true;
   }, []);
 
+  // What is being typed; null while the field just shows the stored value.
+  const [draft, setDraft] = useState<string | null>(null);
+  const commitDraft = useCallback(() => {
+    if (draft === null) return;
+    setDraft(null);
+    const next = draft.trim() === '' ? null : acceptedNumber(field, Number(draft.replace(',', '.')));
+    if (next === null || next === value) return;
+    onChange(next);
+    handleCommit();
+  }, [draft, field, value, onChange, handleCommit]);
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <span className="cc-value-readout" data-testid={`${testId}-readout`}>
-          {formatValue(value, field.step)}
-        </span>
+        <input
+          type="text"
+          inputMode="decimal"
+          size={8}
+          data-testid={`${testId}-readout`}
+          aria-label={`${field.label}, number`}
+          title={reachOf(field)}
+          value={draft ?? formatValue(value, field)}
+          disabled={disabled}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitDraft();
+            else if (e.key === 'Escape') setDraft(null);
+            else return;
+            e.stopPropagation();
+          }}
+          className="cc-value-readout cc-value-input"
+        />
         <span className="cc-helper-text">
           {min}–{max}
         </span>
@@ -77,10 +127,10 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
         type="range"
         id={testId}
         data-testid={testId}
-        defaultValue={value}
-        min={min}
-        max={max}
-        step={step}
+        defaultValue={toThumb(value)}
+        min={log ? 0 : min}
+        max={log ? LOG_TRACK_STEPS : max}
+        step={log ? 1 : step}
         disabled={disabled}
         aria-label={field.label}
         aria-valuemin={min}

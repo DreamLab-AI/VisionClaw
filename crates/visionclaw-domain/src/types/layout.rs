@@ -33,6 +33,20 @@ pub enum LayoutMode {
     TypeClustering,
 }
 
+impl LayoutMode {
+    /// Every mode the server stores, in the order the panels offer them.
+    pub const ALL: [LayoutMode; 8] = [
+        LayoutMode::ForceDirected,
+        LayoutMode::Hierarchical,
+        LayoutMode::Radial,
+        LayoutMode::DagLeftRight,
+        LayoutMode::TypeClustering,
+        LayoutMode::Spectral,
+        LayoutMode::Temporal,
+        LayoutMode::Clustered,
+    ];
+}
+
 /// The seven `qualityGates.layoutMode` strings, in the order the settings
 /// validator lists them. [`LayoutMode::from_quality_gate_str`] maps each one.
 pub const QUALITY_GATE_LAYOUT_MODES: [&str; 7] = [

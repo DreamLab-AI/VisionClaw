@@ -16,6 +16,7 @@
 import { useSettingsStore } from '../../../store/settingsStore';
 import { autoSaveManager } from '../../../store/autoSaveManager';
 import { layoutApi } from '../../../api/layoutApi';
+import { withNodeSizePair } from '../registry/nodeSizePair';
 import { createLogger } from '../../../utils/loggerConfig';
 
 const logger = createLogger('settingWrites');
@@ -40,7 +41,7 @@ export function physicsWrites(body: Record<string, unknown>): SettingWrite[] {
 }
 
 export function applySettingWrites(writes: readonly SettingWrite[]): void {
-  const valid = writes.filter((w) => w.path);
+  const valid = withNodeSizePair(writes.filter((w) => w.path), (path) => useSettingsStore.getState().get(path));
   if (!valid.length) return;
 
   useSettingsStore.getState().updateSettings((draft) => {

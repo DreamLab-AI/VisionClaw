@@ -357,7 +357,7 @@ impl SemanticForcesEngine {
         deepest.max(0) as f32 / 2.0
     }
 
-    /// How far the outer planes of "DAG Layering" lie from the middle, if that is outside the
+    /// How far the outer planes of "Levels" lie from the middle, if that is outside the
     /// world bounds. Nothing is squeezed: the settings act as they are stored.
     fn too_tall(&self, spacing: f32, bounds: f32) -> Option<f32> {
         let deepest = self.node_hierarchy_levels.iter().copied().max();
@@ -374,8 +374,8 @@ impl SemanticForcesEngine {
         }
         if let Some(reach) = self.too_tall(dag.vertical_spacing, params.viewport_bounds) {
             warn!(
-                "DAG Layering does not fit: at a level spacing of {} its outer planes lie {reach} \
-                 from the middle, and the world ends at {}. Lower the spacing or raise the bounds.",
+                "Levels does not fit: at a height of {} between levels its outer planes lie {reach} \
+                 from the middle, and the world ends at {}. Lower the height or raise the bounds.",
                 dag.vertical_spacing, params.viewport_bounds
             );
         }
