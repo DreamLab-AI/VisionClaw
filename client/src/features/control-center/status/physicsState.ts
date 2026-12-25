@@ -58,7 +58,7 @@ export function describePhysicsState(p: PhysicsState | null): PhysicsDescription
   if (p.engineFailed) {
     return { label: 'Layout stopped', detail: 'the graphics engine had errors; changing a force tries again', tone: 'unknown' };
   }
-  if (!p.physicsRunning) return { label: 'Paused', detail: 'physics loop stopped', tone: 'paused' };
+  if (!p.physicsRunning) return { label: 'Standing still', detail: 'no layout step is running', tone: 'paused' };
   if (p.isSettled) return { label: 'Settled', detail: `${p.stableFrameCount} stable frames`, tone: 'settled' };
   return { label: 'Settling', detail: `KE ${p.kineticEnergy.toFixed(2)}`, tone: 'moving' };
 }

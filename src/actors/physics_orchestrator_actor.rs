@@ -1473,6 +1473,12 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // would cause check_equilibrium_and_auto_pause to immediately re-pause.
             self.simulation_params.equilibrium_stability_counter = 0;
 
+            // The new forces get the full number of attempts, whatever the old ones had used up.
+            // A layout that was given up is taken up below, unless it is frozen.
+            if !self.gpu_degraded {
+                self.consecutive_gpu_failures = 0;
+            }
+
             // If physics was paused (from previous settle or equilibrium), unpause
             // and restart the pipeline so the GPU can re-converge under new params.
             // A frozen layout keeps the new values and uses them once it is switched on.
@@ -2988,6 +2994,9 @@ mod freeze_switch_tests {
         };
         fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
         assert!(!told().await);
+        set(&addr, params(true, 200.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "a changed force counts from the start");
         fail(1).await;
         assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
         assert!(told().await, "the GPU actor tells clients");

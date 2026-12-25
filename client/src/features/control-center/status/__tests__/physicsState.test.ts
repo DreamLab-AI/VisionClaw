@@ -35,7 +35,7 @@ describe('describePhysicsState', () => {
   });
 
   it('says paused when the loop is stopped but telemetry exists', () => {
-    expect(describePhysicsState({ ...live, physicsRunning: false, isSettled: false }).label).toBe('Paused');
+    expect(describePhysicsState({ ...live, physicsRunning: false, isSettled: false }).label).toBe('Standing still');
   });
 
   it('does not call a server without a card paused', () => {

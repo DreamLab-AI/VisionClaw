@@ -246,6 +246,10 @@ pub struct ForceComputeActor {
     /// (recovery) before stepping resumes.
     simulation_halted: bool,
 
+    /// A layout ran away and its last good positions are not back on the card yet. No step runs
+    /// before they are, whoever has re-armed it meanwhile.
+    recovery_due: bool,
+
     /// The orchestrator asks for no more steps because too many failed. Until one runs again.
     given_up: bool,
 
@@ -381,6 +385,7 @@ impl ForceComputeActor {
             gpu_self_init_last_attempt: None,
             consecutive_bad_frames: 0,
             simulation_halted: false,
+            recovery_due: false,
             given_up: false,
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
@@ -2149,13 +2154,12 @@ impl ForceComputeActor {
     /// Drains the runaway kinetic energy (zero all GPU velocities) and restores
     /// the last-known-good positions to the GPU so the simulation can re-settle
     /// from a sane layout instead of re-exploding. Uses `try_lock` to avoid
-    /// blocking the Tokio worker; if the GPU mutex is held this frame, recovery
-    /// is a no-op and will be retried (the breaker stays tripped until then).
+    /// blocking the Tokio worker: if the GPU mutex is held this frame,
+    /// `recovery_due` stays set and the next step tries again before it runs.
     ///
-    /// This does NOT clear `simulation_halted` — re-arming the simulation is an
-    /// explicit operator/recovery action (a parameter change resets the breaker
-    /// via `clear_divergence_state`), so a freshly-recovered-but-not-re-armed
-    /// graph stays frozen at its good positions and never re-broadcasts garbage.
+    /// This does NOT clear `simulation_halted`: re-arming is an explicit action
+    /// (`rearm`, `clear_divergence_state`), so a recovered graph stays frozen at
+    /// its good positions and never re-broadcasts garbage.
     fn recover_from_divergence(&mut self) {
         let shared_context = match &self.shared_context {
             Some(ctx) => ctx.clone(),
@@ -2172,6 +2176,7 @@ impl ForceComputeActor {
                 return;
             }
         };
+        self.recovery_due = false;
 
         // 1. Drain kinetic energy: zero all velocities.
         if let Err(e) = unified_compute.reset_velocities() {
@@ -2208,17 +2213,21 @@ impl ForceComputeActor {
         }
     }
 
-    /// A new attempt after a layout that ran away: from its last good positions, at rest.
+    /// A new attempt after a layout that ran away: from its last good positions, at rest. While
+    /// it is not halted the count of bad frames goes on, or a pin moved often would keep the
+    /// breaker from ever tripping.
     fn rearm(&mut self) {
         if self.simulation_halted {
+            self.clear_divergence_state();
+            self.recovery_due = true;
             self.recover_from_divergence();
         }
-        self.clear_divergence_state();
     }
 
     /// Clear divergence/circuit-breaker state and re-arm the simulation.
     /// Called on recovery triggers (e.g. a parameter change) so a previously
-    /// halted layout resumes stepping from its restored good positions.
+    /// halted layout resumes stepping. The positions on the card are kept: who
+    /// calls this has just written them, or goes on through `rearm`.
     fn clear_divergence_state(&mut self) {
         if self.simulation_halted || self.consecutive_bad_frames > 0 {
             info!(
@@ -2227,6 +2236,7 @@ impl ForceComputeActor {
             );
         }
         self.simulation_halted = false;
+        self.recovery_due = false;
         self.consecutive_bad_frames = 0;
     }
 
@@ -2516,6 +2526,14 @@ impl Handler<ComputeForces> for ForceComputeActor {
             }
             notify_skip!(self);
             return Box::pin(futures::future::ready(Ok(())).into_actor(self));
+        }
+
+        if self.recovery_due {
+            self.recover_from_divergence();
+            if self.recovery_due {
+                notify_skip!(self);
+                return Box::pin(futures::future::ready(Ok(())).into_actor(self));
+            }
         }
 
         // Early checks that don't need async
@@ -2960,6 +2978,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     // Trip the circuit breaker on sustained divergence.
                                     if actor.consecutive_bad_frames >= MAX_CONSECUTIVE_BAD_FRAMES {
                                         actor.simulation_halted = true;
+                                        actor.recovery_due = true;
                                         error!(
                                             "[ForceComputeActor] CIRCUIT BREAKER TRIPPED at iter {} — \
                                              {} consecutive divergent frames. HALTING simulation. \
@@ -3408,6 +3427,7 @@ impl ForceComputeActor {
                 cur.damping, msg.params.damping
             );
             self.rearm();
+            self.consecutive_bad_frames = 0;
             self.update_simulation_parameters(msg.params);
             return Ok(());
         }
@@ -3505,6 +3525,8 @@ impl ForceComputeActor {
         // simulation. If the breaker was tripped, restore last-good positions and
         // zero velocities before resuming so the layout re-settles cleanly.
         self.wake("simulation parameters", PARAMETER_WAKE_STEPS);
+        // The new forces get the full number of frames, whatever the old ones had used up.
+        self.consecutive_bad_frames = 0;
 
         // Scale reheat by the log-ratio of the LARGEST force-coefficient change in
         // either direction (repel_k or spring_k). A 10x bump produces reheat
@@ -7152,6 +7174,111 @@ mod freeze_tests {
         }
     }
 
+    /// Test probe: lose the layout as the breaker does, with the card busy or not, and look at it.
+    #[derive(actix::Message)]
+    #[rtype(result = "()")]
+    struct RunAway;
+
+    #[derive(actix::Message)]
+    #[rtype(result = "(Vec<Vec3>, bool)")]
+    struct ResidentAndDue;
+
+    impl Handler<RunAway> for ForceComputeActor {
+        type Result = ();
+        fn handle(&mut self, _: RunAway, _: &mut Self::Context) {
+            self.simulation_halted = true;
+            self.recovery_due = true;
+        }
+    }
+
+    impl Handler<ResidentAndDue> for ForceComputeActor {
+        type Result = MessageResult<ResidentAndDue>;
+        fn handle(&mut self, _: ResidentAndDue, _: &mut Self::Context) -> Self::Result {
+            let resident = self.read_resident_positions().unwrap();
+            MessageResult((resident.iter().map(|p| p.1).collect(), self.recovery_due))
+        }
+    }
+
+    /// After a layout ran away, new positions stay, any other change brings the last good ones
+    /// back, and a card that is busy just then only puts that off.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut maker = ForceComputeActor::new();
+        maker.initialize_own_gpu_context();
+        let context = maker.shared_context.expect("an engine");
+        let mut actor = ForceComputeActor::new();
+        actor.simulation_params.enabled = false;
+        actor.pending_graph_data = Some(named(&["a", "b", "c"]));
+        let given = SetSharedGPUContext {
+            context: context.clone(),
+            graph_service_addr: None,
+            correlation_id: None,
+        };
+        Handler::handle(&mut actor, given, &mut Context::new()).unwrap();
+        let good = [1.0, 2.0, 3.0].map(|x| Vec3::new(x, 0.0, 0.0));
+        actor.last_good_positions = (0..).zip(good).map(|(i, p)| (i, p, Vec3::ZERO)).collect();
+        let addr = actor.start();
+        let upload = |p: [f32; 3]| UploadPositions {
+            positions_x: p.to_vec(),
+            positions_y: vec![0.0; 3],
+            positions_z: vec![0.0; 3],
+        };
+
+        addr.send(RunAway).await.unwrap();
+        addr.send(upload([70.0, 80.0, 90.0]))
+            .await
+            .unwrap()
+            .unwrap();
+        let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
+        assert_eq!(
+            resident.iter().map(|p| p.x).collect::<Vec<_>>(),
+            [70.0, 80.0, 90.0]
+        );
+        assert!(!due);
+
+        addr.send(RunAway).await.unwrap();
+        {
+            let _busy = context.unified_compute.lock().unwrap();
+            addr.send(crate::actors::messages::PinNodePositions {
+                pins: vec![(1, [2.0, 0.0, 0.0])],
+                unpin: vec![],
+                reheat: false,
+            })
+            .await
+            .unwrap();
+        }
+        let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
+        assert!(due && resident[0].x == 70.0, "the card was busy");
+        let mut on = params(true);
+        on.repel_k = 321.0;
+        addr.send(crate::actors::messages::UpdateSimulationParams { params: on })
+            .await
+            .unwrap()
+            .unwrap();
+        addr.send(ComputeForces {
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
+        assert!(!due, "made up for before the step");
+        assert!(resident.iter().all(|p| p.x < 60.0), "{resident:?}");
+
+        addr.send(RunAway).await.unwrap();
+        addr.send(crate::actors::messages::ResetPositions)
+            .await
+            .unwrap()
+            .unwrap();
+        let (resident, _) = addr.send(ResidentAndDue).await.unwrap();
+        assert!(
+            resident.iter().zip(good).all(|(p, g)| *p != g),
+            "{resident:?}"
+        );
+    }
+
     /// Without a card the attempts go on for ever, but ever more rarely, and a client can tell this
     /// layout from a paused one.
     #[test]
@@ -7820,6 +7947,25 @@ mod freeze_tests {
         let mut actor = ran_away();
         actor.begin_initial_layout();
         assert!(!actor.simulation_halted, "new positions");
+    }
+
+    /// A pin moved again and again must not keep the breaker from tripping; a changed setting is a
+    /// new attempt with the full number of frames.
+    #[test]
+    fn only_a_changed_setting_starts_the_count_of_bad_frames_again() {
+        let mut actor = moving();
+        actor.receive_params(params(true)).unwrap();
+        actor.consecutive_bad_frames = 2;
+        actor.wake("explicit pins", WAKE_STEPS);
+        assert_eq!(actor.consecutive_bad_frames, 2);
+        let mut damped = params(true);
+        damped.damping *= 0.9;
+        actor.receive_params(damped.clone()).unwrap();
+        assert_eq!(actor.consecutive_bad_frames, 0, "damping");
+        actor.consecutive_bad_frames = 2;
+        damped.repel_k *= 2.0;
+        actor.receive_params(damped).unwrap();
+        assert_eq!(actor.consecutive_bad_frames, 0, "a force");
     }
 
     /// The switch wins at once: on carries on as normal running, and off then freezes there.
