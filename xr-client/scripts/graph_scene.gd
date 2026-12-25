@@ -2,6 +2,7 @@ extends Node3D
 const AvatarScript := preload("res://scripts/avatar.gd")
 const StartSpot := preload("res://scripts/start_spot.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 # XR phase 1 (ADR-2158/2159): one connection per content source, three volumes.
 const BackendConnection := preload("res://scripts/backend_connection.gd")
 const ConnectionVolumeSource := preload("res://scripts/connection_volume_source.gd")
@@ -1149,11 +1150,11 @@ var _worn: bool = true
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
-# this path); seeded to the server's defaults (repelK 120, restLength 50) and then
+# this path); seeded to the server's defaults and then
 # overwritten by GraphParity's boot read-back of GET /api/settings/physics, so the HUD
 # never shows numbers the GPU is not running. Mutated by Spread+/- presses.
-var _repel_k: float = 120.0
-var _rest_length: float = 50.0
+var _repel_k: float = PhysicsFields.default_of("repelK")
+var _rest_length: float = PhysicsFields.default_of("restLength")
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -1169,24 +1170,21 @@ var _node_size_factor: float = 1.0
 # gate as Spread). Seeded to the backend defaults: DAG rank-bias off, 60-unit shell
 # spacing, full 3D (axisCompressionZ 1.0). Committed only on a successful PUT dispatch.
 var _dag_bias_on: bool = false
-var _dag_level_distance: float = 60.0
+var _dag_level_distance: float = PhysicsFields.default_of("dagLevelDistance")
 var _z_compression: float = 1.0
 var _plane_bias_k := 0.0
-var _plane_spacing := 60.0
-const DAG_BIAS_ON_K: float = 0.6
-const DAG_LEVEL_DISTANCE_MIN: float = 20.0
-const DAG_LEVEL_DISTANCE_MAX: float = 200.0
-const DAG_LEVEL_DISTANCE_STEP: float = 20.0
-const PLANE_BIAS_ON_K: float = 1.0
-const PLANE_SPACING_MIN: float = 0.0
-const PLANE_SPACING_STEP: float = 20.0
+var _plane_spacing: float = PhysicsFields.default_of("planeSpacing")
 const Z_COMPRESSION_FLAT: float = 0.3
 const Z_COMPRESSION_FULL_3D: float = 1.0
 # ADR-141 Phase 1 — constrained-layout engine. Cycling picker over the backend
 # LayoutMode enum (serde camelCase); POSTed to /api/layout/mode via the same
 # single-in-flight + auth-header path as the physics writes.
-const LAYOUT_MODES: Array = ["forceDirected", "hierarchical", "radial", "spectral", "temporal", "clustered"]
-const LAYOUT_MODE_LABELS: Array = ["Force", "Hierarchical", "Radial", "Spectral", "Temporal", "Clustered"]
+# The modes come from the server's table; these are only their names on the button.
+const LAYOUT_MODE_LABELS: Dictionary = {
+	"forceDirected": "Force", "hierarchical": "Hierarchical", "radial": "Radial",
+	"dagLeftRight": "DAG left-right", "typeClustering": "By type", "spectral": "Spectral",
+	"temporal": "Temporal", "clustered": "Clustered",
+}
 var _layout_mode_idx: int = 0
 # Physics values staged at PUT-dispatch time, keyed by the script member var name
 # → intended value. They are committed (applied to the member vars) ONLY when the
@@ -1247,13 +1245,6 @@ const HUD_QUAD_W: float = 1.4
 # SubViewport exactly so the ray→UV mapping below is undistorted (task #20 redesign;
 # was 0.9 against a 1024×640 viewport — a latent aspect mismatch).
 const HUD_QUAD_H: float = 0.875
-# Physics param clamps. REPEL_K_MAX must not exceed the server's validator bound
-# (physics_bounds::REPEL_K, 0..500): a Spread press that clamps above it is rejected
-# with HTTP 400 and the whole PUT is discarded.
-const REPEL_K_MIN: float = 20.0
-const REPEL_K_MAX: float = 500.0
-const REST_LENGTH_MIN: float = 10.0
-const REST_LENGTH_MAX: float = 400.0
 const NODE_SIZE_FACTOR_MIN: float = 0.3
 const NODE_SIZE_FACTOR_MAX: float = 3.0
 # Dev bearer the codebase uses for physics settings writes.
@@ -3036,15 +3027,15 @@ func _on_hud_control(action: String) -> void:
 		"hierarchy_toggle":
 			_request_hierarchy_toggle()
 		"shells_plus":
-			_request_shells(DAG_LEVEL_DISTANCE_STEP)
+			_request_shells(1)
 		"shells_minus":
-			_request_shells(-DAG_LEVEL_DISTANCE_STEP)
+			_request_shells(-1)
 		"planes_toggle":
 			_request_planes_toggle()
 		"plane_gap_plus":
-			_request_plane_gap(PLANE_SPACING_STEP)
+			_request_plane_gap(1)
 		"plane_gap_minus":
-			_request_plane_gap(-PLANE_SPACING_STEP)
+			_request_plane_gap(-1)
 		"radial_dag":
 			_post_radial({"mode": "dagRank", "transitionMs": 800})
 		"radial_type":
@@ -3143,7 +3134,8 @@ func _refresh_controls_status() -> void:
 	if hud.has_method("set_control_states"):
 		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k))
 	if hud.has_method("set_layout_mode_label"):
-		hud.set_layout_mode_label(LAYOUT_MODE_LABELS[_layout_mode_idx])
+		var mode: String = PhysicsFields.layout_modes()[_layout_mode_idx]
+		hud.set_layout_mode_label(String(LAYOUT_MODE_LABELS.get(mode, mode)))
 	if hud.has_method("set_fold_state"):
 		hud.set_fold_state(_fold_level)
 	if hud.has_method("set_cycles_state"):
@@ -3305,7 +3297,7 @@ func _on_cycles_completed(result: int, response_code: int, _headers: PackedStrin
 	_refresh_controls_status()
 
 
-# Hierarchy toggle: PUT dagBiasK (0.6 on / 0.0 off). Same one-in-flight gate and
+# Hierarchy toggle: PUT dagBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
 # commit-only-on-dispatch discipline as Spread, so a busy/failed PUT never drifts
 # the tracked toggle state away from what the server last received.
 func _request_hierarchy_toggle() -> void:
@@ -3313,41 +3305,41 @@ func _request_hierarchy_toggle() -> void:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
 	var want_on := not _dag_bias_on
-	var k: float = DAG_BIAS_ON_K if want_on else 0.0
+	var k: float = PhysicsFields.on_value("dagBiasK") if want_on else 0.0
 	if _put_physics_body({"dagBiasK": k}):
 		_physics_staged = {"_dag_bias_on": want_on}
 
 
-# Shells ±: nudge dagLevelDistance by ±20, clamped [20, 200]; commit only on dispatch.
-func _request_shells(delta: float) -> void:
+# Shells ±: one step of the desktop's slider; commit only on dispatch.
+func _request_shells(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var d := clampf(_dag_level_distance + delta, DAG_LEVEL_DISTANCE_MIN, DAG_LEVEL_DISTANCE_MAX)
+	var d := PhysicsFields.stepped("dagLevelDistance", _dag_level_distance, direction)
 	if is_equal_approx(d, _dag_level_distance):
 		return  # already at the clamp rail — no redundant PUT
 	if _put_physics_body({"dagLevelDistance": d}):
 		_physics_staged = {"_dag_level_distance": d}
 
 
-# Planes toggle: PUT planeBiasK (1.0 on / 0.0 off). Same one-in-flight gate and
+# Planes toggle: PUT planeBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
 # commit-only-on-dispatch discipline as Hierarchy, so a busy/failed PUT never drifts
 # the tracked toggle state away from what the server last received.
 func _request_planes_toggle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var k: float = PLANE_BIAS_ON_K if is_zero_approx(_plane_bias_k) else 0.0
+	var k: float = PhysicsFields.on_value("planeBiasK") if is_zero_approx(_plane_bias_k) else 0.0
 	if _put_physics_body({"planeBiasK": k}):
 		_physics_staged = {"_plane_bias_k": k}
 
 
-# Plane Gap ±: nudge planeSpacing by ±20, clamped ≥ 0; commit only on dispatch.
-func _request_plane_gap(delta: float) -> void:
+# Plane Gap ±: one step of the desktop's slider; commit only on dispatch.
+func _request_plane_gap(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var s := maxf(_plane_spacing + delta, PLANE_SPACING_MIN)
+	var s := PhysicsFields.stepped("planeSpacing", _plane_spacing, direction)
 	if is_equal_approx(s, _plane_spacing):
 		return  # already at the clamp rail — no redundant PUT
 	if _put_physics_body({"planeSpacing": s}):
@@ -3372,8 +3364,8 @@ func _request_layout_mode_cycle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var next_idx := (_layout_mode_idx + 1) % LAYOUT_MODES.size()
-	if _post_layout_mode(LAYOUT_MODES[next_idx]):
+	var next_idx := (_layout_mode_idx + 1) % PhysicsFields.layout_modes().size()
+	if _post_layout_mode(PhysicsFields.layout_modes()[next_idx]):
 		_physics_staged = {"_layout_mode_idx": next_idx}
 
 
@@ -3425,8 +3417,8 @@ func _request_spread(repel_mul: float, rest_mul: float) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var rk := clampf(_repel_k * repel_mul, REPEL_K_MIN, REPEL_K_MAX)
-	var rl := clampf(_rest_length * rest_mul, REST_LENGTH_MIN, REST_LENGTH_MAX)
+	var rk := PhysicsFields.held("repelK", _repel_k * repel_mul, _repel_k)
+	var rl := PhysicsFields.held("restLength", _rest_length * rest_mul, _rest_length)
 	# Stage, don't commit: the tracked values flip only on a 2xx ack (see
 	# _on_physics_completed) so a failed PUT can't drift them off the server state.
 	if _put_physics_params(rk, rl):
