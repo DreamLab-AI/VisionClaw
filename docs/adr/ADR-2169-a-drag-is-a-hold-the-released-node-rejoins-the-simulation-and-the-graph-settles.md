@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 844e6761b8bf076c3afccaacc14c0f6111764c4e
+verified_commit: 14608fccbe3fc888c328b2cab2f537664403e0f2
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -512,5 +512,11 @@ The pause grows to a minute also where the supervisor sends the same address aga
 ## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
 
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
+
+After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
 **The decision holds.**
