@@ -175,6 +175,9 @@ enum Ev {
     OpenPrTimesOut(usize),
     /// The application waits and keeps its approval.
     Hold(usize),
+    /// The text is not published: the case closes for its subject to be
+    /// proposed anew.
+    Anew(usize),
     /// A row an earlier version left `applying`
     /// with no signed approval, as the next generation of the subject.
     LegacyApplyingUnsigned(usize),
@@ -233,7 +236,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..46) {
+    match rng.gen_range(0..48) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -291,6 +294,7 @@ fn random_event(rng: &mut StdRng) -> Ev {
         40 => Ev::ApproveNotForwarded(s),
         41 | 42 => Ev::OpenPrUnrecorded(s),
         43 | 44 => Ev::Hold(s),
+        45 | 46 => Ev::Anew(s),
         _ => Ev::AutoRelease,
     }
 }
@@ -1015,6 +1019,15 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
         Ev::Hold(s) => {
             if let Some(c) = latest(repo, subject(s)).await {
                 let _ = repo.hold_application(&c.case_id, "waits").await.unwrap();
+            }
+        }
+        Ev::Anew(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                let moved = repo.close_to_propose_anew(&c.case_id, "anew").await;
+                if moved.unwrap() {
+                    let refusal = repo.retry_refusal(&c.case_id).await.unwrap();
+                    assert!(refusal.is_some(), "{c:?}");
+                }
             }
         }
         Ev::Retry(s) => {

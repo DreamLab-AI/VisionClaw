@@ -18,12 +18,17 @@ use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::uri::ngm;
 
 /// Body key of a stored case whose request was made by this rule. A case without it is older: its
-/// request is not sent again, and the text it is applied with is made anew.
+/// request is not sent again, and while nobody has decided it, a new case takes its place.
 pub(crate) const SEEN_BY: &str = "seen_by";
 pub(crate) const EVERYBODY: &str = "everybody";
 
 /// The domain of a draft that no page gives one.
 pub(crate) const DEFAULT_DOMAIN: &str = "infrastructure";
+
+/// What the forum, the case history, the lifecycle view and speech are told where a case is not
+/// published or none is opened: the reason would tell of pages the reader may not see.
+/// [`exact_reason`] is for those who may.
+pub(crate) const NOT_NOW: &str = "it cannot be proposed or published as it stands now";
 
 /// A graph as everybody may see it.
 pub struct Everybody {
@@ -69,6 +74,7 @@ pub(crate) enum Unseen {
     Name,
     Link,
     Domain,
+    Count,
 }
 
 impl std::fmt::Display for Unseen {
@@ -77,6 +83,7 @@ impl std::fmt::Display for Unseen {
             Self::Name => "the class has the name of a page that is not public",
             Self::Link => "its draft refers to a page that is not public",
             Self::Domain => "its domain is not that of a public page",
+            Self::Count => "it counts pages that are not public",
         })
     }
 }
@@ -91,10 +98,19 @@ fn is_unwritten(n: &Node) -> bool {
 impl Everybody {
     /// `None` without a complete record of the unpublished pages: then no name can be judged.
     pub fn of(graph: &Arc<GraphData>, withheld: Arc<WithheldNames>) -> Option<Self> {
+        Self::and(None, graph, withheld)
+    }
+
+    /// The same for one reader with this key.
+    fn and(
+        reader: Option<&str>,
+        graph: &Arc<GraphData>,
+        withheld: Arc<WithheldNames>,
+    ) -> Option<Self> {
         if !withheld.is_complete() {
             return None;
         }
-        let everybody = |n: &Node| node_is_visible(n, None);
+        let everybody = |n: &Node| node_is_visible(n, reader);
         let view = subgraph_without(graph, everybody, withheld.clone());
         // An unwritten class is not a page: its own node does not make its name a hidden one.
         let pages = GraphData {
@@ -107,7 +123,7 @@ impl Everybody {
             metadata: graph.metadata.clone(),
             ..Default::default()
         };
-        let links = HiddenLinks::for_caller_without(&pages, None, true, withheld);
+        let links = HiddenLinks::for_caller_without(&pages, reader, true, withheld);
         let spell = |name: &str| slugify(ngm::parse_class_iri(name).unwrap_or(name));
         let mut sight = Self {
             view,
@@ -200,33 +216,60 @@ impl Everybody {
         known.then_some(()).ok_or(Unseen::Domain)
     }
 
-    /// What everybody may see now of the class of an older case: the references, their number and
-    /// the domain. A class no page refers to any more has those of its `draft`, which was judged.
-    pub(crate) fn anew(&self, label: &str, draft: &str) -> FrontierCandidate {
+    /// Whether everybody may see the text of a stored case. The number of references in one from
+    /// before the rule can count pages they may not see.
+    pub(crate) fn judge_case(&self, case: &EnrichmentProposal) -> Result<(), Unseen> {
+        let body = |key: &str| case.proposal_json.get(key).and_then(|v| v.as_str());
+        let (Some(label), Some(draft)) = (body("label"), body("content")) else {
+            return Ok(());
+        };
+        self.judge(label, case.source_iri.as_deref(), draft)?;
+        if body(SEEN_BY) == Some(EVERYBODY) {
+            return Ok(());
+        }
         let slug = slugify(label);
-        let same = |c: &&FrontierCandidate| slugify(&c.label) == slug;
-        if let Some(now) = self.frontier.iter().find(same) {
-            return FrontierCandidate {
-                label: label.into(),
-                ..now.clone()
-            };
+        let now = self.frontier.iter().find(|c| slugify(&c.label) == slug);
+        let seen = now.map_or(0, |c| c.degree);
+        let counted = counted_in(draft).unwrap_or(0);
+        (counted <= seen).then_some(()).ok_or(Unseen::Count)
+    }
+
+    /// The class of a closed case as it is proposed anew: one that pages refer to with what
+    /// everybody may see of them now, one that was only spoken of by its name. `None` if it is
+    /// neither, or has a page meanwhile.
+    pub(crate) fn anew(&self, label: &str, old_draft: &str) -> Option<FrontierCandidate> {
+        let slug = slugify(label);
+        if let Some(now) = self.frontier.iter().find(|c| slugify(&c.label) == slug) {
+            return Some(now.clone());
         }
         let rules = visionclaw_domain::vault::Rules::PublicFlag;
-        let page = visionclaw_domain::vault::parse(draft, rules);
-        let related = page.extra_lists.get("related-to").into_iter().flatten();
-        let bare = |link: &String| link.trim_matches(['[', ']', ' ']).to_string();
-        let referenced_by: Vec<String> = related.map(bare).filter(|l| !l.is_empty()).collect();
-        FrontierCandidate {
-            label: label.into(),
-            degree: referenced_by.len(),
-            domain: page
-                .extra
-                .get("domain")
-                .cloned()
-                .unwrap_or(DEFAULT_DOMAIN.into()),
-            referenced_by,
-        }
+        let page = visionclaw_domain::vault::parse(old_draft, rules);
+        let referred_to = page.extra_lists.contains_key("related-to");
+        let written = self.view.nodes.iter().any(|n| slugify(&n.label) == slug);
+        (!referred_to && !written && self.may_name(label, None))
+            .then(|| FrontierCandidate::spoken(label))
     }
+}
+
+/// Why the text of `case` is not for everybody, if `reader` may see what it names: the reason tells
+/// of a page.
+pub(crate) fn exact_reason(
+    graph: &Arc<GraphData>,
+    withheld: Arc<WithheldNames>,
+    reader: &str,
+    case: &EnrichmentProposal,
+) -> Option<String> {
+    let all = Everybody::of(graph, withheld.clone())?;
+    let unseen = all.judge_case(case).err()?;
+    let own = Everybody::and(Some(reader), graph, withheld)?;
+    own.judge_case(case).is_ok().then(|| unseen.to_string())
+}
+
+/// The number of references that a draft of ours tells
+/// ([`super::elevation_actor::draft_class_page`]).
+fn counted_in(draft: &str) -> Option<usize> {
+    let (before, _) = draft.split_once(" graph relationships")?;
+    before.rsplit(' ').next()?.parse().ok()
 }
 
 fn domain_of(node: &Node) -> Option<&str> {
@@ -235,13 +278,17 @@ fn domain_of(node: &Node) -> Option<&str> {
 }
 
 /// `referenced_by` carries up to 8 labels for the case panel; the domain is the one most of the
-/// neighbours have.
+/// neighbours have, of two with as many the first by name. The same graph gives the same.
 fn candidate(class: &Node, neighbours: &[&Node]) -> FrontierCandidate {
+    let mut neighbours = neighbours.to_vec();
+    neighbours.sort_by(|a, b| (&a.label, a.id).cmp(&(&b.label, b.id)));
     let mut domains: HashMap<&str, usize> = HashMap::new();
     for domain in neighbours.iter().take(64).filter_map(|n| domain_of(n)) {
         *domains.entry(domain).or_insert(0) += 1;
     }
-    let most = domains.into_iter().max_by_key(|(_, votes)| *votes);
+    let most = domains
+        .into_iter()
+        .max_by(|(a, votes), (b, more)| votes.cmp(more).then(b.cmp(a)));
     let labels = neighbours.iter().take(64).map(|n| n.label.clone());
     FrontierCandidate {
         label: class.label.clone(),
@@ -317,6 +364,111 @@ mod tests {
         assert_eq!(c.referenced_by, ["Harbour", "Quay"]);
         let labels: Vec<&str> = sight.labels().collect();
         assert_eq!(labels, ["Harbour", "Quay", "Tide Table"]);
+    }
+
+    /// Whatever order the graph and its maps have.
+    #[test]
+    fn the_same_graph_gives_the_same_draft() {
+        for turn in 0..40 {
+            let mut g = graph();
+            g.nodes[1]
+                .metadata
+                .insert("source_domain".into(), "docks".into());
+            if turn % 2 == 1 {
+                g.edges = g.edges.iter().rev().cloned().collect::<Vec<_>>().into();
+            }
+            let sight = sight(g, &[]);
+            let c = &sight.frontier()[0];
+            assert_eq!(c.domain, "docks");
+            assert_eq!(c.referenced_by, ["Harbour", "Quay"]);
+        }
+    }
+
+    /// The reason tells of a page, so only somebody who may see it hears it.
+    #[test]
+    fn the_exact_reason_is_for_those_who_see_the_page() {
+        let mut g = graph();
+        g.nodes[2]
+            .metadata
+            .insert("owner_pubkey".into(), "ada".into());
+        let g = Arc::new(g);
+        let case = |draft: &str, label: &str| EnrichmentProposal {
+            case_id: "vc-elev-x".into(),
+            category: None,
+            source_iri: None,
+            proposal_json: serde_json::json!({ "label": label, "content": draft }),
+            status: "failed".into(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        let record = |pages: &[WithheldPage]| Arc::new(WithheldNames::complete(pages));
+        let told =
+            |reader: &str, case: &EnrichmentProposal| exact_reason(&g, record(&[]), reader, case);
+        for (draft, label, reason) in [
+            ("See [[Qzplan]].", "Tide Table", Unseen::Link),
+            ("Text.", "Qzplan", Unseen::Name),
+            ("---\ndomain: qzdomain\n---\n", "Tide Table", Unseen::Domain),
+            ("by 3 graph relationships", "Tide Table", Unseen::Count),
+        ] {
+            let case = case(draft, label);
+            assert_eq!(told("ada", &case), Some(reason.to_string()), "{draft}");
+            assert_eq!(told("ben", &case), None, "{draft}");
+        }
+        assert_eq!(told("ada", &case("See [[Harbour]].", "Tide Table")), None);
+        assert_eq!(told("ada", &case("See [[Qzsecond]].", "Tide Table")), None);
+        // Of a page that is not in the graph nobody hears.
+        let gone = WithheldPage {
+            path: "working/Gull.md".into(),
+            ..Default::default()
+        };
+        let case = case("See [[Gull]].", "Tide Table");
+        assert_eq!(exact_reason(&g, record(&[gone]), "ada", &case), None);
+    }
+
+    /// The number in a text made by this rule is of pages everybody could see.
+    #[test]
+    fn an_older_text_counts_no_more_than_everybody_sees() {
+        let sight = sight(graph(), &[]);
+        let case = |label: &str, count: usize, new: bool| {
+            let mut class = sight.frontier()[0].clone();
+            class.degree = count;
+            let (_, draft) = super::super::elevation_actor::draft_class_page(&class);
+            let mut body = serde_json::json!({ "label": label, "content": draft });
+            if new {
+                body[SEEN_BY] = EVERYBODY.into();
+            }
+            EnrichmentProposal {
+                case_id: "vc-elev-x".into(),
+                category: None,
+                source_iri: None,
+                proposal_json: body,
+                status: "approved".into(),
+                created_at: 0,
+                updated_at: 0,
+            }
+        };
+        assert_eq!(sight.judge_case(&case("Tide Table", 2, false)), Ok(()));
+        let more = case("Tide Table", 3, false);
+        assert_eq!(sight.judge_case(&more), Err(Unseen::Count));
+        let unknown = case("Moon Phase", 1, false);
+        assert_eq!(sight.judge_case(&unknown), Err(Unseen::Count));
+        assert_eq!(sight.judge_case(&case("Tide Table", 3, true)), Ok(()));
+    }
+
+    #[test]
+    fn a_class_is_proposed_anew_with_what_is_there_now() {
+        let sight = sight(graph(), &["Gull"]);
+        let referred_to = "---\nrelated-to:\n- '[[Qzplan]]'\n---\n";
+        let now = sight.anew("tide table", referred_to).unwrap();
+        assert_eq!((now.label.as_str(), now.degree), ("Tide Table", 2));
+        // Nothing everybody sees refers to it any more.
+        assert!(sight.anew("Lone Class", referred_to).is_none());
+        // It was only spoken of.
+        let spoken = sight.anew("Moon Phase", "Text.").unwrap();
+        assert_eq!((spoken.label.as_str(), spoken.degree), ("Moon Phase", 0));
+        // It has a page meanwhile, or the name of one.
+        assert!(sight.anew("Harbour", "Text.").is_none());
+        assert!(sight.anew("Gull", "Text.").is_none());
     }
 
     #[test]

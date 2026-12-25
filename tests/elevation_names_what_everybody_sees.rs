@@ -261,7 +261,8 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
     let names = Arc::new(WithheldNames::complete([&note]));
     set_withheld_names(names.clone(), names);
 
-    // Cases of before: two the relay did not confirm, and one that a person approves.
+    // Cases from before the rule beside one made by it: two the relay did not confirm, and one
+    // that a person approved while this server was away.
     let second = dir.path().join("second");
     std::fs::create_dir_all(&second).unwrap();
     let file = second.join("cases.sqlite3");
@@ -282,15 +283,15 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
             .await
             .unwrap();
     }
-    let decided = stored_case(&before, &journal, &panel, ("old-draft", other, None)).await;
+    let decided = stored_case(&before, &journal, &panel, ("tide-table", other, None)).await;
     before
-        .stamp_request("vc-elev-old-draft", &decided)
+        .stamp_request("vc-elev-tide-table", &decided)
         .await
         .unwrap();
     let approval = json!({"action": "approve", "reasoning": "Checked against the cited source."});
     let approval = EventBuilder::new(Kind::Custom(KIND_ACTION_RESPONSE), approval.to_string())
         .tags([
-            Tag::identifier("vc-elev-old-draft"),
+            Tag::identifier("vc-elev-tide-table"),
             Tag::parse(["e", &decided]).unwrap(),
         ])
         .sign_with_keys(&human)
@@ -305,22 +306,6 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
             .any(|s| content(s)["frontier_size"] != 0)
     })
     .await;
-    let started = Instant::now();
-    let waits = loop {
-        let case = cases.get("vc-elev-old-draft").await.unwrap().unwrap();
-        let log = cases.transitions_for("vc-elev-old-draft").await.unwrap();
-        if let Some(last) = log.last().filter(|t| t.cause == "waiting") {
-            assert_eq!(case.status, "approved");
-            break last.reason.clone().unwrap();
-        }
-        assert!(started.elapsed() < Duration::from_secs(60), "{case:?}");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    assert!(
-        waits.contains("not public") && waits.contains("approval is kept"),
-        "{waits}"
-    );
-
     let sent = held.lock().unwrap().clone();
     for event in &sent {
         let text = event.to_string().to_lowercase();
@@ -334,6 +319,7 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
     let new = content(new);
     let fields = &new["fields"];
     assert_eq!(fields["name"], "Tide Table");
+    assert_eq!(fields["replaces"], "vc-elev-tide-table");
     assert_eq!(fields["domain"], "ports");
     assert_eq!(fields["degree"], 2);
     let mut by: Vec<&str> = fields["referenced_by"]
@@ -353,13 +339,20 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
         assert!(frontier <= 1, "{state:#}");
     }
 
-    let case = cases.get("vc-elev-tide-table").await.unwrap().unwrap();
+    let case = cases.get("vc-elev-tide-table--2").await.unwrap().unwrap();
     let stored = case.proposal_json.to_string();
     assert!(!stored.to_lowercase().contains(MARK), "{stored}");
     assert!(
         stored.contains("referenced by 2 graph relationships"),
         "{stored}"
     );
-    let old = cases.get("vc-elev-qzold").await.unwrap().unwrap();
-    assert_eq!(old.status, "pending", "asked about, and not sent");
+    // Nobody can sign the older ones any more, and the approval of one came too late.
+    for id in ["vc-elev-qzold", "vc-elev-tide-table"] {
+        let old = cases.get(id).await.unwrap().unwrap();
+        assert_eq!(old.status, "expired", "{id}");
+        let log = cases.transitions_for(id).await.unwrap();
+        let said = log.last().unwrap().reason.clone().unwrap();
+        assert!(!said.contains("public"), "{said}");
+        assert!(cases.decisions_for(id).await.unwrap().is_empty(), "{id}");
+    }
 }

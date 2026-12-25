@@ -694,9 +694,22 @@ pub struct RequestBinding {
 /// handlers and `AppState`. See module docs for the single-writer posture.
 pub struct SqliteEnrichmentRepository {
     conn: Arc<Connection>,
+    /// Whether the elevation actor cannot propose anything now. Of this
+    /// process, for the lifecycle view.
+    proposes_nothing: std::sync::atomic::AtomicBool,
 }
 
 impl SqliteEnrichmentRepository {
+    pub fn set_proposes_nothing(&self, nothing: bool) {
+        self.proposes_nothing
+            .store(nothing, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn proposes_nothing(&self) -> bool {
+        self.proposes_nothing
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Open (or create) the enrichment DB at `db_path` and apply [`CREATE_SCHEMA`].
     pub async fn open(db_path: &Path) -> Result<Self> {
         // Fix this process's marker no later than its first store open, so
@@ -716,12 +729,16 @@ impl SqliteEnrichmentRepository {
         .map_err(map_db_err)?;
         Ok(Self {
             conn: Arc::new(conn),
+            proposes_nothing: Default::default(),
         })
     }
 
     /// Construct over an already-opened connection (tests).
     pub fn from_connection(conn: Arc<Connection>) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            proposes_nothing: Default::default(),
+        }
     }
 
     /// Convenience accessor for tests.

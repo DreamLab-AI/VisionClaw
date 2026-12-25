@@ -175,6 +175,7 @@ fn encode_path(path: &str) -> String {
         .join("/")
 }
 
+#[derive(Clone)]
 pub struct GitHubPRService {
     token: String,
     owner: String,

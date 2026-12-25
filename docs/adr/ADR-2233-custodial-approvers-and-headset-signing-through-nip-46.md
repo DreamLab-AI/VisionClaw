@@ -876,11 +876,14 @@ All seven reviewed branches are in.
 
 **The decision holds.**
 
-## Note — 2026-12-25: an approved case can wait
+## Note — 2026-12-25: an elevation applies exactly what was signed
 
-The elevation actor publishes only what everybody may see. A case that names more than that, or that cannot be judged, has not failed: it stays `approved`, or goes back there from `applying`, under the cause `waiting` with the reason (`hold_application`), and is tried again by itself. The approval is untouched, a supersession stops the case as before, and a claim needs the outcome in force as before (I1, I2).
+The elevation actor publishes the draft an approval was signed for, byte for byte, or nothing. The commit carries the digest of that draft.
 
-A draft approved before that rule can hold references and counts that not everybody may see. The approval is still admitted against the draft it was signed for; the pull request then carries the page with its references, their number and its domain brought up to date, and says so. For every case made since, the page applied is the page approved, to the letter.
+- If the draft may not be published as it stands, the case ends as `failed` and is not retried. The approval stays on record. The class is proposed again as a new case, which names the old one (`replaces`) and needs a decision of its own (`close_to_propose_anew`).
+- An open case whose text is from an earlier version is closed (`expired`) at boot, before the relay intake starts, and makes room for a new case in the same way.
+- While the server cannot judge a draft, the approved case waits: it stays `approved`, or goes back there from `applying`, under the cause `waiting` (`hold_application`), and is tried again once a cycle. As long as it goes on waiting its log does not grow. A supersession stops it as before, and a claim needs the outcome in force as before (I1, I2).
+- The case history and the lifecycle view give one general phrase as the reason (`NOT_NOW` in `src/actors/elevation_sight.rs`), and the view says in `nothing_proposed` when no cases are opened at all. `exact_reason` is added for a person who may see everything the draft names.
 
 A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
 

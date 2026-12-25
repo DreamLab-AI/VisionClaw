@@ -202,11 +202,12 @@ health, agent telemetry. It closes the informal-to-formal ontology loop:
   their number and the domain come from public pages, and a class that no public
   page refers to, or that is called like a page not everybody may see, is not
   proposed. The actor looks again directly before each request and each pull
-  request. An approved case that names a page that is not public waits with its
-  approval, and so do all while the record of unpublished pages is not complete;
-  the case history and the lifecycle view say why, and the case goes on by itself
-  once the reason is gone. A case from before this rule is applied with its
-  references, their number and its domain brought up to date.
+  request. What it publishes is the text that was signed, or nothing: an approved
+  case whose text not everybody may see any more ends, keeps its approval on
+  record, and its class is proposed as a new case that names the old one. While
+  the record of unpublished pages is not complete, approved cases wait and no new
+  ones are opened. The case history and the lifecycle view say so in one general
+  phrase; the exact reason is only for those who may see the pages in question.
 - **Select** — rank unauthored `owl_class` frontier stubs by degree; cap open
   cases at five; keep a session skip-list for rejected candidates.
 - **Draft** — generate a canonical Title Case page name and a frontmatter-only Class
