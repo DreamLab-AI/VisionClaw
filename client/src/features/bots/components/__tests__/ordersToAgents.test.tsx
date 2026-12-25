@@ -11,6 +11,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 import { endSession } from '../../../../services/session';
 import { useOwnRole } from '../../../../services/powerUserStatus';
 import { useSettingsStore } from '../../../../store/settingsStore';
+import { orderStart, setStartText } from '../../startOrder';
 import { orderStop } from '../../stopOrders';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
@@ -201,6 +202,16 @@ describe('closing the panel while a start is out', () => {
     render(<AgentDetailPanel />);
     expect(form()).toHaveTextContent(words);
     expect(screen.getByRole('textbox', { name: 'Task for the new agent' })).toHaveValue('sort');
+  });
+
+  it('starts one, also if it is asked for again before the button is drawn anew', async () => {
+    const order = later();
+    setStartText('sort');
+    void orderStart();
+    void orderStart();
+    await order.answer({ data: { taskId: 't-9' } });
+    await orderStart();
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
   it('tells the next person nothing of it', async () => {

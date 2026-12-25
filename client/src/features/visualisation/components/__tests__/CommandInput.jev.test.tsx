@@ -95,6 +95,14 @@ describe('CommandInput Jev option', () => {
     expect(screen.queryByText(open ? /Nothing was changed/ : /It is not known/)).toBeNull();
   });
 
+  it('an answer without a task does not say that there is none', async () => {
+    get.mockResolvedValue({ data: { enabled: {}, available: false } });
+    post.mockResolvedValue({ data: { success: false } });
+    await submit('zorp the flibbertigibbet');
+    expect(await screen.findByText(/It is not known whether the settings assistant got the request/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  });
+
   it('deterministic keyword commands never consult Jev', async () => {
     get.mockResolvedValue({ data: { enabled: { 'settings-patch': true }, available: true } });
     await submit('increase repulsion');
