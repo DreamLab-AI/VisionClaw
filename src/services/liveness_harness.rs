@@ -86,6 +86,9 @@ pub const P0_CANARIES: &[(&str, &str, &str, &str)] = &[
 /// on the live end-to-end: a spoken command bound to the selected agent's
 /// `did:nostr` → a signed 31402 accepted by agentbox `/v1/voice-intent` → a
 /// PocketTts TTS acknowledgement. Standing (P1).
+///
+/// Nothing fires it since 2026-12-25: a spoken command alone no longer reaches an agent
+/// (ADR-2262, decision 15). It stays listed, so that its past fires keep their name.
 pub const CANARY_COM15_PTT: &str = "CANARY-VC-COM15-PTT";
 
 /// The steering-surface canary (D2, PRD-023 WP-3). Fires when a steer action
@@ -124,8 +127,10 @@ pub const CANARY_RESD_COUNT: &str = "CANARY-VC-RESD-COUNT";
 /// The voice conversational-repair canary (V3, PRD-023 WP-10). Fires when the
 /// confidence gate holds a low-confidence / under-specified spoken command and
 /// speaks a clarification instead of dispatching — a clarification turn observed
-/// on live traffic (`speech_socket_handler::process_governed_voice`). One-shot
-/// (P2): the repair loop is proven once a real utterance is held and clarified.
+/// on live traffic. One-shot (P2): the repair loop is proven once a real utterance
+/// is held and clarified.
+///
+/// Nothing fires it since 2026-12-25, for the same reason as [`CANARY_COM15_PTT`].
 pub const CANARY_V3_REPAIR: &str = "CANARY-VC-V3-REPAIR";
 
 /// The insight-ingestion-loop canary (REC-10, PRD-023 WP-12). Fires when the
@@ -161,7 +166,8 @@ pub const CANARY_COM18_INTERV: &str = "CANARY-VC-COM18-INTERV";
 pub const P1_CANARIES: &[(&str, &str, &str, &str)] = &[
     (
         CANARY_COM15_PTT,
-        "Spoken command bound to the selected agent → signed 31402 accepted by \
+        "No longer fires (2026-12-25, ADR-2262 decision 15: spoken work needs a confirmation). \
+         Was: spoken command bound to the selected agent → signed 31402 accepted by \
          /v1/voice-intent → PocketTts TTS acknowledgement",
         "standing",
         "P1",
@@ -236,7 +242,8 @@ pub const P2_CANARIES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         CANARY_V3_REPAIR,
-        "Confidence gate holds a low-confidence / under-specified spoken command \
+        "No longer fires (2026-12-25, ADR-2262 decision 15: spoken work needs a confirmation). \
+         Was: confidence gate holds a low-confidence / under-specified spoken command \
          and speaks a clarification instead of dispatching (a repair turn)",
         "one-shot",
         "P2",

@@ -1,5 +1,8 @@
 # P1 — COM-15 / V1 / D6 / M5 (consumer side): the PTT voice-to-selected-actor governed loop
 
+> **No longer fires (25 December 2026).** A spoken command alone reaches no agent any more, so nothing
+> waits for this canary ([ADR-2262](../adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md), decision 15). What follows is the evidence of its time.
+
 - **Item:** COM-15 (consumer side), V1, D6, M5 — PRD-023 WP-5
 - **Canary:** `CANARY-VC-COM15-PTT` (standing, P1)
 - **Base SHA:** `c65cd8058a8cc977f2f4c395374d2f029d13ede0` (branch `gap-close/2026-07`)
