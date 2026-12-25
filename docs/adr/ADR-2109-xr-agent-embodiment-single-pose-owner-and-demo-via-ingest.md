@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 33180e943033c737c14435e6b9bc1540fccc0e7d
+verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -488,7 +488,7 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`33180e943`, both grips turn about the boxes)
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. Agents and people are placed as before.
 

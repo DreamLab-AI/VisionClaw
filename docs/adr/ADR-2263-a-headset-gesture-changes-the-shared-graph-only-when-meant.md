@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 33180e943033c737c14435e6b9bc1540fccc0e7d
+verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -139,7 +139,7 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`33180e943`, both grips turn about the boxes)
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. That is the wearer's own view: nothing is sent, and the shared graph is not changed by it.
 
