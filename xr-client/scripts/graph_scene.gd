@@ -1145,6 +1145,7 @@ var _hands: HandInput = null
 var _travel_marker: MeshInstance3D = null
 var _xr_focused: bool = true
 var _app_paused: bool = false
+var _worn: bool = true
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
@@ -3800,12 +3801,15 @@ func _build_hands() -> void:
 
 
 func _on_worn(worn: bool) -> void:
+	_worn = worn
 	if not worn:
 		_end_two_hand()
 
 
 func _set_hands_focus(on: bool) -> void:
 	_xr_focused = on
+	if on:
+		_worn = true  # a runtime need not say that it is back on
 	_apply_hands_focus()
 
 
@@ -4461,7 +4465,7 @@ func _end_two_hand() -> void:
 func _update_two_hand_manip(_delta: float) -> void:
 	var lc := left_controller
 	var rc := right_controller
-	if not _xr_focused or _app_paused or (_portals != null and _portals.is_transitioning()):
+	if not _xr_focused or _app_paused or not _worn or (_portals != null and _portals.is_transitioning()):
 		_end_two_hand()
 		return
 	if _manip_spent:
