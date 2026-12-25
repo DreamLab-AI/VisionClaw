@@ -419,6 +419,10 @@ impl McpTcpClient {
             }
         }
 
+        // An empty list means that every agent has left; a list nobody can read does not.
+        if agents.is_empty() && !agents_array.is_empty() {
+            return Err("None of the agents in the response can be read".into());
+        }
         Ok(agents)
     }
 
@@ -981,6 +985,18 @@ mod told_figures {
                 assert_eq!(!said[key].is_null(), known, "{key} {told}");
             }
         }
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+        let client = McpTcpClient::new("mcp.test".to_string(), 1);
+        let read = |agents: Value| {
+            let list = client.parse_agent_list_response(&json!({ "agents": agents }));
+            list.map(|agents| agents.len()).ok()
+        };
+        assert_eq!(read(json!([])), Some(0));
+        assert_eq!(read(json!([{ "id": 7 }])), None);
+        assert_eq!(read(json!([{ "id": 7 }, { "id": "a" }])), Some(1));
     }
 
     #[test]

@@ -82,7 +82,7 @@ pub struct SpawnAgentResponse {
 }
 
 // Static bots graph data storage
-use crate::{accepted, error_json, ok_json};
+use crate::{accepted, error_json, ok_json, service_unavailable};
 use once_cell::sync::Lazy;
 
 static CURRENT_SWARM_ID: Lazy<Arc<RwLock<Option<String>>>> =
@@ -105,6 +105,23 @@ pub async fn fetch_hive_mind_agents(
     }
 }
 
+const NO_ROSTER: &str = "The agent roster is not available";
+
+/// The roster of the real-agent producer; `None` when it does not answer, which is no empty roster.
+async fn roster_view(state: &AppState) -> Option<Arc<GraphData>> {
+    match state.graph_service_addr.send(GetBotsGraphData).await {
+        Ok(Ok(view)) => Some(view),
+        Ok(Err(e)) => {
+            error!("No agent roster: {}", e);
+            None
+        }
+        Err(e) => {
+            error!("No agent roster: {}", e);
+            None
+        }
+    }
+}
+
 /// `POST /api/bots/update` and `POST /api/bots/data`: the authenticated REST roster
 /// producer (the dev beam driver). The agents are embodied through `0x23` frames by the
 /// real-agent producer (ADR-2142 amendment 2026-11-01); the reply is the roster view.
@@ -123,9 +140,8 @@ pub async fn update_bots_graph(
         agents: request.into_inner().nodes,
         targets: Vec::new(),
     });
-    let view = match state.graph_service_addr.send(GetBotsGraphData).await {
-        Ok(Ok(view)) => view,
-        _ => Arc::new(GraphData::new()),
+    let Some(view) = roster_view(&state).await else {
+        return service_unavailable!(NO_ROSTER);
     };
 
     ok_json!(BotsResponse {
@@ -149,9 +165,8 @@ pub async fn get_bots_data(state: web::Data<AppState>) -> Result<impl Responder>
         .await
         .unwrap_or_default();
 
-    let view = match state.graph_service_addr.send(GetBotsGraphData).await {
-        Ok(Ok(view)) => view,
-        _ => Arc::new(GraphData::new()),
+    let Some(view) = roster_view(&state).await else {
+        return service_unavailable!(NO_ROSTER);
     };
     // The roster is made of what both polled sources told last.
     let management = state

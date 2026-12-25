@@ -21,3 +21,18 @@ export function sourceSilenceText(silence: SourceSilence | null | undefined, now
   if (silence.everySource) return at ? `Agents as of ${at}, source not answering` : 'Agent source not answering';
   return `One agent source not answering${at ? ` since ${at}` : ''}`;
 }
+
+/** What the last polls brought, as `BotsDataContext` gives it. */
+interface Polls {
+  error?: Error | null;
+  /** When the list shown was received (epoch ms); 0 before the first. */
+  lastUpdate?: number;
+  sourceSilent?: SourceSilence | null;
+}
+
+/** Why the agents shown may not be those of now, for a place with one line. */
+export function rosterNotice(polls: Polls | undefined, now = new Date()): string | undefined {
+  if (!polls?.error) return sourceSilenceText(polls?.sourceSilent, now);
+  const at = polls.lastUpdate ? clock(new Date(polls.lastUpdate).toISOString(), now) : undefined;
+  return at ? `Agents as of ${at}, roster not available` : 'Agent roster not available';
+}

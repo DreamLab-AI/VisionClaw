@@ -7,9 +7,9 @@ const api = vi.hoisted(() => ({ getData: vi.fn(), post: vi.fn(), get: vi.fn() })
 vi.mock('../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
 vi.mock('../../../telemetry/AgentTelemetry', () => ({ agentTelemetry: { logAgentAction: vi.fn() } }));
 
-import { BotsDataProvider } from '../contexts/BotsDataContext';
+import { BotsDataProvider, useBotsData } from '../contexts/BotsDataContext';
 import { SwarmObservabilityPanel } from '../components/SwarmObservabilityPanel';
-import { sourceSilenceText, type SourceSilence } from '../sourceSilence';
+import { rosterNotice, sourceSilenceText, type SourceSilence } from '../sourceSilence';
 
 const at = new Date(2026, 11, 25, 12, 3);
 const clock = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -30,6 +30,8 @@ describe('the words', () => {
     expect(sourceSilenceText(silence(null, false), at)).toBe('One agent source not answering');
   });
 });
+
+const Notice = () => <p data-testid="notice">{rosterNotice(useBotsData().pollingStatus)}</p>;
 
 describe('the panel', () => {
   let body: Record<string, unknown>;
@@ -61,5 +63,22 @@ describe('the panel', () => {
     body = { nodes: [node], edges: [] };
     await tick(16_000);
     expect(told()).toBeUndefined();
+  });
+
+  it('keeps the last list when the roster itself fails, and says so', async () => {
+    body = { nodes: [node], edges: [], sourceSilent: null };
+    render(<BotsDataProvider><SwarmObservabilityPanel /><Notice /></BotsDataProvider>);
+    await tick(100);
+    expect(screen.getByTestId('notice')).toBeEmptyDOMElement();
+
+    api.getData.mockImplementation(async (url: string) => { if (url === '/bots/data') throw new Error('503'); return {}; });
+    await tick(16_000);
+    expect(screen.getByText('Coder')).toBeInTheDocument();
+    expect(screen.getByTestId('roster-unavailable')).toHaveTextContent('Roster records shown are the last received');
+    expect(screen.getByTestId('notice')).toHaveTextContent(`Agents as of ${clock}, roster not available`);
+  });
+
+  it('knows no time when no list ever came', () => {
+    expect(rosterNotice({ error: new Error('503'), lastUpdate: 0 })).toBe('Agent roster not available');
   });
 });

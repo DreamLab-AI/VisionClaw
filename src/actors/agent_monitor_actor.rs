@@ -154,10 +154,10 @@ const EMPTY_CONFIRM_THRESHOLD: u32 = 2;
 /// Outcome of the roster-emit guard: whether to send `UpdateBotsGraph` this poll,
 /// plus the next debounce state the actor must persist.
 #[derive(Debug, PartialEq, Eq)]
-struct BotsEmitDecision {
-    send: bool,
-    next_last_emit_nonempty: bool,
-    next_consecutive_empty: u32,
+pub(crate) struct BotsEmitDecision {
+    pub(crate) send: bool,
+    pub(crate) next_last_emit_nonempty: bool,
+    pub(crate) next_consecutive_empty: u32,
 }
 
 /// Pure guard deciding whether a poll should emit `UpdateBotsGraph`.
@@ -171,9 +171,9 @@ struct BotsEmitDecision {
 ///     [`EMPTY_CONFIRM_THRESHOLD`] consecutive polls (debounce a transient blip).
 ///
 /// After a confirmed-empty clear is emitted, later empty polls are suppressed (no
-/// repeated clobber) until a populated roster returns. `BotsClient`'s own
-/// MCP-empty clear stays authoritative and independent of this guard.
-fn decide_bots_graph_emit(
+/// repeated clobber) until a populated roster returns. `BotsClient` holds its own MCP
+/// list to the same guard.
+pub(crate) fn decide_bots_graph_emit(
     current_count: usize,
     last_emit_nonempty: bool,
     consecutive_empty_polls: u32,

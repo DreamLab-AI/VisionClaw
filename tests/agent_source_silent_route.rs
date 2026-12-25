@@ -1,11 +1,14 @@
 //! `GET /api/bots/data` while the Management API answers, and after it has gone: the roster stays,
-//! and says that it is old.
+//! and says that it is old. With the roster itself gone, an error.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use actix_web::{test, web, App, HttpResponse, HttpServer};
+use actix::AsyncContext;
+use actix_web::{http::StatusCode, test, web, App, HttpResponse, HttpServer};
 use serde_json::{json, Value};
+use visionclaw_server::actors::agent_beam_actor::AgentBeamActor;
+use visionclaw_server::actors::graph_service_supervisor::SetAgentBeamAddr;
 use visionclaw_server::actors::messages::TaskStatusChanged;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
@@ -65,6 +68,7 @@ async fn a_roster_whose_source_has_gone_says_when_it_last_answered() {
     .await
     .expect("application state");
     let monitor = state.agent_monitor_addr.clone();
+    let supervisor = state.graph_service_addr.clone();
     let app = App::new()
         .app_data(web::Data::new(state))
         .route("/bots/data", web::get().to(get_bots_data));
@@ -105,5 +109,21 @@ async fn a_roster_whose_source_has_gone_says_when_it_last_answered() {
         told["nodes"].as_array().unwrap().len(),
         1,
         "the last agents stay"
+    );
+
+    // The producer that holds the roster is gone: that is an error, not a roster without agents.
+    let gone = actix::Context::<AgentBeamActor>::new().address();
+    supervisor
+        .send(SetAgentBeamAddr { addr: gone })
+        .await
+        .unwrap();
+    let request = test::TestRequest::get().uri("/bots/data").to_request();
+    let reply = test::call_service(&app, request).await;
+    assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = test::read_body_json(reply).await;
+    assert_eq!(body["success"], false);
+    assert!(
+        body.get("nodes").is_none() && body["data"].is_null(),
+        "{body}"
     );
 }

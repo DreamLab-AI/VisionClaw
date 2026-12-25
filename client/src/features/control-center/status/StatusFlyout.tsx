@@ -33,7 +33,7 @@ import { GlassPanel } from '../primitives/GlassPanel';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import { isActiveState, type AgentRow } from '../../bots/agentRows';
-import { sourceSilenceText } from '../../bots/sourceSilence';
+import { rosterNotice } from '../../bots/sourceSilence';
 import { MultiAgentInitializationPrompt } from '../../bots/components';
 import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
@@ -285,7 +285,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       <SettingsSyncToggle />
 
       {/* (b) Agents summary */}
-      <AgentsSection botsData={botsData} rows={agentRows} total={agentTotal} silence={sourceSilenceText(bots?.pollingStatus?.sourceSilent)} />
+      <AgentsSection botsData={botsData} rows={agentRows} total={agentTotal} notice={rosterNotice(bots?.pollingStatus)} />
 
       {/* (c) SpacePilot — connection, device name, connect button, and the
           support/secure-context guidance folded in from SpaceMouseStatus. */}
@@ -316,7 +316,7 @@ export function layoutModeLabel(mode: string | undefined): string {
  * MultiAgentInitializationPrompt). Per-agent steering / New Task live in the Agent
  * Ops surface, reachable via the Manage link.
  */
-const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number; silence?: string }> = ({ botsData, rows, total, silence }) => {
+const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number; notice?: string }> = ({ botsData, rows, total, notice }) => {
   const [showInitPrompt, setShowInitPrompt] = useState(false);
   const nodeCount = botsData?.nodeCount ?? 0;
   const activeCount = botsData?.multiAgentMetrics?.activeAgents
@@ -341,7 +341,7 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
         </button>
       </div>
 
-      {silence && <div data-testid="status-agents-silent" className="cc-helper-text mb-1 text-amber-300">{silence}</div>}
+      {notice && <div data-testid="status-agents-notice" className="cc-helper-text mb-1 text-amber-300">{notice}</div>}
 
       {total > 0 && (
         <>
@@ -367,7 +367,7 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
 
       {nodeCount === 0 && (
         <div className="py-1 text-center">
-          {total === 0 && !silence && <div className="cc-helper-text mb-1.5">No agents reporting</div>}
+          {total === 0 && !notice && <div className="cc-helper-text mb-1.5">No agents reporting</div>}
           <button
             type="button"
             data-testid="status-agents-initialize"
