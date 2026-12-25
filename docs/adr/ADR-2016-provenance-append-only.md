@@ -375,3 +375,9 @@ Results carry the numbering they were worked out for; values move with their pag
 In the repository file only reads changed: the lookup of named classes is gone, and the class IRIs come from the index. No write to the provenance graph changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**

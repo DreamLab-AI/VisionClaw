@@ -526,4 +526,8 @@ Its parts together; no decision changed.
 
 Pauses and counts only; no decision changed.
 
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
 **The decision holds.**
