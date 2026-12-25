@@ -156,6 +156,10 @@ func test_the_shipping_gate_judges_the_worst_view() -> void:
 	assert_false(Shipping.verdict({"a": _view(10, 100_001)})["pass"], "a triangle too many")
 	assert_false(Shipping.verdict({"a": _view(10, 10, false)})["pass"], "a scene that did not fill proves nothing")
 	assert_false(Shipping.verdict({})["pass"])
+	# A full room may take the spare calls, and the allocator is over there, but it has its own end.
+	assert_true(Shipping.verdict({"full-a": _view(50, Shipping.FULL_ROOM["triangles"], true, true)})["pass"])
+	assert_false(Shipping.verdict({"full-a": _view(51, 10)})["pass"])
+	assert_false(Shipping.verdict({"full-a": _view(10, int(Shipping.FULL_ROOM["triangles"]) + 1)})["pass"])
 
 
 func test_only_a_named_view_may_take_spare_calls_and_never_more_than_all() -> void:
