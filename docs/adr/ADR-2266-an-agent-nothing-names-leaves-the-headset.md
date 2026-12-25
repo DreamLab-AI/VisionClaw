@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c3c477cb894c962139684d66d5d613f8c1f54fba
+verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -114,5 +114,11 @@ Decision 8 gained its last sentence: a question does not come back at another pa
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
 
 `agent_roster_feed.rs`: only the record for `/api/bots/data` changed, which leaves out figures nobody told. Frames, keep-alives and when an agent leaves are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed. The feed is untouched; the consequences now say that the headset is not told of a silent source, and when MCP agents leave.
 
 **The decision holds.** Checked by reading the diff.

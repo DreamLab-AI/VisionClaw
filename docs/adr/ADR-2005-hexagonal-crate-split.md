@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0c28f6cf4e1ea920fcf6eb05da1e31403100ea33
+verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1092,5 +1092,11 @@ The Management API monitor and the roster feed stay in `src/actors/`; they chang
 ## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
 
 The orchestrator lost a status query that nobody sent, and the monitor in `src/actors/` now tells what its polls brought. No actor moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+The monitor in `src/actors/` shares its rule for an empty list with the MCP client. No actor moved.
 
 **The decision holds.** Checked by reading the diff.
