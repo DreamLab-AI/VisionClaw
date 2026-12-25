@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
+verified_commit: cde58896ae6965e59bf0f12fddecd9c9ea61cbf3
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1218,5 +1218,11 @@ UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR
 them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
 are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
 Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`cde58896a`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862 and spoken-replies e20b6edd2
 
 **The decision holds.**
