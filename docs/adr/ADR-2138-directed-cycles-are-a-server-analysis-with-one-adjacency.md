@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: d238bd5634b0d28167d04f5cf60053e3fc446eaf
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -413,5 +413,11 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
 
 **The decision holds.** Checked by reading the diff.

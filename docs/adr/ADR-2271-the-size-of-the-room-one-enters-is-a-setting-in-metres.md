@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
+verified_commit: d238bd5634b0d28167d04f5cf60053e3fc446eaf
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -75,3 +75,9 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 - Outside a room nothing grew: `perf/shipping_scene.gd` drew 37 calls / 80,865 triangles in the overview and 37 / 85,770 with a crowd, complete and inside the budget.
 - One difference from the picture made by hand: there the grips leave the wearer some 11 m off the middle, and here Enter puts them in it, as it always has, so more links pass close by.
 - **Not tried:** a headset. Frame rate in the lenses, how the dark feels, half of the graph below the floor, portals of that size in stereo and pointing over 50 m are unproven.
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+Decision 5's teleport reaches from wall to wall, and two known limits are gone, as written above. The setting, its range, its default and who sets it are untouched.
+
+**The decision holds.** Checked by reading the diff.

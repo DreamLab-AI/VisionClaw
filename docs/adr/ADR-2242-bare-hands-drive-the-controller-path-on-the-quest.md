@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
+verified_commit: d238bd5634b0d28167d04f5cf60053e3fc446eaf
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -98,5 +98,11 @@ An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta p
 ## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
 In a room wider than 6 m a pinch at the floor teleports further (ADR-2271). The gestures and what guards them are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+A pinch at the floor reaches as far as the room, and never outside its walls (ADR-2271). A pinch at a level or raised ray turns as before; in a room of 60 m a ray within about 1 to 3 degrees below level now goes to the floor instead. The gestures and what guards them are untouched.
 
 **The decision holds.** Checked by reading the diff.
