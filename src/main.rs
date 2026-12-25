@@ -1065,7 +1065,6 @@ async fn main() -> std::io::Result<()> {
 
             .app_data(web::Data::new(app_state_data.graph_service_addr.clone()))
             .app_data(web::Data::new(app_state_data.settings_addr.clone()))
-            .app_data(web::Data::new(app_state_data.metadata_addr.clone()))
             .app_data(web::Data::new(app_state_data.client_manager_addr.clone()))
             .app_data(web::Data::new(schema_service.clone()))
             .app_data(web::Data::new(nl_query_service.clone()))

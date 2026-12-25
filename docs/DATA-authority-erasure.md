@@ -341,6 +341,7 @@ of immutable history or off-volume durability must be read with these limits.
   (a 43 MB gitignored `scripts/sops` binary dated to the acceptance day, none of the four
   deliverables). Plaintext `.env` is documented as the interim state under either branch.
 - **ADR-2097** — `MetadataActor::refresh_metadata` is deleted, not implemented. It logged one line and returned `Ok(())`, and `RefreshMetadata` had no senders anywhere in the workspace. It could not be implemented honestly either: `MetadataStore` is a `HashMap` type alias, the actor is constructed empty, and `metadata.json` is owned by `FileService`, which pushes rebuilt stores in via `UpdateMetadata`. Single-writer ownership is now documented on the actor so a future reload requirement lands on `FileService` rather than resurrecting the stub.
+- **ADR-2254** — supersedes ADR-2097: `MetadataActor`, its messages and `GET /api/pages` are removed. Nothing ever filled the actor, so the route always answered with an empty list.
 
 ## Estate audit — 2026-09-07
 

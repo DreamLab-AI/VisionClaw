@@ -2,11 +2,11 @@
 id: ADR-2097
 title: Delete the MetadataActor refresh stub rather than implement it
 date: 2026-09-05
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
-activation_status: live
+activation_status: inactive
 supersedes: []
-superseded_by: []
+superseded_by: [ADR-2254]
 verified_commit: b0bc275f6501aae7751b85a72ce15fe1e730e7e8
 verified_paths: []
 owner: jjohare

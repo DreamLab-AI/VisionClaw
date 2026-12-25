@@ -244,7 +244,10 @@ impl GPUResourceActor {
 
     async fn static_test_gpu_capabilities() -> Result<(), Error> {
         info!("Testing CUDA capabilities");
-        match CudaDevice::count() {
+        // `CudaDevice::count` panics where there is no card.
+        let count = cudarc::driver::result::init()
+            .and_then(|()| cudarc::driver::result::device::get_count());
+        match count {
             Ok(count) => {
                 info!("Found {} CUDA device(s)", count);
                 if count == 0 {
@@ -674,5 +677,19 @@ impl GPUResourceActor {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a card the server goes on with its fallback, so asking for one has to return.
+    #[actix_web::test]
+    async fn asking_for_a_card_returns_without_one() {
+        let cards = cudarc::driver::result::init()
+            .and_then(|()| cudarc::driver::result::device::get_count());
+        let told = GPUResourceActor::static_test_gpu_capabilities().await;
+        assert_eq!(told.is_ok(), cards.is_ok_and(|n| n > 0), "{told:?}");
     }
 }
