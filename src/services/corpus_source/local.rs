@@ -153,16 +153,19 @@ fn change_marker(meta: &std::fs::Metadata) -> String {
     format!("{}:{}", mtime, meta.len())
 }
 
-/// Every markdown file under `dir`, by its path from there. `seen` are the folders already read,
-/// so that a link to a folder above cannot go round for ever.
+/// Every markdown file under `dir`, by its path from there. Only names are read. A link to a
+/// folder is followed within `root`; `seen` are the folders already read, so that it cannot go
+/// round for ever.
 fn markdown_files(
+    root: &Path,
     dir: &Path,
     prefix: &str,
     seen: &mut std::collections::HashSet<PathBuf>,
     out: &mut Vec<String>,
 ) -> Result<(), String> {
     let failed = |e| format!("read_dir {}: {}", dir.display(), e);
-    if !seen.insert(std::fs::canonicalize(dir).map_err(failed)?) {
+    let real = std::fs::canonicalize(dir).map_err(failed)?;
+    if !real.starts_with(root) || !seen.insert(real) {
         return Ok(());
     }
     for entry in std::fs::read_dir(dir).map_err(failed)? {
@@ -174,7 +177,7 @@ fn markdown_files(
             continue;
         };
         if meta.is_dir() && !matches!(name.as_str(), ".git" | "node_modules") {
-            markdown_files(&entry.path(), &format!("{rel}/"), seen, out)?;
+            markdown_files(root, &entry.path(), &format!("{rel}/"), seen, out)?;
         } else if meta.is_file() && name.to_ascii_lowercase().ends_with(".md") {
             out.push(rel);
         }
@@ -287,7 +290,9 @@ impl CorpusSource for LocalDirectorySource {
     /// Everything in the vault folder that is no page, wherever it lies.
     async fn files_left_out(&self) -> Result<Vec<String>, String> {
         let mut files = Vec::new();
-        markdown_files(&self.root, "", &mut Default::default(), &mut files)?;
+        let root = std::fs::canonicalize(&self.root)
+            .map_err(|e| format!("{}: {}", self.root.display(), e))?;
+        markdown_files(&root, &root, "", &mut Default::default(), &mut files)?;
         files.retain(|path| {
             visionclaw_domain::vault::page_name_from_repo_path(path, &self.slash_paths).is_none()
         });
@@ -455,6 +460,31 @@ mod tests {
                 pages.iter().all(|p| !p.path.starts_with(furniture)),
                 "{furniture} must yield no page"
             );
+        }
+    }
+
+    /// What is no page is named, wherever in the vault it lies, and nothing outside the vault.
+    #[tokio::test]
+    async fn names_the_files_that_are_no_pages() {
+        let vault = fixture_vault();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("Elsewhere.md"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(outside.path(), vault.path().join("working/link")).unwrap();
+            symlink(vault.path(), vault.path().join("working/loop")).unwrap();
+        }
+        let left_out = source(vault.path()).files_left_out().await.unwrap();
+        for path in [
+            "working/journals/2026-09-22.md",
+            "working/templates/Daily.md",
+            "elsewhere/Unreachable.md",
+        ] {
+            assert!(left_out.iter().any(|p| p == path), "{path}: {left_out:?}");
+        }
+        for name in ["Alpha.md", "Elsewhere.md"] {
+            assert!(!left_out.iter().any(|p| p.ends_with(name)), "{left_out:?}");
         }
     }
 
