@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -473,5 +473,11 @@ Titles are chosen in Rust; agents farther off than the nearest ten have a simple
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 Agents' frames, hoops and glows share draws in `crowd_view.gd` and `agent_role.gd`; a question ends with its page (ADR-2266, decision 8). The choreography still owns where an agent is, and a demo still comes in as frames.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+Pointers are drawn with the role frames, in one call, and the struts of a hoop meet without overlapping. Who owns a pose is untouched.
 
 **The decision holds.** Checked by reading the diff.

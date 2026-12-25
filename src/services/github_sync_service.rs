@@ -738,6 +738,16 @@ impl GitHubSyncService {
             judged: &judged,
         };
 
+        // A page can be written before the private note it links to has been read. Until the names
+        // are on record a view must not take the record for complete, also after a crash.
+        if !files_to_process.is_empty() {
+            self.sync_db
+                .open_withheld()
+                .await
+                .map_err(|e| format!("record of unpublished pages: {}", e))?;
+            self.load_withheld_names().await?;
+        }
+
         // Clear the graph only on a full sync that knows every page. On an incremental sync (SHA1
         // filter narrowed the file list), existing data must remain — otherwise
         // an unchanged corpus leaves the store empty after the clear + no-op
@@ -824,10 +834,15 @@ impl GitHubSyncService {
             .record_withheld(
                 files_to_process.iter().chain(aside),
                 left_out.as_deref().unwrap_or(&[]),
-                |path| reach.is_some() && recorded.contains_key(path),
+                // The graph has no name of a file that gives way, whatever it had before.
+                |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
                 scope,
             )
             .await;
+        if on_record.is_err() && self.serves_views {
+            // A name may be missing that nobody can see is missing.
+            visionclaw_domain::utils::withheld_names::forget_withheld_names();
+        }
         let withdrawal = match &on_record {
             Ok(_) => {
                 self.withdraw_held_back(
@@ -2319,6 +2334,7 @@ impl GitHubSyncService {
     ) -> Result<PageVerdicts, String> {
         let mut verdicts = PageVerdicts::new();
         let mut published = Vec::new();
+        let mut failed = 0;
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
         let mut public_pages = std::collections::HashSet::new();
@@ -2411,16 +2427,23 @@ impl GitHubSyncService {
                             }
                         }
                         Err(e) => {
-                            warn!("Error processing {}: {}", file.name, e);
+                            debug!("Error processing {}: {}", file.path, e);
+                            failed += 1;
                             stats.errors.push(format!("{}: {}", file.name, e));
                         }
                     }
                 }
                 Err(e) => {
-                    warn!("Error fetching {}: {}", file.name, e);
+                    debug!("Error fetching {}: {}", file.path, e);
+                    failed += 1;
                     stats.errors.push(format!("{}: {}", file.name, e));
                 }
             }
+        }
+
+        if failed > 0 {
+            // It may be a private one: its name is for the caller of the sync, not for the log.
+            warn!("{} page(s) of this batch could not be read or used", failed);
         }
 
         if !batch_nodes.is_empty() {
@@ -2709,7 +2732,8 @@ impl GitHubSyncService {
             Err(e) => {
                 // Unreadable frontmatter means an unreadable publication flag:
                 // fail closed.
-                warn!("Skipping {}: {}", file.name, e);
+                warn!("Skipping a page whose frontmatter cannot be read");
+                debug!("Skipping {}: {}", file.path, e);
                 return Ok(());
             }
         };
@@ -3126,6 +3150,9 @@ impl GitHubSyncService {
         }));
         rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
         if !rows.is_empty() {
+            // Also a sync that reads no page can find some: a file that gives way, one it leaves out.
+            // Should they not get on record, it must not pass for complete after a restart either.
+            self.sync_db.open_withheld().await.map_err(failed)?;
             self.sync_db.put_withheld(rows).await.map_err(failed)?;
             self.load_withheld_names().await?;
         }
@@ -4047,7 +4074,7 @@ mod domain_root_plan_tests {
     /// the whole-graph GPU analytics writer is chosen for them (ADR-060).
     #[test]
     fn domain_roots_are_public_and_do_not_gate_a_caller_who_sees_all_content() {
-        use crate::handlers::graph_access::node_gate_for_graph_with;
+        use crate::handlers::graph_access::gate_for_graph_with;
         use std::sync::Arc;
         let public_page = |id| {
             let mut n = page(id);
@@ -4064,7 +4091,7 @@ mod domain_root_plan_tests {
             Some("true")
         );
         assert!(
-            node_gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
+            gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
             "roots alone must not hide a node from anyone"
         );
 
@@ -4075,8 +4102,8 @@ mod domain_root_plan_tests {
             .metadata
             .insert("owner_pubkey".to_string(), "owner".to_string());
         let g = Arc::new(g);
-        assert!(node_gate_for_graph_with(&g, Some("someone"), true).is_some());
-        assert!(node_gate_for_graph_with(&g, Some("owner"), true).is_none());
+        assert!(gate_for_graph_with(&g, Some("someone"), true).is_some());
+        assert!(gate_for_graph_with(&g, Some("owner"), true).is_none());
     }
 
     /// A root stored before roots were public is rewritten in place.

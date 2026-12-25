@@ -499,17 +499,19 @@ pub(crate) fn handle_ontology_validation(
     if let Some(ref ontology_addr) = act.app_state.ontology_actor_addr {
         let addr = ontology_addr.clone();
         let supervisor = act.app_state.graph_service_addr.clone();
+        let ontology = act.app_state.ontology_repository.clone();
         let pubkey = act.pubkey.clone();
         let fut = async move {
             use crate::actors::messages::GetOntologyReport;
             use crate::handlers::graph_access::report_reader;
-            let (hidden, sees_all) = match report_reader(&supervisor, pubkey.as_deref()).await {
-                Ok(reader) => reader,
-                Err(e) => {
-                    warn!("[WebSocket] No graph to judge the validation report by: {e}");
-                    return report_unavailable();
-                }
-            };
+            let (hidden, sees_all) =
+                match report_reader(&supervisor, ontology.as_ref(), pubkey.as_deref()).await {
+                    Ok(reader) => reader,
+                    Err(e) => {
+                        warn!("[WebSocket] Nothing to judge the validation report by: {e}");
+                        return report_unavailable();
+                    }
+                };
             match addr
                 .send(GetOntologyReport {
                     report_id: Some(ontology_id.clone()),

@@ -152,13 +152,14 @@ pub fn no_longer_there(
         .collect()
 }
 
-/// Let every view of this process go by the stored record. If it cannot be read, or does not reach
-/// every page, only links to visible pages stay.
+/// Let every view of this process go by the stored record. If it cannot be read, does not reach
+/// every page, or a sync has not finished it, only links to visible pages stay.
 pub async fn install(db: &SqliteSettingsRepository) -> Result<(), String> {
     let read = async {
+        let open = db.withheld_is_open().await?;
         let reach = db.withheld_reach().await?;
         Ok::<_, crate::ports::settings_repository::SettingsRepositoryError>((
-            reach,
+            reach.filter(|_| !open),
             db.withheld_pages().await?,
         ))
     };

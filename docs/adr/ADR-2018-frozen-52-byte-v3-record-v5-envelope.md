@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -412,5 +412,11 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `binary_protocol.rs`: when an agent's question ends, and the page in outbound layout messages. The position record and its envelope are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+`binary_protocol.rs`: one test more. The position record is untouched.
 
 **The decision holds.** Checked by reading the diff.

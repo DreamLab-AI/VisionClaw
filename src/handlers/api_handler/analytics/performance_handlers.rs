@@ -3,7 +3,7 @@ use log::{debug, error, info, warn};
 
 use crate::actors::gpu::force_compute_actor::PhysicsStats;
 use crate::actors::messages::{GetGPUStatus, GetPhysicsStats};
-use crate::handlers::graph_access::{caller_pubkey, node_gate_for_graph};
+use crate::handlers::graph_access::caller_pubkey;
 use crate::AppState;
 use crate::{ok_json, service_unavailable};
 
@@ -125,7 +125,7 @@ pub async fn get_performance_stats(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("Getting performance statistics");
-    let caller = Caller::of(&app_state, caller_pubkey(&caller), node_gate_for_graph);
+    let caller = Caller::of(&app_state, caller_pubkey(&caller));
 
     let physics_stats: Option<GPUPhysicsStats> =
         if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
@@ -246,7 +246,7 @@ pub async fn get_gpu_status(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("Control center requesting comprehensive GPU status");
-    let caller = Caller::of(&app_state, caller_pubkey(&caller), node_gate_for_graph);
+    let caller = Caller::of(&app_state, caller_pubkey(&caller));
 
     let gpu_status = if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
         match gpu_addr

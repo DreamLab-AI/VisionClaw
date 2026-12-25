@@ -54,5 +54,20 @@ func test_a_hoop_is_closed_and_round() -> void:
 	for i: int in struts.size():
 		var end: Vector3 = struts[i] * Vector3(0, 0.5, 0)
 		var next: Vector3 = struts[(i + 1) % struts.size()] * Vector3(0, -0.5, 0)
-		assert_lt(end.distance_to(next), 0.003, "each strut ends where the next begins")
-		assert_almost_eq(end.length(), Role.HOOP_RADIUS, 0.001)
+		assert_almost_eq(end, next, Vector3.ONE * 1.0e-5, "each strut ends where the next begins, and no further")
+		assert_almost_eq(end.length(), Role.HOOP_RADIUS, 1.0e-5)
+		var b: Basis = struts[i].basis
+		assert_almost_eq(b.x.normalized(), struts[i].origin.normalized(), Vector3.ONE * 1.0e-5, "X points outwards")
+		assert_almost_eq(b.z.normalized(), Vector3.DOWN, Vector3.ONE * 1.0e-5)
+		# The shader turns both ends of a strut by half a piece, onto the direction of the hoop there.
+		var half: float = PI / Role.RING_SEGMENTS
+		var ahead: Vector3 = b.y.normalized() * cos(half) - b.x.normalized() * sin(half)
+		var other: Basis = struts[(i + 1) % struts.size()].basis
+		assert_almost_eq(ahead, other.y.normalized() * cos(half) + other.x.normalized() * sin(half), Vector3.ONE * 1.0e-5, "both cut alike")
+
+
+func test_the_shader_cuts_a_hoop_where_its_pieces_meet() -> void:
+	var code: String = FileAccess.get_file_as_string("res://materials/agent_frame_common.gdshaderinc")
+	assert_string_contains(code, "HALF_PIECE = %.8f;" % (PI / Role.RING_SEGMENTS))
+	for k: String in Role.role_keys() + ["generic", "unknown"]:
+		assert_eq(Role.is_hooped(k), Role.struts(k).size() % Role.RING_SEGMENTS == 0, k)

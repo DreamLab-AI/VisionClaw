@@ -18,9 +18,7 @@ use crate::actors::gpu::graph_analytics_supervisor::{
     GetSupervisedComponentsStats, GetSupervisedShortestPathStats,
 };
 use crate::actors::gpu::shortest_path_actor::{APSPResult, ComputeAPSP, ComputeSSP, SSSPResult};
-use crate::handlers::graph_access::{
-    caller_pubkey, gate_for_graph, node_gate_for_graph, CallerGate,
-};
+use crate::handlers::graph_access::{caller_pubkey, CallerGate};
 use crate::ports::graph_repository::GraphRepository;
 use crate::services::pathfinding::{
     AStarPathfinder, BidirectionalDijkstra, PathAlgorithm, PathResult as PfPathResult,
@@ -191,7 +189,7 @@ pub async fn compute_sssp(
     if let Some(rejection) = invalid_delta_response(payload.delta) {
         return Ok(rejection);
     }
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_sssp(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -298,7 +296,7 @@ pub async fn compute_apsp(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Computing APSP");
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_apsp(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -389,7 +387,7 @@ pub async fn compute_connected_components(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Computing connected components");
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_components(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -530,7 +528,7 @@ pub async fn get_connected_components_stats(
     data: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
-    let caller = Caller::of(&data, caller_pubkey(&caller), node_gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     // ADR-2053: supervised wrapper, see get_shortest_path_stats above.
     if let Some(ref gpu_manager) = data.gpu_manager_addr {
         match gpu_manager.send(GetSupervisedComponentsStats).await {
@@ -723,7 +721,7 @@ pub async fn compute_point_to_point(
             }
         }
         PathAlgorithm::Sssp => {
-            let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+            let caller = Caller::of(&data, caller_pubkey(&caller));
             let routes = GpuAnalyticsRoutes::of(&data);
             answer_path_by_sssp(&caller, routes.as_ref(), &payload).await
         }

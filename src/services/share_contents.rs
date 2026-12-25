@@ -28,8 +28,8 @@ pub struct Contents {
 }
 
 /// Which page each node of a stored GEXF or DOT file was, by its number in the file: the identity,
-/// whether a corpus page was behind it, and the token of the page's file. Those formats have no place for it, so it lies beside
-/// the file ([`pages_path`]) and is never given out.
+/// whether a corpus page was behind it, and the token of the page's file. Those formats have no
+/// place for it, so it lies beside the file ([`pages_path`]) and is never given out.
 pub type Pages = HashMap<String, (String, bool, Option<String>)>;
 
 /// The record to store with a file of `graph`; `None` for a format that needs none.
@@ -49,10 +49,26 @@ pub fn pages_path(file: &Path) -> PathBuf {
     path.into()
 }
 
+/// An entry of a stored record. The first records had no token.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum StoredPage {
+    WithToken(String, bool, Option<String>),
+    WithoutToken(String, bool),
+}
+
 /// The record of the stored file `file`; `None` for a file made before there were any.
 pub fn read_pages(file: &Path) -> Result<Option<Pages>> {
     match std::fs::read(pages_path(file)) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Ok(bytes) => {
+            let stored: HashMap<String, StoredPage> = serde_json::from_slice(&bytes)?;
+            let page = |page| match page {
+                StoredPage::WithToken(identity, was_page, token) => (identity, was_page, token),
+                StoredPage::WithoutToken(identity, was_page) => (identity, was_page, None),
+            };
+            let pages = stored.into_iter().map(|(id, stored)| (id, page(stored)));
+            Ok(Some(pages.collect()))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -73,10 +89,10 @@ pub fn remove_stored(file: &Path) -> std::io::Result<()> {
 ///
 /// JSON holds whole nodes and is judged by page identity, and so are GEXF and DOT if `pages` was
 /// recorded with them. If the page has another token today, it is shown only if it says nothing that
-/// today's page does not say, and its links only if they are there today. GEXF and DOT without a record they name a node only by its title: every node is left out whose
-/// title the maker does not see today, and every link unless the maker sees one between two nodes
-/// of these titles. GraphML and CSV hold node numbers and weights, which name no page, and stay as
-/// they are.
+/// today's page does not say, and its links only if they are there today. GEXF and DOT without a
+/// record name a node only by its title: every node is left out whose title the maker does not see
+/// today, and every link unless the maker sees one between two nodes of these titles. GraphML and
+/// CSV hold node numbers and weights, which name no page, and stay as they are.
 pub fn as_of_today(
     bytes: Vec<u8>,
     pages: Option<&Pages>,
@@ -939,6 +955,39 @@ mod tests {
         }
     }
 
+    /// The share was made without the links to a page that is hidden from its maker, and today's page
+    /// has them. That is no difference: the tokens are lost, and the share stays whole.
+    #[test]
+    fn a_page_that_differs_only_by_the_links_cut_from_it_stays() {
+        let pages = |token: &str| {
+            graph(
+                vec![
+                    from_file(0, "Stays", token, "See [[Hidden|that]] and [[Kept]]."),
+                    from_file(1, "Kept", &format!("{token}1"), "Words."),
+                    owned(2, "Hidden", "somebody"),
+                ],
+                &[(0, 1)],
+            )
+        };
+        let made = subgraph_without(
+            &Arc::new(pages("a")),
+            |node| node.id != 2,
+            withheld_names_ever(),
+        );
+        let today = pages("b");
+        assert_ne!(
+            made.nodes[0].metadata["definition"], today.nodes[0].metadata["definition"],
+            "a link was cut"
+        );
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let seen = open_new(&made, format.clone(), &today);
+            assert_eq!(seen.left_out, 0, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(text.contains("The Stays") && text.contains("The Kept"));
+            assert!(!text.contains("Hidden"), "{format}: {text}");
+        }
+    }
+
     /// A share made before nodes had a token cannot say which file it is from. A page stays if it
     /// says nothing that today's page does not say, and so does a link.
     #[test]
@@ -981,6 +1030,42 @@ mod tests {
         let text = String::from_utf8(seen.bytes).unwrap();
         for word in ["Former", "Hidden", "Gone"] {
             assert!(!text.contains(word), "{word} in {text}");
+        }
+    }
+
+    /// The first records had an identity and whether it was a page, and no token.
+    #[test]
+    fn a_record_without_tokens_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("share.gexf");
+        std::fs::write(
+            pages_path(&file),
+            r#"{"0":["Same",true],"1":["Page",true]}"#,
+        )
+        .unwrap();
+        let pages = read_pages(&file).unwrap().expect("a record");
+        assert_eq!(pages["0"], ("Same".to_string(), true, None));
+
+        let mut former = page(1, "Page");
+        former.label = "Former title".into();
+        let made = graph(vec![page(0, "Same"), former], &[(0, 1)]);
+        let today = graph(
+            vec![
+                from_file(0, "Same", "s", "Words."),
+                from_file(1, "Page", "b", "New words."),
+            ],
+            &[(0, 1)],
+        );
+        for format in [ExportFormat::Gexf, ExportFormat::Dot] {
+            let bytes = stored(&made, format.clone(), false);
+            let seen =
+                as_of_today(bytes, Some(&pages), false, &format, &today, MAKER, true).unwrap();
+            assert_eq!(seen.left_out, 1, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(
+                text.contains("The Same") && !text.contains("Former"),
+                "{text}"
+            );
         }
     }
 

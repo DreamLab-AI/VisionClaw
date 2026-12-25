@@ -3177,6 +3177,46 @@ mod tests {
         assert_eq!(run(reads, &[(43, alive)]), blocked("blocked"));
     }
 
+    /// Whose words a question is, and at which page, however the agent came to say them.
+    #[test]
+    fn a_question_is_kept_with_its_page_whichever_frame_brought_it() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let says = br#"{"intent":"Which gate?"}"#;
+        let empty = br#"{"name":"coder 1","state":"working"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let run = |told: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            for (i, &(page, payload)) in told.iter().enumerate() {
+                let frame = build_agent_action_frame(&[(7, page, 0, 1_000 + i as u32, payload)]);
+                apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        let blocked = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        assert_eq!(
+            run(&[(42, says), (42, alive)]),
+            blocked("Which gate?"),
+            "said with an action"
+        );
+        assert_eq!(run(&[(42, says), (43, alive)]), blocked("blocked"));
+        assert_eq!(
+            run(&[(42, b""), (0, asks), (42, alive)]),
+            blocked("Which gate?"),
+            "asked without a page: it is about the one the agent is at"
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, says), (42, empty)]),
+            (AGENT_WORKING, "Which gate?".to_owned()),
+            "an action ends the wait, so what it says is no question and stays"
+        );
+        assert_eq!(
+            run(&[(42, says), (42, alive), (42, empty)]),
+            (AGENT_WORKING, String::new()),
+            "a keep-alive that says blocked begins a wait, and going on ends the question"
+        );
+    }
+
     /// Review: whatever a frame claims as `quiet_s`, nothing breaks and only a `working`
     /// state frame can be shown as silent.
     #[test]

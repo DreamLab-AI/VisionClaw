@@ -374,3 +374,29 @@ async fn the_record_of_unpublished_pages_is_complete_after_a_complete_listing() 
     h.complete_sync().await;
     assert_eq!(on_record().await, (vec![both[0].clone()], Some(Reach::All)));
 }
+
+/// Two files of one node can both be stored: held back both, and public during a short listing,
+/// which takes nothing away. The one that gives way later leaves the graph, and its names with it;
+/// if it cannot be read then, the record says so.
+#[actix_rt::test]
+async fn a_file_that_gives_way_and_cannot_be_read_is_on_record_as_unread() {
+    let (holder, other) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+    let h = Harness::synced(&[(holder, PRIVATE), (other, PRIVATE)]).await;
+    h.write(holder, &public("One."));
+    h.write(other, &public("Two."));
+    h.sync_without(&["knowledge/Stays.md"], false).await;
+    assert!(h.marker(holder).await.is_some() && h.marker(other).await.is_some());
+    let record = h.settings.withheld_pages().await.unwrap();
+    assert!(record.is_empty(), "both are public: {record:?}");
+
+    h.source.unreadable.lock().unwrap().insert(other.into());
+    let stats = h.sync_without(&[], false).await;
+    let record = h.settings.withheld_pages().await.unwrap();
+    let unread: Vec<_> = record.iter().map(|r| (&*r.page.path, r.unread)).collect();
+    assert_eq!(unread, [(other, true)]);
+    assert_eq!(stats.unread_pages, 1);
+
+    h.source.unreadable.lock().unwrap().clear();
+    let stats = h.sync_without(&[], false).await;
+    assert_eq!(stats.unread_pages, 0);
+}

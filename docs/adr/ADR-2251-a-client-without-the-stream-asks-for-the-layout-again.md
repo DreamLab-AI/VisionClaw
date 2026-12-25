@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: da419449ed704d5cb749090c3d814cf963246caf
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -68,3 +68,9 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 `graphDataManager.ts`: the load for unknown nodes asks first whether the signer would open its window, and looks again after its pause if so. The follow is unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**

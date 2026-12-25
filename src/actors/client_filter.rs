@@ -15,8 +15,10 @@
 //! node without an authored score is neutral to that predicate.
 
 use crate::actors::client_coordinator_actor::{ClientFilter, FilterMode};
+use crate::utils::visible_ids::VisibleIds;
 use log::debug;
 use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::models::node::Node;
 
 /// Recomputes which node IDs this client receives.
 ///
@@ -35,8 +37,28 @@ pub fn recompute_filtered_nodes(filter: &mut ClientFilter, graph_data: &GraphDat
 pub fn recompute_filtered_nodes_admitting(
     filter: &mut ClientFilter,
     graph_data: &GraphData,
-    admit: &dyn Fn(&visionclaw_domain::models::node::Node) -> bool,
+    admit: &dyn Fn(&Node) -> bool,
 ) {
+    recompute(filter, graph_data, None, admit);
+}
+
+/// [`recompute_filtered_nodes`] for the part of the whole graph with the nodes `visible`, without a
+/// copy of that part: the nodes and links outside it count as if they did not exist.
+pub fn recompute_visible_nodes(
+    filter: &mut ClientFilter,
+    graph_data: &GraphData,
+    visible: &VisibleIds,
+) {
+    recompute(filter, graph_data, Some(visible), &|_| true);
+}
+
+fn recompute(
+    filter: &mut ClientFilter,
+    graph_data: &GraphData,
+    visible: Option<&VisibleIds>,
+    admit: &dyn Fn(&Node) -> bool,
+) {
+    let sees = |id: u32| visible.is_none_or(|v| v.contains(id));
     let mut kept = std::collections::HashSet::with_capacity(graph_data.nodes.len());
     filter.considered_nodes = 0;
     let remove_by_predicate = filter.enabled && filter.server_remove;
@@ -48,7 +70,7 @@ pub fn recompute_filtered_nodes_admitting(
         if !filter.include_linked_pages && node.population_type() == Some("linked_page") {
             continue;
         }
-        if !admit(node) {
+        if !sees(node.id) || !admit(node) {
             continue;
         }
         // In scope: what this client would receive with no removal (the "of M").
@@ -71,7 +93,7 @@ pub fn recompute_filtered_nodes_admitting(
     if remove_by_predicate {
         if let Some(cap) = filter.max_nodes.filter(|&c| c > 0) {
             if kept.len() > cap {
-                kept = top_nodes(&kept, graph_data, cap);
+                kept = top_nodes(&kept, graph_data, &sees, cap);
             }
         }
     }
@@ -139,15 +161,21 @@ pub fn node_quality(
 
 /// The `cap` best of `candidates` for the `max_nodes` cap (ADR-2192): higher
 /// authored quality first (unscored nodes after every scored one), then higher
-/// degree in `graph`, then lower id, so the result is deterministic.
-pub fn top_nodes(
+/// degree in `graph` over the links whose ends are both seen (`sees`), then lower id, so the result
+/// is deterministic and a hidden page does not move it.
+fn top_nodes(
     candidates: &std::collections::HashSet<u32>,
     graph: &GraphData,
+    sees: &dyn Fn(u32) -> bool,
     cap: usize,
 ) -> std::collections::HashSet<u32> {
     use std::cmp::Ordering;
     let mut degree: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
-    for e in &graph.edges {
+    for e in graph
+        .edges
+        .iter()
+        .filter(|e| sees(e.source) && sees(e.target))
+    {
         *degree.entry(e.source).or_default() += 1;
         *degree.entry(e.target).or_default() += 1;
     }
@@ -202,7 +230,6 @@ mod tests {
     use super::*;
 
     use visionclaw_domain::models::metadata::Metadata;
-    use visionclaw_domain::models::node::Node;
 
     fn create_test_graph() -> GraphData {
         let mut graph = GraphData::new();
@@ -305,7 +332,7 @@ mod tests {
             .edges
             .push(visionclaw_domain::models::edge::Edge::new(3, 4, 1.0));
         let all: std::collections::HashSet<u32> = [1, 2, 3, 4].into_iter().collect();
-        let mut top: Vec<u32> = top_nodes(&all, &graph, 3).into_iter().collect();
+        let mut top: Vec<u32> = top_nodes(&all, &graph, &|_| true, 3).into_iter().collect();
         top.sort_unstable();
         assert_eq!(top, vec![1, 3, 4], "degree first, then the lower id");
     }

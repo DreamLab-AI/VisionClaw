@@ -242,4 +242,34 @@ async fn a_public_page_does_not_name_a_private_note() {
     c.sync().await;
     let shown = format!("See [[Only mine]]; [[Mine too]]; [[Ns/Both]], {OTHERS}.");
     assert_eq!(c.read().await, [shown.clone(), shown, hidden]);
+
+    // A note that gives way is all that is new, so the sync reads no page, and its names cannot be
+    // stored. Then no unknown name stays, also after a restart, until a sync has stored them.
+    c.write("knowledge/Ns/Two.md", "---\npublic: true\n---\n\nBody.\n");
+    c.write("knowledge/Linker.md", &linker("[[Unheard of]]"));
+    c.sync().await;
+    assert_eq!(
+        definition_of(&c).await,
+        format!("See [[Unheard of]], {OTHERS}.")
+    );
+    let settings = rusqlite::Connection::open(c.dir.path().join("settings.sqlite3")).unwrap();
+    let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON withheld_pages
+                  BEGIN SELECT RAISE(ABORT, 'no'); END";
+    settings.execute_batch(refuse).unwrap();
+    let note = "---\ntitle: Unheard of\n---\n\nMine.\n";
+    c.write("knowledge/Ns___Two.md", note);
+    assert!(!c.sync.sync_graphs().await.unwrap().errors.is_empty());
+    let unknown = "See , [[Stays]] and .";
+    assert_eq!(definition_of(&c).await, unknown);
+    forget_withheld_names();
+    c.sync.load_withheld_names().await.unwrap();
+    assert_eq!(definition_of(&c).await, unknown);
+    settings.execute_batch("DROP TRIGGER refuse").unwrap();
+    c.sync().await;
+    assert_eq!(definition_of(&c).await, format!("See , {OTHERS}."));
+}
+
+async fn definition_of(c: &Corpus) -> String {
+    let [shown, _, _] = c.read().await;
+    shown
 }

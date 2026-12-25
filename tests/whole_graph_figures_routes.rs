@@ -2,6 +2,7 @@
 //! signed out, somebody signed in from whom a page is hidden, and the owner of that page. The two
 //! who are signed in ask over the analytics socket as well.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::ports::ontology_repository::{OntologyRepository, OwlClass};
+use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
 use visionclaw_server::actors::messages::{
     GetPhysicsStats, LoadOntologyAxioms, ReloadGraphFromDatabase, ValidateOntology, ValidationMode,
 };
@@ -30,7 +32,7 @@ use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphReposito
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::ontology_query_service::OntologyQueryService;
-use visionclaw_server::services::owl_validator::PropertyGraph;
+use visionclaw_server::services::owl_validator::{GraphEdge, PropertyGraph};
 use visionclaw_server::services::schema_service::SchemaService;
 use visionclaw_server::utils::nip98::{generate_nip98_token, Nip98Config};
 
@@ -41,6 +43,10 @@ const PRIVATE: u32 = 3;
 /// One edge between public pages, one that leads to a private page, one between private pages.
 const EDGES: [(u32, u32); 3] = [(1, 2), (2, 3), (3, 4)];
 const PUBLIC_EDGES: u32 = 1;
+/// A page that was not published.
+const NOTE: &str = "Unpublished note";
+/// The IRI that a relation to it gets.
+const NOTE_CLASS: &str = "urn:ngm:class:unpublished-note";
 /// The ontology class of the private pages.
 const PRIVATE_CLASS: &str = "urn:t:PrivateClass";
 /// Clusters of a finished run over the whole graph.
@@ -60,18 +66,27 @@ fn token_for(keys: &Keys, method: &str, url: String) -> String {
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// Open the socket at `path` as `who`.
-async fn dial(port: u16, path: &str, who: &Keys) -> Socket {
+/// Open the socket at `path` as `who`, or be refused.
+async fn try_dial(
+    port: u16,
+    path: &str,
+    who: Option<&Keys>,
+) -> Result<Socket, tokio_tungstenite::tungstenite::Error> {
     let at = format!("127.0.0.1:{port}");
     let mut request = format!("ws://{at}{path}").into_client_request().unwrap();
-    for (name, value) in [
-        ("Origin", format!("http://{at}")),
-        ("Authorization", token(who, format!("http://{at}{path}"))),
-    ] {
-        request.headers_mut().insert(name, value.parse().unwrap());
+    let headers = request.headers_mut();
+    headers.insert("Origin", format!("http://{at}").parse().unwrap());
+    if let Some(who) = who {
+        let token = token(who, format!("http://{at}{path}"));
+        headers.insert("Authorization", token.parse().unwrap());
     }
-    let opened = tokio_tungstenite::connect_async(request).await;
-    opened.expect("the socket opens").0
+    let (socket, _) = tokio_tungstenite::connect_async(request).await?;
+    Ok(socket)
+}
+
+async fn dial(port: u16, path: &str, who: &Keys) -> Socket {
+    let opened = try_dial(port, path, Some(who)).await;
+    opened.expect("the socket opens")
 }
 
 /// The next message on `socket` that `wanted` says yes to.
@@ -181,6 +196,8 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             page.id = id + 1; // The store takes 0 for "no number yet".
             let public = id < PUBLIC;
             page.metadata.insert("public".into(), public.to_string());
+            let text = format!("See [[n1]] and [[{NOTE}]].");
+            page.metadata.insert("definition".into(), text);
             if !public {
                 let owner = owner.public_key().to_hex();
                 page.metadata.insert("owner_pubkey".into(), owner);
@@ -192,6 +209,12 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     state.graph_adapter.batch_add_nodes(pages).await.unwrap();
     let edges = EDGES.map(|(from, to)| Edge::new(from, to, 1.0)).to_vec();
     state.graph_adapter.batch_add_edges(edges).await.unwrap();
+    // A note that nobody sees, not even who sees every page: the links to it go out of all text.
+    let names = Arc::new(WithheldNames::complete([&WithheldPage {
+        path: format!("working/{NOTE}.md"),
+        ..WithheldPage::default()
+    }]));
+    set_withheld_names(names.clone(), names);
     let graph = state.graph_service_addr.clone();
     graph.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
 
@@ -236,6 +259,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         ..OwlClass::default()
     };
     let store = state.ontology_repository.clone();
+    let ontologies = store.clone();
     store.add_owl_class(&class).await.unwrap();
     let agents_reader = web::Data::new(Arc::new(OntologyQueryService::new(
         store,
@@ -474,6 +498,77 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             (200, sees),
             "{found}"
         );
+    }
+
+    // A public class names the note, so the store has an IRI made of the note's name. A report that
+    // names it is told without that, to everybody: the note is nobody's to see. The class of the
+    // private pages is told to their owner alone.
+    let named = OwlClass {
+        iri: "urn:t:Class".into(),
+        parent_classes: vec![NOTE_CLASS.into()],
+        ..OwlClass::default()
+    };
+    ontologies.add_owl_class(&named).await.unwrap();
+    let employs = |target: &str| GraphEdge {
+        id: format!("employs {target}"),
+        source: "urn:t:Class".into(),
+        target: target.into(),
+        relationship_type: "http://example.org/employs".into(),
+        properties: Default::default(),
+    };
+    let job = ValidateOntology {
+        ontology_id: ontology.clone(),
+        graph_data: PropertyGraph {
+            nodes: Vec::new(),
+            edges: [NOTE_CLASS, "urn:t:Other", PRIVATE_CLASS]
+                .map(employs)
+                .into(),
+            metadata: Default::default(),
+        },
+        mode: ValidationMode::Full,
+        job_id: Some("naming".into()),
+    };
+    validator.send(job).await.unwrap().expect("a job");
+    for socket in &mut listening {
+        next(socket, |m| m["jobId"] == "naming").await;
+    }
+    for path in [
+        "/api/ontology/report?jobId=naming",
+        "/api/ontology/reports/naming",
+    ] {
+        for (who, sees) in [
+            (None, false),
+            (Some(&stranger), false),
+            (Some(&owner), true),
+        ] {
+            let report = ask(path, who).await;
+            let inferred = report["inferred_triples"].as_array().unwrap();
+            let about: BTreeSet<_> = inferred
+                .iter()
+                .filter_map(|t| t["subject"].as_str())
+                .collect();
+            let mut expected = BTreeSet::from(["urn:t:Other"]);
+            expected.extend(sees.then_some(PRIVATE_CLASS));
+            assert_eq!(
+                (inferred.len(), about),
+                (expected.len(), expected),
+                "{path}"
+            );
+            let report = report.to_string();
+            assert!(!report.contains(NOTE_CLASS), "{path}: {report}");
+            assert_eq!(report.contains(PRIVATE_CLASS), sees, "{path}: {report}");
+        }
+    }
+    // The stranger and the owner. A visitor cannot ask: the socket does not open for them.
+    for (socket, inferred) in listening.iter_mut().zip([1, 2]) {
+        let told = validation_told(socket, "naming").await;
+        assert_eq!(told["inferredTriples"], inferred, "{told}");
+    }
+    match try_dial(port, "/wss", None).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(refused)) => {
+            assert_eq!(refused.status().as_u16(), 401)
+        }
+        other => panic!("a visitor's socket: {:?}", other.map(|_| "open")),
     }
 
     // Without a page nothing is hidden from anybody, as before the graph is loaded. Then nobody is

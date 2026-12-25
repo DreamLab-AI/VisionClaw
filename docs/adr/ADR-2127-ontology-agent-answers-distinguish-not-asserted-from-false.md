@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f8e2f39f700b39284b9ba516ca963c2a2c05ce31
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -135,9 +135,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before.
+`src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before. The same holds for class IRIs made of a hidden page's name.
 
 **The decision holds.** Checked by reading the diff.
 
@@ -148,6 +148,12 @@ They answer 503 while no page is loaded; no decision changed.
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 

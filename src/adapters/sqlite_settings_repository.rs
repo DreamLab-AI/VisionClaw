@@ -135,6 +135,8 @@ INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0003_withheld_pages');
 
 /// The `sync_config` key that says how far `withheld_pages` goes.
 const WITHHELD_REACH_KEY: &str = "withheld_pages_reach";
+/// There while a sync writes pages whose links the record may not know yet.
+const WITHHELD_OPEN_KEY: &str = "withheld_pages_open";
 
 /// Where a migration keeps the rows it replaces.
 pub(crate) const SETTINGS_ARCHIVE: &str = "CREATE TABLE IF NOT EXISTS settings_archive (
@@ -605,6 +607,17 @@ impl SqliteSettingsRepository {
         Ok(stored.and_then(|reach| Reach::parse(&reach)))
     }
 
+    /// Say that the record may lack names, until [`Self::settle_withheld`]. It stays said if the
+    /// process ends before that.
+    pub async fn open_withheld(&self) -> Result<(), SettingsRepositoryError> {
+        self.set_sync_config(WITHHELD_OPEN_KEY, "1").await
+    }
+
+    /// Whether a sync has opened the record and not settled it.
+    pub async fn withheld_is_open(&self) -> Result<bool, SettingsRepositoryError> {
+        Ok(self.get_sync_config(WITHHELD_OPEN_KEY).await?.is_some())
+    }
+
     /// Put `pages` on the record. A page that could not be read this time keeps the names an
     /// earlier sync read, and counts as read.
     pub async fn put_withheld(&self, pages: Vec<Withheld>) -> Result<(), SettingsRepositoryError> {
@@ -659,6 +672,10 @@ impl SqliteSettingsRepository {
                 tx.execute(
                     "INSERT OR REPLACE INTO sync_config (key, value) VALUES (?1, ?2)",
                     [WITHHELD_REACH_KEY, reach.as_str()],
+                )?;
+                tx.execute(
+                    "DELETE FROM sync_config WHERE key = ?1",
+                    [WITHHELD_OPEN_KEY],
                 )?;
                 tx.commit()?;
                 Ok(())

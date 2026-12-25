@@ -385,7 +385,12 @@ async fn read_derived(
     which: web::Path<String>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let caller = OptionalAuth(Some(auth));
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     Ok(answer_read_derived(&state.ontology_repository, &which, &hidden).await)
 }
 

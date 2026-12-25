@@ -16,24 +16,6 @@ pub struct PhysicsSimulationStatus {
     timestamp: String,
 }
 
-/// The node, edge and metadata counts a health reply states, for the caller identified by
-/// `pubkey`. `store_metadata` is the metadata store's row count.
-pub(crate) fn caller_graph_counts(
-    graph: &std::sync::Arc<visionclaw_domain::models::graph::GraphData>,
-    store_metadata: usize,
-    pubkey: Option<&str>,
-    filter_on: bool,
-) -> (usize, usize, usize) {
-    // ADR-060: a caller whose view hides nodes is told the counts of that view, so a hidden
-    // node, its edges and its metadata row count as if they did not exist. A full-access
-    // caller keeps the whole-graph numbers and the metadata store's own row count.
-    if crate::handlers::graph_access::gate_for_graph_with(graph, pubkey, filter_on).is_none() {
-        return (graph.nodes.len(), graph.edges.len(), store_metadata);
-    }
-    let c = crate::handlers::graph_access::visible_counts(graph, pubkey, filter_on);
-    (c.nodes, c.edges, c.metadata)
-}
-
 pub async fn check_physics_simulation(
     app_state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
@@ -76,7 +58,9 @@ async fn get_physics_diagnostics(
     .await
     {
         Ok(Ok(Ok(graph_data))) => {
-            let (nodes, edges, _) = caller_graph_counts(&graph_data, 0, pubkey, filter_on);
+            // ADR-060: the size of the caller's view, so a hidden node counts as none.
+            let size = crate::handlers::graph_access::view_size(&graph_data, pubkey, filter_on);
+            let (nodes, edges) = (size.nodes, size.edges);
             diagnostics.push(format!("Graph: {} nodes, {} edges", nodes, edges));
             if nodes == 0 {
                 status = "warning".to_string();
@@ -224,47 +208,8 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     .route("/readyz", web::get().to(readiness_probe));
 }
 
-#[cfg(test)]
-mod caller_count_tests {
-    use super::caller_graph_counts;
-    use std::sync::Arc;
-    use visionclaw_domain::models::edge::Edge;
-    use visionclaw_domain::models::graph::GraphData;
-    use visionclaw_domain::models::metadata::Metadata;
-    use visionclaw_domain::models::node::Node;
-
-    /// Public 0 and 1 joined by an edge; when `with_hidden`, a hidden 2 with an edge to 0 and a
-    /// metadata row of its own.
-    fn graph(with_hidden: bool) -> Arc<GraphData> {
-        let mut g = GraphData::default();
-        for id in 0..if with_hidden { 3 } else { 2 } {
-            let mut node = Node::new_with_id(format!("p{id}.md"), None);
-            node.id = id;
-            if id < 2 {
-                node.metadata.insert("public".into(), "true".into());
-            }
-            g.metadata.insert(format!("p{id}.md"), Metadata::default());
-            g.nodes.push(node);
-        }
-        g.edges.push(Edge::new(0, 1, 1.0));
-        if with_hidden {
-            g.edges.push(Edge::new(0, 2, 1.0));
-        }
-        Arc::new(g)
-    }
-
-    #[test]
-    fn health_counts_a_hidden_node_exactly_as_one_that_does_not_exist() {
-        let store_rows = |g: &GraphData| g.metadata.len();
-        let with = graph(true);
-        let without = graph(false);
-        assert_eq!(
-            caller_graph_counts(&with, store_rows(&with), None, true),
-            caller_graph_counts(&without, store_rows(&without), None, true),
-        );
-    }
-
-    #[cfg(feature = "gpu")]
+#[cfg(all(test, feature = "gpu"))]
+mod engine_line_tests {
     #[test]
     fn the_engine_line_does_not_tell_how_many_nodes_it_lays_out() {
         let line = super::gpu_line(&crate::actors::messages::GPUStatus {
@@ -275,11 +220,5 @@ mod caller_count_tests {
         });
         assert!(line.contains("failures: 2, iterations: 412"), "{line}");
         assert!(!line.contains("987654"), "{line}");
-    }
-
-    #[test]
-    fn a_full_access_caller_still_gets_whole_graph_health_counts() {
-        let g = graph(true);
-        assert_eq!(caller_graph_counts(&g, 3, None, false), (3, 2, 3));
     }
 }
