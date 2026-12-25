@@ -423,6 +423,8 @@ func _read_forces(text: String) -> void:
 	if body.has("data") and typeof(body["data"]) == TYPE_DICTIONARY:
 		body = body["data"]
 	# The mode the server runs, so that the button does not start from the first one.
+	if typeof(body.get("centerGravityK")) == TYPE_FLOAT:
+		_set_scene("_center_gravity_k", body["centerGravityK"])
 	var mode: int = PhysicsFields.layout_modes().find(str(body.get("layoutMode", "")))
 	if mode >= 0:
 		_set_scene("_layout_mode_idx", mode)

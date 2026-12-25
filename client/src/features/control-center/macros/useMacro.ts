@@ -9,6 +9,9 @@
  *   through the SAME write path as useSettingField — one immer batch into the
  *   settings store, then an explicit per-path `autoSaveManager.queueChange`
  *   (mirroring useSettingField's deliberate redundancy). No new persistence.
+ * - A drag starts from what is stored: every position of it is worked out from the settings as
+ *   they were when it began, so the way back gives those numbers again, and a position that
+ *   changes nothing writes nothing.
  * - COMMIT: `onCommit(t)` re-applies and fires a single echo pulse (gated by the
  *   echoPulseEnabled UI flag), never per drag tick.
  */
@@ -33,7 +36,8 @@ function getByPath(root: unknown, path: string): unknown {
 }
 
 function applyMacroWrites(writes: MacroWrites): void {
-  applySettingWrites(writes);
+  const changed = writes.filter((w) => readSetting(w.path) !== w.value);
+  if (changed.length > 0) applySettingWrites(changed);
 }
 
 const readSetting = (path: string): unknown => getByPath(useSettingsStore.getState().settings, path);
@@ -44,6 +48,7 @@ export interface MacroControl {
   valueText: string;
   onChange: (t: number) => void;
   onCommit: (t: number) => void;
+  onStep?: (by: number) => void;
 }
 
 export function useMacro(macro: MacroDef): MacroControl {
@@ -58,6 +63,12 @@ export function useMacro(macro: MacroDef): MacroControl {
   // frame, so drag cost is bounded to one store update per rendered frame.
   const rafRef = useRef<number | null>(null);
   const pendingRef = useRef<number | null>(null);
+  const startRef = useRef<unknown>(null);
+  const writesAt = useCallback((t: number) => {
+    startRef.current ??= useSettingsStore.getState().settings;
+    const start = startRef.current;
+    return macro.apply(t, (path) => getByPath(start, path));
+  }, [macro]);
   const hasRaf = typeof requestAnimationFrame === 'function';
 
   const flush = useCallback(() => {
@@ -65,8 +76,8 @@ export function useMacro(macro: MacroDef): MacroControl {
     const t = pendingRef.current;
     if (t == null) return;
     pendingRef.current = null;
-    applyMacroWrites(macro.apply(t, readSetting));
-  }, [macro]);
+    applyMacroWrites(writesAt(t));
+  }, [writesAt]);
 
   const cancelPending = useCallback(() => {
     if (rafRef.current != null && typeof cancelAnimationFrame === 'function') {
@@ -80,13 +91,13 @@ export function useMacro(macro: MacroDef): MacroControl {
     (t: number) => {
       if (!hasRaf) {
         // No rAF (SSR / test env): apply synchronously, matching legacy behaviour.
-        applyMacroWrites(macro.apply(t, readSetting));
+        applyMacroWrites(writesAt(t));
         return;
       }
       pendingRef.current = t;
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(flush);
     },
-    [macro, flush, hasRaf],
+    [writesAt, flush, hasRaf],
   );
 
   const onCommit = useCallback(
@@ -94,14 +105,23 @@ export function useMacro(macro: MacroDef): MacroControl {
       // The commit value is authoritative — drop any frame still queued so the
       // final write is exactly `t`, never a stale coalesced tick landing after.
       cancelPending();
-      applyMacroWrites(macro.apply(t, readSetting));
+      applyMacroWrites(writesAt(t));
+      startRef.current = null;
       if (echoEnabled) emitEchoPulse({ origin: 'camera-center', strength: 0.6 });
     },
-    [macro, echoEnabled, cancelPending],
+    [writesAt, echoEnabled, cancelPending],
+  );
+
+  const onStep = useCallback(
+    (by: number) => {
+      applyMacroWrites(macro.step?.(by, readSetting) ?? []);
+      if (echoEnabled) emitEchoPulse({ origin: 'camera-center', strength: 0.6 });
+    },
+    [macro, echoEnabled],
   );
 
   // Flush-safe unmount: never invoke a store write after the dial is gone.
   useEffect(() => cancelPending, [cancelPending]);
 
-  return { value, valueText, onChange, onCommit };
+  return { value, valueText, onChange, onCommit, onStep: macro.step ? onStep : undefined };
 }

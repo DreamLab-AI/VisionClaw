@@ -330,6 +330,70 @@ pub fn out_of_range(settings: &PhysicsSettings, stored: Option<&PhysicsSettings>
         .collect()
 }
 
+/// One number that Spread moves.
+#[derive(Debug, Clone, Copy)]
+pub struct SpreadPart {
+    pub path: &'static str,
+    /// The LinLog switch this one acts under; `None`: under both.
+    pub lin_log: Option<bool>,
+    /// What a whole turn of the dial multiplies it by.
+    pub turn: f32,
+    /// Where the dial begins and ends, for the number that stands for its position.
+    pub dial: Option<Bound>,
+}
+
+/// Spread, for the desktop's dial and the headset's buttons. It moves the stored numbers by a
+/// ratio, never onto a curve: a move by `m` of a turn multiplies each by `turn^m`, and the move back
+/// divides by the same. At an end none of them moves, or the one that stopped could not come back.
+pub const SPREAD: &[SpreadPart] = &[
+    SpreadPart {
+        path: "scalingRatio",
+        lin_log: Some(true),
+        turn: 100.0,
+        dial: Some((0.01, 1.0)),
+    },
+    SpreadPart {
+        path: "repelK",
+        lin_log: Some(false),
+        turn: 10.0,
+        dial: Some((40.0, 400.0)),
+    },
+    SpreadPart {
+        path: "restLength",
+        lin_log: Some(false),
+        turn: 6.0,
+        dial: None,
+    },
+    SpreadPart {
+        path: "centerGravityK",
+        lin_log: None,
+        turn: 0.25,
+        dial: None,
+    },
+];
+
+/// Presses of the headset's button that make one turn of the dial.
+pub const SPREAD_PRESSES: u32 = 10;
+
+fn spread_json() -> serde_json::Value {
+    let clean = super::semantic_config::clean_f32;
+    let parts: Vec<serde_json::Value> = SPREAD
+        .iter()
+        .map(|p| {
+            let mut part = serde_json::json!({ "path": p.path, "turn": clean(p.turn) });
+            if let Some(on) = p.lin_log {
+                part["linLog"] = on.into();
+            }
+            if let Some((from, to)) = p.dial {
+                part["from"] = clean(from);
+                part["to"] = clean(to);
+            }
+            part
+        })
+        .collect();
+    serde_json::json!({ "presses": SPREAD_PRESSES, "parts": parts })
+}
+
 /// The table as the JSON document both panels load. `defaults` holds every plain value of the
 /// default document (switches and choices too), so a client needs no list of its own.
 pub fn physics_fields_json() -> serde_json::Value {
@@ -409,6 +473,7 @@ pub fn physics_fields_json() -> serde_json::Value {
         "defaults": defaults,
         "fields": fields,
         "layoutModes": LayoutMode::ALL,
+        "spread": spread_json(),
     }))
 }
 
@@ -519,6 +584,25 @@ mod tests {
             1,
             "NaN must never reach the GPU"
         );
+    }
+
+    /// In each layout mode one number stands for the dial's position, and the dial's ends are
+    /// inside what the server takes.
+    #[test]
+    fn spread_moves_numbers_of_the_table_and_reads_its_place_from_one() {
+        for on in [true, false] {
+            let acting = SPREAD.iter().filter(|p| p.lin_log.is_none_or(|l| l == on));
+            assert_eq!(acting.filter(|p| p.dial.is_some()).count(), 1);
+        }
+        for part in SPREAD {
+            let field = PHYSICS_FIELDS.iter().find(|f| f.path == part.path);
+            let field = field.expect(part.path);
+            assert!(part.turn > 0.0 && part.turn != 1.0 && field.control.is_some());
+            if let Some((from, to)) = part.dial {
+                assert!(from > 0.0 && field.accepts.0 <= from && to <= field.accepts.1);
+                assert!((to / from / part.turn - 1.0).abs() < 1e-6, "{}", part.path);
+            }
+        }
     }
 
     /// The ranges the server took before the table: a document written under them must still be

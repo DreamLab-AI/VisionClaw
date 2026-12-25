@@ -613,5 +613,33 @@
     "spectral",
     "temporal",
     "clustered"
-  ]
+  ],
+  "spread": {
+    "parts": [
+      {
+        "from": 0.01,
+        "linLog": true,
+        "path": "scalingRatio",
+        "to": 1.0,
+        "turn": 100.0
+      },
+      {
+        "from": 40.0,
+        "linLog": false,
+        "path": "repelK",
+        "to": 400.0,
+        "turn": 10.0
+      },
+      {
+        "linLog": false,
+        "path": "restLength",
+        "turn": 6.0
+      },
+      {
+        "path": "centerGravityK",
+        "turn": 0.25
+      }
+    ],
+    "presses": 10
+  }
 }

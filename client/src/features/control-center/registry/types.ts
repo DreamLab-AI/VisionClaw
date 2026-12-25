@@ -119,6 +119,8 @@ export interface MacroDef {
   /** forward write: t in [0..1] → path writes. `get` reads the settings, because which
    *  layout value acts depends on two of them (layoutModes.ts). */
   apply: (t: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
+  /** one key press, by a share of the turn; nothing when it cannot be taken back. Without it a press is `apply`. */
+  step?: (by: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
   /** read-back: derive dial position [0..1] from current settings */
   derive: (get: (path: string) => unknown) => number;
   /** strongest scope over the paths `apply` writes (derived in macros.ts, never hand-set) */

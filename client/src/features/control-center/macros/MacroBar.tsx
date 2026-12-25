@@ -58,7 +58,7 @@ const menuItem =
 
 /** One dial + its store binding (a component so `useMacro` is a top-level hook call). */
 const MacroDialItem: React.FC<{ macro: MacroDef }> = ({ macro }) => {
-  const { value, valueText, onChange, onCommit } = useMacro(macro);
+  const { value, valueText, onChange, onCommit, onStep } = useMacro(macro);
   return (
     <MacroDial
       id={macro.id}
@@ -71,6 +71,7 @@ const MacroDialItem: React.FC<{ macro: MacroDef }> = ({ macro }) => {
       scopeText={SCOPE_TEXT[macro.scope]}
       onChange={onChange}
       onCommit={onCommit}
+      onStep={onStep}
     />
   );
 };

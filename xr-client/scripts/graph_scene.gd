@@ -1158,6 +1158,9 @@ var _rest_length: float = PhysicsFields.default_of("restLength")
 # In LinLog mode the scaling ratio is the repulsion; repelK and restLength do nothing.
 var _lin_log: bool = PhysicsFields.ships_on("linLogMode")
 var _scaling_ratio: float = PhysicsFields.default_of("scalingRatio")
+# Not known until the server has said it: Spread moves it from the stored number.
+var _center_gravity_k: float = NAN
+var _spread_trail: Array = []
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -1177,6 +1180,8 @@ var _dag_level_distance: float = PhysicsFields.default_of("dagLevelDistance")
 var _z_compression: float = 1.0
 var _plane_bias_k := 0.0
 var _plane_spacing: float = PhysicsFields.default_of("planeSpacing")
+const SPREAD_VARS: Dictionary = {"scalingRatio": "_scaling_ratio", "repelK": "_repel_k",
+	"restLength": "_rest_length", "centerGravityK": "_center_gravity_k"}
 const Z_COMPRESSION_FLAT: float = 0.3
 const Z_COMPRESSION_FULL_3D: float = 1.0
 # ADR-141 Phase 1 — constrained-layout engine. Cycling picker over the backend
@@ -3018,9 +3023,9 @@ func _on_hud_control(action: String) -> void:
 		"reset_layout":
 			_request_physics_reset()
 		"spread_plus":
-			_request_spread(1.2, 1.15)
+			_request_spread(1)
 		"spread_minus":
-			_request_spread(0.8, 0.85)
+			_request_spread(-1)
 		"edges_plus", "edges_minus":
 			_set_edge_share(_edge_share * (1.4 if action == "edges_plus" else 0.7))
 		"node_size_plus":
@@ -3425,25 +3430,30 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Spread ±: writes the repulsion that acts in the current mode, as the desktop's dial does.
-# Compute the candidate params, and only COMMIT the tracked values if the
-# PUT actually dispatched — a busy/failed request must not drift repelK/restLength
-# away from what the server last received.
-func _request_spread(repel_mul: float, rest_mul: float) -> void:
+# Spread ±: moves the stored numbers that act in the current mode by a ratio (PhysicsFields.spread_press).
+# They are staged, not committed: the tracked values flip only on a 2xx ack (see
+# _on_physics_completed), so a failed PUT can't drift them off the server state.
+func _request_spread(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	if _lin_log:
-		var step: Dictionary = PhysicsFields.spread_step(_scaling_ratio, 1 if repel_mul > 1.0 else -1)
-		if _put_physics_body(step):
-			_physics_staged = {"_scaling_ratio": step["scalingRatio"]}
+	if is_nan(_center_gravity_k):
+		_say("Spread: the server's numbers are not read yet")
 		return
-	var rk := PhysicsFields.held("repelK", _repel_k * repel_mul, _repel_k)
-	var rl := PhysicsFields.held("restLength", _rest_length * rest_mul, _rest_length)
-	# Stage, don't commit: the tracked values flip only on a 2xx ack (see
-	# _on_physics_completed) so a failed PUT can't drift them off the server state.
-	if _put_physics_params(rk, rl):
-		_physics_staged = {"_repel_k": rk, "_rest_length": rl}
+	var step: Dictionary = PhysicsFields.spread_press({"scalingRatio": _scaling_ratio, "repelK": _repel_k,
+		"restLength": _rest_length, "centerGravityK": _center_gravity_k}, _lin_log, direction, _spread_trail)
+	if step.is_empty():
+		_say("Spread is at its end; nothing was changed")
+		return
+	if _put_physics_body(step):
+		_physics_staged = {}
+		for path: String in step:
+			_physics_staged[SPREAD_VARS[path]] = step[path]
+
+
+func _say(text: String) -> void:
+	if hud != null and hud.has_method("flash_notice"):
+		hud.flash_notice(text)
 
 
 func _request_physics_reset() -> void:
@@ -3505,12 +3515,6 @@ func _post_physics_reset() -> bool:
 		return false
 	_physics_pending = true
 	return true
-
-
-# PUT {base}/api/settings/physics?graph=knowledge with the given params. Returns true
-# only if the request was dispatched. Thin wrapper over _put_physics_body.
-func _put_physics_params(repel_k: float, rest_length: float) -> bool:
-	return _put_physics_body({"repelK": repel_k, "restLength": rest_length})
 
 
 # Operator-readable reason (with the remedy) for a failed server write. 401/403

@@ -20,6 +20,7 @@ class StubScene:
 	var _rest_length: float = 50.0
 	var _scaling_ratio: float = 0.1
 	var _lin_log: bool = true
+	var _center_gravity_k: float = NAN
 	var _layout_mode_idx: int = 0
 	var _dag_bias_on: bool = false
 	var _dag_level_distance: float = 60.0
@@ -193,10 +194,11 @@ func test_physics_category_queues_a_read_and_the_body_syncs_hud_state() -> void:
 	assert_eq(parity.physics_refetches, 1, "GET dispatched once the gate clears")
 	# The response body maps onto the tracked HUD state; nothing is written back.
 	var view: Dictionary = parity.apply_physics_body(
-		"{\"layoutMode\":\"radial\",\"linLogMode\":false,\"scalingRatio\":0.4,\"repelK\":320.0,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
+		"{\"layoutMode\":\"radial\",\"linLogMode\":false,\"scalingRatio\":0.4,\"repelK\":320.0,\"centerGravityK\":0.13,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
 	assert_false(scene._lin_log)
 	assert_eq(PhysicsFields.layout_modes()[scene._layout_mode_idx], "radial", "the button starts from the server's mode")
 	assert_almost_eq(scene._scaling_ratio, 0.4, 0.001)
+	assert_almost_eq(scene._center_gravity_k, 0.13, 1e-9)
 	assert_eq(view.size(), 7, "a retired graphSeparationX is ignored (ADR-2135, 2026-10-08)")
 	assert_almost_eq(scene._repel_k, 320.0, 0.001)
 	assert_almost_eq(scene._rest_length, 70.0, 0.001)

@@ -10,6 +10,7 @@ import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
 import { physicsField } from './physicsSettings';
+import { spreadPosition, spreadStep, spreadWrites } from './spread';
 import { scopeFor, strongestScope } from './manifest';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
 
@@ -32,13 +33,6 @@ const LABEL_BUDGET_MAX = 120;
 const LABEL_BUDGET_STEP = 5;
 
 /**
- * Spread in LinLog mode: scalingRatio 0.01 → 1 on a log scale, so the shipped 0.1
- * sits mid-dial. The slider goes to 100, but 10 already scatters the layout.
- */
-const spreadToScalingRatio = (t: number): number => Number((0.01 * 100 ** t).toFixed(4));
-const scalingRatioToSpread = (v: number): number => clamp01(Math.log10(Math.max(v, 0.01) / 0.01) / 2);
-
-/**
  * The five dock dials (ADR-2189 §3). Ids are stable (`macro-<id>` test ids and the
  * `macro:` field annotations key on them); labels carry the ADR-2189 names.
  * Each dial's `scope` is derived from the paths it writes (see MACROS below).
@@ -49,20 +43,10 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     // Was "Density": turning it up spreads nodes APART, so the old name read backwards.
     label: 'Spread',
     icon: Atom,
-    // Writes the repulsion the current mode reads. centerGravityK acts in both modes.
-    apply: (t, get) => [
-      ...(linLogOn(get)
-        ? [{ path: `${P}scalingRatio`, value: spreadToScalingRatio(t) }]
-        : [
-            { path: `${P}repelK`, value: 40 + t * 360 },    // 40 → 400
-            { path: `${P}restLength`, value: 20 + t * 100 }, // 20 → 120
-          ]),
-      { path: `${P}centerGravityK`, value: 0.4 - t * 0.3 }, // 0.40 → 0.10
-    ],
-    derive: (get) =>
-      linLogOn(get)
-        ? scalingRatioToSpread(physics(get, 'scalingRatio'))
-        : clamp01((physics(get, 'repelK') - 40) / 360),
+    // Moves the stored numbers the current mode reads; registry/spread.ts has the rule.
+    apply: (t, get) => spreadWrites(t - spreadPosition(get), get, 'stop'),
+    step: spreadStep,
+    derive: spreadPosition,
     describe: (get) =>
       linLogOn(get)
         ? `repulsion ${physics(get, 'scalingRatio').toFixed(2)}, centre gravity ${physics(get, 'centerGravityK').toFixed(2)}`

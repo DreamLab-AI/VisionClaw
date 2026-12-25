@@ -45,40 +45,99 @@ func test_every_layout_mode_of_the_server_has_a_name_on_the_button() -> void:
 	assert_eq(GraphScene.LAYOUT_MODE_LABELS.size(), modes.size())
 
 
-func test_spread_in_linlog_mode_walks_the_desktop_dial() -> void:
-	var up: Dictionary = PhysicsFields.spread_step(PhysicsFields.default_of("scalingRatio"), 1)
-	# macros.ts at t = 0.6: 0.01 * 100^0.6 and 0.4 - 0.6 * 0.3
-	assert_almost_eq(float(up["scalingRatio"]), 0.1585, 0.0001)
-	assert_almost_eq(float(up["centerGravityK"]), 0.22, 0.0001)
-	var back: Dictionary = PhysicsFields.spread_step(float(up["scalingRatio"]), -1)
-	assert_almost_eq(float(back["scalingRatio"]), 0.1, 0.0002)
-	assert_almost_eq(float(PhysicsFields.spread_step(1.0, 1)["scalingRatio"]), 1.0, 0.0001, "the dial's end")
-	assert_almost_eq(float(PhysicsFields.spread_step(0.01, -1)["scalingRatio"]), 0.01, 0.0001)
-	assert_almost_eq(float(PhysicsFields.spread_step(20.0, 1)["scalingRatio"]), 20.0, 0.01, "stored beyond it: not thrown back")
-	assert_lt(float(PhysicsFields.spread_step(20.0, -1)["scalingRatio"]), 20.0)
+const OWNER: Dictionary = {"scalingRatio": 0.1, "centerGravityK": 0.13, "repelK": 135.26, "restLength": 221.57}
 
 
-func test_a_spread_press_writes_what_acts_in_the_mode() -> void:
+func _pressed(n: Dictionary, lin_log: bool, direction: int, trail: Array = []) -> Dictionary:
+	var out: Dictionary = n.duplicate()
+	out.merge(PhysicsFields.spread_press(n, lin_log, direction, trail), true)
+	return out
+
+
+# What the server keeps and serves again.
+func _kept(n: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: String in n:
+		out[k] = PackedFloat32Array([n[k]])[0]
+	return out
+
+
+func test_a_spread_press_and_its_opposite_leave_the_stored_numbers() -> void:
 	for lin_log: bool in [true, false]:
-		var scene: SpreadScene = SpreadScene.new()
-		scene._lin_log = lin_log
-		scene._request_spread(1.2, 1.15)
-		var keys: Array = scene.sent.keys()
-		keys.sort()
-		assert_eq(keys, ["centerGravityK", "scalingRatio"] if lin_log else ["repelK", "restLength"])
-		assert_gt(float(scene.sent["scalingRatio" if lin_log else "repelK"]), PhysicsFields.default_of("scalingRatio" if lin_log else "repelK"))
-		scene.free()
+		for d: int in [1, -1]:
+			var trail: Array = []
+			var there: Dictionary = _pressed(OWNER, lin_log, d, trail)
+			assert_ne(there, OWNER)
+			assert_eq(_pressed(there, lin_log, -d, trail), OWNER)
+			# read again from the server after every press
+			var n: Dictionary = _kept(OWNER)
+			for way: int in [d, d, -d, -d]:
+				n = _kept(_pressed(n, lin_log, way, trail))
+			assert_eq(n, _kept(OWNER))
+			# without the memory (another device) to the sixth figure
+			var elsewhere: Dictionary = _pressed(_kept(there), lin_log, -d)
+			for k: String in OWNER:
+				assert_almost_eq(float(elsewhere[k]) / float(OWNER[k]), 1.0, 1e-6, k)
+
+
+func test_a_spread_press_starts_from_what_somebody_else_has_stored_since() -> void:
+	var trail: Array = []
+	var there: Dictionary = _pressed(OWNER, true, 1, trail)
+	there["centerGravityK"] = 0.3
+	assert_almost_eq(float(_pressed(there, true, -1, trail)["centerGravityK"]), 0.3 * pow(4.0, 0.1), 1e-6)
+
+
+func test_a_spread_press_is_a_tenth_of_the_desktops_dial() -> void:
+	var up: Dictionary = PhysicsFields.spread_press(OWNER, true, 1)
+	assert_almost_eq(float(up["scalingRatio"]), 0.1 * pow(100.0, 0.1), 1e-6)
+	assert_almost_eq(float(up["centerGravityK"]), 0.13 * pow(0.25, 0.1), 1e-6)
+	assert_eq(up.size(), 2, "nothing that does not act in this mode")
+	up = PhysicsFields.spread_press(OWNER, false, 1)
+	assert_almost_eq(float(up["repelK"]), 135.26 * pow(10.0, 0.1), 1e-3)
+	assert_almost_eq(float(up["restLength"]), 221.57 * pow(6.0, 0.1), 1e-3)
+	assert_eq(up.size(), 3)
+
+
+func test_at_an_end_a_spread_press_is_refused_for_all_of_them() -> void:
+	var n: Dictionary = OWNER.duplicate()
+	n["scalingRatio"] = 0.8
+	assert_eq(PhysicsFields.spread_press(n, true, 1), {})
+	n["centerGravityK"] = 0.95
+	assert_eq(PhysicsFields.spread_press(n, true, -1), {})
+	n = OWNER.duplicate()
+	n["restLength"] = 390.0
+	assert_eq(PhysicsFields.spread_press(n, false, 1), {})
+	n = OWNER.duplicate()
+	for i: int in 5:
+		n = _pressed(n, true, 1)
+	assert_almost_eq(float(n["scalingRatio"]), 1.0, 1e-9, "the end itself is reached")
+	n["scalingRatio"] = 20.0
+	assert_eq(PhysicsFields.spread_press(n, true, 1), {}, "stored beyond it")
+	assert_lt(float(PhysicsFields.spread_press(n, true, -1)["scalingRatio"]), 20.0)
+	n["repelK"] = 0.0
+	assert_eq(PhysicsFields.spread_press(n, false, 1), {}, "0 has no ratio")
+
+
+func test_the_spread_buttons_write_from_the_stored_numbers() -> void:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._request_spread(1)
+	assert_eq(scene.sent, {}, "nothing read from the server yet")
+	scene._center_gravity_k = 0.13
+	scene._request_spread(1)
+	assert_eq(scene.sent, PhysicsFields.spread_press(OWNER, true, 1))
+	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	scene._request_spread(-1)
+	assert_eq(scene.sent, {"scalingRatio": 0.1, "centerGravityK": 0.13})
+	scene.sent = {}
+	scene._scaling_ratio = 0.9
+	scene._request_spread(1)
+	assert_eq(scene.sent, {}, "refused at the end")
+	scene.free()
 
 
 ## The panel shows whole numbers; the buttons go on from the stored one.
 func test_a_press_starts_from_the_stored_number_not_the_shown_one() -> void:
 	var scene: SpreadScene = SpreadScene.new()
-	scene._lin_log = false
-	scene._repel_k = 135.26
-	scene._rest_length = 221.57
-	scene._request_spread(1.2, 1.15)
-	assert_almost_eq(float(scene.sent["repelK"]), 162.312, 0.001)
-	assert_almost_eq(float(scene.sent["restLength"]), 254.8055, 0.001)
 	scene._dag_level_distance = 83.46
 	scene._request_shells(1)
 	assert_almost_eq(float(scene.sent["dagLevelDistance"]), 93.46, 0.001)

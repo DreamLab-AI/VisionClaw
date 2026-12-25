@@ -22,10 +22,14 @@ const SPEED_CEILING = 5;
 
 const LESS = /\b(?:less|reduce|decrease|lower|weaken|weaker|loosen|looser)\b/;
 
-const setSpread = (t: number, get: SettingGetter): LayoutCommand => ({
-  description: `Setting Spread to ${Math.round(t * 100)}%`,
-  writes: MACROS_BY_ID.density.apply(t, get),
-});
+const setSpread = (t: number, get: SettingGetter): LayoutCommand => {
+  const { apply, derive } = MACROS_BY_ID.density;
+  const writes = apply(t, get);
+  const written = new Map<string, unknown>(writes.map((w) => [w.path, w.value]));
+  // It stops short when one of its numbers is at its end.
+  const reached = derive((path) => written.get(path) ?? get(path));
+  return { description: `Setting Spread to ${Math.round(reached * 100)}%`, writes };
+};
 
 export function planLayoutCommands(lower: string, get: SettingGetter): LayoutCommand[] {
   const out: LayoutCommand[] = [];

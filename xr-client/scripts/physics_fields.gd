@@ -4,9 +4,12 @@ extends RefCounted
 ## too. Ranges, steps and defaults are read from here and typed in nowhere else.
 
 const DOC_PATH := "res://data/physics_fields.json"
+## The reach left in rounding: a stored number has seven figures.
+const ROUNDING := 1e-6
 
 static var _rows: Dictionary = {}      # wire name -> row
 static var _modes: Array[String] = []
+static var _spread: Dictionary = {}
 static var _defaults: Dictionary = {}  # wire name -> value, switches and choices too
 
 
@@ -20,6 +23,7 @@ static func _load() -> void:
 	for r: Dictionary in doc["fields"]:
 		_rows[String(r["path"])] = r
 	_defaults = doc["defaults"]
+	_spread = doc["spread"]
 	for m: Variant in doc["layoutModes"]:
 		_modes.append(String(m))
 
@@ -76,10 +80,47 @@ static func stepped(path: String, current: float, direction: int) -> float:
 	return held(path, current + float(row(path)["step"]) * float(signi(direction)), current)
 
 
-## One press of Spread in LinLog mode: what the desktop's Spread dial writes a tenth of its turn on
-## (macros.ts: scaling ratio 0.01 to 1, even by ratio; centre gravity 0.4 to 0.1). A ratio stored
-## beyond the dial is not thrown back.
-static func spread_step(ratio: float, direction: int) -> Dictionary:
-	var at: float = log(maxf(ratio, 0.01) / 0.01) / log(100.0)
-	var to: float = maxf(at - 0.1, 0.0) if direction < 0 else maxf(at, minf(at + 0.1, 1.0))
-	return {"scalingRatio": snappedf(0.01 * pow(100.0, to), 0.0001), "centerGravityK": 0.4 - 0.3 * minf(to, 1.0)}
+## One press of Spread from the numbers in `stored` (wire name -> value): the numbers to write, or
+## nothing. The rule and its ratios are the server's (`physics_fields::SPREAD`), and the desktop's dial
+## has them too (`spread.ts`): each number is multiplied by its ratio and never put on a curve. When
+## one would pass its end the press is refused for all of them; one stored beyond an end may only come
+## back; a repulsion of 0 has no ratio.
+## `trail` is the caller's memory of its presses: the opposite press writes the very numbers the last
+## one started from, unless somebody has written others since. The server keeps 32 bits, so dividing
+## again would miss the last figure now and then.
+static func spread_press(stored: Dictionary, lin_log: bool, direction: int, trail: Array = []) -> Dictionary:
+	_load()
+	if not trail.is_empty():
+		var last: Dictionary = trail.back()
+		if last["lin_log"] != lin_log or not _same_32(last["to"], stored):
+			trail.clear()
+		elif last["direction"] == -direction:
+			return trail.pop_back()["from"]
+	var from: Dictionary = {}
+	var to: Dictionary = {}
+	for p: Dictionary in _spread["parts"]:
+		if p.has("linLog") and bool(p["linLog"]) != lin_log:
+			continue
+		var path: String = String(p["path"])
+		var at: float = float(stored[path])
+		if at <= 0.0:
+			if p.has("from"):
+				return {}
+			continue
+		var r: Dictionary = row(path)
+		from[path] = at
+		to[path] = at * pow(float(p["turn"]), signf(direction) / float(_spread["presses"]))
+		var low: float = minf(float(p.get("from", r["min"])), at)
+		var high: float = maxf(float(p.get("to", r["max"])), at)
+		if to[path] < low * (1.0 - ROUNDING) or to[path] > high * (1.0 + ROUNDING):
+			return {}
+	trail.append({"direction": direction, "lin_log": lin_log, "from": from, "to": to})
+	return to
+
+
+static func _same_32(written: Dictionary, stored: Dictionary) -> bool:
+	for path: String in written:
+		var pair := PackedFloat32Array([written[path], stored[path]])
+		if pair[0] != pair[1]:
+			return false
+	return true

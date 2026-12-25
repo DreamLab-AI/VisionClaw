@@ -126,6 +126,16 @@ different largest set (another graph, growth past 1000 classes, or knowledge nod
 the classes change between the two formulas. Without links or file size that is 0.4 against 1.0, as it
 always was for the gems. Removing it would move one of the two pictures at rest.
 
+**Spread** (the desktop's dial and the headset's buttons) moves the stored numbers by a ratio and never
+puts them on a curve, by one table (`physics_fields::SPREAD`): a tenth of a turn, or one press, multiplies
+the repulsion that acts by 1.58 (LinLog) or 1.26, the rest length by 1.20 and the centre gravity by 0.87,
+and the opposite press writes the very numbers the last one began with (from another device, or after a
+restart, to the sixth figure). When one of them would pass its end, a press is
+refused for all, and a drag stops for all. Before, the dial wrote its curve's centre gravity, so a stored
+0.13 was lost by one press, and the headset's minus was not the inverse of its plus. With LinLog off the
+dial's place is now even by ratio (a stored repulsion of 120 stands at 48 %, before at 22 %), and the
+headset's presses move the centre gravity too.
+
 **Reset All Settings** writes the default of every physics setting that a panel shows, and leaves the
 others as stored.
 
