@@ -73,7 +73,7 @@ describe('a distance acts only with its shape', () => {
   it('the three are told apart by their first word', () => {
     const label = (key: string) => ALL_FIELDS.find((f) => f.path === P + key)!.label;
     expect([label('dagLevelDistance'), label('layerSpacing'), label('semantic.dag.verticalSpacing')]).toEqual([
-      'Spheres: distance between them', 'Floors: height between them', 'Levels: height between them',
+      'Spheres: distance between spheres', 'Floors: height between floors', 'Levels: height between levels',
     ]);
   });
 });

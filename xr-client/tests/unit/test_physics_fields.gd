@@ -70,6 +70,29 @@ func test_a_spread_press_writes_what_acts_in_the_mode() -> void:
 		scene.free()
 
 
+## The panel shows whole numbers; the buttons go on from the stored one.
+func test_a_press_starts_from_the_stored_number_not_the_shown_one() -> void:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._lin_log = false
+	scene._repel_k = 135.26
+	scene._rest_length = 221.57
+	scene._request_spread(1.2, 1.15)
+	assert_almost_eq(float(scene.sent["repelK"]), 162.312, 0.001)
+	assert_almost_eq(float(scene.sent["restLength"]), 254.8055, 0.001)
+	scene._dag_level_distance = 83.46
+	scene._request_shells(1)
+	assert_almost_eq(float(scene.sent["dagLevelDistance"]), 93.46, 0.001)
+	scene._plane_spacing = 41.37
+	scene._request_plane_gap(-1)
+	assert_almost_eq(float(scene.sent["planeSpacing"]), 31.37, 0.001)
+	# A stored 0 that the layout mode fills: from the 60 that acts and is shown, not from 0.
+	scene._dag_level_distance = 0.0
+	scene._layout_mode_idx = PhysicsFields.layout_modes().find("radial")
+	scene._request_shells(1)
+	assert_almost_eq(float(scene.sent["dagLevelDistance"]), 70.0, 0.001)
+	scene.free()
+
+
 class SpreadScene:
 	extends "res://scripts/graph_scene.gd"
 	var sent: Dictionary = {}

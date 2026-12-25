@@ -828,7 +828,7 @@
             },
             {
               "key": "dagLevelDistance",
-              "label": "Spheres: distance between them",
+              "label": "Spheres: distance between spheres",
               "path": "visualisation.graphs.knowledge.physics.dagLevelDistance",
               "control": "slider",
               "scope": "shared"
@@ -842,7 +842,7 @@
             },
             {
               "key": "layerSpacing",
-              "label": "Floors: height between them",
+              "label": "Floors: height between floors",
               "path": "visualisation.graphs.knowledge.physics.layerSpacing",
               "control": "slider",
               "scope": "shared"
@@ -856,7 +856,7 @@
             },
             {
               "key": "semantic.dag.verticalSpacing",
-              "label": "Levels: height between them",
+              "label": "Levels: height between levels",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.verticalSpacing",
               "control": "slider",
               "scope": "shared"

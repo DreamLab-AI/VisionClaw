@@ -14,7 +14,7 @@
       "description": "From one level to the next. Acts while Levels is on",
       "group": "Levels",
       "kind": "slider",
-      "label": "Levels: height between them",
+      "label": "Levels: height between levels",
       "max": 1000.0,
       "min": 10.0,
       "path": "dag.verticalSpacing",

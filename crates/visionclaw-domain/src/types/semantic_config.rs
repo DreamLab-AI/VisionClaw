@@ -460,7 +460,7 @@ const fn toggle(
 
 pub const FIELDS: &[FieldSpec] = &[
     toggle("dag.enabled", "Levels", "Levels", "Arranges the hierarchy as flat levels one above the other, and pushes the nodes of a level apart. Meaningful only for hierarchical corpora"),
-    slider("dag.verticalSpacing", "Levels", "Levels: height between them", "From one level to the next. Acts while Levels is on", 10.0, 1000.0, 10.0),
+    slider("dag.verticalSpacing", "Levels", "Levels: height between levels", "From one level to the next. Acts while Levels is on", 10.0, 1000.0, 10.0),
     slider("dag.horizontalSpacing", "Levels", "Levels: room between neighbours", "Nodes of one level closer than this are pushed apart. Acts while Levels is on", 10.0, 1000.0, 10.0),
     slider("dag.levelAttraction", "Levels", "Levels: pull", "How strongly a node is drawn to its level. Acts while Levels is on", 0.0, 1.0, 0.005),
     slider("dag.siblingRepulsion", "Levels", "Levels: push between neighbours", "How strongly the nodes of one level push each other apart. Acts while Levels is on", 0.0, 5.0, 0.01),

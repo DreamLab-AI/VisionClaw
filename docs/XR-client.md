@@ -846,7 +846,7 @@ Layout › Arrange and Shape drive the backend layout engine. Six modes cycle th
 temporal, clustered`. Radial shells POST `/api/layout/radial` with a mode of
 `dagRank | typeTier | ego` (`graph_scene.gd:734-742`, `_post_radial` at 983;
 server at `layout_handler.rs:135-166`). The Spheres switch PUTs `dagBiasK`
-(0.6 on / 0.0 off) and "Spheres: distance between them" ± nudge `dagLevelDistance` (`graph_scene.gd:888-910`).
+(0.6 on / 0.0 off) and "Spheres: distance between spheres" ± nudge `dagLevelDistance` (`graph_scene.gd:888-910`).
 
 **DAG ranks are derived from subclass provenance, not from the edge label**
 (ADR-2035, amended 2026-10-02). `edge_type` is a force category: the ingest

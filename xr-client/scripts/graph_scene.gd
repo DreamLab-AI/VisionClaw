@@ -3128,7 +3128,7 @@ func _refresh_controls_status() -> void:
 		# Drawn against every node the server sent, so that a graph shown in part is never
 		# mistaken for the whole.
 		hud.set_control_values({
-			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": PhysicsFields.acting("dagLevelDistance", _dag_level_distance, PhysicsFields.layout_modes()[_layout_mode_idx]), "gap": _plane_spacing, "shells_act": _spheres_act(),
+			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
 			"node_size": _node_size_factor, "edge_share": _edge_share,
 			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
@@ -3302,6 +3302,11 @@ func _on_cycles_completed(result: int, response_code: int, _headers: PackedStrin
 	_refresh_controls_status()
 
 
+# The distance between the spheres that acts: the stored one, or the layout mode's own for a 0.
+func _spheres_apart() -> float:
+	return PhysicsFields.acting("dagLevelDistance", _dag_level_distance, PhysicsFields.layout_modes()[_layout_mode_idx])
+
+
 # Whether the hierarchy's spheres act: switched on, or asked for by the layout mode itself.
 func _spheres_act() -> bool:
 	return _dag_bias_on or PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
@@ -3320,12 +3325,12 @@ func _request_hierarchy_toggle() -> void:
 		_physics_staged = {"_dag_bias_on": want_on}
 
 
-# Shells ±: one step of the desktop's slider; commit only on dispatch.
+# Shells ±: one step of the desktop's slider from the number that acts, unrounded; commit only on dispatch.
 func _request_shells(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var d := PhysicsFields.stepped("dagLevelDistance", _dag_level_distance, direction)
+	var d := PhysicsFields.stepped("dagLevelDistance", _spheres_apart(), direction)
 	if is_equal_approx(d, _dag_level_distance):
 		return  # already at the clamp rail — no redundant PUT
 	if _put_physics_body({"dagLevelDistance": d}):
