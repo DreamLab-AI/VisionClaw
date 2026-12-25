@@ -1373,18 +1373,17 @@ impl Handler<StoreGPUComputeAddress> for PhysicsOrchestratorActor {
         }
 
         // Actually store the ForceComputeActor address
-        let is_new_addr = msg.addr.is_some();
-        self.engine_retry_at = None;
+        let has_addr = msg.addr.is_some();
+        // The supervisor sends the address every 10 s. Only another actor is asked at once.
+        if msg.addr != self.gpu_compute_addr {
+            self.engine_retry_at = None;
+        }
         self.gpu_compute_addr = msg.addr;
 
-        debug!(
-            "PhysicsOrchestratorActor: GPU address stored: {}",
-            is_new_addr
-        );
+        debug!("PhysicsOrchestratorActor: GPU address stored: {}", has_addr);
 
         // Now that we have the GPU address, try to initialize GPU physics
-        if is_new_addr && !self.gpu_initialized {
-            info!("PhysicsOrchestratorActor: GPU address available, initializing GPU physics");
+        if has_addr && !self.gpu_initialized {
             self.initialize_gpu_if_needed(ctx);
         }
     }
@@ -2354,16 +2353,43 @@ mod tests {
     async fn a_missing_engine_is_asked_for_ever_more_rarely() {
         let gpu = ForceComputeActor::headless().start();
         let graph = Arc::new(GraphData::default());
-        let actor =
-            PhysicsOrchestratorActor::new(SimulationParams::default(), Some(gpu), Some(graph));
+        let actor = PhysicsOrchestratorActor::new(
+            SimulationParams::default(),
+            Some(gpu.clone()),
+            Some(graph),
+        );
         let addr = actor.start();
-        actix::clock::sleep(Duration::from_millis(2_500)).await;
+        actix::clock::sleep(Duration::from_millis(2_000)).await;
         let status = addr.send(GetPhysicsStatus).await.unwrap();
         assert!(!status.gpu_initialized);
         assert_eq!(
             status.engine_failures, 2,
             "at once, after 1 s, and next after 2 more"
         );
+
+        // Neither the same address again nor a failure nobody asked about changes the pause.
+        let failures_after = |gpu: Addr<ForceComputeActor>, unasked: usize| {
+            let addr = addr.clone();
+            async move {
+                addr.send(StoreGPUComputeAddress { addr: Some(gpu) })
+                    .await
+                    .unwrap();
+                for _ in 0..unasked {
+                    addr.send(crate::actors::messages::GPUInitFailed {
+                        reason: "own attempt".to_string(),
+                        attempts: 1,
+                    })
+                    .await
+                    .unwrap();
+                }
+                actix::clock::sleep(Duration::from_millis(300)).await;
+                addr.send(GetPhysicsStatus).await.unwrap().engine_failures
+            }
+        };
+        assert_eq!(failures_after(gpu, 3).await, 2);
+        // Another actor is asked at once.
+        let other = ForceComputeActor::headless().start();
+        assert_eq!(failures_after(other, 0).await, 3);
 
         addr.send(crate::actors::messages::GPUInitialized)
             .await

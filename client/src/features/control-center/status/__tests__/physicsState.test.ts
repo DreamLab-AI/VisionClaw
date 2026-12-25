@@ -41,7 +41,7 @@ describe('describePhysicsState', () => {
   it('does not call a server without a card paused', () => {
     const none = parsePhysicsState({ settlementState: {}, telemetryLive: true, physicsRunning: false, engineMissing: true });
     const d = describePhysicsState(none);
-    expect(d.label).toBe('No graphics card');
+    expect(d.label).toBe('No graphics engine');
     expect(d.detail).toContain('stands still');
     expect(d.tone).toBe('unknown');
   });

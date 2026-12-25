@@ -50,7 +50,7 @@ export function describePhysicsState(p: PhysicsState | null): PhysicsDescription
     return { label: 'GPU not reporting', detail: 'no telemetry from the GPU actor', tone: 'unknown' };
   }
   if (p.engineMissing) {
-    return { label: 'No graphics card', detail: 'the layout stands still; the server keeps looking for a card', tone: 'unknown' };
+    return { label: 'No graphics engine', detail: 'it did not start, so the layout stands still', tone: 'unknown' };
   }
   if (!p.physicsRunning) return { label: 'Paused', detail: 'physics loop stopped', tone: 'paused' };
   if (p.isSettled) return { label: 'Settled', detail: `${p.stableFrameCount} stable frames`, tone: 'settled' };

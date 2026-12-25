@@ -1238,8 +1238,7 @@ impl ForceComputeActor {
         info!("ForceComputeActor: GPU context self-initialized successfully — GPU physics enabled");
     }
 
-    /// An attempt is due: the first at once, the next ones after a growing pause, without an end. A
-    /// card can come back.
+    /// An attempt is due: the first at once, the next ones after a growing pause, without an end.
     fn own_engine_due(&self) -> bool {
         self.builds_own_engine
             && self.gpu_self_init_last_attempt.is_none_or(|last| {
