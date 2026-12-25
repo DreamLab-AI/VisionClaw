@@ -968,7 +968,6 @@ mod tests {
     /// the proxy is an address at which nobody listens.
     #[tokio::test]
     async fn no_proxy_of_the_environment_is_given_the_words() {
-        use crate::services::voice_intent_client::VoiceIntentClient;
         const INSIDE: &str = "VISIONCLAW_TEST_BEHIND_A_PROXY";
         if std::env::var_os(INSIDE).is_none() {
             let mut again = tokio::process::Command::new(std::env::current_exe().unwrap());
@@ -998,12 +997,6 @@ mod tests {
         let client = speech_client();
         tokio::select! {
             r = spoken_reply::speak(&client, &voice, "Hello.", async |_| true) => panic!("{r:?}"),
-            asked = service.accept() => drop(asked.unwrap()),
-        }
-        let intents = VoiceIntentClient::new(url, nostr_sdk::Keys::generate(), None);
-        let did = format!("did:nostr:{}", "1".repeat(64));
-        tokio::select! {
-            r = intents.dispatch("find it", &did, &did, 1000) => panic!("{:?}", r.is_ok()),
             asked = service.accept() => drop(asked.unwrap()),
         }
     }

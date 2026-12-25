@@ -67,13 +67,11 @@ pub enum Item {
     EdgeMeaning,
     /// VC-25-S1-02: bounded natural-language graph query planning.
     NlqPlan,
-    /// VC-35-S1-01: voice intent disambiguation before governed dispatch.
-    VoiceIntent,
 }
 
 impl Item {
     /// Every item, in a stable order.
-    pub const ALL: [Item; 12] = [
+    pub const ALL: [Item; 11] = [
         Item::MemoryRerank,
         Item::PatchRank,
         Item::IngestSuggest,
@@ -85,7 +83,6 @@ impl Item {
         Item::PaletteSearch,
         Item::EdgeMeaning,
         Item::NlqPlan,
-        Item::VoiceIntent,
     ];
 
     /// Short stable name for logs.
@@ -102,7 +99,6 @@ impl Item {
             Item::PaletteSearch => "palette-search",
             Item::EdgeMeaning => "edge-meaning",
             Item::NlqPlan => "nlq-plan",
-            Item::VoiceIntent => "voice-intent",
         }
     }
 
@@ -120,7 +116,6 @@ impl Item {
             Item::PaletteSearch => "VC-34-S1-02",
             Item::EdgeMeaning => "VC-25-S1-01",
             Item::NlqPlan => "VC-25-S1-02",
-            Item::VoiceIntent => "VC-35-S1-01",
         }
     }
 
@@ -138,7 +133,6 @@ impl Item {
             Item::PaletteSearch => "VISIONCLAW_JEV_PALETTE_SEARCH",
             Item::EdgeMeaning => "VISIONCLAW_JEV_EDGE_MEANING",
             Item::NlqPlan => "VISIONCLAW_JEV_NLQ_PLAN",
-            Item::VoiceIntent => "VISIONCLAW_JEV_VOICE_INTENT",
         }
     }
 
@@ -149,7 +143,7 @@ impl Item {
     /// the private graph/corpus. Health triage sends sanitised canary results.
     ///
     /// The seven client and graph-command items (settings, command bar,
-    /// palette, edge meaning, NLQ, voice) send short command text or one
+    /// palette, edge meaning, NLQ) send short command text or one
     /// evidence sentence and are not local-only; the docs list exactly what
     /// leaves for each.
     pub fn local_only(self) -> bool {
@@ -454,6 +448,21 @@ mod tests {
         let e = env(&[(MASTER_FLAG, "1")]);
         for item in Item::ALL {
             assert_eq!(resolve(item, &e), Err(Fallback::NoEndpoint), "{item:?}");
+        }
+    }
+
+    /// An environment written for an item that is gone goes on working.
+    #[test]
+    fn the_flag_of_a_deleted_item_is_ignored() {
+        let with = |extra: &[(&'static str, &'static str)]| {
+            let mut pairs = vec![(MASTER_FLAG, "1"), ("VISIONCLAW_JEV_ENDPOINT", "http://e")];
+            pairs.extend_from_slice(extra);
+            env(&pairs)
+        };
+        let (old, new) = (with(&[("VISIONCLAW_JEV_VOICE_INTENT", "1")]), with(&[]));
+        for item in Item::ALL {
+            assert_eq!(resolve(item, &old).is_ok(), resolve(item, &new).is_ok());
+            assert_eq!(enabled(item, &old), enabled(item, &new));
         }
     }
 

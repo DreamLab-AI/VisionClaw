@@ -333,7 +333,14 @@ impl World {
             ("RBAC_PUBLIC_READS", public_reads.into()),
             ("MCP_HOST", "127.0.0.1".into()),
             ("MCP_TCP_PORT", mcp_port.to_string()),
+            // Left over in an older deployment: the server starts all the same and calls nobody.
             ("VOICE_INTENT_URL", format!("{stub_url}/v1/voice-intent")),
+            (
+                "AGENTBOX_VOICE_INTENT_URL",
+                format!("{stub_url}/v1/voice-intent"),
+            ),
+            ("VISIONCLAW_VOICE_CONFIDENCE_THRESHOLD", "0.55".into()),
+            ("VISIONCLAW_JEV_VOICE_INTENT", "1".into()),
             (
                 "ACSP_PANEL_NOSTR_PRIVKEY",
                 Keys::generate().secret_key().to_secret_hex(),

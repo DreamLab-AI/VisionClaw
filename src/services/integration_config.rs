@@ -14,8 +14,6 @@
 //! |---|---|---|
 //! | Management API | `MANAGEMENT_API_HOST`, `MANAGEMENT_API_PORT` | none |
 //! | MCP TCP server (monitor, agent list, analytics, voice commands, class index) | `MCP_HOST`, `MCP_TCP_PORT` | `CLAUDE_FLOW_HOST` |
-//! | Voice-intent receiver (full URL) | `VOICE_INTENT_URL` | `AGENTBOX_VOICE_INTENT_URL` |
-//! | Voice-intent receiver (base URL) | `MANAGEMENT_URL` | `AGENTBOX_MANAGEMENT_URL` |
 //! | Speech recogniser for held speech (`ws://` or `wss://` URL) | `VISIONCLAW_ASR_URL` | none |
 //! | Speech service (base URL), and its voice | `VISIONCLAW_TTS_URL`, `VISIONCLAW_TTS_VOICE` | the settings `pocketTts.apiUrl`, `pocketTts.defaultVoice` |
 //!
@@ -27,9 +25,6 @@
 //! itself, with three different defaults (`localhost`, `agentic-workstation`,
 //! `multi-agent-container`); all now call [`mcp_target`], and a test in this
 //! module fails if any other Rust file names one of [`MCP_VARIABLES`].
-
-/// Path appended to a base management URL to reach the voice-intent endpoint.
-pub const VOICE_INTENT_PATH: &str = "/v1/voice-intent";
 
 /// Default Management API port, used only once a host has been configured.
 pub const DEFAULT_MANAGEMENT_API_PORT: u16 = 9090;
@@ -75,21 +70,6 @@ pub fn management_api_target(get: impl Fn(&str) -> Option<String>) -> Option<(St
 pub fn mcp_target(get: impl Fn(&str) -> Option<String>) -> Option<(String, u16)> {
     let host = non_blank(&get, "MCP_HOST").or_else(|| non_blank(&get, "CLAUDE_FLOW_HOST"))?;
     Some((host, port_or(&get, "MCP_TCP_PORT", DEFAULT_MCP_TCP_PORT)))
-}
-
-/// Full URL of the voice-intent receiver, or `None` when none is configured.
-///
-/// Precedence, most specific and neutral first: `VOICE_INTENT_URL`,
-/// `AGENTBOX_VOICE_INTENT_URL` (both full URLs), then `MANAGEMENT_URL`,
-/// `AGENTBOX_MANAGEMENT_URL` (bases, to which [`VOICE_INTENT_PATH`] is appended).
-pub fn voice_intent_endpoint(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    non_blank(&get, "VOICE_INTENT_URL")
-        .or_else(|| non_blank(&get, "AGENTBOX_VOICE_INTENT_URL"))
-        .or_else(|| {
-            non_blank(&get, "MANAGEMENT_URL")
-                .or_else(|| non_blank(&get, "AGENTBOX_MANAGEMENT_URL"))
-                .map(|base| format!("{}{}", base.trim_end_matches('/'), VOICE_INTENT_PATH))
-        })
 }
 
 /// URL of the streaming speech recogniser (ADR-2262), or `None` when none is
@@ -314,65 +294,6 @@ mod tests {
         assert!(
             offenders.is_empty(),
             "these lines read an MCP variable directly; use integration_config::mcp_target: {offenders:#?}"
-        );
-    }
-
-    #[test]
-    fn voice_intent_unset_is_not_configured() {
-        assert_eq!(voice_intent_endpoint(env(&[])), None);
-        assert_eq!(
-            voice_intent_endpoint(env(&[("VOICE_INTENT_URL", ""), ("MANAGEMENT_URL", " ")])),
-            None
-        );
-    }
-
-    #[test]
-    fn voice_intent_old_names_only_still_configure() {
-        assert_eq!(
-            voice_intent_endpoint(env(&[("AGENTBOX_VOICE_INTENT_URL", "http://old/vi")])),
-            Some("http://old/vi".to_string())
-        );
-        assert_eq!(
-            voice_intent_endpoint(env(&[("AGENTBOX_MANAGEMENT_URL", "http://old:9090/")])),
-            Some("http://old:9090/v1/voice-intent".to_string())
-        );
-    }
-
-    #[test]
-    fn voice_intent_neutral_names_only_configure() {
-        assert_eq!(
-            voice_intent_endpoint(env(&[("VOICE_INTENT_URL", "http://new/vi")])),
-            Some("http://new/vi".to_string())
-        );
-        assert_eq!(
-            voice_intent_endpoint(env(&[("MANAGEMENT_URL", "http://new:9090")])),
-            Some("http://new:9090/v1/voice-intent".to_string())
-        );
-    }
-
-    #[test]
-    fn voice_intent_neutral_wins_over_old() {
-        assert_eq!(
-            voice_intent_endpoint(env(&[
-                ("VOICE_INTENT_URL", "http://new/vi"),
-                ("AGENTBOX_VOICE_INTENT_URL", "http://old/vi"),
-            ])),
-            Some("http://new/vi".to_string())
-        );
-        assert_eq!(
-            voice_intent_endpoint(env(&[
-                ("MANAGEMENT_URL", "http://new"),
-                ("AGENTBOX_MANAGEMENT_URL", "http://old"),
-            ])),
-            Some("http://new/v1/voice-intent".to_string())
-        );
-        // Mixed: a full URL beats any base, whichever name carries it.
-        assert_eq!(
-            voice_intent_endpoint(env(&[
-                ("AGENTBOX_VOICE_INTENT_URL", "http://old/vi"),
-                ("MANAGEMENT_URL", "http://new"),
-            ])),
-            Some("http://old/vi".to_string())
         );
     }
 }

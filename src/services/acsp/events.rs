@@ -1012,29 +1012,6 @@ mod forum_contract {
         assert!(parsed.risk_tier.is_none() && parsed.task_properties.is_none());
         assert!(parsed.confidence.is_none() && parsed.probe.is_none());
     }
-
-    /// The voice 31402 stays inside the contract vocabulary too.
-    #[test]
-    fn voice_request_31402_tags_are_in_contract() {
-        let ev = crate::services::voice_intent_client::build_voice_action_request(
-            "restart the crawler",
-            "did:nostr:abcd",
-            "did:nostr:ef01",
-        );
-        assert_tags_strictly_in_contract(&ev);
-    }
-
-    #[test]
-    fn voice_request_31402_is_valid() {
-        let ev = crate::services::voice_intent_client::build_voice_action_request(
-            "restart the crawler",
-            "did:nostr:abcd",
-            "did:nostr:ef01",
-        );
-        let forum_ev = assert_forum_accepts(&ev);
-        assert_eq!(forum_ev.kind, 31402);
-        serde_json::from_str::<forum::ActionRequest>(&forum_ev.content).unwrap();
-    }
 }
 
 /// Byte-for-byte conformance with the forum's governance contract v1 golden

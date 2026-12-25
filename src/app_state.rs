@@ -348,22 +348,8 @@ pub struct AppState {
     pub perplexity_service: Option<Arc<PerplexityService>>,
     pub ragflow_service: Option<Arc<RAGFlowService>>,
     pub speech_service: Option<Arc<SpeechService>>,
-    /// COM-15 / D6: per-user PTT sessions with the selected-agent `did:nostr`
-    /// binding (was defined but consumerless; now the governed voice loop's
-    /// binding store).
+    /// Each user's push to talk.
     pub audio_router: Arc<crate::services::audio_router::AudioRouter>,
-    /// COM-15 / V1: the governed-voice-loop consumer (signs a 31402 targeted at
-    /// the bound agent and POSTs to agentbox `/v1/voice-intent`). `None` when the
-    /// loop is unconfigured for this profile.
-    pub voice_intent_client: Option<Arc<crate::services::voice_intent_client::VoiceIntentClient>>,
-    /// V3 (PRD-023 WP-10): per-session voice conversation state — the store that
-    /// carries a pending clarification across turns (the governed-voice repair
-    /// merge reads/writes `ConversationContext.pending_clarification` here).
-    pub voice_context_manager: Arc<crate::services::voice_context_manager::VoiceContextManager>,
-    /// V3 (PRD-023 WP-10): the configurable STT/intent confidence gate. Below
-    /// threshold (`VISIONCLAW_VOICE_CONFIDENCE_THRESHOLD`, default 0.55) a spoken
-    /// command is held for a clarification turn instead of dispatched.
-    pub clarification_gate: crate::services::voice_clarification::ClarificationGate,
     pub nostr_service: Option<web::Data<NostrService>>,
     pub feature_access: web::Data<FeatureAccess>,
     pub ragflow_session_id: String,
@@ -508,15 +494,12 @@ impl AppState {
         if let Err(e) = liveness_harness.seed_p0_canaries().await {
             warn!("[AppState::new] failed to seed P0 liveness canaries: {}", e);
         }
-        // COM-15 (PRD-023 WP-5): register the standing governed-voice-loop canary
-        // so `GET /api/canary/status` carries CANARY-VC-COM15-PTT from boot.
         if let Err(e) = liveness_harness.seed_p1_canaries().await {
             warn!("[AppState::new] failed to seed P1 liveness canaries: {}", e);
         }
         // P2 rows (PRD-023 WP-9/WP-10/WP-12): the MR copresence canaries
         // (CANARY-VC-M4-RAY, CANARY-VC-COM18-INTERV — fired by the xr-runtime
-        // sidecar session over the shared observe path; M1-HUD rides P0), the
-        // one-shot voice-repair canary (CANARY-VC-V3-REPAIR), and the loop/trace
+        // sidecar session over the shared observe path; M1-HUD rides P0) and the loop/trace
         // canaries (CANARY-VC-REC10-LOOP, CANARY-VC-REC11-TRACE).
         if let Err(e) = liveness_harness.seed_p2_canaries().await {
             warn!("[AppState::new] failed to seed P2 liveness canaries: {}", e);
@@ -546,23 +529,7 @@ impl AppState {
             liveness_harness.clone(),
         ));
 
-        // COM-15 / D6 / M5: the previously consumerless AudioRouter now gets a
-        // consumer — it holds the per-user selected-agent PTT binding the
-        // governed voice loop reads (superseding the global-toggle-only path).
         let audio_router = Arc::new(crate::services::audio_router::AudioRouter::new());
-        // COM-15 / V1: the governed-voice-loop client. Nothing dispatches through it since a
-        // spoken command needs a confirmation (ADR-2262, decision 11).
-        let voice_intent_client =
-            crate::services::voice_intent_client::VoiceIntentClient::from_env();
-        // V3 (PRD-023 WP-10): the conversational-repair store + confidence gate.
-        let voice_context_manager =
-            Arc::new(crate::services::voice_context_manager::VoiceContextManager::new());
-        let clarification_gate =
-            crate::services::voice_clarification::ClarificationGate::from_env();
-        info!(
-            "[AppState::new] voice confidence gate threshold = {:.2}",
-            clarification_gate.threshold()
-        );
 
         info!("[AppState::new] Oxigraph + SQLite repositories initialized successfully");
         info!("[AppState::new] Database and settings service initialized successfully");
@@ -1370,9 +1337,6 @@ impl AppState {
             ragflow_service,
             speech_service,
             audio_router,
-            voice_intent_client,
-            voice_context_manager,
-            clarification_gate,
             nostr_service: None,
             feature_access: web::Data::new(FeatureAccess::from_env()),
             ragflow_session_id,

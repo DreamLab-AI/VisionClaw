@@ -90,14 +90,12 @@ struct VoiceCommandRequest {
     confidence: Option<f32>,
 }
 
-/// COM-15 / D6: the PTT-start binding message. Threads the selected agent's
-/// `did:nostr` (from graph selection) onto this socket's `AudioRouter` session
-/// so a following spoken command has a verifiable target.
+/// Push to talk pressed or let go. A client may still name an agent (`actorDid`): nothing is
+/// sent to it (ADR-2262, decision 15).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetPttRequest {
     active: bool,
-    actor_did: Option<String>,
 }
 
 /// Begins, ends or cancels held speech (ADR-2262). The binary frames between a start
@@ -998,9 +996,6 @@ impl SpeechSocket {
                 }
             }
             Some("set_ptt") => {
-                // COM-15 / D6: the PTT-start binding message threads
-                // the selected agent's did:nostr onto this socket's
-                // AudioRouter session (keyed by the socket id).
                 if let Ok(ptt_req) = serde_json::from_value::<SetPttRequest>(msg) {
                     let app_state = self.app_state.clone();
                     let user_id = self.id.clone();
@@ -1008,7 +1003,7 @@ impl SpeechSocket {
                         let _ = app_state.audio_router.register_user(&user_id).await;
                         app_state
                             .audio_router
-                            .set_ptt_with_target(&user_id, ptt_req.active, ptt_req.actor_did)
+                            .set_ptt(&user_id, ptt_req.active)
                             .await;
                     };
                     ctx.spawn(fut.into_actor(self));
@@ -1027,7 +1022,7 @@ impl SpeechSocket {
                     let bound_did = voice_req
                         .actor_did
                         .clone()
-                        .filter(|d| crate::services::voice_intent_client::is_canonical_did(d));
+                        .filter(|d| crate::uri::is_canonical_did(d));
                     if let Some(actor_did) = bound_did {
                         if let Err(refusal) = authorise(&caller, VoiceAction::AddressAgent) {
                             ctx.text(

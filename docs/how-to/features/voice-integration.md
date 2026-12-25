@@ -32,10 +32,10 @@ may hold up to 1 MB.
 | `utterance_status`, `utterance_start`, `utterance_end`, `utterance_cancel` | see the [protocol registry](../../PROTOCOL-registry.md) | Held speech: recognised after `utterance_end`, and only returned to the sender |
 | `speak`, `speak_stop` | see the [protocol registry](../../PROTOCOL-registry.md) | Speaks a sentence to this socket alone, or stops it |
 | `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` | see the [protocol registry](../../PROTOCOL-registry.md) | Proposes a task for an agent, and sends it once it is confirmed |
-| `set_ptt` | `active`, optionally `actorDid` | Push to talk, bound to an agent |
+| `set_ptt` | `active` | Push to talk pressed or let go. An `actorDid` is ignored |
 | `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Nothing is sent. The answer is `voice_intent_error` with the code `needs_confirmation` |
 
-`actorDid` is the agent's `did:nostr` identity. A `voice_command` without one, or with one that is not valid, is
+In a `voice_command`, `actorDid` is the agent's `did:nostr` identity. A `voice_command` without one, or with one that is not valid, is
 refused with an `error` that says so.
 
 A recording that asks for the status or the list of agents is answered. One that asks to start an agent, to do a

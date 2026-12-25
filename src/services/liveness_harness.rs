@@ -82,15 +82,6 @@ pub const P0_CANARIES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-/// The governed-voice-loop canary (COM-15 / V1 / D6 / M5, PRD-023 WP-5). Fires
-/// on the live end-to-end: a spoken command bound to the selected agent's
-/// `did:nostr` → a signed 31402 accepted by agentbox `/v1/voice-intent` → a
-/// PocketTts TTS acknowledgement. Standing (P1).
-///
-/// Nothing fires it since 2026-12-25: a spoken command alone no longer reaches an agent
-/// (ADR-2262, decision 15). It stays listed, so that its past fires keep their name.
-pub const CANARY_COM15_PTT: &str = "CANARY-VC-COM15-PTT";
-
 /// The steering-surface canary (D2, PRD-023 WP-3). Fires when a steer action
 /// (`/bots/submit-task` or `/bots/interrupt`) is invoked from a mounted
 /// per-agent panel — the route handler observes it as live traffic, so a fire
@@ -124,15 +115,6 @@ pub const CANARY_REC4_KPI: &str = "CANARY-VC-REC4-KPI";
 /// canon `DriftCounter` consumes. One-shot (P1).
 pub const CANARY_RESD_COUNT: &str = "CANARY-VC-RESD-COUNT";
 
-/// The voice conversational-repair canary (V3, PRD-023 WP-10). Fires when the
-/// confidence gate holds a low-confidence / under-specified spoken command and
-/// speaks a clarification instead of dispatching — a clarification turn observed
-/// on live traffic. One-shot (P2): the repair loop is proven once a real utterance
-/// is held and clarified.
-///
-/// Nothing fires it since 2026-12-25, for the same reason as [`CANARY_COM15_PTT`].
-pub const CANARY_V3_REPAIR: &str = "CANARY-VC-V3-REPAIR";
-
 /// The insight-ingestion-loop canary (REC-10, PRD-023 WP-12). Fires when the
 /// loop-trace read returns a loop that closed once end to end —
 /// `ontology_propose` → broker decision → merged enrichment with monotonic
@@ -164,14 +146,6 @@ pub const CANARY_COM18_INTERV: &str = "CANARY-VC-COM18-INTERV";
 /// [`P0_CANARIES`] so each wave's rows stay legible; more P1 rows land as their
 /// items close.
 pub const P1_CANARIES: &[(&str, &str, &str, &str)] = &[
-    (
-        CANARY_COM15_PTT,
-        "No longer fires (2026-12-25, ADR-2262 decision 15: spoken work needs a confirmation). \
-         Was: spoken command bound to the selected agent → signed 31402 accepted by \
-         /v1/voice-intent → PocketTts TTS acknowledgement",
-        "standing",
-        "P1",
-    ),
     (
         CANARY_D2_STEER,
         "Steer action (/bots/submit-task or /bots/interrupt) invoked from a \
@@ -241,14 +215,6 @@ pub const P2_CANARIES: &[(&str, &str, &str, &str)] = &[
         "P2",
     ),
     (
-        CANARY_V3_REPAIR,
-        "No longer fires (2026-12-25, ADR-2262 decision 15: spoken work needs a confirmation). \
-         Was: confidence gate holds a low-confidence / under-specified spoken command \
-         and speaks a clarification instead of dispatching (a repair turn)",
-        "one-shot",
-        "P2",
-    ),
-    (
         CANARY_REC10_LOOP,
         "Insight loop closed once end to end: ontology_propose → broker decision \
          → merged enrichment with monotonic per-stage timestamps (Mesh Velocity \
@@ -295,6 +261,10 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Canaries of voice features that were deleted on 2026-12-25 (ADR-2238). An older store still
+/// has their rows and fires. They stay there and are not listed: nothing can fire them.
+const RETIRED_CANARIES: [&str; 2] = ["CANARY-VC-COM15-PTT", "CANARY-VC-V3-REPAIR"];
+
 /// The central live-traffic observer. Cheap to clone via `Arc`; the KG gauge is
 /// a lock-free atomic so the watchdog and the status handler share it directly.
 pub struct LivenessHarness {
@@ -326,9 +296,12 @@ impl LivenessHarness {
 
     /// Per-canary status applying the 30-day/SHA staleness rule.
     pub async fn status(&self) -> CanaryResult<Vec<CanaryStatus>> {
-        self.repo
+        let mut all = self
+            .repo
             .all_status(&current_sha(), now_ms(), FRESHNESS_WINDOW_MS)
-            .await
+            .await?;
+        all.retain(|c| !RETIRED_CANARIES.contains(&c.canary_id.as_str()));
+        Ok(all)
     }
 
     /// Idempotently seed the P0-wave canaries so the watchdog's target exists
