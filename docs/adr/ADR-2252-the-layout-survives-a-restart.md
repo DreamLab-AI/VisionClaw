@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 14608fccbe3fc888c328b2cab2f537664403e0f2
+verified_commit: 5c1bbf1868431df3b5c4c0db5f250a77bbe783af
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -442,5 +442,15 @@ The pause grows to a minute also where the supervisor sends the same address aga
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
+
+A layout that ran away or whose engine kept failing stays stopped until something is changed. Two ways to
+change something did not reach it: a write of the damping alone, and parameters that reached the
+orchestrator before the card. Now every wake lets it start again from its last good positions, and new
+positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
+gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
 
 **The decision holds.**
