@@ -46,6 +46,9 @@ pub struct ClientState {
     /// Counts changes to what decides this client's node set (filter, identity, stored scope), so
     /// a set computed off the actor from older inputs is recognised and dropped.
     pub scope_version: u64,
+
+    /// The graph changed and the counts of this client in the new one have not been sent.
+    counts_due: bool,
     /// Per-user settings override. When set, the client has customised
     /// settings that differ from the global defaults. For the MVP this is
     /// stored and returned to the client on reconnect; actual per-user
@@ -483,6 +486,7 @@ impl ClientManager {
             read_access: SessionReadAccess::default(),
             filter: ClientFilter::default(),
             scope_version: 0,
+            counts_due: false,
             settings_override: None,
             ephemeral_session: false,
             congested_since: None,
@@ -860,8 +864,14 @@ async fn stored_linked_page_scope(repo: &crate::adapters::SqliteSettingsReposito
         .include_linked_pages
 }
 
-/// How long after a failed graph read the clients still without a node set are tried again.
+/// How long after a failed graph read or computation the clients still without a node set are tried
+/// again.
 const SCOPE_RETRY: Duration = Duration::from_secs(1);
+
+/// [`SCOPE_RETRY`], doubled for each retry in a row that failed before, up to 16 times as long.
+fn scope_retry_pause(failed_before: u32) -> Duration {
+    SCOPE_RETRY * (1 << failed_before.min(4))
+}
 
 pub struct ClientCoordinatorActor {
     client_manager: Arc<RwLock<ClientManager>>,
@@ -877,6 +887,15 @@ pub struct ClientCoordinatorActor {
 
     /// A refresh of every client's node set is on its way.
     refresh_pending: bool,
+
+    /// A retry for the clients without a node set is scheduled, and how many were scheduled since a
+    /// set was last computed.
+    retry_scheduled: bool,
+    retries: u32,
+
+    /// Lets a test hold a computation of node sets.
+    #[cfg(test)]
+    held: Option<Arc<tests::Held>>,
 
     /// Chunk sequence counter: each chunk sent to any client takes the next number, so a client
     /// sees strictly increasing sequences and echoes the one it received in its acknowledgement.
@@ -960,6 +979,10 @@ impl ClientCoordinatorActor {
             graph_generation: 0,
             run_id: uuid::Uuid::new_v4().simple().to_string(),
             refresh_pending: false,
+            retry_scheduled: false,
+            retries: 0,
+            #[cfg(test)]
+            held: None,
             broadcast_sequence: 0,
             stream_settings: StreamSettings {
                 chunk_nodes: DEFAULT_STREAM_CHUNK_NODES as usize,
@@ -1052,14 +1075,13 @@ impl ClientCoordinatorActor {
     }
 
     fn client_scope_failed(&mut self, client_id: usize, reason: &str, ctx: &mut Context<Self>) {
-        warn!("Node set for client {} not computed: {}", client_id, reason);
         // Any set it has was computed for its previous identity. `None` is what the retry looks for.
         if let Ok(mut manager) = self.client_manager.write() {
             if let Some(client) = manager.get_client_mut(client_id) {
                 client.filter.filtered_node_ids = None;
             }
         }
-        self.retry_refresh_later(ctx);
+        self.scope_failed(&format!("client {client_id}: {reason}"), ctx);
     }
 
     /// Compute the node set of one client, or of all, from `graph` and start the streams.
@@ -1090,7 +1112,13 @@ impl ClientCoordinatorActor {
             Err(_) => Vec::new(),
         };
         let generation = self.graph_generation;
+        #[cfg(test)]
+        let held = self.held.clone();
         let computed = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            if let Some(held) = held {
+                held.wait();
+            }
             let visibility = visionclaw_domain::utils::visibility_filter::filter_enabled();
             compute_node_sets(&mut clients, &graph, visibility);
             clients
@@ -1109,18 +1137,16 @@ impl ClientCoordinatorActor {
                     act.pump(only);
                 }
                 (Err(e), Some(id)) => act.client_scope_failed(id, &e.to_string(), ctx),
-                (Err(e), None) => {
-                    warn!("Graph changed but the node sets were not computed: {}", e);
-                    act.retry_refresh_later(ctx);
-                }
+                (Err(e), None) => act.scope_failed(&format!("all clients: {e}"), ctx),
             }
         }));
     }
 
-    /// Give the clients their computed node sets, and with `tell_counts` say how many nodes they are
-    /// streamed: "Showing N of M" follows a new graph (ADR-2192). The clients fetch the graph itself
-    /// on the `graphUpdated` frame.
+    /// Give the clients their computed node sets. With `tell_counts`, and to a client that has not
+    /// heard since the graph changed, say how many nodes they are streamed: "Showing N of M" follows a
+    /// new graph (ADR-2192). The clients fetch the graph itself on the `graphUpdated` frame.
     fn take_node_sets(&mut self, computed: Vec<NodeSetInputs>, tell_counts: bool) {
+        self.retries = 0;
         let Ok(mut manager) = self.client_manager.write() else {
             return;
         };
@@ -1136,7 +1162,8 @@ impl ClientCoordinatorActor {
                 client.filter.visible_nodes(),
                 client.filter.include_linked_pages
             );
-            if tell_counts {
+            if tell_counts || client.counts_due {
+                client.counts_due = false;
                 client
                     .addr
                     .text
@@ -1224,11 +1251,13 @@ impl ClientCoordinatorActor {
         view: &GraphData,
         revision: String,
     ) {
+        self.retries = 0;
         if let Ok(mut manager) = self.client_manager.write() {
             let Some(client) = manager.get_client_mut(client_id) else {
                 return;
             };
             client.filter = filter;
+            client.counts_due = false;
             if held.is_some_and(|h| holds_graph(client, &h, &revision, view.nodes.len())) {
                 info!("Client {} already holds this graph: counts only", client_id);
             } else {
@@ -1263,10 +1292,6 @@ impl ClientCoordinatorActor {
 
     /// Always answer a `filter_update` (ADR-2192): the panel shows why, not a stale count.
     fn answer_filter_failure(&mut self, client_id: usize, reason: &str, ctx: &mut Context<Self>) {
-        warn!(
-            "Filter recompute for client {} failed: {}",
-            client_id, reason
-        );
         if let Ok(mut manager) = self.client_manager.write() {
             if let Some(client) = manager.get_client_mut(client_id) {
                 // The set belongs to the previous filter.
@@ -1277,7 +1302,7 @@ impl ClientCoordinatorActor {
                     .do_send(SendToClientText(filter_counts_error_message(reason)));
             }
         }
-        self.retry_refresh_later(ctx);
+        self.scope_failed(&format!("filter of client {client_id}: {reason}"), ctx);
     }
 
     /// Compute every client's node set, send each its counts and resume the streams.
@@ -1290,25 +1315,46 @@ impl ClientCoordinatorActor {
             Ok(graph) => act.compute_scopes(None, graph, ctx),
             Err(e) => {
                 act.refresh_pending = false;
-                warn!("Graph changed but not read for filters: {}", e);
-                act.retry_refresh_later(ctx);
+                act.scope_failed(&format!("all clients: {e}"), ctx);
             }
         });
     }
 
-    /// A client without a node set receives nothing, so a failed read is tried again. With no
-    /// graph source there is nothing to retry: `SetGraphServiceAddress` starts the refresh.
-    fn retry_refresh_later(&mut self, ctx: &mut Context<Self>) {
-        if self.graph_source.is_none() {
+    /// A node set could not be computed. A client without one receives nothing, so it is tried again,
+    /// with a pause that grows while nothing succeeds. Only the first failure in a row is a warning.
+    /// With no graph source there is nothing to retry: `SetGraphServiceAddress` starts the refresh.
+    fn scope_failed(&mut self, reason: &str, ctx: &mut Context<Self>) {
+        if self.retries == 0 {
+            warn!("Node set not computed ({reason}); no positions are sent without one");
+        } else {
+            debug!("Node set not computed ({reason})");
+        }
+        if self.graph_source.is_none() || self.retry_scheduled {
             return;
         }
-        ctx.run_later(SCOPE_RETRY, |act, ctx| {
+        let pause = scope_retry_pause(self.retries);
+        self.retries = self.retries.saturating_add(1);
+        self.retry_scopes_after(pause, ctx);
+    }
+
+    /// After `pause`, refresh the node sets if a client has none.
+    fn retry_scopes_after(&mut self, pause: Duration, ctx: &mut Context<Self>) {
+        self.retry_scheduled = true;
+        ctx.run_later(pause, |act, ctx| {
+            act.retry_scheduled = false;
             let waiting = act.client_manager.read().is_ok_and(|m| {
                 m.clients
                     .values()
                     .any(|c| c.filter.filtered_node_ids.is_none())
             });
-            if waiting {
+            if !waiting {
+                return;
+            }
+            if act.refresh_pending {
+                // The one under way may have begun before the filter or identity of the waiting
+                // client changed, and passes it over then.
+                act.retry_scopes_after(SCOPE_RETRY, ctx);
+            } else {
                 act.refresh_scopes(ctx);
             }
         });
@@ -1817,6 +1863,7 @@ impl Handler<UpdateNodeTypeArrays> for ClientCoordinatorActor {
         if let Ok(mut manager) = self.client_manager.write() {
             for client in manager.clients.values_mut() {
                 client.filter.filtered_node_ids = None;
+                client.counts_due = true;
             }
         }
         self.refresh_scopes(ctx);
@@ -2421,6 +2468,110 @@ mod tests {
                 let graph = graph.lock().unwrap();
                 graph.clone()
             })
+        }
+    }
+
+    /// Holds chosen computations of node sets, by their number from 1.
+    #[derive(Default)]
+    pub(super) struct Held {
+        begun: std::sync::atomic::AtomicUsize,
+        held: std::sync::Mutex<std::collections::HashSet<usize>>,
+    }
+
+    impl Held {
+        /// Begin the next computation, and wait while it is held, but not for ever: a test that has
+        /// failed releases nothing, and its runtime waits for this thread.
+        pub(super) fn wait(&self) {
+            let number = 1 + self.begun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let begun = Instant::now();
+            while self.held.lock().unwrap().contains(&number)
+                && begun.elapsed() < Duration::from_secs(15)
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        fn begun(&self) -> usize {
+            self.begun.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        /// Hold the next `count` computations; returns the number of the first.
+        fn hold_next(&self, count: usize) -> usize {
+            let first = self.begun() + 1;
+            self.held.lock().unwrap().extend(first..first + count);
+            first
+        }
+
+        fn release(&self, number: usize) {
+            self.held.lock().unwrap().remove(&number);
+        }
+
+        async fn until_begun(&self, number: usize) {
+            let begun = async {
+                while self.begun() < number {
+                    actix::clock::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            let waited = tokio::time::timeout(Duration::from_secs(10), begun).await;
+            waited.unwrap_or_else(|_| panic!("computation {number} does not begin"));
+        }
+    }
+
+    /// [`coordinator_over`] four public pages, with positions, whose computations can be held.
+    fn coordinator_held_over() -> (Addr<ClientCoordinatorActor>, SharedGraph, Arc<Held>) {
+        let graph: SharedGraph = Arc::new(std::sync::Mutex::new(Ok(pages(0..=3, &[]))));
+        let held = Arc::new(Held::default());
+        let source = GraphStub {
+            graph: graph.clone(),
+            delay: Duration::ZERO,
+        };
+        let mut actor = ClientCoordinatorActor::new();
+        actor.set_graph_source(source.start().recipient());
+        actor.held = Some(held.clone());
+        let coordinator = actor.start();
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=3).map(node).collect(),
+        });
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        });
+        (coordinator, graph, held)
+    }
+
+    /// The four pages with page 2 private.
+    fn with_a_private_page() -> Arc<GraphData> {
+        let mut graph = (*pages(0..=3, &[])).clone();
+        graph.nodes[2].metadata.remove("public");
+        Arc::new(graph)
+    }
+
+    /// Everything moves a few times, which a stream with a node set sends.
+    async fn move_all(coordinator: &Addr<ClientCoordinatorActor>) {
+        for step in 1..=5 {
+            coordinator.do_send(PublishPositions {
+                positions: (0..=3)
+                    .map(|id| BinaryNodeDataClient {
+                        y: step as f32 * 10.0,
+                        ..node(id)
+                    })
+                    .collect(),
+            });
+            actix::clock::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn sign_in(client_id: usize, key: &str) -> AuthenticateClient {
+        AuthenticateClient {
+            client_id,
+            pubkey: key.into(),
+            is_power_user: false,
+            read_access: SessionReadAccess::General,
+            ephemeral: false,
         }
     }
 
@@ -3853,6 +4004,154 @@ mod tests {
         assert_eq!(all_ids(&frames), [0, 1].into());
     }
 
+    /// A set computed for a client as it was before is not the client's of now.
+    #[actix::test]
+    async fn a_set_of_an_earlier_identity_is_not_taken() {
+        let mut actor = ClientCoordinatorActor::new();
+        let (recipients, _) = capture_client();
+        let client_id = actor
+            .client_manager
+            .write()
+            .unwrap()
+            .register_client(recipients);
+        let change = |version: u64| {
+            let mut manager = actor.client_manager.write().unwrap();
+            manager.get_client_mut(client_id).unwrap().scope_version = version;
+        };
+        change(2);
+        let set = |version: u64| NodeSetInputs {
+            client_id,
+            version,
+            pubkey: None,
+            filter: ClientFilter {
+                filtered_node_ids: Some([7].into()),
+                ..ClientFilter::default()
+            },
+        };
+        let has_set = |actor: &ClientCoordinatorActor| {
+            let manager = actor.client_manager.read().unwrap();
+            let client = manager.get_client(client_id).unwrap();
+            client.filter.filtered_node_ids.is_some()
+        };
+        for other in [1, 3] {
+            actor.take_node_sets(vec![set(other)], true);
+            assert!(!has_set(&actor), "version {other} is not that of now");
+        }
+        actor.take_node_sets(vec![set(2)], true);
+        assert!(has_set(&actor));
+    }
+
+    /// The graph changes while the sets of all clients are computed: those are not taken.
+    #[actix::test]
+    async fn sets_of_the_graph_before_are_computed_again() {
+        let (coordinator, graph, held) = coordinator_held_over();
+        let (_, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(200)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3].into());
+
+        let change = || UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        };
+        let first = held.hold_next(2);
+        coordinator.do_send(change());
+        held.until_begun(first).await;
+        *graph.lock().unwrap() = Ok(with_a_private_page());
+        coordinator.send(change()).await.unwrap();
+        frames.lock().unwrap().clear();
+        held.release(first);
+        held.until_begun(first + 1).await;
+        move_all(&coordinator).await;
+        assert!(all_ids(&frames).is_empty(), "the first set is void");
+        held.release(first + 1);
+        move_all(&coordinator).await;
+        assert_eq!(all_ids(&frames), [0, 1, 3].into());
+    }
+
+    /// The same for the set of one client that signs in.
+    #[actix::test]
+    async fn a_clients_set_of_the_graph_before_is_computed_again() {
+        let (coordinator, graph, held) = coordinator_held_over();
+        let (client_id, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(200)).await;
+
+        let own = held.hold_next(3);
+        let signed_in = coordinator.send(sign_in(client_id, "somebody")).await;
+        signed_in.unwrap().unwrap();
+        held.until_begun(own).await;
+        *graph.lock().unwrap() = Ok(with_a_private_page());
+        let change = UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        };
+        coordinator.send(change).await.unwrap();
+        held.until_begun(own + 1).await;
+        frames.lock().unwrap().clear();
+        held.release(own);
+        held.until_begun(own + 2).await;
+        move_all(&coordinator).await;
+        assert!(all_ids(&frames).is_empty(), "the first set is void");
+        held.release(own + 1);
+        held.release(own + 2);
+        move_all(&coordinator).await;
+        assert_eq!(all_ids(&frames), [0, 1, 3].into());
+    }
+
+    /// The sets of all clients are being computed when one signs in and its own computation fails:
+    /// the common one passes it over, so it has to be tried again after that.
+    #[actix::test]
+    async fn a_client_that_fails_during_a_refresh_is_tried_again() {
+        let (coordinator, graph, held) = coordinator_held_over();
+        let (client_id, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(200)).await;
+
+        let all = held.hold_next(1);
+        let change = UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        };
+        coordinator.do_send(change);
+        held.until_begun(all).await;
+        *graph.lock().unwrap() = Err("not now".into());
+        let signed_in = coordinator.send(sign_in(client_id, "somebody")).await;
+        signed_in.unwrap().unwrap();
+        // The retry comes while the sets of all are still being computed.
+        actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(300)).await;
+        *graph.lock().unwrap() = Ok(pages(0..=3, &[]));
+        frames.lock().unwrap().clear();
+        held.release(all);
+        held.until_begun(all + 1).await;
+        move_all(&coordinator).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3].into());
+    }
+
+    /// Whoever signs in while the sets for a new graph are computed is told their counts in it.
+    #[actix::test]
+    async fn who_signs_in_during_a_refresh_is_told_the_counts() {
+        let (coordinator, _, held) = coordinator_held_over();
+        let session = FilterSession::connect(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(200)).await;
+
+        let all = held.hold_next(1);
+        let change = UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        };
+        coordinator.do_send(change);
+        held.until_begun(all).await;
+        session.seen.lock().unwrap().clear();
+        let signed_in = coordinator.send(sign_in(session.id, "somebody")).await;
+        signed_in.unwrap().unwrap();
+        actix::clock::sleep(Duration::from_millis(200)).await;
+        held.release(all);
+        actix::clock::sleep(Duration::from_millis(200)).await;
+        let seen = session.seen.lock().unwrap();
+        let counts = seen.iter().filter(|f| f.contains("filter_update_success"));
+        assert_eq!(counts.count(), 1, "{seen:?}");
+    }
+
+    #[test]
+    fn the_pause_before_a_retry_grows_to_a_limit() {
+        let pauses = [0, 1, 2, 3, 4, 5, u32::MAX].map(|n| scope_retry_pause(n).as_secs());
+        assert_eq!(pauses, [1, 2, 4, 8, 16, 16, 16]);
+    }
+
     /// Not a check, a measurement: `cargo test coordinator_held -- --ignored --nocapture`. How long
     /// the coordinator answers nobody at a graph change and at a connect, with 10 clients.
     #[actix::test]
@@ -3887,7 +4186,27 @@ mod tests {
                 1.0,
             ));
         }
-        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
+        let mut actor = ClientCoordinatorActor::new();
+        let clients = actor.client_manager.clone();
+        let source = GraphStub {
+            graph: Arc::new(std::sync::Mutex::new(Ok(Arc::new(graph)))),
+            delay: Duration::ZERO,
+        };
+        actor.set_graph_source(source.start().recipient());
+        let coordinator = actor.start();
+        // How long until every client has a node set again; until then it is sent nothing.
+        let all_have_sets = async || {
+            let start = Instant::now();
+            let missing = || {
+                let clients = clients.read().unwrap();
+                let mut all = clients.clients.values();
+                all.any(|c| c.filter.filtered_node_ids.is_none())
+            };
+            while missing() {
+                actix::clock::sleep(Duration::from_millis(1)).await;
+            }
+            start.elapsed()
+        };
         // The longest round of asking for something that takes no work, with a pause of 1 ms: all
         // actors here share this thread, so work of the coordinator can also fall into the pause.
         let longest = async |coordinator: &Addr<ClientCoordinatorActor>| {
@@ -3925,6 +4244,11 @@ mod tests {
                 arrays: graph_of(0..=9_999, &[]),
             });
             println!("graph change: {:?}", longest(&coordinator).await);
+            let change = UpdateNodeTypeArrays {
+                arrays: graph_of(0..=9_999, &[]),
+            };
+            coordinator.send(change).await.unwrap();
+            println!("until all have their set: {:?}", all_have_sets().await);
             sessions.push(FilterSession::connect(&coordinator).await);
             println!("connect: {:?}", longest(&coordinator).await);
         }

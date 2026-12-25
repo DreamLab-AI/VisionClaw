@@ -41,9 +41,9 @@ const PRIVATE: u32 = 3;
 /// One edge between public pages, one that leads to a private page, one between private pages.
 const EDGES: [(u32, u32); 3] = [(1, 2), (2, 3), (3, 4)];
 const PUBLIC_EDGES: u32 = 1;
-/// The ontology class of the private pages.
 /// A page that was not published.
 const NOTE: &str = "Unpublished note";
+/// The ontology class of the private pages.
 const PRIVATE_CLASS: &str = "urn:t:PrivateClass";
 /// Clusters of a finished run over the whole graph.
 const CLUSTERS: usize = 3;
