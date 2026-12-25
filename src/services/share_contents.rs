@@ -187,13 +187,19 @@ impl<'a> Today<'a> {
     }
 
     /// The title of the node `id` of a file if it loses a link: what is left of it, or else the
-    /// name of its page, or its number.
-    fn cut_title(&self, id: &str, title: &str, pages: Option<&Pages>) -> Option<String> {
+    /// name of its page, or its number. `written` puts such a name as the format writes it.
+    fn cut_title(
+        &self,
+        id: &str,
+        title: &str,
+        pages: Option<&Pages>,
+        written: fn(&str) -> String,
+    ) -> Option<String> {
         let left = self.hidden_links.as_ref()?.cut_value(title)?;
         let name = || {
             let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
             let leaf = identity.and_then(|identity| identity.rsplit('/').next());
-            leaf.unwrap_or(id).to_string()
+            written(leaf.unwrap_or(id))
         };
         Some(
             Some(left)
@@ -202,15 +208,15 @@ impl<'a> Today<'a> {
         )
     }
 
-    /// Whether the slug of `node`, as it is stored, was made of a title that has been cut since: it
-    /// is not of the title it has, and today's page does not have both.
+    /// Whether the slug of `node`, as it is stored, may have been made of a title that has been cut
+    /// since: it is not of the title beside it, and is not one the author gave today's page.
     fn slug_of_former_title(&self, node: &Node) -> bool {
+        let of = |title: &str| vault_core::slug::slugify(title);
         node.metadata.get(SLUG_KEY).is_some_and(|slug| {
-            let now = self.page(&node.metadata_id);
-            *slug != vault_core::slug::slugify(&node.label)
-                && !now.is_some_and(|now| {
-                    now.label == node.label && now.metadata.get(SLUG_KEY) == Some(slug)
-                })
+            let authored = self.page(&node.metadata_id).is_some_and(|now| {
+                now.metadata.get(SLUG_KEY) == Some(slug) && *slug != of(&now.label)
+            });
+            *slug != of(&node.label) && !authored
         })
     }
 
@@ -506,8 +512,11 @@ fn cut_titles<'t>(
     nodes: &'t [(&'t str, String)],
     pages: Option<&Pages>,
     today: &Today,
+    written: fn(&str) -> String,
 ) -> HashMap<&'t str, String> {
-    let cut = |(id, title): &'t (&'t str, String)| Some((*id, today.cut_title(id, title, pages)?));
+    let cut = |(id, title): &'t (&'t str, String)| {
+        Some((*id, today.cut_title(id, title, pages, written)?))
+    };
     nodes.iter().filter_map(cut).collect()
 }
 
@@ -548,7 +557,7 @@ fn gexf_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduce
         .zip(targets.iter().map(String::as_str))
         .collect();
     let unseen = today.unseen(&nodes, &links, pages);
-    let titles = cut_titles(&nodes, pages, today);
+    let titles = cut_titles(&nodes, pages, today, str::to_string);
     if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
@@ -649,7 +658,9 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         rest = next;
     }
     let unseen = today.unseen(&nodes, &links, pages);
-    let titles = cut_titles(&nodes, pages, today);
+    // What is left of a title stands in the text as it did.
+    let quoted = |name: &str| name.replace('\\', r"\\").replace('"', r#"\""#);
+    let titles = cut_titles(&nodes, pages, today, quoted);
     if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
@@ -1146,10 +1157,54 @@ mod tests {
                 assert!(text.contains(&format!("label=\"{title}\"")), "{text}");
             }
         }
+        // The other page is not in the file, so every node of it stays.
+        let without = graph(whole.nodes[..3].to_vec(), &[]);
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let contents = open_new(&without, format, &today);
+            assert_eq!(contents.left_out, 0);
+            let text = says(contents);
+            assert!(!text.to_lowercase().contains("gull"), "{text}");
+            assert!(
+                text.contains("After ") && text.contains("3D Asset"),
+                "{text}"
+            );
+        }
         for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
             let text = says(open_new(&whole, format, &whole));
             assert!(text.contains("After [[Operation Gull]]"), "public: {text}");
         }
+    }
+
+    /// The name of the page stands in for a title that was nothing but a link.
+    #[test]
+    fn a_page_name_with_a_quote_does_not_end_the_label() {
+        let mut one = page(0, "Say \"so\" \\ now");
+        one.label = "[[Operation Gull]]".into();
+        let mut other = page(1, "Gull");
+        other.label = "Operation Gull".into();
+        other.metadata.remove("public");
+        let made = graph(vec![one.clone()], &[]);
+        let today = graph(vec![one, other], &[]);
+        let dot = open_new(&made, ExportFormat::Dot, &today).bytes;
+        let dot = String::from_utf8(dot).unwrap();
+        let line = r#"  0 [label="Say \"so\" \\ now"];"#;
+        assert_eq!(dot, format!("graph G {{\n{line}\n}}\n"));
+        let gexf = open_new(&made, ExportFormat::Gexf, &today).bytes;
+        let gexf = String::from_utf8(gexf).unwrap();
+        assert!(gexf.contains("Say &quot;so&quot; \\ now"), "{gexf}");
+    }
+
+    /// The author gave the slug, so it says nothing of a title.
+    #[test]
+    fn a_slug_of_its_own_stays_when_the_title_changes() {
+        let mut then = page(0, "Asset");
+        then.label = "3D Asset".into();
+        then.metadata.insert("slug".into(), "3-d-asset".into());
+        let mut now = then.clone();
+        now.label = "Asset in 3D".into();
+        let made = graph(vec![then], &[]);
+        let seen = open_new(&made, ExportFormat::Json, &graph(vec![now], &[]));
+        assert_eq!(json(&seen)["nodes"][0]["metadata"]["slug"], "3-d-asset");
     }
 
     /// The first records had an identity and whether it was a page, and no token.
