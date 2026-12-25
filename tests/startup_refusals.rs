@@ -270,9 +270,37 @@ fn a_line_in_the_env_file_that_cannot_be_read_is_told_by_its_number() {
     assert!(!out.contains("hunter2"), "{out}");
     assert!(out.contains("decisions are optional"), "not read: {out}");
 
+    let out = first_words(b"JWT_SECRET=hunter2\0tail\n", &[]);
+    assert!(out.contains("WARN: .env: line 1 cannot be"), "NUL: {out}");
+    assert!(!out.contains("hunter2"), "{out}");
+
     let out = first_words(format!("{SIGNED}=1\n").as_bytes(), &[]);
     assert!(!out.contains(".env"), "{out}");
     assert!(out.contains("decisions are required"), "read: {out}");
+}
+
+/// Also when the real variable cannot be read, which then means what an unknown spelling does.
+#[cfg(unix)]
+#[test]
+fn a_real_variable_goes_before_the_env_file() {
+    let file = format!("{SIGNED}=off\n");
+    for real in [&b"on"[..], b"\xff"] {
+        let out = first_words(file.as_bytes(), &[(SIGNED, real)]);
+        assert!(out.contains("decisions are required"), "{real:?}: {out}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_cannot_be_read_is_not_repeated() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = server(&dir);
+    cmd.arg(std::ffi::OsStr::from_bytes(b"--key=hunter2\xff"));
+    let (code, out) = run_to_exit(cmd);
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("argument 1 is not UTF-8"), "{out}");
+    assert!(!out.contains("hunter2"), "{out}");
 }
 
 /// A command the program does not know is a mistake, not a request to serve.

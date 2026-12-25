@@ -190,7 +190,8 @@ pub struct EnvSnapshot {
 impl EnvSnapshot {
     /// Capture the real process environment and argv.
     pub fn from_process() -> Self {
-        Self::from_os(std::env::vars_os()).with_argv(std::env::args())
+        let argv = std::env::args_os().map(|a| a.to_string_lossy().into_owned());
+        Self::from_os(std::env::vars_os()).with_argv(argv)
     }
 
     /// A value that is not UTF-8 is kept as far as it can be read. `std::env::vars` panics on one
@@ -953,6 +954,26 @@ mod tests {
         assert!(findings(&env, PRODUCTION)
             .iter()
             .any(|f| matches!(f, ProfileFinding::ForbiddenDevVariable { .. })));
+    }
+
+    /// Run again as a child that holds a value which is not UTF-8, so that no test changes the
+    /// environment the others share.
+    #[cfg(unix)]
+    #[test]
+    fn the_process_environment_may_hold_a_value_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStringExt;
+        const CHILD: &str = "SNAPSHOT_TEST_BAD_VALUE";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(EnvSnapshot::from_process().is_present(CHILD));
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("the_process_environment_may_hold_a_value_that_is_not_utf8")
+            .env(CHILD, std::ffi::OsString::from_vec(vec![b'x', 0xff]))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     /// A truthy value is rejected too, obviously — the point is that all three

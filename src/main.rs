@@ -183,7 +183,15 @@ async fn main() -> std::io::Result<()> {
     // One-shot `visionclaw-server mint-nostr-key --out <path>`: mints this
     // service's own governance signing key and exits, before `.env` is loaded
     // or anything else starts (services::acsp::key_file).
-    let argv: Vec<String> = std::env::args().collect();
+    let mut argv: Vec<String> = Vec::new();
+    for (number, argument) in std::env::args_os().enumerate() {
+        // `std::env::args` would panic and print it.
+        let Ok(argument) = argument.into_string() else {
+            eprintln!("FATAL: argument {number} is not UTF-8");
+            std::process::exit(2);
+        };
+        argv.push(argument);
+    }
     if let Some(code) = visionclaw_server::services::acsp::key_file::dispatch_cli(&argv) {
         std::process::exit(code);
     }
