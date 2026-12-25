@@ -329,18 +329,33 @@ A fixture class. See [[Body Only]].
                 .unwrap()
         };
         let links = [
-            "Written#Part", "Written^block", "Written.md", "Nobody#Part", "Nobody^block",
-            "Nobody.md", "Nobody.md#Part", "Nobody Else", "#Part",
+            "Written#Part",
+            "Written^block",
+            "Written.md",
+            "Nobody#Part",
+            "Nobody^block",
+            "Nobody.md",
+            "Nobody.md#Part",
+            "Nobody Else",
+            "#Part",
         ];
         let links = links.map(|link| format!("'[[{link}]]'")).join(", ");
-        let out = project_ontology(&[page("Written", ""), page("Child", &links)], &test_vocabulary());
+        let out = project_ontology(
+            &[page("Written", ""), page("Child", &links)],
+            &test_vocabulary(),
+        );
         let slugs: Vec<&str> = out.classes[1]
             .parent_classes
             .iter()
             .map(|iri| iri.strip_prefix(CLASS_NAMESPACE).unwrap())
             .collect();
         let nobody = ["nobody"; 4];
-        let expected = [&["written"; 3][..], &nobody[..], &["nobody-else", "part"][..]].concat();
+        let expected = [
+            &["written"; 3][..],
+            &nobody[..],
+            &["nobody-else", "part"][..],
+        ]
+        .concat();
         assert_eq!(slugs, expected);
     }
 

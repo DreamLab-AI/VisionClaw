@@ -220,9 +220,21 @@ async fn an_iri_made_of_a_link_to_a_part_of_a_hidden_page_is_hidden() {
     let repo =
         OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()));
     let iri = |slug: &str| format!("urn:ngm:class:{slug}");
-    let parts = ["note-part", "note-block", "note-md", "note-md-a-long-part", "second-name-part"];
+    let parts = [
+        "note-part",
+        "note-block",
+        "note-md",
+        "note-md-a-long-part",
+        "second-name-part",
+    ];
     // `Note Book` is a public page, `note-taking` a class without one, `Notes` nobody's.
-    let others = ["note-book", "note-book-part", "note-taking", "notes-part", "not-written"];
+    let others = [
+        "note-book",
+        "note-book-part",
+        "note-taking",
+        "notes-part",
+        "not-written",
+    ];
     let all: Vec<String> = parts.iter().chain(&others).map(|slug| iri(slug)).collect();
     let company = OwlClass {
         iri: "mv:Company".into(),
@@ -241,7 +253,9 @@ async fn an_iri_made_of_a_link_to_a_part_of_a_hidden_page_is_hidden() {
     book.metadata.insert("public".into(), "true".into());
     graph.nodes.push(book);
 
-    let hidden = hidden_classes(&Arc::new(graph), None).with_only_named(&repo).await;
+    let hidden = hidden_classes(&Arc::new(graph), None)
+        .with_only_named(&repo)
+        .await;
     let left = hidden.unwrap().class(Some(company)).unwrap().parent_classes;
     assert_eq!(left, others.map(iri));
 }

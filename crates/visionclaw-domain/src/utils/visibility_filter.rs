@@ -470,12 +470,14 @@ impl HiddenLinks {
             return !names.visible.has_slug(slug);
         }
         let hidden = [&names.hidden, &names.withheld.names];
-        std::iter::successors(Some(slug), |slug| slug.rsplit_once('-').map(|(page, _)| page))
-            .find_map(|page| {
-                let visible = names.visible.has_slug(page).then_some(false);
-                visible.or_else(|| hidden.iter().any(|of| of.has_slug(page)).then_some(true))
-            })
-            .unwrap_or(false)
+        std::iter::successors(Some(slug), |slug| {
+            slug.rsplit_once('-').map(|(page, _)| page)
+        })
+        .find_map(|page| {
+            let visible = names.visible.has_slug(page).then_some(false);
+            visible.or_else(|| hidden.iter().any(|of| of.has_slug(page)).then_some(true))
+        })
+        .unwrap_or(false)
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
