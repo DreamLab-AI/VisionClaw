@@ -59,7 +59,7 @@ func _init() -> void:
 		_query = MemoryQuery.create()
 
 
-## `auth` is GraphScene._auth_headers: (url, method) -> PackedStringArray.
+## `auth` is GraphScene._auth_headers: (url, method, body) -> PackedStringArray.
 ## Follow a backend switch (GraphScene._sync_hud_backend) without re-running setup.
 func set_http_base(http_base: String) -> void:
 	_http_base = http_base.rstrip("/")
@@ -191,7 +191,7 @@ func _run(p: Dictionary) -> bool:
 	var url := "%s%s" % [_http_base, ENDPOINT]
 	var headers := PackedStringArray()
 	if _auth.is_valid():
-		headers = _auth.call(url, "POST")
+		headers = _auth.call(url, "POST", body)
 	if not _post(url, headers, body):
 		_status("Query not sent: the request could not start")
 		return false

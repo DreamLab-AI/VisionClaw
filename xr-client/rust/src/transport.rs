@@ -66,7 +66,7 @@ pub(crate) fn signed_upgrade_request(
         "visionclaw".to_string()
     } else {
         let signer = build_signer(secret).map_err(|e| e.to_string())?;
-        let header = signer.nip98_http_authorization(&signed_url, "GET");
+        let header = signer.nip98_http_authorization(&signed_url, "GET", "");
         let carrier = header
             .strip_prefix("Nostr ")
             .ok_or("invalid signer header")?
