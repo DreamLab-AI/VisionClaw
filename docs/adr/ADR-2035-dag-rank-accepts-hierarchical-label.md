@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
+verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -825,5 +825,11 @@ and the GPU actor share one answer to "does this setting change the layout"; a c
 weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**
