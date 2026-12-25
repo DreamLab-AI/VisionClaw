@@ -2050,7 +2050,10 @@ mod tests {
         merge_visual_patch(&mut stored, write(12)).unwrap();
         assert_eq!(stored["headset"]["roomWidthM"], 12);
         assert_eq!(stored["embeddingCloud"]["opacity"], 0.3);
-        assert_eq!(stored["embeddingCloud"]["cloudScale"], 8.0, "not written again");
+        assert_eq!(
+            stored["embeddingCloud"]["cloudScale"], 8.0,
+            "not written again"
+        );
         assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 16.0);
     }
 
