@@ -20,11 +20,13 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 // Import required types and messages
+use crate::actors::client_filter::recompute_visible_nodes;
 use crate::actors::messages::*;
 use crate::actors::position_stream::{AnalyticsKey, ClientStream, StreamSettings};
 use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId};
 use crate::utils::binary_protocol::{encode_position_frame, NodeClassFlags, NodeClassIds};
 use crate::utils::socket_flow_messages::BinaryNodeDataClient;
+use crate::utils::visible_ids::VisibleIds;
 use visionclaw_domain::models::graph::GraphData;
 
 #[derive(Debug, Clone)]
@@ -79,9 +81,10 @@ impl ClientState {
     }
 }
 
-/// Recompute the set of nodes one client is streamed: the visibility gate for that client's
-/// identity first (the same `visible_subgraph` the `/wss` initial load and the REST graph reads
-/// use), then the client's own node filter over that view. Returns the view.
+/// Recompute the set of nodes one client is streamed, for an answer that carries the graph itself:
+/// the visibility gate for that client's identity first (the same `visible_subgraph` the `/wss`
+/// initial load and the REST graph reads use), then the client's own node filter over that view.
+/// Returns the view. [`compute_node_sets`] gives the same set without one.
 pub(crate) fn recompute_scope(
     filter: &mut ClientFilter,
     graph_data: &Arc<GraphData>,
@@ -274,31 +277,25 @@ pub(crate) fn filter_counts_error_message(reason: &str) -> String {
     .to_string()
 }
 
-/// Recompute every client's filter against `graph` and send each its counts: run when the
-/// graph changes (a sync), so the stream's node set and "Showing N of M" follow the new graph
-/// (ADR-2192). Clients refetch the graph themselves on the `graphUpdated` frame.
-pub(crate) fn refresh_all_filters(manager: &mut ClientManager, graph: &Arc<GraphData>) -> usize {
-    let visibility = visionclaw_domain::utils::visibility_filter::filter_enabled();
-    let mut n = 0;
-    for client in manager.clients.values_mut() {
-        recompute_scope(
-            &mut client.filter,
-            graph,
-            client.pubkey.as_deref(),
-            visibility,
-        );
-        client
-            .addr
-            .text
-            .do_send(SendToClientText(filter_counts_message(
-                client.filter.visible_nodes(),
-                client.filter.considered_nodes,
-                // No graph comes with these counts, so they must not name one.
-                None,
-            )));
-        n += 1;
+/// A client's node set to compute: what decides it, and the version of that.
+struct NodeSetInputs {
+    client_id: usize,
+    version: u64,
+    pubkey: Option<String>,
+    filter: ClientFilter,
+}
+
+/// The node sets of these clients over `graph`, left in their filters. Which nodes an identity may
+/// see is asked once. No view of the graph is built: the stream names nodes by number and carries no
+/// text.
+fn compute_node_sets(clients: &mut [NodeSetInputs], graph: &GraphData, visibility_filter_on: bool) {
+    let mut by_identity: HashMap<Option<String>, VisibleIds> = HashMap::new();
+    for client in clients {
+        let visible = by_identity.entry(client.pubkey.clone()).or_insert_with(|| {
+            VisibleIds::of(graph, client.pubkey.as_deref(), visibility_filter_on)
+        });
+        recompute_visible_nodes(&mut client.filter, graph, visible);
     }
-    n
 }
 
 /// Per-client filter settings for graph visibility
@@ -1049,37 +1046,108 @@ impl ClientCoordinatorActor {
     /// Compute one client's node set and start its stream.
     fn refresh_client_scope(&mut self, client_id: usize, ctx: &mut Context<Self>) {
         self.with_graph(ctx, move |act, graph, ctx| match graph {
-            Ok(graph) => {
-                if let Ok(mut manager) = act.client_manager.write() {
-                    if let Some(client) = manager.get_client_mut(client_id) {
-                        recompute_scope(
-                            &mut client.filter,
-                            &graph,
-                            client.pubkey.as_deref(),
-                            visionclaw_domain::utils::visibility_filter::filter_enabled(),
-                        );
-                        info!(
-                            "Node set for client {}: {} nodes (include_linked_pages={})",
-                            client_id,
-                            client.filter.visible_nodes(),
-                            client.filter.include_linked_pages
-                        );
-                    }
-                }
-                act.pump(Some(client_id));
-            }
-            Err(e) => {
-                warn!("Node set for client {} not computed: {}", client_id, e);
-                // Any set it has was computed for its previous identity. `None` is what the retry
-                // looks for.
-                if let Ok(mut manager) = act.client_manager.write() {
-                    if let Some(client) = manager.get_client_mut(client_id) {
-                        client.filter.filtered_node_ids = None;
-                    }
-                }
-                act.retry_refresh_later(ctx);
-            }
+            Ok(graph) => act.compute_scopes(Some(client_id), graph, ctx),
+            Err(e) => act.client_scope_failed(client_id, &e, ctx),
         });
+    }
+
+    fn client_scope_failed(&mut self, client_id: usize, reason: &str, ctx: &mut Context<Self>) {
+        warn!("Node set for client {} not computed: {}", client_id, reason);
+        // Any set it has was computed for its previous identity. `None` is what the retry looks for.
+        if let Ok(mut manager) = self.client_manager.write() {
+            if let Some(client) = manager.get_client_mut(client_id) {
+                client.filter.filtered_node_ids = None;
+            }
+        }
+        self.retry_refresh_later(ctx);
+    }
+
+    /// Compute the node set of one client, or of all, from `graph` and start the streams.
+    ///
+    /// It runs on a blocking thread and holds no lock: every client's chunks and acknowledgements go
+    /// through this actor. If the graph changes meanwhile it is done again; the sets of the old graph
+    /// are void from that moment ([`UpdateNodeTypeArrays`]). A client whose filter or identity changed
+    /// meanwhile is left to the computation that this change started, and one that has gone is
+    /// forgotten.
+    fn compute_scopes(
+        &mut self,
+        only: Option<usize>,
+        graph: Arc<GraphData>,
+        ctx: &mut Context<Self>,
+    ) {
+        let mut clients: Vec<NodeSetInputs> = match self.client_manager.read() {
+            Ok(manager) => manager
+                .clients
+                .iter()
+                .filter(|(&id, _)| only.is_none_or(|only| only == id))
+                .map(|(&client_id, client)| NodeSetInputs {
+                    client_id,
+                    version: client.scope_version,
+                    pubkey: client.pubkey.clone(),
+                    filter: client.filter.clone(),
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        let generation = self.graph_generation;
+        let computed = tokio::task::spawn_blocking(move || {
+            let visibility = visionclaw_domain::utils::visibility_filter::filter_enabled();
+            compute_node_sets(&mut clients, &graph, visibility);
+            clients
+        });
+        ctx.spawn(computed.into_actor(self).map(move |computed, act, ctx| {
+            if only.is_none() {
+                act.refresh_pending = false;
+            }
+            match (computed, only) {
+                (Ok(_), Some(id)) if act.graph_generation != generation => {
+                    act.refresh_client_scope(id, ctx)
+                }
+                (Ok(_), None) if act.graph_generation != generation => act.refresh_scopes(ctx),
+                (Ok(clients), _) => {
+                    act.take_node_sets(clients, only.is_none());
+                    act.pump(only);
+                }
+                (Err(e), Some(id)) => act.client_scope_failed(id, &e.to_string(), ctx),
+                (Err(e), None) => {
+                    warn!("Graph changed but the node sets were not computed: {}", e);
+                    act.retry_refresh_later(ctx);
+                }
+            }
+        }));
+    }
+
+    /// Give the clients their computed node sets, and with `tell_counts` say how many nodes they are
+    /// streamed: "Showing N of M" follows a new graph (ADR-2192). The clients fetch the graph itself
+    /// on the `graphUpdated` frame.
+    fn take_node_sets(&mut self, computed: Vec<NodeSetInputs>, tell_counts: bool) {
+        let Ok(mut manager) = self.client_manager.write() else {
+            return;
+        };
+        for set in computed {
+            let client = manager.get_client_mut(set.client_id);
+            let Some(client) = client.filter(|c| c.scope_version == set.version) else {
+                continue;
+            };
+            client.filter = set.filter;
+            debug!(
+                "Node set for client {}: {} nodes (include_linked_pages={})",
+                set.client_id,
+                client.filter.visible_nodes(),
+                client.filter.include_linked_pages
+            );
+            if tell_counts {
+                client
+                    .addr
+                    .text
+                    .do_send(SendToClientText(filter_counts_message(
+                        client.filter.visible_nodes(),
+                        client.filter.considered_nodes,
+                        // No graph comes with these counts, so they must not name one.
+                        None,
+                    )));
+            }
+        }
     }
 
     /// Recompute one client's node set after its filter changed and answer it: with the graph and
@@ -1215,23 +1283,15 @@ impl ClientCoordinatorActor {
     /// Compute every client's node set, send each its counts and resume the streams.
     fn refresh_scopes(&mut self, ctx: &mut Context<Self>) {
         if self.refresh_pending {
-            return; // the read under way will see this change too (`with_graph`)
+            return; // the one under way will see this change too (`with_graph`, `compute_scopes`)
         }
         self.refresh_pending = true;
-        self.with_graph(ctx, |act, graph, ctx| {
-            act.refresh_pending = false;
-            match graph {
-                Ok(graph) => {
-                    if let Ok(mut manager) = act.client_manager.write() {
-                        let n = refresh_all_filters(&mut manager, &graph);
-                        debug!("Graph changed: refreshed {} client filters", n);
-                    }
-                    act.pump(None);
-                }
-                Err(e) => {
-                    warn!("Graph changed but not read for filters: {}", e);
-                    act.retry_refresh_later(ctx);
-                }
+        self.with_graph(ctx, |act, graph, ctx| match graph {
+            Ok(graph) => act.compute_scopes(None, graph, ctx),
+            Err(e) => {
+                act.refresh_pending = false;
+                warn!("Graph changed but not read for filters: {}", e);
+                act.retry_refresh_later(ctx);
             }
         });
     }
@@ -1852,6 +1912,10 @@ impl Handler<AuthenticateClient> for ClientCoordinatorActor {
         };
 
         if let Some(client) = manager.get_client_mut(msg.client_id) {
+            if client.pubkey.as_deref() != Some(msg.pubkey.as_str()) {
+                // The set is that of the previous identity. Nothing is sent until the new one is there.
+                client.filter.filtered_node_ids = None;
+            }
             client.pubkey = Some(msg.pubkey.clone());
             client.scope_version += 1;
             client.is_power_user = msg.is_power_user;
@@ -3637,6 +3701,156 @@ mod tests {
             .edges
             .push(visionclaw_domain::models::edge::Edge::new(1, 2, 1.0));
         assert_ne!(revision(&Arc::new(linked), None), revision(&public, None));
+    }
+
+    /// The stream's sets are those of the callers' views, though no view is built for them: also with
+    /// removal and a cap, where a hidden page's links must not lift the page they lead to.
+    #[test]
+    fn the_node_sets_are_those_of_the_callers_views() {
+        use visionclaw_domain::models::edge::Edge;
+        let mut graph = (*pages(0..=9, &[7])).clone();
+        for id in [4, 5, 6] {
+            let metadata = &mut graph.nodes[id].metadata;
+            metadata.remove("public");
+            metadata.insert("owner_pubkey".into(), "owner".into());
+        }
+        graph.nodes[1]
+            .metadata
+            .insert("quality_score".into(), "0.1".into());
+        // Node 9 has most links, but only to hidden pages; node 8 has two that everybody sees.
+        graph.edges = [(9, 4), (9, 5), (9, 6), (8, 2), (8, 3)]
+            .map(|(a, b)| Edge::new(a, b, 1.0))
+            .into();
+        let graph = Arc::new(graph);
+        let removing = ClientFilter {
+            enabled: true,
+            server_remove: true,
+            ..ClientFilter::default()
+        };
+        let filters = [
+            ClientFilter::default(),
+            ClientFilter {
+                include_linked_pages: true,
+                ..ClientFilter::default()
+            },
+            removing.clone(),
+            ClientFilter {
+                max_nodes: Some(1),
+                ..removing
+            },
+        ];
+        for on in [true, false] {
+            let mut clients = Vec::new();
+            for who in [None, Some("owner"), Some("stranger")] {
+                for filter in &filters {
+                    clients.push(NodeSetInputs {
+                        client_id: clients.len(),
+                        version: 0,
+                        pubkey: who.map(str::to_owned),
+                        filter: filter.clone(),
+                    });
+                }
+            }
+            compute_node_sets(&mut clients, &graph, on);
+            for client in &clients {
+                let mut expected = filters[client.client_id % filters.len()].clone();
+                recompute_scope(&mut expected, &graph, client.pubkey.as_deref(), on);
+                assert_eq!(client.filter.filtered_node_ids, expected.filtered_node_ids);
+                assert_eq!(client.filter.considered_nodes, expected.considered_nodes);
+            }
+            let best = clients[3].filter.filtered_node_ids.clone().unwrap();
+            assert_eq!(best, HashSet::from([if on { 8 } else { 9 }]));
+        }
+    }
+
+    /// From the moment the graph has changed until the new sets are there, nobody is sent anything:
+    /// by the old set, a page that has just become private would still go out.
+    #[actix::test]
+    async fn a_page_that_becomes_private_is_not_sent_while_the_new_set_is_computed() {
+        let (coordinator, shared) = coordinator_over(pages(0..=3, &[]), Duration::from_millis(150));
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        // The policy names no private node, so that the node set alone decides.
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=3).map(node).collect(),
+        });
+        let (_, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(500)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3].into());
+
+        let mut graph = (*pages(0..=3, &[])).clone();
+        graph.nodes[2].metadata.remove("public");
+        *shared.lock().unwrap() = Ok(Arc::new(graph));
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=3, &[]),
+        });
+        frames.lock().unwrap().clear();
+        for step in 1..=5 {
+            coordinator.do_send(PublishPositions {
+                positions: (0..=3)
+                    .map(|id| BinaryNodeDataClient {
+                        y: step as f32 * 10.0,
+                        ..node(id)
+                    })
+                    .collect(),
+            });
+            actix::clock::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(all_ids(&frames).is_empty(), "the new set is not there yet");
+        actix::clock::sleep(Duration::from_millis(500)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 3].into());
+    }
+
+    /// Whoever signs in as somebody else is sent nothing by the set of the first.
+    #[actix::test]
+    async fn another_identity_does_not_inherit_the_node_set() {
+        let mut graph = (*pages(0..=2, &[])).clone();
+        graph.nodes[2].metadata.remove("public");
+        graph.nodes[2]
+            .metadata
+            .insert("owner_pubkey".into(), "owner-key".into());
+        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::from_millis(150));
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=2, &[]),
+        });
+        let (client_id, frames) = register(&coordinator).await;
+        let sign_in = |key: &str| AuthenticateClient {
+            client_id,
+            pubkey: key.into(),
+            is_power_user: false,
+            read_access: SessionReadAccess::General,
+            ephemeral: false,
+        };
+        coordinator
+            .send(sign_in("owner-key"))
+            .await
+            .unwrap()
+            .unwrap();
+        actix::clock::sleep(Duration::from_millis(500)).await;
+        coordinator
+            .send(sign_in("stranger"))
+            .await
+            .unwrap()
+            .unwrap();
+        frames.lock().unwrap().clear();
+        coordinator.do_send(PublishPositions {
+            positions: (0..=2).map(node).collect(),
+        });
+        actix::clock::sleep(Duration::from_millis(50)).await;
+        assert!(all_ids(&frames).is_empty(), "the new set is not there yet");
+        actix::clock::sleep(Duration::from_millis(500)).await;
+        assert_eq!(all_ids(&frames), [0, 1].into());
     }
 
     /// Not a check, a measurement: `cargo test coordinator_held -- --ignored --nocapture`. How long

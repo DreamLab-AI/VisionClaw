@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::ports::ontology_repository::{OntologyRepository, OwlClass};
+use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
 use visionclaw_server::actors::messages::{
     GetPhysicsStats, LoadOntologyAxioms, ReloadGraphFromDatabase, ValidateOntology, ValidationMode,
 };
@@ -41,6 +42,8 @@ const PRIVATE: u32 = 3;
 const EDGES: [(u32, u32); 3] = [(1, 2), (2, 3), (3, 4)];
 const PUBLIC_EDGES: u32 = 1;
 /// The ontology class of the private pages.
+/// A page that was not published.
+const NOTE: &str = "Unpublished note";
 const PRIVATE_CLASS: &str = "urn:t:PrivateClass";
 /// Clusters of a finished run over the whole graph.
 const CLUSTERS: usize = 3;
@@ -160,6 +163,8 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             page.id = id + 1; // The store takes 0 for "no number yet".
             let public = id < PUBLIC;
             page.metadata.insert("public".into(), public.to_string());
+            let text = format!("See [[n1]] and [[{NOTE}]].");
+            page.metadata.insert("definition".into(), text);
             if !public {
                 let owner = owner.public_key().to_hex();
                 page.metadata.insert("owner_pubkey".into(), owner);
@@ -171,6 +176,12 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     state.graph_adapter.batch_add_nodes(pages).await.unwrap();
     let edges = EDGES.map(|(from, to)| Edge::new(from, to, 1.0)).to_vec();
     state.graph_adapter.batch_add_edges(edges).await.unwrap();
+    // A note that nobody sees, not even who sees every page: the links to it go out of all text.
+    let names = Arc::new(WithheldNames::complete([&WithheldPage {
+        path: format!("working/{NOTE}.md"),
+        ..WithheldPage::default()
+    }]));
+    set_withheld_names(names.clone(), names);
     let graph = state.graph_service_addr.clone();
     graph.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
 

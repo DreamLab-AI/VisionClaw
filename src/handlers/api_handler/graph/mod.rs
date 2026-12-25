@@ -1169,7 +1169,10 @@ pub(super) async fn fetch_graph_view(
         .await
         .map_err(|e| format!("graph actor mailbox error: {}", e))??;
     let view = caller_view(&graph, caller);
-    let whole = Arc::ptr_eq(&view, &graph);
+    // By the nodes, not by whether it is the same graph: the view is another one as soon as a link
+    // to a page that nobody sees was cut out of some text, and everybody who sees every node gets
+    // that same view.
+    let whole = view.nodes.len() == graph.nodes.len();
     Ok((view, whole))
 }
 

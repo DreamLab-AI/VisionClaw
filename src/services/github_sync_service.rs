@@ -4047,7 +4047,7 @@ mod domain_root_plan_tests {
     /// the whole-graph GPU analytics writer is chosen for them (ADR-060).
     #[test]
     fn domain_roots_are_public_and_do_not_gate_a_caller_who_sees_all_content() {
-        use crate::handlers::graph_access::node_gate_for_graph_with;
+        use crate::handlers::graph_access::gate_for_graph_with;
         use std::sync::Arc;
         let public_page = |id| {
             let mut n = page(id);
@@ -4064,7 +4064,7 @@ mod domain_root_plan_tests {
             Some("true")
         );
         assert!(
-            node_gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
+            gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
             "roots alone must not hide a node from anyone"
         );
 
@@ -4075,8 +4075,8 @@ mod domain_root_plan_tests {
             .metadata
             .insert("owner_pubkey".to_string(), "owner".to_string());
         let g = Arc::new(g);
-        assert!(node_gate_for_graph_with(&g, Some("someone"), true).is_some());
-        assert!(node_gate_for_graph_with(&g, Some("owner"), true).is_none());
+        assert!(gate_for_graph_with(&g, Some("someone"), true).is_some());
+        assert!(gate_for_graph_with(&g, Some("owner"), true).is_none());
     }
 
     /// A root stored before roots were public is rewritten in place.
