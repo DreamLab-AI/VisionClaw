@@ -340,7 +340,8 @@ enum Phase {
 
 struct Entry {
     id: String,
-    agent: String,
+    task: Task,
+    shown: Destination,
     phase: Phase,
     standing: TaskStanding,
     /// The card and its intent, kept while the relay has not accepted both. Once the task
@@ -397,13 +398,16 @@ impl ForumTasks {
                 "task_waiting",
                 format!(
                     "Your last task for {} is signed but not sent. Send it again or drop it first.",
-                    entry.agent
+                    entry.task.agent_name
                 ),
             )),
             (Phase::Over, _) => None,
             _ => Some(NotSent::new(
                 "task_under_way",
-                format!("Your last task for {} is still being sent.", entry.agent),
+                format!(
+                    "Your last task for {} is still being sent.",
+                    entry.task.agent_name
+                ),
             )),
         }
     }
@@ -741,7 +745,8 @@ impl TaskReceiver for ForumTasks {
                 task.asker.clone(),
                 Entry {
                     id: task.id.clone(),
-                    agent: task.agent_name.clone(),
+                    task: task.clone(),
+                    shown: shown.clone(),
                     phase: Phase::Signing,
                     standing: TaskStanding::AwaitingSigner,
                     signed: vec![],
@@ -784,15 +789,25 @@ impl TaskReceiver for ForumTasks {
     fn last(&self, asker: &str) -> Option<Confirmed> {
         self.entries().get(asker).map(|e| Confirmed {
             id: e.id.clone(),
-            agent: e.agent.clone(),
+            agent: e.task.agent_name.clone(),
             standing: e.standing.clone(),
         })
     }
 
-    async fn again(&self, asker: &str, id: &str) -> TaskStanding {
+    fn kept(&self, asker: &str, id: &str) -> Option<(Task, Destination)> {
+        let entries = self.entries();
+        let entry = entries.get(asker).filter(|e| e.id == id)?;
+        let kept = matches!(entry.standing, TaskStanding::Kept(_)) && !entry.taking_back;
+        kept.then(|| (entry.task.clone(), entry.shown.clone()))
+    }
+
+    async fn again(&self, asker: &str, id: &str, confirmed: bool) -> TaskStanding {
         let signed = {
             let mut entries = self.entries();
-            let Some(entry) = entries.get_mut(asker).filter(|e| e.id == id) else {
+            let entry = entries
+                .get_mut(asker)
+                .filter(|e| e.id == id && (confirmed || e.taking_back));
+            let Some(entry) = entry else {
                 return TaskStanding::NotSent(NotSent::new(
                     "proposal_unknown",
                     "There is nothing left of it to send.",
@@ -1180,7 +1195,7 @@ pub(crate) mod tests {
         assert_eq!(w.asked(), 2);
         assert_eq!(note(1_766_620_800)[1..], [NOTE, "2025-12-25T00:00:00Z"]);
         // What is over cannot be sent again.
-        let again = w.tasks.again(&w.device, "one").await;
+        let again = w.tasks.again(&w.device, "one", true).await;
         assert_eq!(again, TaskStanding::Sent { event });
         assert_eq!(w.got().len(), 2);
     }
@@ -1227,11 +1242,18 @@ pub(crate) mod tests {
             assert_eq!(w.refused().await, "task_waiting");
             // Nobody else's to send or drop.
             assert!(matches!(
-                w.tasks.again("other", "1").await,
+                w.tasks.again("other", "1", true).await,
                 TaskStanding::NotSent(_)
             ));
             assert_eq!(w.tasks.give_up("other", "1").await, None);
-            let sent = w.tasks.again(&w.device, "1").await;
+            let before = w.got().len();
+            let unconfirmed = w.tasks.again(&w.device, "1", false).await;
+            assert_eq!(code(&unconfirmed), "proposal_unknown");
+            assert_eq!(w.got().len(), before, "a task went out unconfirmed");
+            let (task, shown) = w.tasks.kept(&w.device, "1").expect("it can be shown again");
+            assert_eq!((task.text.as_str(), shown.board.as_str()), (TEXT, "Work"));
+            assert!(w.tasks.kept("other", "1").is_none());
+            let sent = w.tasks.again(&w.device, "1", true).await;
             assert!(matches!(sent, TaskStanding::Sent { .. }));
             assert_eq!(w.asked(), 2, "signed anew");
             let got = w.got();
@@ -1307,7 +1329,8 @@ pub(crate) mod tests {
         let left = w.tasks.give_up(&w.device, "1").await.unwrap();
         assert!(matches!(&left, TaskStanding::Kept(why) if why.code == "card_left"));
         w.tasks.destination(&w.task("2")).await.unwrap();
-        let gone = w.tasks.again(&w.device, "1").await;
+        assert!(w.tasks.kept(&w.device, "1").is_none(), "nothing to send");
+        let gone = w.tasks.again(&w.device, "1", false).await;
         assert_eq!(code(&gone), "task_taken_back");
         let got = w.got();
         assert_eq!((got.len(), same(&got[3])), (4, same(&got[2])));
@@ -1321,7 +1344,7 @@ pub(crate) mod tests {
         w.sent("1").await;
         let dropped = w.tasks.give_up(&w.device, "1").await.unwrap();
         assert_eq!(code(&dropped), "task_given_up");
-        assert_eq!(w.tasks.again(&w.device, "1").await, dropped);
+        assert_eq!(w.tasks.again(&w.device, "1", true).await, dropped);
         assert_eq!((w.got().len(), w.asked()), (1, 2));
     }
 

@@ -3481,6 +3481,10 @@ async fn a_reader_has_nothing_spoken() {
 struct Passed {
     sent: Mutex<Vec<Task>>,
     refuses: std::sync::atomic::AtomicBool,
+    /// Has the forum refuse the first try of every task.
+    keeps: std::sync::atomic::AtomicBool,
+    /// What was handed over again: the task's id, and whether that was confirmed.
+    again: Mutex<Vec<(String, bool)>>,
 }
 
 #[async_trait::async_trait(?Send)]
@@ -3499,6 +3503,9 @@ impl TaskReceiver for Passed {
     async fn send(&self, task: Task, _: Destination) -> TaskStanding {
         let event = task.id.clone();
         self.sent.lock().unwrap().push(task);
+        if self.keeps.load(Ordering::SeqCst) {
+            return TaskStanding::Kept(NotSent::new("forum_unknown", "No answer."));
+        }
         TaskStanding::Sent { event }
     }
 
@@ -3506,8 +3513,20 @@ impl TaskReceiver for Passed {
         None
     }
 
-    async fn again(&self, _: &str, _: &str) -> TaskStanding {
-        TaskStanding::NotSent(NotSent::new("proposal_unknown", ""))
+    fn kept(&self, _: &str, id: &str) -> Option<(Task, Destination)> {
+        let sent = self.sent.lock().unwrap();
+        let task = sent.iter().find(|t| t.id == id)?.clone();
+        let to = Destination {
+            board: "Work".into(),
+            column: "Mira".into(),
+            binding: vec![],
+        };
+        Some((task, to))
+    }
+
+    async fn again(&self, _: &str, id: &str, confirmed: bool) -> TaskStanding {
+        self.again.lock().unwrap().push((id.into(), confirmed));
+        TaskStanding::Sent { event: id.into() }
     }
 
     async fn give_up(&self, _: &str, _: &str) -> Option<TaskStanding> {
@@ -3561,10 +3580,39 @@ async fn propose(ws: &mut Ws, agent: u64, text: &str) -> Value {
     about_task(ws).await
 }
 
-async fn proposed(ws: &mut Ws, agent: u64, text: &str) -> String {
+async fn proposed(ws: &mut Ws, agent: u64, text: &str) -> Value {
     let v = propose(ws, agent, text).await;
     assert_eq!(v["state"], "proposed", "{v}");
-    v["proposal"].as_str().unwrap().to_string()
+    v
+}
+
+/// What a headset with `keys` sends for the card `shown`, on which it asked for `node`.
+fn confirm(w: &World, keys: &Keys, node: u64, shown: &Value) -> M {
+    let of = |v: &Value| v.as_str().unwrap().to_string();
+    let tags = [
+        ["u".into(), format!("{}/ws/speech", w.own_origin())],
+        ["proposal".into(), of(&shown["proposal"])],
+        ["node".into(), node.to_string()],
+        ["agent".into(), of(&shown["key"])],
+        ["agent-name".into(), of(&shown["agent"])],
+        ["text".into(), of(&shown["text"])],
+        ["board".into(), of(&shown["to"]["board"])],
+        ["column".into(), of(&shown["to"]["column"])],
+    ];
+    let signed = EventBuilder::new(Kind::Custom(27262), "")
+        .tags(tags.map(|t: [String; 2]| Tag::parse(t).unwrap()))
+        .sign_with_keys(keys)
+        .unwrap();
+    let signed: Value = serde_json::from_str(&signed.as_json()).unwrap();
+    let frame = json!({"type": "task_confirm", "proposal": shown["proposal"], "signed": signed});
+    M::Text(frame.to_string())
+}
+
+/// `shown` with something else in it, as somebody between might show it.
+fn altered(shown: &Value, key: &str, value: Value) -> Value {
+    let mut other = shown.clone();
+    other[key] = value;
+    other
 }
 
 fn about(kind: &str, proposal: &str) -> M {
@@ -3587,10 +3635,11 @@ async fn a_task_is_sent_once_and_only_when_it_is_confirmed() {
     tokio::time::sleep(QUIET).await;
     assert!(w.passed().is_empty(), "sent without a confirmation");
 
-    // Pressed twice, and once more later.
+    // The same confirmation twice, and once more later.
     let id = shown["proposal"].as_str().unwrap();
+    let pressed = confirm(&w, &w.editor, mira, &shown);
     for _ in 0..2 {
-        ws.send(about("task_confirm", id)).await.unwrap();
+        ws.send(pressed.clone()).await.unwrap();
     }
     let mut states = Vec::new();
     for _ in 0..3 {
@@ -3600,7 +3649,7 @@ async fn a_task_is_sent_once_and_only_when_it_is_confirmed() {
     }
     states.sort();
     assert_eq!(states, ["awaiting_signer", "not_sent", "sent"]);
-    ws.send(about("task_confirm", id)).await.unwrap();
+    ws.send(pressed).await.unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
 
     let passed = w.passed();
@@ -3626,40 +3675,145 @@ async fn only_the_open_proposal_of_this_socket_can_be_confirmed() {
     let mut ws = w.speech_as(&w.editor).await;
     let mut same_user = w.speech_as(&w.editor).await;
     let mut other_user = w.speech_as(&w.other_editor).await;
-    ws.send(about("task_confirm", "made up")).await.unwrap();
+    let mine = |node: u64, shown: &Value| confirm(&w, &w.editor, node, shown);
+    let shown = proposed(&mut ws, mira, TASK).await;
+    ws.send(mine(mira, &altered(&shown, "proposal", json!("made up"))))
+        .await
+        .unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
-    let id = proposed(&mut ws, mira, TASK).await;
-    for other in [&mut same_user, &mut other_user] {
-        other.send(about("task_confirm", &id)).await.unwrap();
+    for (other, keys) in [
+        (&mut same_user, &w.editor),
+        (&mut other_user, &w.other_editor),
+    ] {
+        other.send(confirm(&w, keys, mira, &shown)).await.unwrap();
         assert_eq!(about_task(other).await["code"], "proposal_unknown");
     }
-    // Other words, or another agent, are no confirmation of these.
-    for (key, value) in [("text", json!("delete them")), ("agent", json!(mira))] {
-        let mut frame = json!({"type": "task_confirm", "proposal": id});
-        frame[key] = value;
-        ws.send(M::Text(frame.to_string())).await.unwrap();
-        assert_eq!(about_task(&mut ws).await["type"], "error");
-    }
     let second = proposed(&mut ws, mira, "something else").await;
-    ws.send(about("task_confirm", &id)).await.unwrap();
+    ws.send(mine(mira, &shown)).await.unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
-    ws.send(about("task_cancel", &second)).await.unwrap();
+    ws.send(about("task_cancel", second["proposal"].as_str().unwrap()))
+        .await
+        .unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "task_given_up");
-    ws.send(about("task_confirm", &second)).await.unwrap();
+    ws.send(mine(mira, &second)).await.unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
     // A socket that another user signs in on is not theirs to confirm on.
     let third = proposed(&mut ws, mira, TASK).await;
     w.sign_in(&mut ws, &w.other_editor).await;
-    ws.send(about("task_confirm", &third)).await.unwrap();
+    ws.send(confirm(&w, &w.other_editor, mira, &third))
+        .await
+        .unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_of_another");
     // And with the connection the proposal goes.
     let mut lost = w.speech_as(&w.editor).await;
     let fourth = proposed(&mut lost, mira, TASK).await;
     drop(lost);
     let mut back = w.speech_as(&w.editor).await;
-    back.send(about("task_confirm", &fourth)).await.unwrap();
+    back.send(mine(mira, &fourth)).await.unwrap();
     assert_eq!(about_task(&mut back).await["code"], "proposal_unknown");
     assert!(w.passed().is_empty());
+}
+
+/// Whoever passes the traffic on holds the socket, and has the key of neither end.
+#[actix_web::test]
+async fn whoever_holds_the_socket_sends_no_task_and_changes_none() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let work = |board: &str, column: &str| json!({"board": board, "column": column});
+    for n in 0..7 {
+        let shown = proposed(&mut ws, mira, TASK).await;
+        let mine =
+            |key: &str, value: Value| confirm(&w, &w.editor, mira, &altered(&shown, key, value));
+        let (frame, code) = match n {
+            // The bare message, as it was before.
+            0 => (
+                about("task_confirm", shown["proposal"].as_str().unwrap()),
+                Value::Null,
+            ),
+            // Their own key.
+            1 => (
+                confirm(&w, &w.other_editor, mira, &shown),
+                json!("not_confirmed"),
+            ),
+            // The wearer's, on a card that was made to show something else.
+            2 => (
+                confirm(&w, &w.editor, mira + 1, &shown),
+                json!("not_confirmed"),
+            ),
+            3 => (mine("text", json!("tidy up")), json!("not_confirmed")),
+            4 => (mine("agent", json!("Nemo")), json!("not_confirmed")),
+            5 => (mine("to", work("Home", "Mira")), json!("not_confirmed")),
+            _ => (mine("to", work("Work", "Nemo")), json!("not_confirmed")),
+        };
+        ws.send(frame).await.unwrap();
+        let v = about_task(&mut ws).await;
+        assert_eq!(v["code"], code, "{n}: {v}");
+        assert_ne!(v["state"], "awaiting_signer", "{n}");
+    }
+    assert!(w.passed().is_empty());
+}
+
+#[actix_web::test]
+async fn after_a_restart_an_old_confirmation_finds_no_proposal() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    drop(ws);
+    let after = World::start().await;
+    after.two_agents().await;
+    let wearer = w.editor.public_key().to_hex();
+    after
+        .roles
+        .set(&wearer, UserRole::Editor, None)
+        .await
+        .unwrap();
+    let mut ws = after.speech_as(&w.editor).await;
+    // Even signed for the address that the server has now.
+    for at in [&w, &after] {
+        ws.send(confirm(at, &w.editor, mira, &shown)).await.unwrap();
+        assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    }
+    assert!(w.passed().is_empty() && after.passed().is_empty());
+}
+
+#[actix_web::test]
+async fn a_kept_task_is_sent_again_only_from_a_new_card() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    w.tasks.keeps.store(true, Ordering::SeqCst);
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    let first = confirm(&w, &w.editor, mira, &shown);
+    ws.send(first.clone()).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["state"], "awaiting_signer");
+    assert_eq!(about_task(&mut ws).await["state"], "kept");
+    let id = shown["proposal"].as_str().unwrap();
+    let again = json!({"type": "task_again", "id": 8, "proposal": id});
+    ws.send(M::Text(again.to_string())).await.unwrap();
+    let card = about_task(&mut ws).await;
+    assert_eq!(
+        (&card["state"], &card["id"], &card["again"], &card["text"]),
+        (&json!("proposed"), &json!(8), &json!(id), &json!(TASK))
+    );
+    assert_ne!(card["proposal"], shown["proposal"]);
+    // The first confirmation is not one of this card.
+    ws.send(first).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    tokio::time::sleep(QUIET).await;
+    assert!(w.tasks.again.lock().unwrap().is_empty());
+    ws.send(confirm(&w, &w.editor, 0, &card)).await.unwrap();
+    let sent = about_task(&mut ws).await;
+    assert_eq!(
+        (&sent["state"], &sent["proposal"]),
+        (&json!("sent"), &json!(id))
+    );
+    assert_eq!(*w.tasks.again.lock().unwrap(), [(id.to_string(), true)]);
+    assert_eq!(w.passed().len(), 1);
 }
 
 #[actix_web::test]
@@ -3684,14 +3838,14 @@ async fn what_cannot_be_sent_is_said_before_it_is_confirmed() {
     w.tasks.refuses.store(false, Ordering::SeqCst);
 
     // The role is asked again at the confirmation, and its loss ends the proposal.
-    let id = proposed(&mut ws, mira, TASK).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
     let editor = w.editor.public_key().to_hex();
     w.roles.set(&editor, UserRole::Viewer, None).await.unwrap();
-    ws.send(about("task_confirm", &id)).await.unwrap();
+    ws.send(confirm(&w, &w.editor, mira, &shown)).await.unwrap();
     assert_eq!(about_task(&mut ws).await["type"], "error");
     assert_eq!(propose(&mut ws, mira, TASK).await["type"], "error");
     w.roles.set(&editor, UserRole::Editor, None).await.unwrap();
-    ws.send(about("task_confirm", &id)).await.unwrap();
+    ws.send(confirm(&w, &w.editor, mira, &shown)).await.unwrap();
     assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
     assert!(w.passed().is_empty());
 }

@@ -1,8 +1,9 @@
 //! A spoken task for an agent, and the gate in front of it (ADR-2262, decision 11).
 //!
-//! Asking makes a proposal, which starts nothing. Only a second message that names the
-//! proposal sends it, once, within [`PROPOSAL_LIFE`], from the same user on the same
-//! socket, and it sends the text the proposal holds: the confirmation carries none.
+//! Asking makes a proposal, which starts nothing. It is sent only for a confirmation signed
+//! with the asker's key over all that their card showed, once, within [`PROPOSAL_LIFE`], on
+//! the same socket. What is signed is compared with the proposal, and the proposal is sent.
+//! So whoever holds the socket alone sends nothing, and changes nothing without being found.
 //!
 //! What a confirmed task is sent to is behind [`TaskReceiver`].
 
@@ -10,11 +11,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use nostr_bbs_core::event::{verify_event_strict, NostrEvent};
 use nostr_bbs_core::{has_visible_text, is_refused_request_char};
 use serde::Serialize;
 
+use crate::utils::nip98::urls_match;
+
 /// How long a proposal waits for its confirmation.
 pub const PROPOSAL_LIFE: Duration = Duration::from_secs(60);
+/// The event that confirms a task. In the range that relays do not store, and read here only:
+/// it is no sign-in, no approval and nothing for a board, and none of those is one of these.
+pub const KIND_TASK_CONFIRMATION: u64 = 27_262;
+/// How far the clock of a confirmation may be off, as for a sign-in.
+const CLOCK_SECS: u64 = 60;
 /// As long as the longest text the recogniser gives.
 pub const MAX_TASK_CHARS: usize = 400;
 
@@ -99,8 +108,11 @@ pub trait TaskReceiver: Send + Sync {
     async fn send(&self, task: Task, shown: Destination) -> TaskStanding;
     /// The asker's last confirmed task.
     fn last(&self, asker: &str) -> Option<Confirmed>;
-    /// Send a [`TaskStanding::Kept`] task again, the same signed events.
-    async fn again(&self, asker: &str, id: &str) -> TaskStanding;
+    /// The task `id` if it is [`TaskStanding::Kept`] and could be sent again.
+    fn kept(&self, asker: &str, id: &str) -> Option<(Task, Destination)>;
+    /// Hand over again what is signed and was not accepted, the same events. Without a new
+    /// confirmation (`confirmed`) only the taking back of a task goes out, never a task.
+    async fn again(&self, asker: &str, id: &str, confirmed: bool) -> TaskStanding;
     /// Send nothing more of a confirmed task, and take back what it left on the board.
     /// `None` when it is too late or unknown.
     async fn give_up(&self, asker: &str, id: &str) -> Option<TaskStanding>;
@@ -129,37 +141,69 @@ pub fn task_text(words: &str) -> Result<String, NotSent> {
     Ok(text.to_string())
 }
 
-struct Proposal {
-    task: Task,
-    to: Destination,
-    since: Instant,
+/// What is shown to the asker and waits for their confirmation.
+pub struct Proposal {
+    pub task: Task,
+    pub to: Destination,
+    /// The number under which the asker chose the agent.
+    pub node: u32,
+    /// The kept task that this one is, if it is to be sent again.
+    pub again: Option<String>,
+}
+
+impl Proposal {
+    /// The tags of a confirmation after the first, which names the server.
+    fn tags(&self) -> [[String; 2]; 7] {
+        [
+            ("proposal", &self.task.id),
+            ("node", &self.node.to_string()),
+            ("agent", &self.task.agent),
+            ("agent-name", &self.task.agent_name),
+            ("text", &self.task.text),
+            ("board", &self.to.board),
+            ("column", &self.to.column),
+        ]
+        .map(|(name, value)| [name.to_string(), value.clone()])
+    }
+
+    /// Whether `signed` is this proposal's confirmation by its asker, for the server they
+    /// reached at `server`. `unix` is the time.
+    fn is_confirmed_by(&self, signed: &NostrEvent, server: &str, unix: u64) -> bool {
+        signed.kind == KIND_TASK_CONFIRMATION
+            && signed.pubkey == self.task.asker
+            && signed.created_at.abs_diff(unix) <= CLOCK_SECS
+            && signed.content.is_empty()
+            && signed.tags.split_first().is_some_and(|(first, rest)| {
+                matches!(&first[..], [u, at] if u == "u" && urls_match(server, at))
+                    && rest == self.tags()
+            })
+            && verify_event_strict(signed).is_ok()
+    }
 }
 
 /// The one open proposal of a socket.
 #[derive(Default)]
 pub struct Gate {
-    open: Option<Proposal>,
+    open: Option<(Proposal, Instant)>,
 }
 
 impl Gate {
     /// Another proposal takes the place of the one before.
-    pub fn propose(&mut self, task: Task, to: Destination, now: Instant) {
-        self.open = Some(Proposal {
-            task,
-            to,
-            since: now,
-        });
+    pub fn propose(&mut self, proposal: Proposal, now: Instant) {
+        self.open = Some((proposal, now));
     }
 
     /// The proposal `id`, taken out before anything is done with it, so that it is sent
-    /// once at most.
+    /// once at most. `asker` is who is signed in now, `server` the address they reached.
     pub fn confirm(
         &mut self,
         id: &str,
         asker: &str,
-        now: Instant,
-    ) -> Result<(Task, Destination), NotSent> {
-        let Some(open) = self.open.take_if(|open| open.task.id == id) else {
+        signed: &NostrEvent,
+        server: &str,
+        (now, unix): (Instant, u64),
+    ) -> Result<Proposal, NotSent> {
+        let Some((open, since)) = self.open.take_if(|(open, _)| open.task.id == id) else {
             return Err(NotSent::new(
                 "proposal_unknown",
                 "That is no longer open, so nothing was sent. Ask again.",
@@ -171,18 +215,24 @@ impl Gate {
                 "Somebody else asked for that, so nothing was sent.",
             ));
         }
-        if now.duration_since(open.since) >= PROPOSAL_LIFE {
+        if now.duration_since(since) >= PROPOSAL_LIFE {
             return Err(NotSent::new(
                 "proposal_expired",
                 "That took too long, so nothing was sent. Ask again.",
             ));
         }
-        Ok((open.task, open.to))
+        if !open.is_confirmed_by(signed, server, unix) {
+            return Err(NotSent::new(
+                "not_confirmed",
+                "What was confirmed is not what was asked for, so nothing was sent. Ask again.",
+            ));
+        }
+        Ok(open)
     }
 
     /// Whether `id` was open. It is not any more.
     pub fn withdraw(&mut self, id: &str) -> bool {
-        self.open.take_if(|open| open.task.id == id).is_some()
+        self.open.take_if(|(open, _)| open.task.id == id).is_some()
     }
 
     pub fn clear(&mut self) {
@@ -214,7 +264,11 @@ impl TaskReceiver for NoReceiver {
         None
     }
 
-    async fn again(&self, _: &str, _: &str) -> TaskStanding {
+    fn kept(&self, _: &str, _: &str) -> Option<(Task, Destination)> {
+        None
+    }
+
+    async fn again(&self, _: &str, _: &str, _: bool) -> TaskStanding {
         TaskStanding::NotSent(no_receiver())
     }
 
@@ -233,6 +287,7 @@ pub type Receiver = Arc<dyn TaskReceiver>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nostr_sdk::prelude::{EventBuilder, JsonUtil, Keys, Kind, Tag, Timestamp};
 
     fn task(id: &str) -> Task {
         Task {
@@ -252,48 +307,170 @@ mod tests {
         }
     }
 
-    fn code(r: Result<(Task, Destination), NotSent>) -> &'static str {
+    const HERE: &str = "http://server.home:3001/ws/speech";
+
+    fn code(r: Result<Proposal, NotSent>) -> &'static str {
         r.err().expect("refused").code
     }
 
+    /// The asker's own event for `made`, with `change` made to its kind, content and tags.
+    fn signed(
+        keys: &Keys,
+        made: &Proposal,
+        at: u64,
+        change: impl Fn(&mut u16, &mut String, &mut Vec<Vec<String>>),
+    ) -> NostrEvent {
+        let mut tags = vec![vec!["u".to_string(), HERE.to_string()]];
+        tags.extend(made.tags().map(Vec::from));
+        let (mut kind, mut content) = (KIND_TASK_CONFIRMATION as u16, String::new());
+        change(&mut kind, &mut content, &mut tags);
+        let event = EventBuilder::new(Kind::Custom(kind), content)
+            .tags(tags.into_iter().map(|t| Tag::parse(t).unwrap()))
+            .custom_created_at(Timestamp::from(at))
+            .sign_with_keys(keys)
+            .unwrap();
+        serde_json::from_str(&event.as_json()).unwrap()
+    }
+
+    fn proposal(keys: &Keys, id: &str) -> Proposal {
+        let mut task = task(id);
+        task.asker = keys.public_key().to_hex();
+        Proposal {
+            task,
+            to: to(),
+            node: 9,
+            again: None,
+        }
+    }
+
+    struct Asked {
+        keys: Keys,
+        gate: Gate,
+        now: Instant,
+    }
+
+    const UNIX: u64 = 1_800_000_000;
+
+    impl Asked {
+        fn new() -> Self {
+            Self {
+                keys: Keys::generate(),
+                gate: Gate::default(),
+                now: Instant::now(),
+            }
+        }
+
+        fn propose(&mut self, id: &str) {
+            self.gate.propose(proposal(&self.keys, id), self.now);
+        }
+
+        /// Confirm `id` as a headset does, `later` than it was proposed.
+        fn confirm(&mut self, id: &str, later: Duration) -> Result<Proposal, NotSent> {
+            let signed = signed(&self.keys, &proposal(&self.keys, id), UNIX, |_, _, _| {});
+            self.with(id, &signed, later)
+        }
+
+        fn with(
+            &mut self,
+            id: &str,
+            signed: &NostrEvent,
+            later: Duration,
+        ) -> Result<Proposal, NotSent> {
+            let asker = self.keys.public_key().to_hex();
+            let at = (self.now + later, UNIX);
+            self.gate.confirm(id, &asker, signed, HERE, at)
+        }
+    }
+
+    const AT_ONCE: Duration = Duration::ZERO;
+
     #[test]
     fn a_proposal_is_confirmed_once_by_its_id() {
-        let now = Instant::now();
-        let mut gate = Gate::default();
-        assert_eq!(code(gate.confirm("1", "a", now)), "proposal_unknown");
-        gate.propose(task("1"), to(), now);
-        assert_eq!(code(gate.confirm("2", "a", now)), "proposal_unknown");
+        let mut a = Asked::new();
+        assert_eq!(code(a.confirm("1", AT_ONCE)), "proposal_unknown");
+        a.propose("1");
+        assert_eq!(code(a.confirm("2", AT_ONCE)), "proposal_unknown");
         // A wrong id has not used it up.
-        let (sent, _) = gate.confirm("1", "a", now).ok().unwrap();
-        assert!(sent == task("1"));
-        assert_eq!(code(gate.confirm("1", "a", now)), "proposal_unknown");
+        let sent = a.confirm("1", AT_ONCE).ok().unwrap();
+        assert!(sent.task == proposal(&a.keys, "1").task);
+        assert_eq!(code(a.confirm("1", AT_ONCE)), "proposal_unknown");
     }
 
     #[test]
     fn it_ends_with_its_time_another_proposal_and_withdrawal() {
-        let now = Instant::now();
-        let mut gate = Gate::default();
-        gate.propose(task("1"), to(), now);
-        assert_eq!(
-            code(gate.confirm("1", "a", now + PROPOSAL_LIFE)),
-            "proposal_expired"
-        );
-        assert_eq!(code(gate.confirm("1", "a", now)), "proposal_unknown");
-        gate.propose(task("2"), to(), now);
-        gate.propose(task("3"), to(), now);
-        assert_eq!(code(gate.confirm("2", "a", now)), "proposal_unknown");
-        assert!(!gate.withdraw("2"));
-        assert!(gate.withdraw("3"));
-        assert_eq!(code(gate.confirm("3", "a", now)), "proposal_unknown");
+        let mut a = Asked::new();
+        a.propose("1");
+        assert_eq!(code(a.confirm("1", PROPOSAL_LIFE)), "proposal_expired");
+        assert_eq!(code(a.confirm("1", AT_ONCE)), "proposal_unknown");
+        a.propose("2");
+        a.propose("3");
+        assert_eq!(code(a.confirm("2", AT_ONCE)), "proposal_unknown");
+        assert!(!a.gate.withdraw("2"));
+        assert!(a.gate.withdraw("3"));
+        assert_eq!(code(a.confirm("3", AT_ONCE)), "proposal_unknown");
     }
 
     #[test]
     fn another_user_neither_sends_it_nor_leaves_it_open() {
-        let now = Instant::now();
-        let mut gate = Gate::default();
-        gate.propose(task("1"), to(), now);
-        assert_eq!(code(gate.confirm("1", "x", now)), "proposal_of_another");
-        assert_eq!(code(gate.confirm("1", "a", now)), "proposal_unknown");
+        let mut a = Asked::new();
+        a.propose("1");
+        let good = signed(&a.keys, &proposal(&a.keys, "1"), UNIX, |_, _, _| {});
+        let at = (a.now, UNIX);
+        let theirs = a.gate.confirm("1", "x", &good, HERE, at);
+        assert_eq!(code(theirs), "proposal_of_another");
+        assert_eq!(code(a.confirm("1", AT_ONCE)), "proposal_unknown");
+    }
+
+    /// Whoever holds the socket can change what goes either way. What the wearer saw is in
+    /// what they signed.
+    #[test]
+    fn a_confirmation_of_anything_else_sends_nothing() {
+        type Change = fn(&mut u16, &mut String, &mut Vec<Vec<String>>);
+        let set = |name: &'static str, value: &'static str| {
+            move |_: &mut u16, _: &mut String, tags: &mut Vec<Vec<String>>| {
+                tags.iter_mut().find(|t| t[0] == name).unwrap()[1] = value.into();
+            }
+        };
+        let mut a = Asked::new();
+        let made = proposal(&a.keys, "1");
+        let mut bad = vec![
+            signed(&a.keys, &made, UNIX, set("text", "delete the garden notes")),
+            signed(&a.keys, &made, UNIX, set("agent-name", "Nemo")),
+            signed(&a.keys, &made, UNIX, set("agent", "c")),
+            signed(&a.keys, &made, UNIX, set("node", "10")),
+            signed(&a.keys, &made, UNIX, set("board", "Home")),
+            signed(&a.keys, &made, UNIX, set("column", "Nemo")),
+            signed(&a.keys, &made, UNIX, set("proposal", "2")),
+            signed(
+                &a.keys,
+                &made,
+                UNIX,
+                set("u", "http://elsewhere:3001/ws/speech"),
+            ),
+            signed(&a.keys, &made, UNIX - 61, |_, _, _| {}),
+            signed(&a.keys, &made, UNIX + 61, |_, _, _| {}),
+            // Signed by somebody else, and what the same key signs elsewhere.
+            signed(&Keys::generate(), &made, UNIX, |_, _, _| {}),
+        ];
+        let others: [Change; 6] = [
+            |kind, _, _| *kind = 27_235,
+            |kind, _, _| *kind = 31_403,
+            |_, content, _| *content = "and more".into(),
+            |_, _, tags| tags.push(vec!["text".into(), "more".into()]),
+            |_, _, tags| tags.truncate(7),
+            |_, _, tags| tags[4].push("more".into()),
+        ];
+        bad.extend(others.map(|change| signed(&a.keys, &made, UNIX, change)));
+        // Changed after it was signed.
+        let mut forged = bad[0].clone();
+        forged.tags = signed(&a.keys, &made, UNIX, |_, _, _| {}).tags;
+        bad.push(forged);
+        for (n, event) in bad.iter().enumerate() {
+            a.propose("1");
+            assert_eq!(code(a.with("1", event, AT_ONCE)), "not_confirmed", "{n}");
+            // It is gone with the first try.
+            assert_eq!(code(a.confirm("1", AT_ONCE)), "proposal_unknown", "{n}");
+        }
     }
 
     #[test]

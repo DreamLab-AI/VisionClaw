@@ -9,7 +9,7 @@ use crate::services::speech_recogniser::{
 use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::services::voice_task::{
-    task_text, Destination, Gate, NotSent, Task, TaskStanding, PROPOSAL_LIFE,
+    task_text, Gate, NotSent, Proposal, Task, TaskStanding, PROPOSAL_LIFE,
 };
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
@@ -19,6 +19,7 @@ use actix_web_actors::ws;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use log::{debug, error, info, warn};
+use nostr_bbs_core::event::NostrEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -138,13 +139,32 @@ struct TaskProposal {
     text: String,
 }
 
-/// Names a proposal, or a task made of one. It has no place for a text or an agent: other
-/// words are another proposal.
-#[derive(Debug, Deserialize)]
+/// Names a proposal, or a task made of one.
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskNamed {
     #[serde(rename = "type")]
     _kind: String,
+    proposal: String,
+}
+
+/// Confirms a proposal: the event that the asker's key signed over what their card showed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskConfirmation {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+    signed: NostrEvent,
+}
+
+/// Asks for a kept task to be proposed once more.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskAgain {
+    #[serde(rename = "type")]
+    _kind: String,
+    id: u64,
     proposal: String,
 }
 
@@ -574,10 +594,12 @@ impl SpeechSocket {
         ctx: &mut ws::WebsocketContext<Self>,
     ) {
         self.drop_proposal(ctx);
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::answer_proposal(ctx, asked.id, json!(TaskStanding::NotSent(why)));
+        }
         let state = self.app_state.clone();
         let number = asked.id;
         let proposal = async move {
-            Self::may_give_tasks(&caller)?;
             let text = task_text(&asked.text)?;
             let (agent_name, agent) = Self::agent_on_roster(&state, asked.agent).await?;
             let task = Task {
@@ -588,32 +610,83 @@ impl SpeechSocket {
                 text,
             };
             let to = state.task_receiver.destination(&task).await?;
-            Ok::<_, NotSent>((task, to))
+            Ok::<_, NotSent>(Proposal {
+                task,
+                to,
+                node: asked.agent,
+                again: None,
+            })
         };
         let made = ctx.spawn(actix::fut::wrap_future::<_, Self>(proposal).map(
             move |made, act, ctx| {
                 act.proposing = None;
-                let mut answer = match made {
-                    Ok((task, to)) => {
-                        let answer = json!({
-                            "state": "proposed",
-                            "proposal": task.id,
-                            "agent": task.agent_name,
-                            "text": task.text,
-                            "to": to,
-                            "seconds": PROPOSAL_LIFE.as_secs()
-                        });
-                        act.gate.propose(task, to, Instant::now());
-                        answer
+                match made {
+                    Ok(made) => act.show_proposal(number, made, ctx),
+                    Err(why) => {
+                        Self::answer_proposal(ctx, number, json!(TaskStanding::NotSent(why)))
                     }
-                    Err(why) => json!(TaskStanding::NotSent(why)),
-                };
-                answer["type"] = json!("task");
-                answer["id"] = json!(number);
-                ctx.text(answer.to_string());
+                }
             },
         ));
         self.proposing = Some(made);
+    }
+
+    fn answer_proposal(
+        ctx: &mut ws::WebsocketContext<Self>,
+        number: u64,
+        mut answer: serde_json::Value,
+    ) {
+        answer["type"] = json!("task");
+        answer["id"] = json!(number);
+        ctx.text(answer.to_string());
+    }
+
+    fn show_proposal(&mut self, number: u64, made: Proposal, ctx: &mut ws::WebsocketContext<Self>) {
+        let answer = json!({
+            "state": "proposed",
+            "proposal": made.task.id,
+            "agent": made.task.agent_name,
+            "key": made.task.agent,
+            "text": made.task.text,
+            "to": made.to,
+            "again": made.again,
+            "seconds": PROPOSAL_LIFE.as_secs()
+        });
+        self.gate.propose(made, Instant::now());
+        Self::answer_proposal(ctx, number, answer);
+    }
+
+    /// Propose a kept task once more, on a new card. One that is being taken back needs
+    /// none: what is handed over again takes its card off the board.
+    fn propose_again(
+        &mut self,
+        caller: SpeechCaller,
+        asked: TaskAgain,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.drop_proposal(ctx);
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::answer_proposal(ctx, asked.id, json!(TaskStanding::NotSent(why)));
+        }
+        let receiver = self.app_state.task_receiver.clone();
+        if let Some((mut task, to)) = receiver.kept(&caller.pubkey, &asked.proposal) {
+            task.id = uuid::Uuid::new_v4().to_string();
+            let again = Some(asked.proposal);
+            // The agent was chosen for the first card; this one has no number.
+            let made = Proposal {
+                task,
+                to,
+                node: 0,
+                again,
+            };
+            return self.show_proposal(asked.id, made, ctx);
+        }
+        let socket = ctx.address();
+        actix_web::rt::spawn(async move {
+            let id = asked.proposal;
+            let standing = receiver.again(&caller.pubkey, &id, false).await;
+            socket.do_send(TaskTold { id, standing });
+        });
     }
 
     /// The name and key of the agent the roster has under `wire_id`.
@@ -661,55 +734,72 @@ impl SpeechSocket {
         ctx.text(answer.to_string());
     }
 
-    /// Handle a frame that names a proposal or a task made of one.
-    fn handle_task(
+    /// Withdraw a proposal, or send nothing more of a task made of one.
+    fn give_up_task(
         &mut self,
         caller: SpeechCaller,
-        kind: &str,
         id: String,
         ctx: &mut ws::WebsocketContext<Self>,
     ) {
-        let receiver = self.app_state.task_receiver.clone();
-        if kind == "task_cancel" {
-            if self.gate.withdraw(&id) {
-                let dropped = NotSent::new("task_given_up", "Dropped. Nothing was sent.");
-                return Self::tell_task(ctx, &id, &TaskStanding::NotSent(dropped));
-            }
-            let socket = ctx.address();
-            // Goes on without this socket, as the sending does: it may ask the signer to
-            // take a card off the board.
-            actix_web::rt::spawn(async move {
-                let standing = receiver.give_up(&caller.pubkey, &id).await;
-                let standing = standing.unwrap_or_else(|| {
-                    TaskStanding::NotSent(NotSent::new(
-                        "too_late",
-                        "Too late to drop: it is on its way, or over.",
-                    ))
-                });
-                socket.do_send(TaskTold { id, standing });
-            });
-            return;
+        if self.gate.withdraw(&id) {
+            let dropped = NotSent::new("task_given_up", "Dropped. Nothing was sent.");
+            return Self::tell_task(ctx, &id, &TaskStanding::NotSent(dropped));
         }
+        let receiver = self.app_state.task_receiver.clone();
+        let socket = ctx.address();
+        // Goes on without this socket, as the sending does: it may ask the signer to
+        // take a card off the board.
+        actix_web::rt::spawn(async move {
+            let standing = receiver.give_up(&caller.pubkey, &id).await;
+            let standing = standing.unwrap_or_else(|| {
+                TaskStanding::NotSent(NotSent::new(
+                    "too_late",
+                    "Too late to drop: it is on its way, or over.",
+                ))
+            });
+            socket.do_send(TaskTold { id, standing });
+        });
+    }
+
+    /// Send the proposal that a signed confirmation is for.
+    fn confirm_task(
+        &mut self,
+        caller: SpeechCaller,
+        TaskConfirmation {
+            proposal: id,
+            signed,
+            ..
+        }: TaskConfirmation,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
         if let Err(why) = Self::may_give_tasks(&caller) {
             return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why));
         }
-        let confirmed: Option<(Task, Destination)> = if kind == "task_confirm" {
-            match self.gate.confirm(&id, &caller.pubkey, Instant::now()) {
-                Ok(confirmed) => Some(confirmed),
-                Err(why) => return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why)),
-            }
-        } else {
-            None
+        let unix = chrono::Utc::now().timestamp().unsigned_abs();
+        let confirmed = self.gate.confirm(
+            &id,
+            &caller.pubkey,
+            &signed,
+            &self.connection_url,
+            (Instant::now(), unix),
+        );
+        let confirmed = match confirmed {
+            Ok(confirmed) => confirmed,
+            Err(why) => return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why)),
         };
-        if confirmed.is_some() {
+        if confirmed.again.is_none() {
             Self::tell_task(ctx, &id, &TaskStanding::AwaitingSigner);
         }
+        let receiver = self.app_state.task_receiver.clone();
         let socket = ctx.address();
         // Not a future of this socket: its loss does not undo a confirmation.
         actix_web::rt::spawn(async move {
-            let standing = match confirmed {
-                Some((task, shown)) => receiver.send(task, shown).await,
-                None => receiver.again(&caller.pubkey, &id).await,
+            let (id, standing) = match confirmed.again {
+                None => (id, receiver.send(confirmed.task, confirmed.to).await),
+                Some(kept) => {
+                    let standing = receiver.again(&caller.pubkey, &kept, true).await;
+                    (kept, standing)
+                }
             };
             socket.do_send(TaskTold { id, standing });
         });
@@ -1008,15 +1098,24 @@ impl SpeechSocket {
                 answer["type"] = json!("task");
                 ctx.text(answer.to_string());
             }
-            Some(kind @ ("task_confirm" | "task_cancel" | "task_again")) => {
-                let kind = kind.to_string();
-                match serde_json::from_value::<TaskNamed>(msg) {
-                    Ok(named) => self.handle_task(caller, &kind, named.proposal, ctx),
-                    Err(_) => ctx.text(
-                        json!({"type": "error", "message": "Invalid task format"}).to_string(),
-                    ),
+            Some("task_confirm") => match serde_json::from_value::<TaskConfirmation>(msg) {
+                Ok(asked) => self.confirm_task(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
                 }
-            }
+            },
+            Some("task_again") => match serde_json::from_value::<TaskAgain>(msg) {
+                Ok(asked) => self.propose_again(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
+            Some("task_cancel") => match serde_json::from_value::<TaskNamed>(msg) {
+                Ok(named) => self.give_up_task(caller, named.proposal, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
             Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
                 let kind = kind.to_string();
                 match serde_json::from_value::<UtteranceRequest>(msg) {
