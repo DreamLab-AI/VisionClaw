@@ -623,6 +623,23 @@ async fn a_page_unread_at_the_first_sync_still_gets_its_class_later() {
     );
 }
 
+/// Classes without a loaded page are nobody's: after a full sync and after an ordinary one, as long
+/// as the running graph has none of the pages, all of their classes are hidden.
+#[actix_rt::test]
+async fn classes_of_either_sync_are_hidden_without_their_pages() {
+    use visionclaw_server::services::ontology_visibility::HiddenClasses;
+    for full in [true, false] {
+        let h = harness().await;
+        let stats = h.service.sync_graphs_with(full).await.expect("sync");
+        assert_no_stage_failed(&stats);
+        let classes = h.onto_repo.get_classes().await.unwrap();
+        assert!(!classes.is_empty());
+        let no_pages = visionclaw_domain::models::graph::GraphData::new();
+        let hidden = HiddenClasses::none().with_unknown(&no_pages, None, &*h.onto_repo);
+        assert_eq!(hidden.await.unwrap().classes(classes).len(), 0, "{full}");
+    }
+}
+
 /// A page that joins the corpus later brings its class with the next ordinary sync, related to the
 /// classes that are there and not to one that was deleted.
 #[actix_rt::test]

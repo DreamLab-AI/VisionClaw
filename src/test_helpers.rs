@@ -75,6 +75,10 @@ impl Default for MockOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for MockOntologyRepository {
+    async fn last_corpus_addition(&self) -> OntResult<Option<String>> {
+        Ok(None)
+    }
+
     async fn corpus_classes_but(
         &self,
         _: std::collections::HashSet<String>,

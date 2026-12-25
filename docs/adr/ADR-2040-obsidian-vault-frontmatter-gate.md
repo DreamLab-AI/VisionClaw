@@ -524,6 +524,13 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
   class written at runtime has no page and stays (`HiddenClasses::with_unknown`, for every route that
   asks `caller_hidden_classes` and for `report_reader`). The record is kept in memory by its revision,
   which every change to it replaces.
+- **A read that a sync overtakes is withheld.** What is hidden is worked out before the classes are
+  read. If the store was given classes before the answer is ready, the caller gets the 503 of a graph
+  that is not loaded, and on the socket no report (`middleware::classes_of_one_moment`). A sync adds
+  its classes in one transaction, so this can happen at one moment of it; the classes it withdraws
+  do not count.
+- **A class deleted by hand keeps its place on the record.** Written again at runtime, it is hidden
+  until its page is loaded. That hides too much and never too little.
 - **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete.
 - **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not. This changes no answer.
 - The log gives the number of pages that could not be read; their names are in the answer of `POST /api/admin/sync` and at debug level.

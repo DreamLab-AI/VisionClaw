@@ -111,6 +111,10 @@ pub trait OntologyRepository: Send + Sync {
     /// without those `known`. A class written at runtime is not one of them.
     async fn corpus_classes_but(&self, known: HashSet<String>) -> Result<HashSet<String>>;
 
+    /// A text that is another one after each change by which the store can have a class of a page
+    /// that it did not have. `None` in a store that never recorded such a change.
+    async fn last_corpus_addition(&self) -> Result<Option<String>>;
+
     async fn add_owl_property(&self, property: &OwlProperty) -> Result<String>;
 
     async fn get_owl_property(&self, iri: &str) -> Result<Option<OwlProperty>>;
