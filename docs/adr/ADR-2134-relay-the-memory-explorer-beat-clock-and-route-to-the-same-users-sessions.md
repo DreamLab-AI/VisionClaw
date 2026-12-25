@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: 08b332c60bdf8c1669d637d7878b6596b24e03a1
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -278,5 +278,11 @@ Results carry the numbering they were worked out for; values move with their pag
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`08b332c60`, Retries for node sets)
+
+Pauses and counts only; no decision changed.
 
 **The decision holds.**
