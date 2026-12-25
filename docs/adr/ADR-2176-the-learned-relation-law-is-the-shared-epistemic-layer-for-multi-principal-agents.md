@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
+verified_commit: 092c19fed5459cd84a682f5d856a9b2dae8d75cc
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -234,6 +234,30 @@ Results carry the numbering they were worked out for; values move with their pag
 Analytics are kept with the numbering they belong to and move with their pages.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`visible_subgraph` now calls the new `subgraph_where` with the same rule, and `docs/DATA-authority-erasure.md` describes shares opened by today's view (ADR-2269) and the mirror (ADR-2040). Who may see a node has not changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+`docs/DATA-authority-erasure.md` says that ADR-2269 is accepted and reverses the frozen view of a share. Who may see a node has not changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`092c19fed`, links to hidden pages, shares judged by identity)
+
+`crates/visionclaw-domain/src/utils/visibility_filter.rs` recognises a hidden page in every form of link and name; who sees which node is as before. `docs/DATA-authority-erasure.md` mentions the record beside a share.
+
+**The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 

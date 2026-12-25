@@ -17,6 +17,9 @@
 //!   makes a signature single-use is in one process's memory;
 //! * a first word that is no command starts no server.
 //!
+//! A release build also refuses to start with a development sign-in setting. See
+//! `release_build` below, which only a release build has.
+//!
 //! The route table is not built here: it is constructed inside
 //! `HttpServer::new` from the application state, which needs the GPU actors,
 //! so it cannot be reached without a device.
@@ -51,6 +54,10 @@ fn server(dir: &tempfile::TempDir) -> Command {
         .env_remove("APP_ENV")
         .env_remove("NODE_ENV")
         .env_remove("VISIONCLAW_DEV_MODE")
+        .env_remove("ALLOW_INSECURE_DEFAULTS")
+        .env_remove("SETTINGS_AUTH_BYPASS")
+        .env_remove("DEV_AUTH_LOOPBACK")
+        .env_remove("DOCKER_ENV")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -141,6 +148,8 @@ fn agent_only_sign_off_in_production_needs_the_acknowledgement() {
     );
 }
 
+/// A release build has it off: see `release_build`.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
 #[test]
 fn development_states_that_agent_only_sign_off_is_enabled() {
     let dir = tempfile::tempdir().unwrap();
@@ -222,4 +231,117 @@ fn an_unknown_command_starts_no_server() {
         assert!(out.contains("root-access-rule"), "{word}: {out}");
     }
     assert!(!dir.path().join("solid").exists(), "no store was opened");
+}
+
+/// `release_build` is compiled out of a build that has the shortcuts, and a run without it passes.
+/// So a test that every build has says so.
+#[test]
+fn a_release_build_has_no_development_sign_in() {
+    let exe = std::env::current_exe().unwrap();
+    let profile = exe.parent().and_then(|deps| deps.parent());
+    if profile.is_some_and(|dir| dir.ends_with("release")) {
+        assert!(
+            !cfg!(any(debug_assertions, feature = "dev-auth")),
+            "this release build has the development sign-in shortcuts"
+        );
+    }
+}
+
+/// The sign-in shortcuts of development are chosen when compiling (`debug_assertions` or the
+/// feature `dev-auth`), so only a release build shows that it goes without them. Its start-up check
+/// and the refusing version of each shortcut have the same `cfg`.
+///
+/// Run it before a release build is used, and when `Cargo.toml`, `Dockerfile.production` or one of
+/// the files that `git grep -l 'feature = "dev-auth"' src` lists has changed. The settings spare
+/// the slow optimisation and do not touch the `cfg`:
+///
+/// ```text
+/// CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 \
+///   CARGO_PROFILE_RELEASE_OPT_LEVEL=1 cargo test --release --test startup_refusals
+/// ```
+///
+/// Everything else is as in `Dockerfile.production`: the default features and the release profile.
+/// If one of the two lets the shortcuts in, `release_build` is not there and
+/// `a_release_build_has_no_development_sign_in` fails.
+#[cfg(not(any(debug_assertions, feature = "dev-auth")))]
+mod release_build {
+    use super::*;
+
+    /// Start with `set` and `args` in a data directory that is taken, so that a server that gets
+    /// past the check ends there, before it opens a store or a port.
+    fn start(set: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
+        start_beside("", set, args)
+    }
+
+    /// The same with this `.env` file in the working directory.
+    fn start_beside(env_file: &str, set: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".env"), env_file).unwrap();
+        let data = dir.path().join("data");
+        let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
+        let mut cmd = server(&dir);
+        cmd.env("DATA_DIR", &data)
+            .envs(set.iter().copied())
+            .args(args);
+        let ended = run_to_exit(cmd);
+        assert!(!dir.path().join("solid").exists(), "no store was opened");
+        ended
+    }
+
+    const PAST_THE_CHECK: &str = "another VisionClaw server already uses";
+
+    #[test]
+    fn a_development_setting_refuses_start_up() {
+        // The first is the one that lets everybody in (`dev_full_bypass_active`).
+        for (set, named) in [
+            (&[("VISIONCLAW_DEV_MODE", "1")][..], "VISIONCLAW_DEV_MODE"),
+            (
+                &[("ALLOW_INSECURE_DEFAULTS", "true")],
+                "ALLOW_INSECURE_DEFAULTS",
+            ),
+            (&[("SETTINGS_AUTH_BYPASS", "true")], "SETTINGS_AUTH_BYPASS"),
+            (&[("DEV_AUTH_LOOPBACK", "1")], "DEV_AUTH_LOOPBACK"),
+            // Not meant, but there: a development configuration all the same.
+            (&[("VISIONCLAW_DEV_MODE", "0")], "VISIONCLAW_DEV_MODE"),
+            (
+                &[("NODE_ENV", "development"), ("DOCKER_ENV", "1")],
+                "NODE_ENV=development+DOCKER_ENV",
+            ),
+        ] {
+            let (code, out) = start(set, &[]);
+            assert_eq!(code, Some(2), "{set:?}: {out}");
+            let said = format!("FATAL: dev env var '{named}' set in release build.");
+            assert!(out.contains(&said), "{set:?}: {out}");
+            assert!(!out.contains(PAST_THE_CHECK), "{set:?}: {out}");
+        }
+    }
+
+    #[test]
+    fn a_development_setting_in_the_env_file_refuses_start_up() {
+        let (code, out) = start_beside("ALLOW_INSECURE_DEFAULTS=true\n", &[], &[]);
+        assert_eq!(code, Some(2), "{out}");
+        let said = "FATAL: dev env var 'ALLOW_INSECURE_DEFAULTS' set in release build.";
+        assert!(out.contains(said), "{out}");
+        assert!(!out.contains(PAST_THE_CHECK), "{out}");
+    }
+
+    #[test]
+    fn the_switch_that_skips_sign_in_refuses_start_up() {
+        let (code, out) = start(&[], &["--allow-skip-auth"]);
+        assert_eq!(code, Some(1), "{out}");
+        let said = "FATAL: --allow-skip-auth is not available in release builds.";
+        assert!(out.contains(said), "{out}");
+        assert!(!out.contains(PAST_THE_CHECK), "{out}");
+    }
+
+    /// Without them the server gets past the check, so the refusals above are the check's own.
+    #[test]
+    fn without_a_development_setting_start_up_goes_on() {
+        let (code, out) = start(&[], &[]);
+        assert_eq!(code, Some(1), "{out}");
+        assert!(out.contains(PAST_THE_CHECK), "{out}");
+        assert!(!out.contains("FATAL"), "{out}");
+        let said = "agent-only sign-off OFF (profile default)";
+        assert!(out.contains(said), "{out}");
+    }
 }

@@ -414,15 +414,35 @@ impl std::fmt::Display for EnvelopeError {
 
 impl std::error::Error for EnvelopeError {}
 
-/// Is a signed envelope mandatory? Driven by `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE`
-/// (`1`/`true`/`TRUE`/`yes` truthy). Default-off preserves the authenticated-route
-/// behaviour of the fail-closed stub this replaces.
+const SIGNED_ENVELOPE_SETTING: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
+
+/// Is a signed envelope mandatory? `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` decides. Unset it is not,
+/// which keeps the behaviour of the authenticated routes. A value that does not clearly say no
+/// means yes: a misspelt setting must not leave signatures optional without a word.
 fn envelope_required() -> bool {
-    std::env::var("ONTOLOGY_REQUIRE_SIGNED_ENVELOPE").is_ok_and(|v| is_truthy(&v))
+    std::env::var_os(SIGNED_ENVELOPE_SETTING).is_some_and(|v| reads_as(&v.to_string_lossy()).0)
 }
 
-fn is_truthy(value: &str) -> bool {
-    matches!(value, "1" | "true" | "TRUE" | "yes")
+/// Whether a value asks for signatures, and whether it is one of the usual ways to say so.
+fn reads_as(value: &str) -> (bool, bool) {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "" | "0" | "false" | "no" | "off" => (false, true),
+        "1" | "true" | "yes" | "on" => (true, true),
+        _ => (true, false),
+    }
+}
+
+/// Say once, at the start of the server, whether proposals and decisions must be signed.
+pub fn log_signature_setting() {
+    let value = std::env::var_os(SIGNED_ENVELOPE_SETTING).unwrap_or_default();
+    let (required, usual) = reads_as(&value.to_string_lossy());
+    let word = if required { "required" } else { "optional" };
+    log::info!(
+        "Signatures on ontology proposals and decisions are {word} ({SIGNED_ENVELOPE_SETTING})"
+    );
+    if !usual {
+        log::warn!("{SIGNED_ENVELOPE_SETTING} is neither yes nor no, so signatures are required");
+    }
 }
 
 /// **Signed-bytes definition (the exact bytes a client must sign).**
@@ -998,8 +1018,54 @@ mod tests {
     fn envelope_absent_and_required_fails_closed() {
         let out = check_envelope(true, "", "{\"a\":1}", None);
         assert_eq!(out, Err(EnvelopeError::Required));
-        assert!(["1", "true", "TRUE", "yes"].into_iter().all(is_truthy));
-        assert!(!["", "0", "false", "no"].into_iter().any(is_truthy));
+    }
+
+    #[test]
+    fn an_unclear_setting_requires_signatures() {
+        for value in ["1", "true", "TRUE", "True", "yes", "on", " 1 "] {
+            assert_eq!(reads_as(value), (true, true), "{value:?}");
+        }
+        for value in ["", " ", "0", "false", "False", "NO", "off"] {
+            assert_eq!(reads_as(value), (false, true), "{value:?}");
+        }
+        for value in ["ture", "2", "\u{fffd}"] {
+            assert_eq!(reads_as(value), (true, false), "{value:?}");
+        }
+    }
+
+    /// The only test of the real setting: a child of this test binary reads it, so that no other
+    /// test sees the variable.
+    #[test]
+    fn envelope_requirement_comes_from_the_environment() {
+        const VAR: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
+        if let Ok(want) = std::env::var("ENVELOPE_CHILD_EXPECTS") {
+            let refused = verify_envelope("", "{}", None) == Err(EnvelopeError::Required);
+            assert_eq!(refused, want == "refused");
+            return;
+        }
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::envelope_requirement_comes_from_the_environment");
+        let off = ["", "0", "false", "No"];
+        let on = ["1", "True", "on", " 1 ", "ture"];
+        let cases = std::iter::once((None, "accepted"))
+            .chain(off.map(|v| (Some(v), "accepted")))
+            .chain(on.map(|v| (Some(v), "refused")));
+        for (value, want) in cases {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", &name])
+                .env("ENVELOPE_CHILD_EXPECTS", want)
+                .env_remove(VAR);
+            if let Some(v) = value {
+                child.env(VAR, v);
+            }
+            let out = child.output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && said.contains("1 passed"),
+                "{value:?}: {said}"
+            );
+        }
     }
 
     #[test]

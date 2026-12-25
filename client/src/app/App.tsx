@@ -6,7 +6,10 @@ import MainLayout from './MainLayout';
 import { BotsDataProvider } from '../features/bots/contexts/BotsDataContext';
 import { useAgentActivityStore } from '../features/bots/agentActivityStore';
 import { useForgetPages } from '../features/bots/useForgetPages';
+import { useSession } from '../services/session';
+import { watchPerson } from './endSession';
 import { useAgentTargetStore } from '../store/agentTargetStore';
+import { dropHeldActions } from '../store/websocket/agentActionDispatch';
 import { CommandPalette } from '../features/command-palette/components/CommandPalette';
 import { initializeCommandPalette } from '../features/command-palette/defaultCommands';
 import { registerSettingsCommands } from '../features/control-center/registry/paletteCommands';
@@ -18,6 +21,7 @@ import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
 import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
+import { GraphStaleNotice } from '../components/GraphStaleNotice';
 import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
@@ -29,9 +33,14 @@ import { fetchPowerUserStatus } from '../services/powerUserStatus';
 
 const logger = createLogger('App');
 
+// From before the first sign-in, and ahead of every component that listens to it.
+watchPerson();
+
 function App() {
-  const [initializationState, setInitializationState] = useState<'loading' | 'initialized' | 'error'>('loading');
-  const [initializationError, setInitializationError] = useState<Error | null>(null);
+  // Each stay of a person starts the page anew, except one that the server has refused the graph.
+  const { epoch, refused } = useSession();
+  const [start, setStart] = useState<{ epoch: number; state: 'initialized' | 'error'; error?: Error } | null>(null);
+  const initializationState = start?.epoch === epoch ? start.state : refused !== null ? 'initialized' : 'loading';
   const initialized = useSettingsStore(state => state.initialized);
 
   // Auth state
@@ -47,6 +56,7 @@ function App() {
   useEffect(() => {
     useAgentActivityStore.getState().clear();
     useAgentTargetStore.getState().clear();
+    dropHeldActions();
   }, [pubkey]);
 
   // Update settings store with auth state and connect Solid WebSocket
@@ -101,18 +111,17 @@ function App() {
   }, [initialized])
 
   const handleInitialized = useCallback(() => {
-    setInitializationState('initialized');
+    setStart({ epoch, state: 'initialized' });
     const settings = useSettingsStore.getState().settings;
     const debugEnabled = settings?.system?.debug?.enabled === true;
     if (debugEnabled) {
       logger.debug('Application initialized');
     }
-  }, []);
+  }, [epoch]);
 
   const handleInitializationError = useCallback((error: Error) => {
-    setInitializationError(error);
-    setInitializationState('error');
-  }, []);
+    setStart({ epoch, state: 'error', error });
+  }, [epoch]);
 
   // Show loading screen while checking auth
   if (isAuthLoading) {
@@ -142,7 +151,7 @@ function App() {
       case 'loading':
         return <LoadingScreen message="Loading the graph" />;
       case 'error':
-        return <StartupError reason={initializationError?.message} />;
+        return <StartupError reason={start?.error?.message} />;
       case 'initialized':
         return (
           <BotsDataProvider>
@@ -158,7 +167,7 @@ function App() {
       <TooltipProvider delayDuration={300} skipDelayDuration={100}>
         <HelpProvider>
           <OnboardingProvider>
-            <ErrorBoundary>
+            <ErrorBoundary key={epoch}>
               <div id="main-content">
               {renderContent()}
               </div>
@@ -168,6 +177,7 @@ function App() {
               {initializationState === 'initialized' && (
                 <>
                   <ConnectionWarning />
+                  <GraphStaleNotice />
                   <LayoutRefusalNotice />
                   <CommandPalette />
                   <DebugControlPanel />

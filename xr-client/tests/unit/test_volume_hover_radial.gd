@@ -87,7 +87,9 @@ func test_menu_on_an_ontology_node_opens_its_node_menu_in_that_box() -> void:
 	assert_true(scene._radial.visible)
 	assert_eq(scene._radial_node_id, ONT, "the node menu, not the teleport list")
 	assert_eq(scene._radial_vol, &"ontology")
-	assert_lt(scene._radial_world_pos.distance_to(at), 0.2, "placed at the node in the ontology box")
+	var eye: Vector3 = scene._find_xr_camera().global_position
+	assert_gt((scene._radial.global_position - eye).normalized().dot((at - eye).normalized()), 0.99, "on the way to the node in the ontology box")
+	assert_lte(scene._radial.global_position.distance_to(eye), scene.MENU_FAR_M + 0.01)
 	await _free(scene)
 
 

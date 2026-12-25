@@ -18,6 +18,8 @@ export interface ApiError extends Error {
   status?: number;
   statusText?: string;
   data?: any;
+  /** Sent without the signature of the person signed in, who may have declined it: the answer is not about them. */
+  unsigned?: boolean;
   isApiError: true;
 }
 
@@ -29,6 +31,8 @@ export interface RequestConfig extends RequestInit {
   retryDelay?: number;
   skipAuth?: boolean;
   skipInterceptors?: boolean;
+  /** Internal: the signed-in person's signature could not be had, so the request goes out without one. */
+  unsigned?: boolean;
   /** Internal: set on the single retry that follows a session-key re-bind. */
   sessionKeyRetried?: boolean;
 }
@@ -86,6 +90,8 @@ export class UnifiedApiClient {
   private inFlightGets = new Map<string, Promise<ApiResponse<any>>>();
   private identityProvider: () => string = () => '';
   private stats = { issued: 0, coalesced: 0 };
+  /** Rises when the person changes: what was asked before is not asked, signed or answered as the next one. */
+  private stay = 0;
 
   constructor(baseURL: string = '/api', retryConfig: Partial<RetryConfig> = {}) {
     this.baseURL = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL;
@@ -158,6 +164,16 @@ export class UnifiedApiClient {
   }
 
   
+  /**
+   * The person has changed. A request that has not gone out yet, for want of a signature or in the pause
+   * before a repeat, is not sent any more: it would be signed by the next one. One that is under way is
+   * left alone, but nobody gets its answer, nor starts from it what was to come after it.
+   */
+  public endStay(): void {
+    this.stay++;
+    this.inFlightGets.clear();
+  }
+
   private createApiError(
     message: string,
     status?: number,
@@ -179,9 +195,14 @@ export class UnifiedApiClient {
     config: RequestConfig,
     attempt: number = 0
   ): Promise<ApiResponse<T>> {
+    const stay = this.stay;
+    const ended = () => stay !== this.stay;
     try {
-      return await this.executeRequest<T>(url, config);
+      const response = await this.executeRequest<T>(url, config);
+      if (ended()) throw this.personChanged();
+      return response;
     } catch (error) {
+      if (ended()) throw this.personChanged();
       const apiError = error as ApiError;
       const maxRetries = config.retries
         ?? (REPEATABLE_METHODS.has(config.method ?? 'GET') ? this.retryConfig.maxRetries : 0);
@@ -197,6 +218,7 @@ export class UnifiedApiClient {
         
         const delay = (config.retryDelay ?? this.retryConfig.retryDelay) * Math.pow(2, attempt);
         await new Promise(resolve => setTimeout(resolve, delay));
+        if (ended()) throw this.personChanged();
 
         return this.executeWithRetry<T>(url, config, attempt + 1);
       }
@@ -218,13 +240,17 @@ export class UnifiedApiClient {
     return `${this.baseURL}${url}`;
   }
 
+  private personChanged = () => this.createApiError('Cancelled: the person has changed', 0, 'Cancelled');
+
   private async executeRequest<T>(url: string, config: RequestConfig): Promise<ApiResponse<T>> {
     const fullUrl = this.buildUrl(url);
+    const { stay } = this;
 
     
     let finalConfig = { ...config };
     if (this.interceptors.onRequest && !config.skipInterceptors) {
       finalConfig = await this.interceptors.onRequest(finalConfig, fullUrl);
+      if (stay !== this.stay) throw this.personChanged();
     }
 
     // Merge headers
@@ -320,7 +346,9 @@ export class UnifiedApiClient {
       this.interceptors.onSessionKeyExpired &&
       !config.skipInterceptors
     ) {
-      if (await this.interceptors.onSessionKeyExpired()) {
+      const rebound = await this.interceptors.onSessionKeyExpired();
+      if (stay !== this.stay) throw this.personChanged();
+      if (rebound) {
         return this.executeRequest<T>(url, { ...config, sessionKeyRetried: true });
       }
     }
@@ -336,6 +364,7 @@ export class UnifiedApiClient {
         response.statusText,
         responseData
       );
+      if (finalConfig.unsigned) apiError.unsigned = true;
 
       if (this.interceptors.onError && !config.skipInterceptors) {
         try {

@@ -21,6 +21,7 @@ pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
 pub mod nostr_service;
 pub mod session_keys;
+pub mod share_contents;
 pub mod signed_decision;
 pub mod vault_apply;
 pub(crate) mod vault_files;

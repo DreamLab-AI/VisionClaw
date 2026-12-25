@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: f0e9e1c2c8cbbcce347779751ef29f47df759eda
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -319,3 +319,33 @@ The comments that said a drag end pins a node are corrected in the direction of 
 `graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). Grabbing is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). An agent drawn smaller is as much smaller to hit, so it takes fewer presses from the nodes behind it. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. `render_store.rs`: a blocked state and the wording of silence. `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
+
+`graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). `binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+`connection_volume_source.gd` changes a comment. In `graph_scene.gd` a grab is as it was; a pin is now asked for in the node's menu and counts when the server acknowledges it, and a bare fist takes the panel within 8 cm of its face, not 10. A released node still rejoins the physics.
+
+**The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass.

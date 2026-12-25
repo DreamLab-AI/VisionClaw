@@ -24,7 +24,7 @@ use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
-use crate::services::markdown_mirror::{MirrorPaths, SyncedPages};
+use crate::services::markdown_mirror::{MirrorPaths, SyncOutcome, SyncedPages};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -80,9 +80,9 @@ const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
 const ROSTER_PART: &str = ";roster=";
 
 /// Names the current publication rule. Change it with any change to which
-/// pages are public, or stored nodes keep the old answer until their page is
-/// edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
-const PUBLICATION_RULE: &str = "2026-12-21";
+/// pages are public or to what a node keeps of its page (since 2026-12-24 its
+/// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
+const PUBLICATION_RULE: &str = "2026-12-24";
 
 // Predicate → relation routing, weights, the co-citation value and the
 // fan-out bound all live in `crates/visionclaw-domain/data/relations.yaml` (ADR-2204 D1), read through
@@ -306,7 +306,7 @@ pub struct SharedReasoning {
 
 pub struct GitHubSyncService {
     source: Arc<dyn CorpusSource>,
-    /// The markdown mirror to prune after a sync, if this process keeps one.
+    /// The markdown mirror that follows the syncs, if this process keeps one.
     mirror: Option<MirrorPaths>,
     kg_parser: Arc<KnowledgeGraphParser>,
     kg_repo: Arc<dyn KnowledgeGraphRepository>,
@@ -348,18 +348,46 @@ impl GitHubSyncService {
         }
     }
 
-    /// Prune `mirror` after each sync that read its source completely.
+    /// The sync service of the server: its mirror is the one the corpus of this
+    /// process fills, if any.
+    pub fn for_server(
+        source: Arc<dyn CorpusSource>,
+        kg_repo: Arc<dyn KnowledgeGraphRepository>,
+        onto_repo: Arc<OxigraphOntologyRepository>,
+        sync_db: Arc<SqliteSettingsRepository>,
+        inference_engine: Arc<RwLock<WhelkInferenceEngine>>,
+    ) -> Self {
+        Self::new(source, kg_repo, onto_repo, sync_db, inference_engine)
+            .with_mirror(MirrorPaths::from_env())
+    }
+
+    /// Bring `mirror` up to the corpus after each sync.
     pub fn with_mirror(mut self, mirror: Option<MirrorPaths>) -> Self {
         self.mirror = mirror;
         self
     }
 
-    /// The pages the last sync recorded, for judging a copy in the mirror.
-    pub async fn synced_pages(&self) -> Result<SyncedPages, String> {
-        Ok(SyncedPages {
-            markers: self.get_existing_file_metadata().await?,
+    /// The folder of the mirror's pages, if this service has a mirror.
+    pub fn mirror_pages(&self) -> Option<&std::path::Path> {
+        self.mirror.as_ref().map(|mirror| mirror.pages.as_path())
+    }
+
+    /// Of the pages the last sync recorded, those needed to judge the copy
+    /// `file_name` in the mirror.
+    pub async fn synced_pages_for(&self, file_name: &str) -> Result<SyncedPages, String> {
+        let markers = self
+            .sync_db
+            .get_file_sha1s_ending(&SyncedPages::suffix_for(file_name))
+            .await
+            .map_err(|e| format!("SQLite query error: {}", e))?;
+        Ok(self.synced(markers))
+    }
+
+    fn synced(&self, markers: std::collections::HashMap<String, String>) -> SyncedPages {
+        SyncedPages {
+            markers,
             base_paths: self.source.base_paths().to_vec(),
-        })
+        }
     }
 
     /// Register the GPUManagerActor address so post-sync reasoning can push
@@ -398,6 +426,9 @@ impl GitHubSyncService {
         &self,
         force_full_override: bool,
     ) -> Result<SyncStatistics, String> {
+        // One at a time: of two at once, the one that read a page first could store
+        // it last, and so publish again what the other had just withdrawn.
+        let _turn = self.sync_db.sync_turn.lock().await;
         let result = self.sync_into_store(force_full_override).await;
         // A failed sync may have written most of its pages too.
         self.flush_store().await;
@@ -491,13 +522,40 @@ impl GitHubSyncService {
 
         stats.total_files = files.len();
 
+        let recorded = match self.get_existing_file_metadata().await {
+            Ok(recorded) => recorded,
+            Err(e) => {
+                error!("Reading the recorded page markers failed: {}", e);
+                stats.errors.push(format!("recorded markers: {}", e));
+                std::collections::HashMap::new()
+            }
+        };
+
+        // Pages of an earlier sync that an incomplete listing left out. Nothing says that they are
+        // gone, so they stay, and links and twins are judged as if they had been listed.
+        let unlisted = if listing_complete {
+            Vec::new()
+        } else {
+            unlisted_pages(&recorded, &files, &base_paths)
+        };
+        if !listing_complete {
+            let note = format!(
+                "incomplete listing: {} known page(s) it left out stay as they are; no page was \
+                 removed for not being listed",
+                unlisted.len()
+            );
+            warn!("Corpus sync: {note}");
+            stats.errors.push(note);
+        }
+
         // ADR-2040 §V1: build the vault index from the FULL listing, never the
         // changed subset — an incremental sync must still resolve links into
         // unchanged pages, or every one of them mints a phantom stub.
+        let known_paths = || files.iter().map(|f| &f.path).chain(&unlisted);
         let vault_index =
-            visionclaw_domain::vault::VaultIndex::from_identities(files.iter().filter_map(|f| {
-                visionclaw_domain::vault::page_name_from_repo_path(&f.path, &base_paths)
-            }));
+            visionclaw_domain::vault::VaultIndex::from_identities(known_paths().filter_map(
+                |path| visionclaw_domain::vault::page_name_from_repo_path(path, &base_paths),
+            ));
         info!(
             "Vault index: {} page identities from {} files",
             vault_index.len(),
@@ -552,10 +610,9 @@ impl GitHubSyncService {
         // Node ids with a `knowledge/` page behind them, from the FULL listing:
         // a `working/` twin yields to its knowledge page whichever batch
         // either lands in.
-        let knowledge_ids: std::collections::HashSet<u32> = files
-            .iter()
-            .filter(|f| is_knowledge_path(&f.path))
-            .filter_map(|f| vault_ctx.identity_of(&f.path))
+        let knowledge_ids: std::collections::HashSet<u32> = known_paths()
+            .filter(|path| is_knowledge_path(path))
+            .filter_map(|path| vault_ctx.identity_of(path))
             .map(|identity| self.kg_parser.page_name_to_id(&identity))
             .collect();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
@@ -576,6 +633,12 @@ impl GitHubSyncService {
             || std::env::var("FORCE_FULL_SYNC")
                 .map(|v| v == "1" || v.to_lowercase() == "true")
                 .unwrap_or(false);
+        // A store of another corpus is replaced in any case. Else a full sync replaces the store
+        // only when it knows every page: what is cleared for an unlisted page does not come back.
+        let replace_store = force_full_sync && (listing_complete || base_path_changed);
+        if force_full_sync && !replace_store {
+            warn!("Full sync over an incomplete listing: every listed page is read, the store is not cleared");
+        }
 
         // Which pages are public is decided by the rule as well as by the page,
         // so a new rule re-reads every page. The store is NOT cleared for it:
@@ -600,16 +663,7 @@ impl GitHubSyncService {
                 true
             }
         };
-        let recorded = match self.get_existing_file_metadata().await {
-            Ok(recorded) => recorded,
-            Err(e) => {
-                error!("Reading the recorded page markers failed: {}", e);
-                stats.errors.push(format!("recorded markers: {}", e));
-                std::collections::HashMap::new()
-            }
-        };
-
-        let files_to_process = if force_full_sync || rule_changed {
+        let mut files_to_process = if force_full_sync || rule_changed {
             info!(
                 "{} — processing ALL {} files (bypassing SHA1 filter)",
                 if force_full_sync {
@@ -630,6 +684,19 @@ impl GitHubSyncService {
             stats.skipped_files = files.len() - filtered.len();
             filtered
         };
+        // Pages to read again when they are listed: their recorded marker is emptied.
+        let mut read_again = Vec::new();
+        if rule_changed || unfinished {
+            // The rule is recorded as applied at the end, so the pages the listing left out are
+            // judged by it too, read by their path. After a full sync that was stopped they may be
+            // missing from the store, whatever their marker says.
+            for path in &unlisted {
+                match self.source.page_at(path) {
+                    Some(page) => files_to_process.push(page),
+                    None => read_again.push(path.clone()),
+                }
+            }
+        }
 
         // One history read per sync, for the pages this sync builds (none when nothing changed).
         let history = if files_to_process.is_empty() {
@@ -637,6 +704,7 @@ impl GitHubSyncService {
         } else {
             self.source.page_history(&files_to_process).await
         };
+        let read = std::sync::Mutex::default();
         let scope = SyncScope {
             vault: vault_ctx,
             knowledge_ids: &knowledge_ids,
@@ -644,13 +712,14 @@ impl GitHubSyncService {
             jev: jev_suggester.as_ref(),
             history: &history,
             roster: roster.as_ref(),
+            read: &read,
         };
 
-        // Clear the graph only on a full sync. On an incremental sync (SHA1
+        // Clear the graph only on a full sync that knows every page. On an incremental sync (SHA1
         // filter narrowed the file list), existing data must remain — otherwise
         // an unchanged corpus leaves the store empty after the clear + no-op
         // batch loop, wiping out the previous good state.
-        if force_full_sync {
+        if replace_store {
             self.sync_db
                 .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "1")
                 .await
@@ -698,10 +767,16 @@ impl GitHubSyncService {
 
         // A page the gate now refuses, or that left the corpus, must not go on
         // being served from what an earlier sync stored.
-        let vanished = vanished_pages(&recorded, &files, &base_paths);
+        let vanished = if listing_complete {
+            vanished_pages(&recorded, &files, &base_paths)
+        } else {
+            Vec::new()
+        };
         let withdrawn = match self
             .withdraw_held_back(
                 &files,
+                &unlisted,
+                &mut read_again,
                 &vanished,
                 &verdicts,
                 &mut stats,
@@ -913,7 +988,7 @@ impl GitHubSyncService {
         // The CLEAR+INSERT is a full corpus replace, so it runs only on an operator-driven full
         // sync; the CLEAR-vs-decision-provenance tradeoff is documented on `rebuild_assert_graph`.
         // An ordinary sync adds the corpus classes the store was never given, and removes nothing.
-        if force_full_sync {
+        if replace_store {
             match self.rebuild_assert_graph(&mut stats).await {
                 Ok(n) => info!("Rebuilt assert graph from {} ontology class nodes", n),
                 Err(e) => {
@@ -947,6 +1022,7 @@ impl GitHubSyncService {
                         .then(|| f.change_marker.clone());
                     (f.path.clone(), marker.unwrap_or_default())
                 })
+                .chain(read_again.into_iter().map(|path| (path, String::new())))
                 .collect();
             if let Err(e) = self
                 .record_outcome(&marks, &vanished, &publication_rule)
@@ -954,13 +1030,13 @@ impl GitHubSyncService {
             {
                 warn!("Failed to record the sync outcome: {}", e);
                 stats.errors.push(format!("record outcome: {}", e));
-            } else if listing_complete
-                && files_to_process
-                    .iter()
-                    .all(|f| verdicts.contains_key(&f.path))
-            {
-                self.prune_mirror(&verdicts).await;
+            } else {
+                let read = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
+                self.update_mirror(&recorded, listing_complete, &verdicts, &read)
+                    .await;
             }
+        } else if self.mirror.is_some() {
+            warn!("The markdown mirror was not updated: withdrawing pages from the graph failed");
         }
 
         // ADR-114 seed leg (deliverable 2 — the trigger). When the ontology
@@ -1272,7 +1348,8 @@ impl GitHubSyncService {
     /// re-fetch from GitHub. The node set is filtered to ontology classes only,
     /// never the whole KG (which includes plain page / agent / linked_page nodes).
     ///
-    /// GATING: the caller invokes this on `force_full_sync` only. The CLEAR is a
+    /// GATING: the caller invokes this on a full sync only, and not when the
+    /// listing was incomplete. The CLEAR is a
     /// full corpus replace — correct as a full rebuild, but deliberately scoped
     /// to the operator-driven full-sync path. An ordinary sync uses
     /// [`Self::add_new_corpus_classes`], which removes nothing.
@@ -2153,6 +2230,9 @@ impl GitHubSyncService {
                                 }
                             }
                             verdicts.insert(file.path.clone(), admitted);
+                            if admitted {
+                                self.keep_for_mirror(&file.path, content, scope);
+                            }
                         }
                         Err(e) => {
                             warn!("Error processing {}: {}", file.name, e);
@@ -2258,9 +2338,17 @@ impl GitHubSyncService {
     /// otherwise the node goes, with its edges and its ontology class. The
     /// class goes first: the ontology routes hide a class because its node is
     /// hidden, so a class left behind by its node would be shown to everyone.
+    ///
+    /// The other page may be one that an incomplete listing left out (`unlisted`). It is then read
+    /// by its path. If that fails the node goes all the same, because it may show the refused page,
+    /// and the path joins `read_again` so that the page returns when it is listed again.
+    // One argument more than clippy likes: the sync's own state, as in `process_fetched_file`.
+    #[allow(clippy::too_many_arguments)]
     async fn withdraw_held_back(
         &self,
         files: &[CorpusPage],
+        unlisted: &[String],
+        read_again: &mut Vec<String>,
         vanished: &[String],
         verdicts: &PageVerdicts,
         stats: &mut SyncStatistics,
@@ -2297,9 +2385,20 @@ impl GitHubSyncService {
             return Ok(0);
         }
 
+        let mut left_out = Vec::new();
+        for path in unlisted {
+            if !node_id(path).is_some_and(|id| remove.contains(&id)) {
+                continue;
+            }
+            match self.source.page_at(path) {
+                Some(page) => left_out.push(page),
+                None => read_again.push(path.clone()),
+            }
+        }
         // The surviving twins, a knowledge page before a working one.
         let mut twins: Vec<(u32, &CorpusPage)> = files
             .iter()
+            .chain(&left_out)
             .filter(|f| verdicts.get(&f.path) != Some(&false))
             .filter_map(|f| Some((node_id(&f.path)?, f)))
             .filter(|(id, _)| remove.contains(id))
@@ -2340,6 +2439,7 @@ impl GitHubSyncService {
                     remove.remove(&id);
                 }
                 Some(false) => {}
+                None if unlisted.contains(&twin.path) => read_again.push(twin.path.clone()),
                 // Not read: fail, so that nothing is recorded and the next
                 // sync settles this node.
                 None => return Err(format!("{} could not be read", twin.path)),
@@ -2748,24 +2848,58 @@ impl GitHubSyncService {
     // SHA1 / SyncConfig persistence via SQLite
     // ------------------------------------------------------------------
 
-    /// Take the pages the corpus no longer publishes, or no longer has, out of
-    /// the markdown mirror. A failure is logged: `get_content` checks each copy.
-    async fn prune_mirror(&self, verdicts: &PageVerdicts) {
+    /// Keep a published text for [`Self::update_mirror`], unless the mirror has it already.
+    fn keep_for_mirror(&self, path: &str, content: String, scope: SyncScope<'_>) {
+        if self.mirror.as_ref().is_some_and(|m| !m.has(path, &content)) {
+            let mut read = scope.read.lock().unwrap_or_else(|e| e.into_inner());
+            read.insert(path.to_string(), content);
+        }
+    }
+
+    /// Take the pages the corpus no longer publishes, or no longer has, out of the markdown mirror,
+    /// and put the texts this sync read in. A failure is logged: `get_content` checks each copy.
+    async fn update_mirror(
+        &self,
+        before: &std::collections::HashMap<String, String>,
+        listing_complete: bool,
+        verdicts: &PageVerdicts,
+        read: &std::collections::HashMap<String, String>,
+    ) {
         let Some(mirror) = &self.mirror else {
             return;
         };
-        let pruned = match self.synced_pages().await {
-            Ok(synced) => {
+        let followed = match self.get_existing_file_metadata().await {
+            Ok(markers) => {
+                let after = self.synced(markers);
                 mirror
-                    .prune(&synced, |path| verdicts.get(path) == Some(&false))
+                    .follow(&SyncOutcome {
+                        before,
+                        after: &after,
+                        listing_complete,
+                        refused: &|path| verdicts.get(path) == Some(&false),
+                        read,
+                    })
                     .await
             }
             Err(e) => Err(e),
         };
-        match pruned {
-            Ok(0) => {}
-            Ok(n) => info!("Removed {} outdated page(s) from the markdown mirror", n),
-            Err(e) => warn!("The markdown mirror was not pruned: {}", e),
+        let done = match followed {
+            Ok(done) => done,
+            Err(e) => return warn!("The markdown mirror was not updated: {}", e),
+        };
+        if done.removed + done.written > 0 {
+            info!(
+                "Markdown mirror: {} outdated page(s) removed, {} written",
+                done.removed, done.written
+            );
+        }
+        if !done.held.is_empty() {
+            // The names are those of pages that are no longer public.
+            debug!("Outdated in the markdown mirror: {:?}", done.held);
+            warn!(
+                "Markdown mirror: {} outdated page(s) not removed, and not served",
+                done.held.len()
+            );
         }
     }
 
@@ -2785,8 +2919,8 @@ impl GitHubSyncService {
     }
 
     /// Record what this sync settled: each page's marker, the pages that left
-    /// the corpus, the publication rule all of it was judged by, and last that
-    /// no full sync is unfinished.
+    /// the corpus, the publication rule all of it was judged by, the source it
+    /// came from, and last that no full sync is unfinished.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
@@ -2805,6 +2939,10 @@ impl GitHubSyncService {
             .map_err(failed)?;
         self.sync_db
             .set_sync_config(PUBLICATION_RULE_KEY, publication_rule)
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(SOURCE_IDENTITY_KEY, &self.source.describe().identity())
             .await
             .map_err(failed)?;
         self.sync_db
@@ -2852,9 +2990,14 @@ impl GitHubSyncService {
             }
         }
 
+        // `record_outcome` names a new source. Until then the graph is still of the old one, and
+        // the next sync must find the change again if this one fails.
+        let of_the_graph = stored_identity
+            .filter(|_| changed)
+            .unwrap_or(current_identity);
         if let Err(e) = self
             .sync_db
-            .set_sync_config(SOURCE_IDENTITY_KEY, &current_identity)
+            .set_sync_config(SOURCE_IDENTITY_KEY, &of_the_graph)
             .await
         {
             warn!("Failed to save the corpus source identity: {}", e);
@@ -2869,7 +3012,8 @@ impl GitHubSyncService {
         info!("Clearing stale data for fresh ingest");
 
         // Clear Oxigraph ontology graph (real RDF data, not metadata).
-        let update = format!("CLEAR GRAPH <{GRAPH_ONTOLOGY}>");
+        // SILENT: a store without that graph is no error, and the records below must go too.
+        let update = format!("CLEAR SILENT GRAPH <{GRAPH_ONTOLOGY}>");
         let store = Arc::clone(self.onto_repo.store());
         tokio::task::spawn_blocking(move || {
             store
@@ -2925,6 +3069,25 @@ fn changed_files(
         .filter(|f| recorded.get(&f.path) != Some(&f.change_marker) || f.change_marker.is_empty())
         .cloned()
         .collect()
+}
+
+/// Recorded pages that `files` does not name, whatever the reason.
+fn unlisted_pages(
+    recorded: &std::collections::HashMap<String, String>,
+    files: &[CorpusPage],
+    base_paths: &[String],
+) -> Vec<String> {
+    let listed: std::collections::HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let mut unlisted: Vec<String> = recorded
+        .keys()
+        .filter(|path| !listed.contains(path.as_str()))
+        .filter(|path| {
+            visionclaw_domain::vault::page_name_from_repo_path(path, base_paths).is_some()
+        })
+        .cloned()
+        .collect();
+    unlisted.sort_unstable();
+    unlisted
 }
 
 /// Recorded pages the corpus no longer lists. A base path that lists no page at
@@ -3023,6 +3186,8 @@ struct SyncScope<'a> {
     /// Who is a human reviewer; `None` when the roster did not load, and then no
     /// approval state is worked out.
     roster: Option<&'a vault_core::roster::Roster>,
+    /// The published texts this sync read that the markdown mirror does not have, by path.
+    read: &'a std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl SyncScope<'_> {
@@ -3086,6 +3251,13 @@ fn enrich_node_from_frontmatter(
     let definition = parsed.page.leading_paragraph();
     if !definition.is_empty() {
         node.metadata.insert("definition".to_string(), definition);
+    }
+    let aliases = [fm.strings("aliases"), fm.strings("alias")].concat();
+    if !aliases.is_empty() {
+        node.metadata.insert(
+            visionclaw_domain::utils::visibility_filter::ALIASES_KEY.to_string(),
+            serde_json::json!(aliases).to_string(),
+        );
     }
 }
 
@@ -4143,7 +4315,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-21", "65369c7a2e760489")
+            ("2026-12-24", "65369c7a2e760489")
         );
     }
 
@@ -4178,6 +4350,7 @@ mod sovereign_corpus_scope_tests {
             jev: None,
             history: &crate::services::corpus_source::HistoryMap::new(),
             roster: None,
+            read: &std::sync::Mutex::default(),
         };
         assert!(scope.yields_to_knowledge("working/Camera.md", camera));
         assert!(

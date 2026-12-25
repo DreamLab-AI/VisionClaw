@@ -243,6 +243,13 @@ function toast(props: ToasterProps) {
   return { id: id, dismiss, update }
 }
 
+/** Take every message off the page at once, without the closing animation. */
+function clearToasts() {
+  toastTimeouts.forEach((timeout) => clearTimeout(timeout))
+  toastTimeouts.clear()
+  dispatch({ type: 'REMOVE_TOAST' })
+}
+
 function useToast() {
   const [state, setState] = React.useState<State>(memoryState)
 
@@ -299,6 +306,7 @@ const EnhancedToastProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 export {
   useToast,
   toast,
+  clearToasts,
   Toast,
   ToastProvider,
   ToastViewport,

@@ -7,8 +7,8 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7427bc7c909538d2f1d6a83b65203234b34b06ef
-verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
+verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
 repo: visionclaw
@@ -344,6 +344,12 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
+
+`hud.gd`: one more row in the Key. The cycle overlay is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
 
 The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
@@ -355,3 +361,13 @@ The engine detects communities again when the links' weights change (ADR-2061), 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
 **The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`settings_routes.rs`: main's repair of stored detector settings, not the cycle analysis. `render_store.rs`: a blocked state and the wording of silence. The adjacency is untouched.
+
+## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
+
+The controls of decision 5 have moved: Planes and Radial are under Layout › Shape, cycles under Show › Colours (`hud_layout_pages.gd`, `hud_show_pages.gd`). `render_store.rs` changes comments only. The analysis and its one adjacency are untouched.
+
+**The decision holds.** Checked by reading the diff.

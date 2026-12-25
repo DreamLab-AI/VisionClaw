@@ -7,6 +7,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', async (original) => ({
   unifiedApiClient: { post, get },
 }));
 
+import { endSession } from '../../../../services/session';
 import { runGrouping, useGroupingRun } from '../useGroupingRun';
 
 const envelope = (data: unknown) => ({ data: { success: true, data } });
@@ -58,6 +59,18 @@ describe('runGrouping', () => {
     get.mockReset().mockRejectedValue(new Error('network'));
     expect((await runToEnd()).message).toMatch(/Lost contact/);
     expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops asking, and writes nothing, once the person has changed', async () => {
+    get.mockResolvedValue(envelope({ status: 'completed' }));
+    const done = runGrouping('communities', { resolution: 1 });
+    await vi.advanceTimersByTimeAsync(500);
+    endSession();
+    useGroupingRun.setState(useGroupingRun.getInitialState(), true); // as app/endSession.ts does
+    await vi.runAllTimersAsync();
+    expect((await done).ok).toBe(false);
+    expect(get).not.toHaveBeenCalled();
+    expect(useGroupingRun.getState().phase).toBe('idle');
   });
 
   it('refuses a second run while one is in progress', async () => {

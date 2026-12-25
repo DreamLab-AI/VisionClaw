@@ -13,19 +13,24 @@
 
 use actix::{Addr, Recipient};
 
+use crate::actors::gpu::connected_components_actor::ComputeConnectedComponents;
 use crate::actors::gpu::gpu_manager_actor::GPUManagerActor;
+use crate::actors::gpu::shortest_path_actor::{ComputeAPSP, ComputeSSP};
 use crate::actors::messages::{
     ClearPageRankCache, ComputePageRank, GetPageRankResult, RunCommunityDetection,
 };
 use crate::AppState;
 
-/// The four analytics messages a full-access caller can send, each with its destination.
+/// The analytics messages a full-access caller can send, each with its destination.
 #[derive(Clone)]
 pub(crate) struct GpuAnalyticsRoutes {
     pub community: Recipient<RunCommunityDetection>,
     pub pagerank: Recipient<ComputePageRank>,
     pub pagerank_cached: Recipient<GetPageRankResult>,
     pub pagerank_clear: Recipient<ClearPageRankCache>,
+    pub sssp: Recipient<ComputeSSP>,
+    pub apsp: Recipient<ComputeAPSP>,
+    pub components: Recipient<ComputeConnectedComponents>,
 }
 
 impl GpuAnalyticsRoutes {
@@ -36,6 +41,9 @@ impl GpuAnalyticsRoutes {
             pagerank: manager.clone().recipient(),
             pagerank_cached: manager.clone().recipient(),
             pagerank_clear: manager.clone().recipient(),
+            sssp: manager.clone().recipient(),
+            apsp: manager.clone().recipient(),
+            components: manager.clone().recipient(),
         }
     }
 
@@ -50,7 +58,13 @@ pub(crate) mod stub {
     //! A stand-in for the GPU analytics actors that answers every route with a fixed result.
     use actix::prelude::*;
 
+    use crate::actors::gpu::connected_components_actor::{
+        ComputeConnectedComponents, ConnectedComponentsResult,
+    };
     use crate::actors::gpu::pagerank_actor::PageRankResult;
+    use crate::actors::gpu::shortest_path_actor::{
+        APSPResult, ComputeAPSP, ComputeSSP, SSSPResult,
+    };
     use crate::actors::messages::{
         ClearPageRankCache, CommunityDetectionResult, ComputePageRank, GetPageRankResult,
         RunCommunityDetection,
@@ -60,7 +74,21 @@ pub(crate) mod stub {
     pub struct StubGpu {
         pub community: Option<CommunityDetectionResult>,
         pub pagerank: Option<PageRankResult>,
+        pub sssp: Option<SSSPResult>,
+        pub apsp: Option<APSPResult>,
+        pub components: Option<ConnectedComponentsResult>,
         pub cleared: bool,
+        /// Called at each request for a result, before it is answered.
+        pub during_run: Option<Box<dyn FnMut()>>,
+    }
+
+    impl StubGpu {
+        fn run<T: Clone>(&mut self, result: impl Fn(&Self) -> &Option<T>) -> Option<T> {
+            if let Some(during_run) = &mut self.during_run {
+                during_run();
+            }
+            result(self).clone()
+        }
     }
 
     impl Actor for StubGpu {
@@ -70,8 +98,7 @@ pub(crate) mod stub {
     impl Handler<RunCommunityDetection> for StubGpu {
         type Result = Result<CommunityDetectionResult, String>;
         fn handle(&mut self, _m: RunCommunityDetection, _c: &mut Context<Self>) -> Self::Result {
-            self.community
-                .clone()
+            self.run(|gpu| &gpu.community)
                 .ok_or_else(|| "stub: no result".to_string())
         }
     }
@@ -79,8 +106,35 @@ pub(crate) mod stub {
     impl Handler<ComputePageRank> for StubGpu {
         type Result = Result<PageRankResult, String>;
         fn handle(&mut self, _m: ComputePageRank, _c: &mut Context<Self>) -> Self::Result {
-            self.pagerank
-                .clone()
+            self.run(|gpu| &gpu.pagerank)
+                .ok_or_else(|| "stub: no result".to_string())
+        }
+    }
+
+    impl Handler<ComputeSSP> for StubGpu {
+        type Result = Result<SSSPResult, String>;
+        fn handle(&mut self, _m: ComputeSSP, _c: &mut Context<Self>) -> Self::Result {
+            self.run(|gpu| &gpu.sssp)
+                .ok_or_else(|| "stub: no result".to_string())
+        }
+    }
+
+    impl Handler<ComputeAPSP> for StubGpu {
+        type Result = Result<APSPResult, String>;
+        fn handle(&mut self, _m: ComputeAPSP, _c: &mut Context<Self>) -> Self::Result {
+            self.run(|gpu| &gpu.apsp)
+                .ok_or_else(|| "stub: no result".to_string())
+        }
+    }
+
+    impl Handler<ComputeConnectedComponents> for StubGpu {
+        type Result = Result<ConnectedComponentsResult, String>;
+        fn handle(
+            &mut self,
+            _m: ComputeConnectedComponents,
+            _c: &mut Context<Self>,
+        ) -> Self::Result {
+            self.run(|gpu| &gpu.components)
                 .ok_or_else(|| "stub: no result".to_string())
         }
     }
@@ -91,7 +145,7 @@ pub(crate) mod stub {
             MessageResult(if self.cleared {
                 None
             } else {
-                self.pagerank.clone()
+                self.run(|gpu| &gpu.pagerank)
             })
         }
     }
@@ -109,6 +163,9 @@ pub(crate) mod stub {
             pagerank: addr.clone().recipient(),
             pagerank_cached: addr.clone().recipient(),
             pagerank_clear: addr.clone().recipient(),
+            sssp: addr.clone().recipient(),
+            apsp: addr.clone().recipient(),
+            components: addr.clone().recipient(),
         }
     }
 }
@@ -117,6 +174,12 @@ pub(crate) mod stub {
 #[cfg(all(test, feature = "gpu"))]
 pub(crate) fn gpu_result_fixture() -> crate::actors::messages::CommunityDetectionResult {
     tests::two_community_result()
+}
+
+/// A PageRank result over two nodes.
+#[cfg(all(test, feature = "gpu"))]
+pub(crate) fn pagerank_fixture() -> crate::actors::gpu::pagerank_actor::PageRankResult {
+    tests::pagerank_result()
 }
 
 #[cfg(all(test, feature = "gpu"))]
@@ -162,7 +225,7 @@ mod tests {
         }
     }
 
-    fn pagerank_result() -> PageRankResult {
+    pub(crate) fn pagerank_result() -> PageRankResult {
         PageRankResult {
             pagerank_values: vec![0.5, 0.5],
             iterations: 7,

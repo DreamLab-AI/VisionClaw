@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
+verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -593,6 +593,60 @@ The community search keeps the grouping it had when a round gains nothing, and s
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+`docs/PROTOCOL-registry.md`: one sentence on what the desktop does after a reconnect when it does not hold the graph that `topologyRevision` names. No tag, field or Codescape section is touched.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
+
+Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
+
+Text only.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
+
+`docs/PROTOCOL-registry.md`: the sentence on what the desktop does after a reconnect and the entries on messages that name the page now stand together. No tag, field or Codescape section is touched.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`PROTOCOL-registry.md` 0.1.40 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+`PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's changes. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
+
+`PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's 0.1.39, the page in hold and pin messages. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
+
+`docs/PROTOCOL-registry.md` joins main's 0.1.40 with the sentence on what the desktop does after a reconnect. Codescape's part is unchanged.
+
+**The decision holds.** Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 

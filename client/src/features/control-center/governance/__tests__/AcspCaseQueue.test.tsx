@@ -41,6 +41,7 @@ vi.mock('../../../../store/websocketStore', () => ({
   },
 }));
 
+import { unsavedWork } from '../../../../services/unsavedWork';
 import { AcspCaseQueue } from '../AcspCaseQueue';
 
 beforeEach(() => {
@@ -229,6 +230,7 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
 
     const rationale = screen.getByTestId('acsp-rationale');
     fireEvent.change(rationale, { target: { value: 'too short' } });
+    expect(unsavedWork()).toEqual(['the reason for a decision']);
     expect((screen.getByTestId('acsp-approve') as HTMLButtonElement).disabled).toBe(true);
     // A clear message, counted as the contract counts: trimmed Unicode scalars.
     expect(screen.getByTestId('acsp-rationale-shortfall')).toHaveTextContent('(9 so far)');

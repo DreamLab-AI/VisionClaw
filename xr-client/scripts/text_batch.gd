@@ -32,15 +32,23 @@ const PRIORITY := 2
 const FIELD_PX := 32
 const FIELD_RANGE := 10
 ## The atlas: LAYERS squares of LAYER_PX, a letter to each square cell of CELL_PX.
-const LAYERS := 16
+const LAYERS := 40
 const LAYER_PX := 256
 const CELL_PX := 64
 ## Letters drawn into the atlas at a time. One takes milliseconds, so a worker thread draws them,
-## and a text with new ones waits a few frames until it has them all.
+## and a text with new ones waits a few frames until it has them all. Until then the label shows
+## the text it had.
 const LETTERS_AT_ONCE := 8
 ## Drawn when the scene loads and kept: ASCII, and the marks the scene writes itself.
 const ASCII := Vector2i(32, 126)
 const MARKS := "✓⚙·…→–—‘’“”"
+## Drawn next, by the worker while it has nothing else to do, and forgotten when room is short:
+## Latin with its accents, Greek and Cyrillic.
+const SOON: Array[Vector2i] = [Vector2i(0xA1, 0x17F), Vector2i(0x384, 0x3CE), Vector2i(0x400, 0x45F), Vector2i(0x490, 0x491)]
+## Frames between two looks for room for the texts that found none.
+const TRY_AGAIN := 90
+## A label that moves further than this in one frame has been given to another thing.
+const SAME_PLACE_M := 0.2
 ## Label3D's outline grows the letters by a quarter of `outline_size`.
 const OUTLINE_SHARE := 0.25
 ## The most a text may fill of the view, whichever is less: the height of a letter (2.5
@@ -64,8 +72,20 @@ const STRIDE := 20
 
 ## One label's text as laid out.
 class Laid:
-	var key: Array = []                 # what it was laid out from
+	# What it was laid out from.
+	var text: String = ""
+	var font_size: int = 0
+	var outline_size: int = 0
+	var pixel_size: float = 0.0
+	var line_spacing: float = 0.0
+	var offset := Vector2.ZERO
+	var across: int = 0
+	var down: int = 0
 	var own: bool = false               # the label draws itself
+	var no_room: bool = false           # there is none for its letters
+	var alone: bool = false             # so the label draws itself, until they are all there
+	var before: Laid = null             # what the label shows until this is ready
+	var at := Vector3.ZERO              # where the label was in that frame
 	var wide: float = 0.0               # its longest line, in metres
 	var glyphs := PackedInt32Array()
 	var pens := PackedVector3Array()    # where each stands, in font pixels, and 1 past the first line
@@ -73,6 +93,23 @@ class Laid:
 	var letters := PackedFloat32Array()
 	var slot: int = -1                  # the label number written in `letters`
 	var seen: int = 0                   # the last frame it was on show
+	var tall: float = 0.0               # the height of its letters, in metres
+
+	func keep(label: Label3D) -> void:
+		text = label.text
+		font_size = label.font_size
+		outline_size = label.outline_size
+		pixel_size = label.pixel_size
+		line_spacing = label.line_spacing
+		offset = label.offset
+		across = label.horizontal_alignment
+		down = label.vertical_alignment
+		tall = font_size * pixel_size
+
+	func is_of(label: Label3D) -> bool:
+		return text == label.text and font_size == label.font_size and outline_size == label.outline_size \
+			and pixel_size == label.pixel_size and line_spacing == label.line_spacing and offset == label.offset \
+			and across == label.horizontal_alignment and down == label.vertical_alignment
 
 
 var _mat: ShaderMaterial = null
@@ -86,12 +123,15 @@ var _kept := {}                         # the glyphs drawn at load
 var _free := PackedInt32Array()
 var _frame: int = 0
 var _wanted := {}                       # glyphs a text on show lacks
-var _refused := {}                      # glyphs there was no room for
+var _soon := PackedInt32Array()         # glyphs to draw when none is wanted, the last first
+var _too_big := {}                      # glyphs no cell can hold
+var _may_clear: bool = true             # unused letters may have come about since the last look
 var _task: int = -1                     # the worker's, or -1
 var _drawing: Array[Dictionary] = []    # what the worker makes
 var _own_calls: int = 0
 var _laid := {}                         # label -> Laid
 var _drawn: Array[Label3D] = []
+var _spare: Array[Label3D] = []         # the other of two lists that take turns
 var _order := PackedInt32Array()        # slots, the farthest first
 var _far := PackedFloat32Array()
 var _places := PackedVector4Array()     # w is 1 for a label over everything
@@ -146,6 +186,11 @@ func _init() -> void:
 	_put(drawn)
 	for glyph: int in first:
 		_kept[glyph] = true
+	for part: Vector2i in SOON:
+		for code: int in range(part.x, part.y + 1):
+			if _font.has_char(code):
+				_soon.append(_font.get_glyph_index(FIELD_PX, code, 0))
+	_soon.reverse()
 
 
 static func _field_font(base: FontFile) -> FontFile:
@@ -168,6 +213,12 @@ func draw_calls() -> int:
 	return (1 if multimesh.instance_count > 0 else 0) + _own_calls
 
 
+## The longest line of `label` in metres at its full size, 0 before it was first on show.
+func width_of(label: Label3D) -> float:
+	var laid: Laid = _laid.get(label)
+	return laid.wide if laid != null else 0.0
+
+
 ## What is left of a text's own size at `dist` metres: `tall` is the height of its letters
 ## (font size times pixel size) and `wide` its longest line, in metres. Never over 1.
 static func near_scale(tall: float, wide: float, dist: float) -> float:
@@ -182,60 +233,81 @@ func _process(_delta: float) -> void:
 	var from: Vector3 = eye.global_position
 	_frame += 1
 	_take_letters()
+	_may_clear = _may_clear or _frame % TRY_AGAIN == 0
 	_wanted.clear()
 	_own_calls = 0
-	var shown: Array[Label3D] = []
+	var shown: Array[Label3D] = _spare
+	shown.clear()
 	var stale: bool = false
 	for label: Label3D in get_tree().get_nodes_in_group(GROUP):
 		if not label.is_visible_in_tree() or label.text == "":
 			continue
-		var key: Array = [label.text, label.font_size, label.outline_size, label.pixel_size, label.line_spacing,
-			label.offset, label.horizontal_alignment, label.vertical_alignment]
 		var laid: Laid = _laid.get(label)
-		if laid == null or laid.key != key:
+		if laid == null or not laid.is_of(label):
+			var had: Laid = laid
 			laid = _shape(label)
-			laid.key = key
+			laid.keep(label)
+			# A label that was hidden or has jumped now names something else.
+			if had != null and not laid.own and had.seen == _frame - 1 \
+					and had.at.distance_to(label.global_position) < SAME_PLACE_M:
+				laid.before = had if had.ready else had.before
 			_laid[label] = laid
 			stale = true
+			_may_clear = true
 		laid.seen = _frame
+		laid.at = label.global_position
 		if not laid.own and not laid.ready and _has_letters(laid):
 			_build(laid, label)
+			laid.before = null
 			stale = true
-		var mine: bool = not laid.own and shown.size() < MAX_LABELS
-		label.layers = 0 if mine else LAYERS_OWN
+		var mine: bool = not laid.own and not laid.alone and shown.size() < MAX_LABELS
+		var layers: int = 0 if mine else LAYERS_OWN
+		if label.layers != layers:
+			label.layers = layers
 		if not mine:
-			label.scale = Vector3.ONE * _near_scale_of(label, laid, from.distance_to(label.global_position))
+			label.scale = Vector3.ONE * near_scale(laid.tall, laid.wide, from.distance_to(label.global_position))
 			_own_calls += 2 if label.outline_size > 0 and label.outline_modulate.a > 0.0 else 1
-		elif laid.ready:
+		elif laid.ready or laid.before != null:
 			shown.append(label)
 	_send_for_letters()
+	var moved: bool = false
 	for i: int in shown.size():
 		var label: Label3D = shown[i]
 		var at: Vector3 = label.global_position
 		var dist: float = from.distance_to(at)
 		var over: bool = label.no_depth_test
 		_far[i] = dist - (OVER_ALL_M if over else 0.0)
-		_places[i] = Vector4(at.x, at.y, at.z, 1.0 if over else 0.0)
-		_tints[i] = label.modulate
-		_edges[i] = label.outline_modulate
+		var place := Vector4(at.x, at.y, at.z, 1.0 if over else 0.0)
+		var tint: Color = label.modulate
+		var edge: Color = label.outline_modulate
 		var second: float = 1.0
 		if label.get_meta(SECOND_FADES, false):
 			second = smoothstep(SECOND_GONE_M, SECOND_FULL_M, dist)
-		_sizes[i] = Vector2(_near_scale_of(label, _laid[label], dist), second)
+		var laid: Laid = _on_show(label)
+		var size := Vector2(near_scale(laid.tall, laid.wide, dist), second)
+		if _places[i] != place or _tints[i] != tint or _edges[i] != edge or _sizes[i] != size:
+			_places[i] = place
+			_tints[i] = tint
+			_edges[i] = edge
+			_sizes[i] = size
+			moved = true
 	if stale or shown != _drawn:
+		_spare = _drawn
 		_drawn = shown
 		_rebuild()
 	elif not _in_order():
 		_rebuild()
-	if not _drawn.is_empty():
+	if moved:
 		_mat.set_shader_parameter("places", _places)
 		_mat.set_shader_parameter("tints", _tints)
 		_mat.set_shader_parameter("edges", _edges)
 		_mat.set_shader_parameter("sizes", _sizes)
 
 
-func _near_scale_of(label: Label3D, laid: Laid, dist: float) -> float:
-	return near_scale(label.font_size * label.pixel_size, laid.wide, dist)
+# The letters `label` shows now: its text's, or those of the text it had.
+func _on_show(label: Label3D) -> Laid:
+	var laid: Laid = _laid[label]
+	return laid if laid.ready or laid.before == null else laid.before
 
 
 func _in_order() -> bool:
@@ -255,7 +327,7 @@ func _rebuild() -> void:
 	_order = PackedInt32Array(order)
 	var all := PackedFloat32Array()
 	for i: int in order:
-		var laid: Laid = _laid[_drawn[i]]
+		var laid: Laid = _on_show(_drawn[i])
 		if laid.slot != i:
 			laid.slot = i
 			for at: int in range(11, laid.letters.size(), STRIDE):
@@ -348,25 +420,61 @@ func _build(laid: Laid, label: Label3D) -> void:
 
 # --- the atlas ---------------------------------------------------------------------------------
 
-# Whether every letter of `laid` is in the atlas. Those that are not are sent for.
+# Whether every letter of `laid` is in the atlas. Those that are not are sent for, unless there is
+# no room for them all: half a text is no use, and would take the room from others.
 func _has_letters(laid: Laid) -> bool:
-	var all: bool = true
+	if _all_there(laid):
+		laid.no_room = false
+		laid.alone = false
+		return true
+	if laid.own:
+		return false
+	var lacks: Dictionary = _lacking(laid)
+	if _wanted.size() + lacks.size() > _free.size() and _may_clear:
+		laid.no_room = false
+		_make_room()
+		lacks = _lacking(laid)
+	laid.no_room = _wanted.size() + lacks.size() > _free.size()
+	if laid.no_room:
+		laid.alone = true
+		laid.before = null
+	else:
+		_wanted.merge(lacks)
+	return false
+
+
+func _all_there(laid: Laid) -> bool:
 	for glyph: int in laid.glyphs:
-		if _refused.has(glyph):
+		if _too_big.has(glyph):
 			laid.own = true
+			laid.before = null
 			return false
 		if not _cells.has(glyph):
-			_wanted[glyph] = true
-			all = false
-	return all
+			return false
+	return true
+
+
+func _lacking(laid: Laid) -> Dictionary:
+	var lacks := {}
+	for glyph: int in laid.glyphs:
+		if not _cells.has(glyph) and not _wanted.has(glyph):
+			lacks[glyph] = true
+	return lacks
 
 
 func _send_for_letters() -> void:
-	if _task >= 0 or _wanted.is_empty():
+	if _task >= 0:
+		return
+	var next := PackedInt32Array(_wanted.keys().slice(0, LETTERS_AT_ONCE))
+	while next.size() < LETTERS_AT_ONCE and _wanted.is_empty() and not _soon.is_empty():
+		var glyph: int = _soon[-1]
+		_soon.resize(_soon.size() - 1)
+		if not _cells.has(glyph):
+			next.append(glyph)
+	if next.is_empty():
 		return
 	_drawing = []
-	_task = WorkerThreadPool.add_task(_draw.bind(_pen.get_rids()[0],
-		PackedInt32Array(_wanted.keys().slice(0, LETTERS_AT_ONCE)), _drawing), false, "letters")
+	_task = WorkerThreadPool.add_task(_draw.bind(_pen.get_rids()[0], next, _drawing), false, "letters")
 
 
 func _take_letters() -> void:
@@ -374,27 +482,29 @@ func _take_letters() -> void:
 		return
 	WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
-	if _drawing.size() > _free.size():
-		_make_room()
 	_put(_drawing)
 	_drawing = []
 
 
 # Forgets the letters no text on show uses.
 func _make_room() -> void:
+	_may_clear = false
+	_soon.clear()
 	var used := _kept.duplicate()
 	for laid: Laid in _laid.values():
 		if laid.seen >= _frame - 1 and not laid.own:
-			for glyph: int in laid.glyphs:
-				used[glyph] = true
+			for one: Laid in [laid, laid.before]:
+				if one != null and not one.no_room:
+					for glyph: int in one.glyphs:
+						used[glyph] = true
 		else:
 			laid.ready = false
+			laid.before = null
 	for glyph: int in _cells.keys():
 		if not used.has(glyph):
 			if not (_cells[glyph] as Array).is_empty():
 				_free.append(_cells[glyph][0])
 			_cells.erase(glyph)
-	_refused.clear()
 
 
 # Makes the pictures of `glyphs`, on any thread. The text server's own sheets cannot give a
@@ -420,7 +530,7 @@ static func _draw(font: RID, glyphs: PackedInt32Array, out: Array[Dictionary]) -
 	ts.font_clear_textures(font, field)
 
 
-# Puts drawn letters into free cells. One that finds none, or is larger than a cell, is refused.
+# Puts drawn letters into free cells.
 func _put(letters: Array[Dictionary]) -> void:
 	var across: int = LAYER_PX / CELL_PX
 	var touched := {}
@@ -432,9 +542,11 @@ func _put(letters: Array[Dictionary]) -> void:
 		if image == null:
 			_cells[glyph] = []
 			continue
-		if _free.is_empty() or maxi(image.get_width(), image.get_height()) > CELL_PX - 2:
-			_refused[glyph] = true
+		if maxi(image.get_width(), image.get_height()) > CELL_PX - 2:
+			_too_big[glyph] = true
 			continue
+		if _free.is_empty():
+			continue                    # one prepared in vain; a text that needs it asks again
 		var cell: int = _free[-1]
 		_free.resize(_free.size() - 1)
 		var layer: int = cell / (across * across)

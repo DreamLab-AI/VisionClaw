@@ -118,6 +118,12 @@ server decodes and both clients assert against a golden frame.
 | `nodePin` / `nodeUnpin` | explicit lasting pin / clear it (ADR-2169) |
 | `roomJoin` / `roomState` / `roomLeave` | take a seat in a presence room, say what this user has selected and holds, give the seat up ([ADR-2260](../adr/ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md), proposed) |
 
+A drag, pin or unpin message may name the page in `metadataId` beside `nodeId`, the number. A
+number can go to another page when the graph is loaded again, so the page decides, and the number
+is not used when the page is missing. Answers repeat the `nodeId` of the message.
+After the server has ended a drag, its `nodeId` means nothing until `nodeDragEnd` or a new
+`nodeDragStart`. `nodeUnpin` also works for a page the caller pinned and no longer sees.
+
 Unknown types are logged and ignored; malformed JSON returns a
 `{"type":"error"}` frame.
 
@@ -136,9 +142,10 @@ longer drag. A refused message is answered with:
 
 `role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
 `editor`, or `writable_server` on a read-only public demo (`PUBLIC_DEMO`), where no
-role is enough. Every refused
+role is enough, or `page_in_graph` when the page or number is not in the
+graph or not visible to the caller, which are not told apart, or cannot be looked up just now. Every refused
 `nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
-a drag already refused are not. Clients show `message`.
+a drag already refused are not, for each hand by itself. Clients show `message`.
 
 ### Live linkage — `graphUpdated` (server → client)
 
@@ -158,7 +165,7 @@ broadcasts a debounced JSON text frame to every connected client over the
   `ontology_axiom_added` / `ontology_axiom_removed` (REST axiom writes), or
   `inference_results_stored` (fresh Whelk inferences landed).
 
-The client (`textMessageHandler.ts`) responds with a trailing-debounced
+The client (`graphReload.ts`) responds with a trailing-debounced
 (750 ms) refetch of REST `GET /api/graph/data` plus a refresh of the
 inferred-axioms overlay (`/ontology/inferred`). The topology hash in
 `graphDataManager` collapses no-change deliveries to a no-op, so
@@ -166,6 +173,25 @@ over-signalling is cheap. A sampling self-heal in
 `graphDataManager.updateNodePositions` backstops missed signals: if the binary
 position stream references node ids the client has never learned, it refetches
 topology (30 s cooldown).
+
+Signals sent while a client is away are lost, so the desktop also doubts its graph
+whenever the socket opens. If the `topologyRevision` in the answer to its
+`filter_update` names the graph it holds, it loads nothing. In every other case
+(another graph, a smaller one that it left out, no name within 10 s) it loads the
+graph once over REST, after a random 0.5 to 3 s. A load that fails is tried again
+with growing pauses, up to 30 s, and a notice says that the graph may be out of
+date. Until the graph is in, agent actions are held back: they name pages by number.
+If no name has come after 10 s, the client sends a `ping`: while a large graph is still
+arriving the `pong` waits behind it, and so does the REST load. No reload that the client
+starts by itself is sent while the signing extension would open its window: a notice with a
+button says that the graph may be out of date. A person who declines a signature keeps the graph.
+
+When the person changes (sign-out, also in another tab, or another identity) or the server
+refuses the graph with a 401 or 403, the desktop closes the socket and forgets everything the
+server gave it. What a person who left had waiting is not sent. A busy tab hears late of a
+sign-out in another tab, so it looks before each message that writes. It connects again as the
+person present; after a refusal, only once somebody signs in. A 401 with the code
+`session_key_expired`, or to a request without a signature, is not a refusal.
 
 ```mermaid
 sequenceDiagram

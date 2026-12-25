@@ -3776,6 +3776,14 @@ impl Handler<UploadPositions> for ForceComputeActor {
     }
 }
 
+impl Handler<SaveLayout> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, _: SaveLayout, _ctx: &mut Self::Context) {
+        self.save_layout();
+    }
+}
+
 /// Grab→spring: pin/unpin client-dragged nodes on the GPU compute buffer.
 ///
 /// Pinned nodes are held at their client position every step (see
@@ -3803,7 +3811,8 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         if freed {
             self.begin_release_settle();
         }
-        if msg.reheat {
+        // Without a change no impulse: it would tell everybody of an unpin that did nothing.
+        if msg.reheat && (changed || freed) {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
         if changed {
@@ -6246,26 +6255,9 @@ mod constraint_schedule_tests {
     const N: usize = 64;
 
     fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-        let required = std::env::var("VISIONCLAW_GPU_TESTS_REQUIRED").is_ok_and(|v| v == "1");
-        let fail = |what: String| -> Option<(cust::context::Context, UnifiedGPUCompute)> {
-            if required {
-                panic!("[constraint_schedule_tests] needs a CUDA device: {what}");
-            }
-            eprintln!("[constraint_schedule_tests] SKIPPED, {what}");
-            None
-        };
-        let ctx = match cust::quick_init() {
-            Ok(c) => c,
-            Err(e) => return fail(format!("CUDA init failed: {e}")),
-        };
-        let ptx = match crate::utils::ptx::load_ptx_sync() {
-            Ok(p) => p,
-            Err(e) => return fail(format!("no PTX: {e}")),
-        };
-        let mut g = match UnifiedGPUCompute::new(N, N * 2, &ptx) {
-            Ok(g) => g,
-            Err(e) => return fail(format!("no engine: {e}")),
-        };
+        let ctx = visionclaw_gpu::test_device::context("constraint_schedule_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N * 2, &ptx).expect("engine");
         let (mut x, mut y, z) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
         for i in 0..N {
             // Inside the default viewport bounds, so nothing is clamped onto a wall.
@@ -6460,7 +6452,6 @@ mod constraint_schedule_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn switching_the_ontology_source_off_and_on_leaves_the_user_set_on_the_device() {
-        std::env::set_var("VISIONCLAW_GPU_TESTS_REQUIRED", "1");
         let (_c, mut g) = engine().expect("a CUDA device");
         let mut actor = ForceComputeActor::headless();
         let s = settings();
@@ -6707,6 +6698,49 @@ mod freeze_tests {
             .map(|i| (i as u32, HOME[i], Vec3::new(1.0, 2.0, 3.0)))
             .collect();
         actor
+    }
+
+    /// The impulse moves every node of a running layout, so an unpin that does nothing must not
+    /// give one: it would differ from the unpin of a hidden page that stays pinned.
+    #[test]
+    fn only_a_pin_that_changes_gives_an_impulse() {
+        let mut actor = moving();
+        let mut tell = |pins, unpin| {
+            let reheat = true;
+            let message = PinNodePositions {
+                pins,
+                unpin,
+                reheat,
+            };
+            actor.handle(message, &mut Context::new());
+            std::mem::take(&mut actor.pending_impulse)
+        };
+        assert_eq!(tell(vec![], vec![1]), 0.0, "nothing pinned");
+        assert_eq!(tell(vec![], vec![u32::MAX]), 0.0, "a page that is gone");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), RELEASE_IMPULSE, "pinned");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), 0.0, "the same pin");
+        assert_eq!(tell(vec![(1, [9.0; 3])], vec![]), RELEASE_IMPULSE, "moved");
+        assert_eq!(tell(vec![], vec![1]), RELEASE_IMPULSE, "freed");
+        assert_eq!(tell(vec![], vec![1]), 0.0, "a second time");
+    }
+
+    #[test]
+    fn a_node_unpinned_in_a_hand_gives_its_impulse_when_the_hand_lets_go() {
+        let mut actor = moving();
+        let ctx = &mut Context::new();
+        let pin = |pins, unpin| PinNodePositions {
+            pins,
+            unpin,
+            reheat: true,
+        };
+        actor.handle(pin(vec![(1, [0.0; 3])], vec![]), ctx);
+        let holds = vec![(1, [5.0; 3])];
+        actor.handle(HoldNodes { holder: 7, holds }, ctx);
+        actor.handle(pin(vec![], vec![1]), ctx);
+        actor.pending_impulse = 0.0;
+        let nodes = vec![1];
+        actor.handle(ReleaseNodes { holder: 7, nodes }, ctx);
+        assert_eq!(actor.pending_impulse, RELEASE_IMPULSE);
     }
 
     fn params(enabled: bool) -> SimulationParams {
@@ -7250,7 +7284,7 @@ mod freeze_tests {
     }
 
     #[actix::test]
-    async fn a_running_layout_is_saved_on_a_timer_and_as_the_engine_stops() {
+    async fn a_running_layout_is_saved_on_a_timer_on_request_and_as_the_engine_stops() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let keeping = || {
@@ -7264,6 +7298,11 @@ mod freeze_tests {
         actix::clock::sleep(3 * LAYOUT_SAVE_INTERVAL).await;
         let all = Some(["a", "b", "c"].map(String::from).to_vec());
         assert_eq!(saved_names(&file), all, "on the timer");
+
+        saved_layout::remove(&file).unwrap();
+        let mut asked = keeping();
+        asked.handle(SaveLayout, &mut Context::new());
+        assert_eq!(saved_names(&file), all, "when it is asked to");
 
         saved_layout::remove(&file).unwrap();
         let mut stopping = keeping();

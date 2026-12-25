@@ -73,6 +73,16 @@ impl EnhancedContentAPI {
         )
     }
 
+    /// Where the file at `path` of the configured branch is read from.
+    pub(crate) fn download_url(&self, path: &str) -> String {
+        raw_download_url(
+            self.client.owner(),
+            self.client.repo(),
+            self.client.branch(),
+            path,
+        )
+    }
+
     /// List all markdown files using GitHub's Git Trees API (single API call).
     /// Returns all .md files under the configured base_path with their SHA hashes.
     /// This replaces the recursive Contents API approach that required one call per directory.
@@ -185,8 +195,7 @@ impl EnhancedContentAPI {
             // per segment: a filename may contain a literal `%`, which an
             // unescaped interpolation turns into a bogus escape (400) or a
             // different path (404). See `encode_repo_path`.
-            let download_url =
-                raw_download_url(self.client.owner(), self.client.repo(), branch, entry_path);
+            let download_url = self.download_url(entry_path);
 
             markdown_files.push(GitHubFileBasicMetadata {
                 name,

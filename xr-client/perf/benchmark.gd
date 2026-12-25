@@ -12,6 +12,7 @@ extends Node3D
 # and by the xr-perf-regression bin (xr-client/rust/perf-regression) for trend
 # comparison against baseline.json.
 
+const HudIa := preload("res://scripts/hud_ia.gd")
 const DEFAULT_DURATION_S := 30.0
 const DEFAULT_FIXTURE := "res://perf/fixtures/perf_graph_1k.json"
 const RESULT_MARKER := "[XR_PERF_RESULT]"
@@ -40,6 +41,7 @@ var _cpu_affinity := PackedInt32Array()
 # Memory cloud + route layers (XR WP6/WP7): a synthetic snapshot fed through the
 # real parse path and a relayed route through the real memoryRoute gate.
 # metadata/memory_cloud_rows = 0 turns them off (graph-only baseline).
+const CrowdView := preload("res://scripts/crowd_view.gd")
 const HeldView := preload("res://scripts/held_view.gd")
 const MemoryCloudLayer := preload("res://scripts/memory_cloud_layer.gd")
 const DEFAULT_MEMORY_ROWS := 6000
@@ -69,7 +71,7 @@ var _budget_report: Dictionary = {"enabled": false}
 var with_extras: bool = true
 var bursts_on: bool = true
 const CALIBRATE_SKIP := 5
-const CALIBRATE_FRAMES := 30  # 3 per HUD page (8 pages) + settle
+const CALIBRATE_FRAMES := 60  # 3 for each of the panel's 19 pages, and time to settle
 var _phase: int = 0          # 0 calibrating extras, 1 measuring
 var _calib_frames: int = 0
 var _other_tris: int = 0
@@ -191,7 +193,7 @@ func _begin_measurement() -> void:
 		for p in _page_cost:
 			if worst == "" or int(_page_cost[p][0]) > int(_page_cost[worst][0]):
 				worst = p
-		_hud_od.get_parent()._show_tab(worst)
+		_hud_od.get_parent().show_page(worst)
 	if not _populate_lod_path(_fixture):
 		_populate_scene_from_fixture(_fixture)
 	_add_hull_layer(_fixture)
@@ -214,10 +216,10 @@ func _process(delta: float) -> void:
 		if _hud_od != null:
 			# every page in turn: the reserve is the costliest page's dirty frame
 			var hud: Node = _hud_od.get_parent()
-			var order: Array = hud.TAB_ORDER
+			var order: Array = HudIa.page_ids()
 			var k: int = maxi(_calib_frames - CALIBRATE_SKIP, 0) / 3
 			if k < order.size() and (_calib_frames - CALIBRATE_SKIP) % 3 == 0:
-				hud._show_tab(order[k])
+				hud.show_page(order[k])
 				_calib_page = order[k]
 			_hud_od.request_render()
 		_calib_frames += 1
@@ -463,6 +465,8 @@ func _add_extras() -> void:
 			held.show_ray(hand, Transform3D(Basis.IDENTITY, Vector3(-0.18 if hand == 0 else 0.18, -0.3, -0.35)),
 				5.0, Color(0.35, 0.7, 1.0))
 		held.flush()
+	if pick.contains("avatars"):
+		anchor.add_child(CrowdView.new())
 	var avatar_scene := load("res://scenes/Avatar.tscn") as PackedScene
 	for i in (2 if pick.contains("avatars") else 0):
 		var av: Node3D = avatar_scene.instantiate()

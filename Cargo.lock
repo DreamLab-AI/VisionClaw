@@ -6570,6 +6570,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tungstenite 0.21.0",
+ "unicode-normalization",
+ "urlencoding",
  "uuid",
  "validator",
  "vault-core",
@@ -6581,6 +6583,7 @@ version = "0.1.0"
 dependencies = [
  "cust",
  "log",
+ "nvml-wrapper",
  "visionclaw-analytics-oracle",
 ]
 
@@ -6589,7 +6592,6 @@ name = "visionclaw-integration-tests"
 version = "0.1.0"
 dependencies = [
  "futures-util",
- "nvml-wrapper",
  "reqwest",
  "serde_json",
  "tokio",

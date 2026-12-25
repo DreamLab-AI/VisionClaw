@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_184 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_186 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -231,5 +231,7 @@ _184 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2262](ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md) | Hold to talk moves the wearer and nothing else | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2263](ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md) | A headset gesture changes the shared graph only when the wearer meant it | XR-client | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2264](ADR-2264-a-room-sign-in-names-its-server-and-room.md) | A sign-in to a presence room names its server and its room | PROTOCOL-registry | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
-| [ADR-2266](ADR-2266-an-agent-nothing-names-leaves-the-headset.md) | An agent nothing names for a minute leaves the headset | — | 2026-12-24 | proposed | partial | inactive | — | — | jjohare | visionclaw |
-| [ADR-2267](ADR-2267-one-ingest-path-and-approval-states-reported.md) | Keep one ingest path and report approval states | BASELINE-architecture | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2266](ADR-2266-an-agent-nothing-names-leaves-the-headset.md) | An agent nothing names for a minute leaves the headset | — | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2268](ADR-2268-bodies-are-drawn-a-part-at-a-time-and-badges-make-room.md) | Bodies are drawn a part at a time, and badges make room | — | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2269](ADR-2269-a-share-shows-only-pages-its-maker-still-sees.md) | A share shows only the pages its maker still sees | DATA-authority-erasure | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2270](ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md) | The headset shows six places of its own, each mapped to the shared sections | XR-client | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |

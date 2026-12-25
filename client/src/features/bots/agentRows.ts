@@ -52,7 +52,8 @@ export function buildAgentRows(
     const live = wireId !== undefined && livePresence(wireId, registry.seenAt, now);
     const info = live ? registry.agents.get(wireId) : undefined;
     const state = agentState(info, record);
-    const targetNodeId = (live ? registry.targets.get(wireId) : undefined) || record?.targetNodeId || undefined;
+    // The polled record can be older than the graph, so the stream's word is the only one for a live agent.
+    const targetNodeId = (live ? registry.targets.get(wireId) : record?.targetNodeId) || undefined;
 
     // An intent belongs to the action that declared it: not to a finished or silent agent, nor once it has moved on.
     const last = live ? latest.get(wireId) : undefined;

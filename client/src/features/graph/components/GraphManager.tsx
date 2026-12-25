@@ -236,6 +236,8 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     isDragging: false,
     pointerDown: false,
     nodeId: null as string | null,
+    /** The page dragged, as the server names it: the number can go to another page meanwhile. */
+    page: undefined as string | undefined,
     instanceId: null as number | null,
     startPointerPos: new THREE.Vector2(),
     startTime: 0,
@@ -314,9 +316,11 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
 
   // ADR-2183 D2: useGraphSelection is the sole writer of the selection and
   // neighbour emphasis sources; GraphManager only owns hover.
+  // A new graph can give the number under the pointer to another page, so hover starts again.
   useEffect(() => () => {
+    animationStateRef.current.hoveredNode = null
     setHoveredNodeEmphasis(null)
-  }, [])
+  }, [graphData.nodes])
 
   // Fly-to interpolation state: captured start endpoints + which destination we
   // captured them for (object identity distinguishes a NEW fly). Interpolating

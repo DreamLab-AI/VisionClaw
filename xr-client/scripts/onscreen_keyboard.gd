@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## Text entry for the HUD's Memory Search (ADR-2136): the model behind the
-## on-screen QWERTY keyboard that hud.gd draws as press-fire buttons.
+## on-screen QWERTY keyboard that hud_keyboard.gd draws as press-fire buttons.
 ##
 ## The headset has no text entry of its own and no speech service may be
 ## added (the only microphone path is the beat analyser, Invariant 10), so a

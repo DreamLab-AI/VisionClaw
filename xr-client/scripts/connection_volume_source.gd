@@ -70,7 +70,7 @@ var counts: Dictionary = {}
 ## Edges with both ends in this volume's class mask, before any limit (read with
 ## the pair list). `edge_total - drawn_edges()` is what the HUD reports as dropped.
 var edge_total: int = 0
-## Share of the edges to ask for (Look › Edges, Edges ±): 1 = all, up to the ceiling.
+## Share of the edges to ask for (Show › Labels & size, Edges drawn): 1 = all, up to the ceiling.
 var edge_share: float = 1.0
 
 ## role → MultiMeshInstance3D whose mesh and material this source copies

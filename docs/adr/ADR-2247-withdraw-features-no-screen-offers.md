@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: b93a5041b6ce701f153cfe7d0b47f63ebe0aa696
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -81,3 +81,39 @@ commands over a real socket and that a command to a named agent still goes throu
 The speech handler and its tests are as main left them, apart from what ADR-2264 had already changed in `tests/speech_socket_auth.rs`. Nothing this record withdraws returns.
 
 **The decision holds.** Checked by reading the diff; the file's 69 tests pass.
+
+## Re-verified 2026-12-24 (`95f22d017`, outliers and their graph)
+
+Only when a caller's view is taken changed; the cited code holds.
+
+## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
+
+The cited tests hide the card unless the run asks for it; the cited code is unchanged.
+
+## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
+
+A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`995512eea`, the room test)
+
+Only a test cited here changed: missing and hidden pages are not announced, visible ones are.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
+
+Point 16 names every route; the cited code holds.
+
+## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**

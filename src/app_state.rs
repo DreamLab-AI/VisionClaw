@@ -379,6 +379,9 @@ pub struct AppState {
     /// Also held by `GraphServiceSupervisor`, which reports a child that has stopped.
     pub degraded_reason: DegradedReason,
 
+    /// Who pinned which page over `/wss`.
+    pub own_pins: Arc<crate::handlers::socket_flow_handler::OwnPins>,
+
     /// Shared per-node analytics data populated by GPU analytics actors.
     /// Maps node_id -> NodeAnalytics{cluster_id, community_id, anomaly, centrality}.
     /// Read by the binary broadcast path to fill V3 analytics fields.
@@ -577,17 +580,14 @@ impl AppState {
         let ontology_inference_engine = Arc::new(RwLock::new(
             crate::adapters::whelk_inference_engine::WhelkInferenceEngine::new(),
         ));
-        let github_sync_service = Arc::new(
-            GitHubSyncService::new(
-                corpus_source,
-                graph_adapter.clone()
-                    as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
-                ontology_repository.clone(),
-                sqlite_settings_repository.clone(),
-                ontology_inference_engine.clone(),
-            )
-            .with_mirror(crate::services::markdown_mirror::MirrorPaths::from_env()),
-        );
+        let github_sync_service = Arc::new(GitHubSyncService::for_server(
+            corpus_source,
+            graph_adapter.clone()
+                as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
+            ontology_repository.clone(),
+            sqlite_settings_repository.clone(),
+            ontology_inference_engine.clone(),
+        ));
 
         info!("[AppState::new] Starting GitHub data sync in background (non-blocking)...");
 
@@ -1388,6 +1388,7 @@ impl AppState {
             client_message_tx,
             client_message_rx: Arc::new(tokio::sync::Mutex::new(client_message_rx)),
             degraded_reason,
+            own_pins: Default::default(),
             node_analytics,
         };
 

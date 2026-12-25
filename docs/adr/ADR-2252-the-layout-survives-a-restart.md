@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 5576cf5584b9d001b336eb1238b3ac22969fc83d
+verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -35,8 +35,9 @@ node count.
 
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
-2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+2. **When:** as the layout freezes, as the server is told to stop and as it ends, and every 30 s if a node has moved more than
+   half a unit. A stop saves first and then waits about 5 s for open
+   connections. Before, it waited 30 s and saved last, and with one page open it was killed before that. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -67,8 +68,12 @@ node count.
     last import, and an unchanged graph is not uploaded to the GPU again, so with physics off nothing
     would correct them. Only new nodes take the stored ones.
 13. **Pins and holds follow their node.** A node can get another number (15); a pin used to stay on the
-    number, so on another page. A pin or hold ends when its page leaves the graph, is renamed or is made
-    private, and does not come back with it. While a hand holds a node, its client may go on using the
+    number, so on another page. A pin or hold ends when its page leaves the graph or is renamed, and does
+    not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
+    by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
+    take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
+    page that is gone; a pin that somebody else has set on it stays. An unpin that frees nothing does not
+    stir the layout, so nobody can tell the two apart by that either. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
@@ -101,7 +106,10 @@ node count.
     count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
     A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
     kept PageRank result is not given out after such a load, nor are the clusters kept for the insights and for
-    "focus on cluster". Both say that the graph has changed since the last run.
+    "focus on cluster". Both say that the graph has changed since the last run. What a caller may see of
+    a run's result is decided after the run, by the graph of that moment, and only if its numbers are those from
+    before the run. This holds for outliers, communities, centrality, paths, distances and components. A caller
+    from whom a page was hidden during the run gets the answer over their own view.
 
 ## Consequences
 
@@ -238,6 +246,10 @@ Each sync now names different pages of the corpus that share one node id. No id,
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+
+Tests only: a GPU test fails when a card is required and says so when it skips.
+
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
@@ -250,6 +262,16 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 **The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
 
+## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
+
+A GPU test that cannot run says so and fails instead of passing.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
+
+The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
@@ -259,6 +281,58 @@ Analytics are kept with the numbering they belong to and move with their pages.
 ## Re-verified 2026-12-24 (`6fd931a29`, kept clusters follow the numbering)
 
 Clusters kept from earlier runs are used only for the graph numbering they were read from.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
+
+Main merged; GPU tests ask for their device through test_device.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). The saved layout is neither read nor written there.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
 **The decision holds.**
 

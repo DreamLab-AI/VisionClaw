@@ -839,8 +839,8 @@ mod tests {
 
 /// Full-access callers are answered on the GPU; gated callers by the CPU code in this module.
 /// On the same graph the two must agree, or a caller's answer would depend on what is hidden
-/// from someone else. Needs a CUDA device and compiled PTX: `cargo test --lib -- --ignored
-/// gpu_and_cpu`. A host without either prints SKIP and passes.
+/// from someone else. `cargo test --lib -- --ignored gpu_and_cpu`; without a CUDA device
+/// it skips (`test_device`).
 #[cfg(all(test, feature = "gpu"))]
 mod gpu_parity {
     use super::pagerank_over;
@@ -873,8 +873,12 @@ mod gpu_parity {
         (g, pairs)
     }
 
-    /// A GPU loaded with the symmetric unit-weight CSR of `pairs`, or `None` (SKIP).
-    fn gpu_for(n: usize, pairs: &[(u32, u32)]) -> Option<UnifiedGPUCompute> {
+    /// A GPU loaded with the symmetric unit-weight CSR of `pairs`, or `None` without a device.
+    fn gpu_for(
+        n: usize,
+        pairs: &[(u32, u32)],
+    ) -> Option<(cust::context::Context, UnifiedGPUCompute)> {
+        let ctx = visionclaw_gpu::test_device::context("visible_analytics")?;
         let mut adj: Vec<Vec<i32>> = vec![Vec::new(); n];
         for &(u, v) in pairs {
             adj[u as usize].push(v as i32);
@@ -887,26 +891,21 @@ mod gpu_parity {
             offsets.push(indices.len() as i32);
         }
         let weights = vec![1.0f32; indices.len()];
-        let unified = load_ptx_module_sync(PTXModule::VisionflowUnified)
-            .map_err(|e| eprintln!("SKIP: unified PTX unavailable: {e}"))
-            .ok()?;
-        let clustering = load_ptx_module_sync(PTXModule::GpuClusteringKernels)
-            .map_err(|e| eprintln!("SKIP: clustering PTX unavailable: {e}"))
-            .ok()?;
+        let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("PTX");
+        let clustering = load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("PTX");
         let mut gpu =
             UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
-                .map_err(|e| eprintln!("SKIP: no CUDA device: {e}"))
-                .ok()?;
+                .expect("engine");
         gpu.upload_edges_csr(&offsets, &indices, &weights)
             .expect("upload_edges_csr");
-        Some(gpu)
+        Some((ctx, gpu))
     }
 
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn gpu_and_cpu_pagerank_agree_for_a_full_access_caller() {
         let (g, pairs) = two_cliques();
-        let Some(mut gpu) = gpu_for(g.nodes.len(), &pairs) else {
+        let Some((_ctx, mut gpu)) = gpu_for(g.nodes.len(), &pairs) else {
             return;
         };
         let (gpu_values, _, _, _) = gpu

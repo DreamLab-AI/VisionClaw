@@ -5,10 +5,12 @@ import { throttle } from 'lodash';
 import { graphDataManager, type GraphData, type Node } from '../managers/graphDataManager';
 // ADR-03 D7: graphWorkerProxy pin/unpin/position calls are server-authoritative now.
 // import { graphWorkerProxy } from '../managers/graphWorkerProxy';
+import { pageNameOf } from '../managers/dataManager/topology';
 import { createLogger } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteraction';
 import { startDragHeartbeat } from './dragHeartbeat';
+import { webSocketService } from '../../../store/websocketStore';
 import { useRoomStore } from '../../room-presence/roomStore';
 
 const logger = createLogger('useGraphEventHandlers');
@@ -58,6 +60,7 @@ export const useGraphEventHandlers = (
           // The one drag frame: a JSON update for pin-at-position + fast-settle.
           graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
             nodeId: numericId,
+            metadataId: dragDataRef.current.page,
             position,
             timestamp: Date.now()
           });
@@ -77,6 +80,40 @@ export const useGraphEventHandlers = (
     stopHeartbeatRef.current = null;
   };
   useEffect(() => stopHeartbeat, []);
+
+  /** The hand is empty again. Tells the server nothing. */
+  const letGo = useCallback(() => {
+    stopHeartbeat();
+    useRoomStore.getState().setHeld(null);
+    endInteraction(dragDataRef.current.nodeId);
+
+    // CRITICAL: Re-enable OrbitControls by signaling drag is complete
+    if (onDragStateChange) {
+      onDragStateChange(false);
+    }
+
+    dragDataRef.current.pointerDown = false;
+    dragDataRef.current.isDragging = false;
+    dragDataRef.current.nodeId = null;
+    dragDataRef.current.instanceId = null;
+    dragDataRef.current.pendingUpdate = null;
+    setDragState({ nodeId: null, instanceId: null });
+  }, [dragDataRef, endInteraction, onDragStateChange, setDragState]);
+
+  // The server ends a connection's drags with it, and takes an update on the next one for a new drag.
+  // So no grab outlives the connection it began on, or began without: the person takes the page again.
+  const letGoRef = useRef(letGo);
+  letGoRef.current = letGo;
+  useEffect(() => {
+    let was: boolean | undefined; // told once at registering
+    return webSocketService.onConnectionStatusChange((open) => {
+      const changed = was !== undefined && was !== open;
+      was = open;
+      if (!changed || !dragDataRef.current.pointerDown) return;
+      throttledWebSocketUpdate.cancel();
+      letGoRef.current();
+    });
+  }, [dragDataRef, throttledWebSocketUpdate]);
 
   const handlePointerDown = useCallback((event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
@@ -99,6 +136,7 @@ export const useGraphEventHandlers = (
       ...dragDataRef.current,
       pointerDown: true,
       nodeId: node.id,
+      page: pageNameOf(node),
       instanceId: instanceId,
       startPointerPos: new THREE.Vector2(event.nativeEvent.offsetX, event.nativeEvent.offsetY),
       startTime: Date.now(),
@@ -152,6 +190,7 @@ export const useGraphEventHandlers = (
             if (graphDataManager.webSocketService?.isReady()) {
               graphDataManager.webSocketService.sendMessage('nodeDragStart', {
                 nodeId: numericId,
+                metadataId: drag.page,
                 position: {
                   x: drag.startNodePos3D.x,
                   y: drag.startNodePos3D.y,
@@ -170,6 +209,7 @@ export const useGraphEventHandlers = (
               const p = dragDataRef.current.currentNodePos3D;
               graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
                 nodeId: numericId,
+                metadataId: dragDataRef.current.page,
                 position: { x: p.x, y: p.y, z: p.z },
                 timestamp: Date.now()
               });
@@ -262,7 +302,8 @@ export const useGraphEventHandlers = (
           // Notify server of drag end so it can unpin the node and run final settle
           if (graphDataManager.webSocketService?.isReady()) {
             graphDataManager.webSocketService.sendMessage('nodeDragEnd', {
-              nodeId: numericId
+              nodeId: numericId,
+              metadataId: drag.page
             });
           }
         } catch (e) {
@@ -279,26 +320,12 @@ export const useGraphEventHandlers = (
       }
     }
 
-    stopHeartbeat();
-    useRoomStore.getState().setHeld(null);
-    endInteraction(drag.nodeId);
-
-    // CRITICAL: Re-enable OrbitControls by signaling drag is complete
-    if (onDragStateChange) {
-      onDragStateChange(false);
-    }
-
-    dragDataRef.current.pointerDown = false;
-    dragDataRef.current.isDragging = false;
-    dragDataRef.current.nodeId = null;
-    dragDataRef.current.instanceId = null;
-    dragDataRef.current.pendingUpdate = null;
-    setDragState({ nodeId: null, instanceId: null });
+    letGo();
 
     if (debugState.isEnabled()) {
       logger.debug(`Ended interaction tracking for node ${drag.nodeId}`);
     }
-  }, [displayNodes, dragDataRef, setDragState, endInteraction, onDragStateChange, onNodeSelect]);
+  }, [displayNodes, dragDataRef, letGo, onNodeSelect]);
 
   // Global pointer up listener as safety net
   // Ensures drag ends even if pointer is released outside the canvas

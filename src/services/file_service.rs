@@ -121,7 +121,9 @@ impl FileService {
             );
             return Ok(LocalStorageSync::SkippedLocalCorpus);
         }
-        let _filling = crate::services::markdown_mirror::MIRROR_IN_USE.lock().await;
+        let _filling = crate::services::markdown_mirror::MIRROR_BEING_FILLED
+            .write()
+            .await;
 
         let github_config =
             GitHubConfig::from_env().map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;
@@ -446,7 +448,7 @@ impl FileService {
     ///
     /// The mirror has no vocabulary, so a working page is held to
     /// `visibility: public`, the stricter of the two readings.
-    fn mirror_admits(content: &str, repo_path: &str) -> bool {
+    pub(crate) fn mirror_admits(content: &str, repo_path: &str) -> bool {
         let rules = vault::Rules::strictest_for_path(repo_path);
         let here = vault::parse(content, rules);
         let served = vault::parse(content, vault::Rules::PublicFlag).public;
@@ -522,6 +524,29 @@ impl FileService {
         }
 
         data
+    }
+
+    /// The list entry of a page a sync wrote to the mirror. The sync does not know when the page
+    /// was committed, so the times are those of the entry it replaces, if there is one.
+    pub(crate) fn mirrored_metadata(
+        name: &str,
+        content: &str,
+        blob_sha: String,
+        replaced: Option<&Metadata>,
+    ) -> Metadata {
+        let entry = Self::create_metadata_with_ontology(
+            name.to_string(),
+            content,
+            replaced.map_or_else(|| "0".to_string(), |old| old.node_id.clone()),
+            Utc::now(),
+            Some(blob_sha),
+        );
+        Metadata {
+            last_modified: replaced.and_then(|old| old.last_modified),
+            last_content_change: replaced.and_then(|old| old.last_content_change),
+            last_commit: replaced.and_then(|old| old.last_commit),
+            ..entry
+        }
     }
 
     /// Create Metadata with ontology fields populated

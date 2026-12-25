@@ -1,0 +1,320 @@
+//! GitHub may cut a listing short, and the fallback listing may skip a folder.
+//! A page such a listing leaves out is not known to be gone, so it stays in the
+//! graph, in the ontology and in the sync's record. A page that is listed and no
+//! longer public is withdrawn as always.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use visionclaw_domain::models::node::Node;
+use visionclaw_domain::ports::ontology_repository::OntologyRepository;
+use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
+use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
+use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
+use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+use visionclaw_server::services::corpus_source::{CorpusPage, CorpusSource, SourceDescriptor};
+use visionclaw_server::services::github_sync_service::{GitHubSyncService, SyncStatistics};
+
+const PRIVATE: &str = "---\npublic: false\n---\n\nHeld back.\n";
+const CLASS: &str =
+    "---\ntype: Class\npublic: true\nowl-class: \"urn:t:Beta\"\ntitle: Beta\n---\n\nA class.\n";
+
+fn public(body: &str) -> String {
+    format!("---\npublic: true\n---\n\n{body}\n")
+}
+
+/// A repository in memory whose listing leaves out the pages in `left_out`.
+#[derive(Default)]
+struct FakeGitHub {
+    bases: Vec<String>,
+    pages: Mutex<BTreeMap<String, String>>,
+    left_out: Mutex<BTreeSet<String>>,
+    incomplete: AtomicU64,
+    /// Pages that cannot be read now.
+    unreadable: Mutex<BTreeSet<String>>,
+}
+
+#[async_trait::async_trait]
+impl CorpusSource for FakeGitHub {
+    fn describe(&self) -> SourceDescriptor {
+        SourceDescriptor {
+            kind: "github",
+            location: "synthetic/corpus@main".into(),
+            base_paths: self.bases.clone(),
+        }
+    }
+    fn base_paths(&self) -> &[String] {
+        &self.bases
+    }
+    async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+        let left_out = self.left_out.lock().unwrap();
+        if !left_out.is_empty() {
+            self.incomplete.fetch_add(1, Ordering::SeqCst);
+        }
+        let pages = self.pages.lock().unwrap();
+        Ok(pages
+            .iter()
+            .filter(|(path, _)| !left_out.contains(*path))
+            .map(|(path, text)| CorpusPage {
+                change_marker: format!("marker of {text}"),
+                ..self.page_at(path).unwrap()
+            })
+            .collect())
+    }
+    fn incomplete_listings(&self) -> u64 {
+        self.incomplete.load(Ordering::SeqCst)
+    }
+    fn page_at(&self, path: &str) -> Option<CorpusPage> {
+        Some(CorpusPage {
+            name: path.rsplit('/').next().unwrap().into(),
+            path: path.into(),
+            change_marker: String::new(),
+            size: 0,
+            fetch_ref: path.into(),
+        })
+    }
+    async fn list_pages_under(&self, _: &str) -> Result<Vec<CorpusPage>, String> {
+        Err("no such folder".into())
+    }
+    async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+        if self.unreadable.lock().unwrap().contains(&page.path) {
+            return Err("not readable now".into());
+        }
+        let pages = self.pages.lock().unwrap();
+        pages.get(&page.path).cloned().ok_or("gone".into())
+    }
+}
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    source: Arc<FakeGitHub>,
+    service: GitHubSyncService,
+    graph: Arc<OxigraphGraphRepository>,
+    onto: Arc<OxigraphOntologyRepository>,
+    settings: Arc<SqliteSettingsRepository>,
+}
+
+impl Harness {
+    /// Synced once, completely.
+    async fn synced(pages: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let onto = OxigraphOntologyRepository::open(&dir.path().join("oxigraph")).await;
+        let onto = Arc::new(onto.unwrap());
+        let graph = Arc::new(OxigraphGraphRepository::from_store(onto.store().clone()));
+        let settings = SqliteSettingsRepository::open(&dir.path().join("settings.sqlite3")).await;
+        let settings = Arc::new(settings.unwrap());
+        let source = Arc::new(FakeGitHub {
+            bases: vec!["knowledge".into(), "working".into()],
+            ..Default::default()
+        });
+        let service = GitHubSyncService::new(
+            source.clone(),
+            graph.clone() as Arc<dyn KnowledgeGraphRepository>,
+            onto.clone(),
+            settings.clone(),
+            Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+        );
+        let h = Self {
+            _dir: dir,
+            source,
+            service,
+            graph,
+            onto,
+            settings,
+        };
+        h.write("knowledge/Stays.md", &public("Stays."));
+        h.write("working/Stays Too.md", &public("Stays too."));
+        for (path, text) in pages {
+            h.write(path, text);
+        }
+        h.complete_sync().await;
+        h
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let mut pages = self.source.pages.lock().unwrap();
+        pages.insert(path.into(), text.into());
+    }
+
+    fn delete(&self, path: &str) {
+        self.source.pages.lock().unwrap().remove(path);
+    }
+
+    async fn complete_sync(&self) {
+        self.source.left_out.lock().unwrap().clear();
+        let stats = self.service.sync_graphs().await.unwrap();
+        assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    }
+
+    async fn sync_without(&self, left_out: &[&str], full: bool) -> SyncStatistics {
+        *self.source.left_out.lock().unwrap() = left_out.iter().map(|p| p.to_string()).collect();
+        self.service.sync_graphs_with(full).await.unwrap()
+    }
+
+    async fn node(&self, label: &str) -> Option<Node> {
+        let graph = self.graph.load_graph().await.unwrap();
+        graph.nodes.iter().find(|n| n.label == label).cloned()
+    }
+
+    async fn is_linked(&self, from: &str, to: &str) -> bool {
+        let (Some(from), Some(to)) = (self.node(from).await, self.node(to).await) else {
+            return false;
+        };
+        let graph = self.graph.load_graph().await.unwrap();
+        let mut edges = graph.edges.iter();
+        edges.any(|e| e.source == from.id && e.target == to.id)
+    }
+
+    /// Beta is the only class of these corpora.
+    async fn has_class(&self) -> bool {
+        let classes = self.onto.list_owl_classes().await.unwrap();
+        !classes.is_empty()
+    }
+
+    async fn marker(&self, path: &str) -> Option<String> {
+        self.settings
+            .get_file_sha1s()
+            .await
+            .unwrap()
+            .get(path)
+            .cloned()
+    }
+}
+
+#[actix_rt::test]
+async fn a_page_that_is_merely_not_listed_stays() {
+    let linker = public("See [[Alpha]].");
+    let h = Harness::synced(&[
+        ("knowledge/Alpha.md", &public("Alpha.")),
+        ("knowledge/Beta.md", CLASS),
+        ("knowledge/Linker.md", &linker),
+        ("knowledge/Hidden.md", &public("Public at first.")),
+    ])
+    .await;
+    assert!(h.is_linked("Linker", "Alpha").await, "the link");
+    assert!(h.has_class().await, "the class");
+    let marker = h.marker("knowledge/Alpha.md").await;
+
+    // Alpha and Beta are left out; Hidden is listed and private now.
+    h.write("knowledge/Hidden.md", PRIVATE);
+    h.write("knowledge/New.md", &public("Also [[Alpha]]."));
+    let left_out = ["knowledge/Alpha.md", "knowledge/Beta.md"];
+    let stats = h.sync_without(&left_out, false).await;
+    assert!(h.node("Alpha").await.is_some(), "the page");
+    assert!(h.node("Beta").await.is_some() && h.has_class().await);
+    assert!(h.is_linked("Linker", "Alpha").await);
+    assert!(h.is_linked("New", "Alpha").await, "a new link to it");
+    assert_eq!(h.marker("knowledge/Alpha.md").await, marker, "its record");
+    assert!(h.node("Hidden").await.is_none(), "listed and withdrawn");
+    let said: Vec<_> = stats
+        .errors
+        .iter()
+        .filter(|e| e.contains("incomplete listing: 2 known page(s)"))
+        .collect();
+    assert_eq!(said.len(), 1, "{:?}", stats.errors);
+    assert!(!said[0].contains("Alpha"), "a number only");
+
+    // A complete listing without the page says that it is gone.
+    h.delete("knowledge/Alpha.md");
+    h.delete("knowledge/Beta.md");
+    h.complete_sync().await;
+    assert!(h.node("Alpha").await.is_none() && h.node("Beta").await.is_none());
+    assert!(!h.has_class().await);
+    assert_eq!(h.marker("knowledge/Alpha.md").await, None);
+}
+
+#[actix_rt::test]
+async fn a_full_sync_over_an_incomplete_listing_clears_nothing() {
+    let h = Harness::synced(&[
+        ("knowledge/Alpha.md", &public("Alpha.")),
+        ("knowledge/Beta.md", CLASS),
+        ("knowledge/Hidden.md", &public("Public at first.")),
+    ])
+    .await;
+    h.write("knowledge/Hidden.md", PRIVATE);
+    let left_out = ["knowledge/Alpha.md", "knowledge/Beta.md"];
+    h.sync_without(&left_out, true).await;
+    assert!(h.node("Alpha").await.is_some() && h.node("Beta").await.is_some());
+    assert!(h.has_class().await);
+    assert!(h.node("Stays").await.is_some());
+    assert!(h.node("Hidden").await.is_none());
+}
+
+/// `knowledge/X.md` and `working/X.md` share a node, which shows the knowledge page.
+#[actix_rt::test]
+async fn an_unlisted_page_keeps_the_node_it_shares() {
+    let knowledge = public("From knowledge. #fromknowledge");
+    let h = Harness::synced(&[
+        ("knowledge/X.md", &knowledge),
+        ("working/X.md", &public("From working. #fromworking")),
+    ])
+    .await;
+    let tag = |n: Option<Node>| n.and_then(|n| n.metadata.get("tags").cloned());
+    assert_eq!(tag(h.node("X").await).as_deref(), Some("fromknowledge"));
+
+    // The working page changes, then is held back: the knowledge page stays.
+    h.write("working/X.md", &public("Changed. #fromworking"));
+    h.sync_without(&["knowledge/X.md"], false).await;
+    assert_eq!(tag(h.node("X").await).as_deref(), Some("fromknowledge"));
+    h.write("working/X.md", PRIVATE);
+    h.sync_without(&["knowledge/X.md"], false).await;
+    assert_eq!(tag(h.node("X").await).as_deref(), Some("fromknowledge"));
+}
+
+/// When nobody can say whose text the node shows, the refused page wins: it goes.
+#[actix_rt::test]
+async fn a_refused_page_goes_even_if_its_unlisted_twin_cannot_be_read() {
+    let h = Harness::synced(&[
+        ("knowledge/X.md", &public("From knowledge.")),
+        ("working/X.md", &public("From working.")),
+    ])
+    .await;
+    h.write("knowledge/X.md", PRIVATE);
+    let unreadable = || h.source.unreadable.lock().unwrap();
+    unreadable().insert("working/X.md".into());
+    h.sync_without(&["working/X.md"], false).await;
+    assert!(h.node("X").await.is_none());
+
+    unreadable().clear();
+    h.complete_sync().await;
+    assert!(h.node("X").await.is_some(), "listed again, so read again");
+}
+
+/// The rule counts as applied after the sync, so it is applied to pages the
+/// listing left out as well.
+#[actix_rt::test]
+async fn a_changed_rule_reaches_the_pages_that_are_not_listed() {
+    let h = Harness::synced(&[
+        ("knowledge/Alpha.md", &public("Alpha.")),
+        ("knowledge/Held.md", &public("Public at first.")),
+    ])
+    .await;
+    h.settings
+        .set_sync_config("corpus_publication_rule", "an older rule")
+        .await
+        .unwrap();
+    h.write("knowledge/Held.md", PRIVATE);
+    h.sync_without(&["knowledge/Alpha.md", "knowledge/Held.md"], false)
+        .await;
+    assert!(h.node("Alpha").await.is_some());
+    assert!(h.node("Held").await.is_none());
+}
+
+/// A full sync empties the store first. If it was stopped, the page the next listing leaves out is
+/// not in the store any more, although its marker says that nothing changed.
+#[actix_rt::test]
+async fn an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped() {
+    const LEFT_OUT: &str = "working/Stays Too.md";
+    let h = Harness::synced(&[]).await;
+    h.settings
+        .set_sync_config("corpus_full_sync_unfinished", "1")
+        .await
+        .unwrap();
+    h.graph.clear_graph().await.unwrap();
+
+    h.sync_without(&[LEFT_OUT], false).await;
+    h.complete_sync().await;
+    assert!(h.node("Stays").await.is_some());
+    assert!(h.node("Stays Too").await.is_some());
+}

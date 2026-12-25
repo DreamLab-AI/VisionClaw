@@ -57,7 +57,7 @@ func capture() -> void:
 
 	# Before: no hands; the panel where a controller's Menu hold puts it.
 	scene.summon_hud()
-	scene.hud._show_tab("help")
+	scene.hud.show_page("help")
 	_step(2)
 	await _shot("1-controllers-panel-help")
 

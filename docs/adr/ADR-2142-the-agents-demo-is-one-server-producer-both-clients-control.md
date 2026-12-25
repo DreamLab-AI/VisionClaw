@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1e06fe6f22ac4caa6784f3be1928dca9a388b228
+verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -123,7 +123,7 @@ An agent that is on no roster, known only by its hub actions, is now named with 
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
-A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
+A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. For an agent that said it is blocked, or whose roster does, it carries `blocked: true` in the same way until its next action (ADR-2266, decision 8); this one also goes on frames for roster agents. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
 
 **The decision holds.** Checked by reading the diff.
 
@@ -150,3 +150,27 @@ The desktop reads `blocked: true` on a `working` state frame (ADR-2266, decision
 ## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
 
 The server's changes and the desktop's, each described above, now stand together. In the desktop's reading of a frame two things are new since: an agent whose roster says `error` is shown so and not as blocked, and a `quiet_s` above a day is ignored. What agents said about pages is dropped when the graph changes; the registry keeps the agents themselves. **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
+
+The desktop holds agent actions back while its graph may not be the server's, and forgets an agent's work node when a new graph gives its number to another page (`forgetTargets`), until its next frame. Presence and state are shown throughout, and no frame has changed.
+
+**The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+
+`agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). The frame layout, the demo's frames and the fixture are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
+
+The two sides now stand together: the server sends `blocked` and the desktop reads it. The frame layout, the demo's frames and the fixture are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
+
+The desktop's holding back of agent actions after a reconnect and main's `blocked` key now stand together. No frame has changed by the merge.
+
+**The decision holds.** Checked by reading the diff.
