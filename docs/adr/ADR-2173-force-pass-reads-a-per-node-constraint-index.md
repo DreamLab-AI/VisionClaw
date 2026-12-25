@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e867a419e803778827e2384225ac869005871fe2
+verified_commit: 29a4bf3758575bd04ff5d63d5dd4434a040bb953
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -349,5 +349,13 @@ The kernel gets the nodes grouped by level. Levels that do not fit the world bou
 A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
+
+At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
+fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
+Type-checked only: it needs a card and runs with the eighth bundle on the HP.
 
 **The decision holds.**

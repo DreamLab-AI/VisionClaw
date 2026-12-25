@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: e867a419e803778827e2384225ac869005871fe2
+verified_commit: 29a4bf3758575bd04ff5d63d5dd4434a040bb953
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -387,5 +387,13 @@ The kernel gets the nodes grouped by level. Levels that do not fit the world bou
 A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
+
+At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
+fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
+Type-checked only: it needs a card and runs with the eighth bundle on the HP.
 
 **The decision holds.**

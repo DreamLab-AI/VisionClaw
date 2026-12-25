@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: e867a419e803778827e2384225ac869005871fe2
+verified_commit: 29a4bf3758575bd04ff5d63d5dd4434a040bb953
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -514,5 +514,13 @@ The kernel gets the nodes grouped by level. Levels that do not fit the world bou
 A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
+
+At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
+fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
+Type-checked only: it needs a card and runs with the eighth bundle on the HP.
 
 **The decision holds.**
