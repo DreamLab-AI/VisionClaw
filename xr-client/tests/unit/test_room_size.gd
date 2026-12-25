@@ -423,9 +423,7 @@ func test_a_hand_that_is_lost_with_its_stick_pushed_flies_nobody() -> void:
 	hand.set_input(&"primary", Vector2(0.0, 1.0))
 	assert_almost_eq(scene._fly(0.1), 15.0, 0.001, "precondition")
 	var from: Vector3 = origin.global_position
-	# As OpenXR says it: the pose stays where it was, without tracking.
-	var pose: XRPose = hand.get_pose(&"aim")
-	hand.set_pose(&"aim", pose.transform, Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_NONE)
+	_lose(LEFT)
 	assert_true(scene.left_controller.get_is_active(), "the controller still counts as there")
 	assert_eq(scene.left_controller.get_vector2("primary"), Vector2(0.0, 1.0), "and its push stands")
 	assert_eq(scene._fly(0.1), 0.0)
