@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
+verified_commit: 8441fb4d52ee306878a0923fa279eabaac5aa151
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1174,5 +1174,11 @@ All seven reviewed branches are in.
 ## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
 
 The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
+
+The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
 
 **The decision holds.** Checked by reading the diff.
