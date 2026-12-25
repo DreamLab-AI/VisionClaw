@@ -457,7 +457,7 @@ func test_the_silence_is_asked_for_only_while_the_agents_are_listed() -> void:
 	assert_true(notice.is_visible_in_tree())
 	await run.call(5.0)
 	assert_eq(asked.size(), 1, "and then every ten seconds")
-	answer["code"] = 503
+	answer.merge({"code": 503, "body": "{\"error\":\"no roster\"}"}, true)
 	await run.call(6.0)
 	assert_eq(asked.size(), 2)
 	assert_true(notice.visible, "a poll that failed is no news of the source")

@@ -314,7 +314,7 @@ func test_a_sensor_that_never_says_worn_again_does_not_keep_the_gesture_off() ->
 
 
 func test_nothing_less_than_a_seen_squeeze_of_both_hands_counts_as_wearing() -> void:
-	for how: String in ["one hand", "never opened", "one after the other", "no focus", "paused", "lost between", "off again between"]:
+	for how: String in ["one hand", "only one closes", "never opened", "one after the other", "no focus", "paused", "lost between", "off again between"]:
 		var scene: Node3D = await _in_scene()
 		_enter(scene, "ontology")
 		_seize_and_hold(scene)
@@ -324,6 +324,16 @@ func test_nothing_less_than_a_seen_squeeze_of_both_hands_counts_as_wearing() -> 
 			"one hand":
 				for i: int in 3:
 					_close_again(scene)
+			"only one closes":
+				for closes: int in 2:
+					for h: int in 2:
+						_grip(h, 0.0)
+					_step(scene, 2)
+					_grip(closes, 1.0)
+					_step(scene, 2)
+				assert_false(scene._worn, how)
+				_grip(LEFT, 1.0)
+				scene._on_worn(false)
 			"never opened":
 				_step(scene, 20)
 			"one after the other":
