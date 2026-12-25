@@ -444,8 +444,7 @@ pub fn semantic(
         SemanticKernel::Dag if cfg.dag_enabled => {
             let [vs, hs, la, sr] = cfg.dag.map(|v| v as f64);
             // Level 0 on top, the levels centred about height 0.
-            let deepest = fx.hierarchy_level.iter().copied().max().unwrap_or(0).max(0);
-            let middle = deepest as f64 / 2.0;
+            let middle = fx.middle_level();
             for i in 0..n {
                 let level = fx.hierarchy_level[i];
                 if level < 0 {

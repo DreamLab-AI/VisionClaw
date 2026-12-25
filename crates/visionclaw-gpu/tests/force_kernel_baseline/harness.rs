@@ -851,7 +851,7 @@ impl Gpu {
                     let k = k("apply_dag_force");
                     launch!(k<<<grid(n), BLOCK, 0, stream>>>(
                         levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
-                        groups.middle, p, f, ni))
+                        fx.middle_level() as f32, p, f, ni))
                     .expect("apply_dag_force");
                 }
                 SemanticKernel::TypeCluster => {
@@ -987,7 +987,7 @@ impl Gpu {
             let k_dag = k("apply_dag_force");
             launch!(k_dag<<<grid(n), BLOCK, 0, stream>>>(
                 levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
-                groups.middle, pf3, f, ni))
+                fx.middle_level() as f32, pf3, f, ni))
             .expect("dag");
             let k_type = k("apply_type_cluster_force");
             launch!(k_type<<<grid(n), BLOCK, 0, stream>>>(

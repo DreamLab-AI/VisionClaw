@@ -30,12 +30,16 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 ## Decision
 1. A class's level is the longest way down to it through links that assert `rdfs:subClassOf`, so it lies
    below all its parents (`SemanticForcesEngine::levels`). By the shortest way 3,387 of the links in
-   `knowledge/` would have the child beside or above a parent. A cycle is opened at one of its members.
+   `knowledge/` would have the child beside or above a parent. A cycle is opened by node id, so the order
+   in which pages were read decides nothing.
    Equivalent classes give no level. The radial layout keeps its own ranks, by the shortest way.
    The most general classes are on top and the levels are centred about height 0. Nothing is squeezed:
-   when the levels are taller than the world bounds the log says so, and the panel names the rule.
-   A public page counts only public parents, in the height as in the answer of the route, so that neither
-   tells of a hidden page. A level therefore changes when a parent's page is published or withdrawn;
+   when the levels are taller than the world bounds, and those act, the log says so, and the panel names
+   the rule.
+   A public page counts only public parents, and the public levels alone say which one lies at height 0, so
+   that neither a height nor the route tells of a hidden page. A public class with a hidden parent may
+   therefore stand beside or above it, also for the owner, who sees both. A level changes when a parent's
+   page is published or withdrawn: that, a new maturity and a changed relation reach the running layout;
    209 of the 13,838 links to a parent lead to a class without a page.
    The kernel gets the nodes grouped by level and looks at each node's own level only.
 2. `stub`, `draft` and `emerging` are the first stage, `established` and `mature` the second,
@@ -43,8 +47,9 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 3. A stored "DAG Layering: on" from before this change is turned off once, at the first start: nobody has
    chosen a layout that the switch did not make. The row as it was goes to `settings_archive`, the log says
    so, and who switches it on afterwards keeps it on (`turn_off_once`, which ADR-2191 used first).
-4. For a caller from whom pages are hidden `GET /api/semantic-forces/hierarchy-levels` derives the levels
-   from what they see.
+4. `GET /api/semantic-forces/hierarchy-levels` derives the levels from the part of the graph its caller sees,
+   for everybody in one way and without the GPU. `nodeLevels` is keyed by node id for all; who saw every page
+   used to get a list by position. The message `GetHierarchyLevels` through three actors is gone.
 
 ## Consequences
 - An update leaves a layout with "DAG Layering" as it was. A server with "Maturity Layering" on gets a new
@@ -65,9 +70,12 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 ## Verification
 Without a card: `levels_come_from_the_subclass_links_a_sync_writes`,
 `a_class_lies_below_all_its_parents`, `a_public_class_does_not_count_a_hidden_parent`,
+`no_height_tells_of_a_hidden_page`, `the_levels_do_not_depend_on_the_order_of_the_graph`,
+`what_the_semantic_layouts_read_makes_another_graph`,
 `levels_that_do_not_fit_the_world_are_told`, `every_maturity_of_the_vocabulary_has_a_stage`, `a_dag_layering_that_did_nothing_is_turned_off_once`,
 `open_migrates_an_existing_database_before_settings_load` and
-`a_hidden_node_reads_in_hierarchy_levels_exactly_as_an_absent_one`. On a card:
+`a_hidden_node_reads_in_hierarchy_levels_exactly_as_an_absent_one`, and `tests/hierarchy_levels_route.rs`
+through the route itself. On a card:
 `stored_subclass_links_and_maturities_reach_the_forces` (`unified_gpu_compute/semantic.rs`), from the graph
 to the force; without a card it says that it was skipped. It has not run on one yet. The goldens
 `semantic_dag` and `semantic_production` in `crates/visionclaw-gpu/tests/force_kernel_baseline` are of the

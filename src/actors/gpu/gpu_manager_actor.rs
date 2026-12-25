@@ -885,28 +885,6 @@ impl Handler<GetPhysicsStats> for GPUManagerActor {
 // Semantic hierarchy - routes to PhysicsSupervisor -> ForceComputeActor
 // ============================================================================
 
-impl Handler<GetHierarchyLevels> for GPUManagerActor {
-    type Result = ResponseActFuture<Self, Result<crate::actors::messages::HierarchyLevels, String>>;
-
-    fn handle(&mut self, msg: GetHierarchyLevels, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = match self.get_supervisors(ctx) {
-            Ok(s) => s.clone(),
-            Err(e) => return Box::pin(async move { Err(e) }.into_actor(self)),
-        };
-
-        Box::pin(
-            async move {
-                supervisors
-                    .physics
-                    .send(msg)
-                    .await
-                    .map_err(|e| format!("PhysicsSupervisor communication failed: {}", e))?
-            }
-            .into_actor(self),
-        )
-    }
-}
-
 impl Handler<RecalculateHierarchy> for GPUManagerActor {
     type Result = ResponseActFuture<Self, Result<(), String>>;
 

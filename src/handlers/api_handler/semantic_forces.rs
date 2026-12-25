@@ -17,15 +17,17 @@ use log::{debug, error, info};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::actors::messages::{GetHierarchyLevels, RecalculateHierarchy, SetRelationshipTable};
+use crate::actors::messages::{RecalculateHierarchy, SetRelationshipTable};
+use crate::handlers::graph_access;
 use crate::services::semantic_type_registry::{RelationshipForceConfig, SEMANTIC_TYPE_REGISTRY};
 use crate::AppState;
 use crate::{error_json, ok_json};
+use visionclaw_domain::models::graph::GraphData;
 
-/// The hierarchy levels for a caller from whom something is hidden: derived from what they see, not
+/// The hierarchy levels of `view`, the part of the graph its caller sees: derived from that, not
 /// picked from the levels of the whole graph, and keyed by node id, so a hidden node reads
 /// exactly as an absent one, also in the level of a node below it (ADR-060).
-fn visible_levels_reply(view: &visionclaw_domain::models::graph::GraphData) -> serde_json::Value {
+fn levels_reply(view: &GraphData) -> serde_json::Value {
     let levels = crate::gpu::semantic_forces::SemanticForcesEngine::levels(view);
     let max_level = levels.iter().copied().max().unwrap_or(-1).max(0);
     let mut level_counts = vec![0usize; max_level as usize + 1];
@@ -42,60 +44,20 @@ fn visible_levels_reply(view: &visionclaw_domain::models::graph::GraphData) -> s
     })
 }
 
-/// Get hierarchy level assignments for all nodes
+/// Get hierarchy level assignments for the nodes the caller sees
 /// GET /api/semantic-forces/hierarchy-levels
 pub async fn get_hierarchy_levels(
     state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
 ) -> impl Responder {
-    info!("Hierarchy levels request received");
-
-    let gate = match crate::handlers::graph_access::caller_gate(
-        &state.graph_service_addr,
-        crate::handlers::graph_access::caller_pubkey(&caller),
-    )
-    .await
-    {
-        Ok(gate) => gate,
+    let graph = match graph_access::current_graph(&state.graph_service_addr).await {
+        Ok(graph) => graph,
         Err(e) => {
             return error_json!(json!({ "error": "Graph state not available", "details": e }))
         }
     };
-
-    if let Some(gate) = gate {
-        return ok_json!(visible_levels_reply(gate.view()));
-    }
-
-    let gpu_manager = match state.gpu_manager_addr.as_ref() {
-        Some(manager) => manager,
-        None => {
-            error!("GPU manager not available");
-            return error_json!("GPU manager not initialized");
-        }
-    };
-
-    match gpu_manager.send(GetHierarchyLevels).await {
-        Ok(Ok(levels)) => ok_json!(json!({
-            "status": "success",
-            "maxLevel": levels.max_level,
-            "nodeLevels": levels.node_levels,
-            "levelCounts": levels.level_counts
-        })),
-        Ok(Err(e)) => {
-            error!("Failed to get hierarchy levels: {}", e);
-            error_json!(json!({
-                "error": "Hierarchy level retrieval failed",
-                "details": e
-            }))
-        }
-        Err(e) => {
-            error!("GPU Manager mailbox error: {}", e);
-            error_json!(json!({
-                "error": "Actor communication failed",
-                "details": e.to_string()
-            }))
-        }
-    }
+    let gate = graph_access::gate_for_graph(&graph, graph_access::caller_pubkey(&caller));
+    ok_json!(levels_reply(gate.as_ref().map_or(&graph, |g| g.view())))
 }
 
 /// Get the stored semantic forces configuration (read-only view of `physics.semantic`).
@@ -488,7 +450,7 @@ mod hierarchy_gate_tests {
 
     fn reply(hidden: &[u32]) -> serde_json::Value {
         let gate = gate_for_graph_with(&chain(hidden), None, true).expect("something is hidden");
-        visible_levels_reply(gate.view())
+        levels_reply(gate.view())
     }
 
     #[test]

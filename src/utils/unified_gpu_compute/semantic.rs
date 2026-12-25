@@ -146,6 +146,8 @@ fn pack_dynamic(configs: &[RelationshipForceConfig], enabled: bool, version: i32
 pub struct SemanticInputs {
     pub node_types: Vec<i32>,
     pub hierarchy_levels: Vec<i32>,
+    /// The level at height 0.
+    pub middle_level: f32,
     pub physicality: Vec<i32>,
     pub role: Vec<i32>,
     pub maturity: Vec<i32>,
@@ -192,6 +194,7 @@ impl SemanticInputs {
         Ok(Self {
             node_types: fit("node type", engine.node_types())?,
             hierarchy_levels: fit("hierarchy level", engine.hierarchy_levels())?,
+            middle_level: engine.middle(),
             physicality: fit("physicality", engine.node_physicality())?,
             role: fit("role", engine.node_role())?,
             maturity: fit("maturity", engine.node_maturity())?,
@@ -291,7 +294,7 @@ impl SemanticGpu {
             levels: upload_i32(&inputs.hierarchy_levels)?,
             level_members: upload_i32(&groups.members)?,
             level_start: upload_i32(&groups.start)?,
-            middle_level: groups.middle,
+            middle_level: inputs.middle_level,
             physicality: upload_i32(&inputs.physicality)?,
             role: upload_i32(&inputs.role)?,
             maturity: upload_i32(&inputs.maturity)?,
@@ -594,6 +597,7 @@ mod tests {
         SemanticInputs {
             node_types: vec![1, 1, 2, 2],
             hierarchy_levels: vec![-1; 4],
+            middle_level: 0.0,
             physicality: vec![0; 4],
             role: vec![0; 4],
             maturity: vec![0; 4],

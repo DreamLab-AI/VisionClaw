@@ -2061,6 +2061,7 @@ mod grid_gpu_tests {
         let inputs = SemanticInputs {
             node_types: (0..M).map(|_| r(9)).collect(),
             hierarchy_levels: (0..M).map(|_| if r(10) < 6 { r(8) } else { -1 }).collect(),
+            middle_level: 3.5,
             physicality: (0..M).map(|_| r(4)).collect(),
             role: (0..M).map(|_| r(5)).collect(),
             maturity: (0..M).map(|_| r(4)).collect(),
@@ -2393,6 +2394,7 @@ mod grid_gpu_tests {
         let inputs = super::super::semantic::SemanticInputs {
             node_types: vec![0; LIVE_NODES],
             hierarchy_levels: levels,
+            middle_level: (LEVELS.len() - 1) as f32 / 2.0,
             physicality: vec![0; LIVE_NODES],
             role: vec![0; LIVE_NODES],
             maturity: vec![0; LIVE_NODES],
@@ -2420,16 +2422,17 @@ mod grid_gpu_tests {
         };
         let mut config = visionclaw_domain::types::SemanticForces::default();
         let mut mean = [0.0; 2];
-        let mut apart = [0.0; 2];
-        // Off, on, off, on: a card that warms up must not pass for a difference.
-        for turn in 0..4 {
-            config.dag.enabled = turn % 2 == 1;
+        let mut apart = Vec::new();
+        // On between two offs: a card that warms up, or a layout that goes on spreading, must not
+        // pass for a difference.
+        for on in [0, 1, 1, 0] {
+            config.dag.enabled = on == 1;
             gpu.enable_semantic(&semantic_ptx, &inputs, &config)
                 .expect("upload");
             timed_steps(&mut gpu, &mut actor, &p, true, 400);
-            let label = ["levels off", "levels on"][turn % 2];
-            mean[turn % 2] += repeated(&mut gpu, &mut actor, &p, true, label) / 2.0;
-            apart[turn % 2] = height(&mut gpu);
+            let label = ["levels off", "levels on"][on];
+            mean[on] += repeated(&mut gpu, &mut actor, &p, true, label) / 2.0;
+            apart.push(height(&mut gpu));
         }
         println!(
             "LEVELS off {:.2} ms/step, on {:.2} ms/step, {:+.2} ms",
@@ -2438,11 +2441,11 @@ mod grid_gpu_tests {
             mean[1] - mean[0]
         );
         println!(
-            "general above special classes: off {:.0}, on {:.0}",
-            apart[0], apart[1]
+            "general above special classes: before {:.0}, with the levels {:.0}",
+            apart[0], apart[2]
         );
         assert!(
-            apart[1] > apart[0] + 1.0,
+            apart[2] > apart[0] + 1.0,
             "the force did not act: {apart:?}"
         );
     }

@@ -209,7 +209,7 @@ pub struct ForceComputeActor {
     /// consumed when shared_context becomes available)
     pending_graph_data: Option<Arc<visionclaw_domain::models::graph::GraphData>>,
     /// Derives the per-node / per-edge metadata the GPU semantic forces read. Re-run on every
-    /// graph upload; its hierarchy levels back `GET /api/semantic-forces/hierarchy-levels`.
+    /// graph upload.
     semantic_engine: crate::gpu::semantic_forces::SemanticForcesEngine,
     /// The graph the semantic metadata was derived from (for RecalculateHierarchy).
     semantic_graph: Option<Arc<visionclaw_domain::models::graph::GraphData>>,
@@ -3633,30 +3633,6 @@ impl Handler<GetPhysicsStats> for ForceComputeActor {
 
     fn handle(&mut self, _msg: GetPhysicsStats, _ctx: &mut Self::Context) -> Self::Result {
         Ok(self.get_physics_stats())
-    }
-}
-
-/// Hierarchy levels derived for the current graph (backs GET /api/semantic-forces/hierarchy-levels).
-impl Handler<GetHierarchyLevels> for ForceComputeActor {
-    type Result = Result<HierarchyLevels, String>;
-
-    fn handle(&mut self, _msg: GetHierarchyLevels, _ctx: &mut Self::Context) -> Self::Result {
-        if !self.semantic_engine.is_initialized() {
-            return Err("no graph has been uploaded yet".to_string());
-        }
-        let node_levels = self.semantic_engine.hierarchy_levels().to_vec();
-        let max_level = node_levels.iter().copied().max().unwrap_or(-1);
-        let mut level_counts = vec![0usize; (max_level.max(-1) + 1) as usize];
-        for &l in &node_levels {
-            if l >= 0 {
-                level_counts[l as usize] += 1;
-            }
-        }
-        Ok(HierarchyLevels {
-            node_levels,
-            max_level,
-            level_counts,
-        })
     }
 }
 

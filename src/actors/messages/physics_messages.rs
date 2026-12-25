@@ -363,20 +363,6 @@ pub struct GetKernelMode;
 // Semantic forces
 // ---------------------------------------------------------------------------
 
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<HierarchyLevels, String>")]
-pub struct GetHierarchyLevels;
-
-/// Node hierarchy level assignment derived from the graph's `hierarchy` edges.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HierarchyLevels {
-    /// Hierarchy level for each node (-1 = not in a hierarchy)
-    pub node_levels: Vec<i32>,
-    pub max_level: i32,
-    /// Number of nodes at each level
-    pub level_counts: Vec<usize>,
-}
-
 /// Replace the ontology relationship table (edge type id -> spring parameters) on the GPU.
 /// The table is built from the semantic type registry; the strengths are registry data, not
 /// request parameters, so there is nothing to scale.

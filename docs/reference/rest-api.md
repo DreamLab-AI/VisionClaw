@@ -1125,14 +1125,14 @@ components of the whole graph; they are left out for a caller from whom a page i
 
 ### Semantic Forces — `/api/semantic-forces/*`
 
-Configured in `api_handler/semantic_forces.rs:649-663` (`config`). Every route below does real work against the GPU manager actor (`GetHierarchyLevels`, `GetSemanticConfig`, `RecalculateHierarchy` messages) — **none return 501.** The path is `/hierarchy-levels`, not `/hierarchy`.
+Configured in `api_handler/semantic_forces.rs:649-663` (`config`). **None return 501.** The path is `/hierarchy-levels`, not `/hierarchy`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/semantic-forces/dag/configure` | Yes | Configure DAG layout mode/spacing |
 | POST | `/api/semantic-forces/type-clustering/configure` | Yes | Configure type-clustering forces |
 | POST | `/api/semantic-forces/collision/configure` | Yes | Configure collision avoidance |
-| GET | `/api/semantic-forces/hierarchy-levels` | No | Get hierarchy levels (GPU actor: `GetHierarchyLevels`) |
+| GET | `/api/semantic-forces/hierarchy-levels` | No | Hierarchy levels of the nodes the caller sees, `nodeLevels` keyed by node id (ADR-2256) |
 | GET | `/api/semantic-forces/config` | No | Get current semantic forces config (GPU actor: `GetSemanticConfig`) |
 | POST | `/api/semantic-forces/hierarchy/recalculate` | Yes | Recalculate hierarchy levels (GPU actor: `RecalculateHierarchy`) |
 | GET | `/api/semantic-forces/relationship-types` | No | List relationship types |

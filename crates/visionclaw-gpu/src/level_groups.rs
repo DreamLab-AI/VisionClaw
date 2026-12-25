@@ -7,8 +7,6 @@ pub struct LevelGroups {
     pub members: Vec<i32>,
     /// Where each level begins in `members`, and at the end where the last one stops.
     pub start: Vec<i32>,
-    /// The level at height 0, half the deepest one: as much hangs above as below.
-    pub middle: f32,
 }
 
 impl LevelGroups {
@@ -25,11 +23,7 @@ impl LevelGroups {
         let mut members: Vec<i32> = (0..levels.len() as i32).collect();
         members.retain(|&i| levels[i as usize] >= 0);
         members.sort_by_key(|&i| levels[i as usize]);
-        Self {
-            members,
-            start,
-            middle: deepest as f32 / 2.0,
-        }
+        Self { members, start }
     }
 }
 
@@ -42,12 +36,11 @@ mod tests {
         let g = LevelGroups::new(&[2, -1, 0, 2, 0, 3]);
         assert_eq!(g.members, [2, 4, 0, 3, 5]);
         assert_eq!(g.start, [0, 2, 2, 4, 5], "level 1 is empty");
-        assert_eq!(g.middle, 1.5);
     }
 
     #[test]
     fn a_graph_without_levels_has_no_members() {
         let g = LevelGroups::new(&[-1, -1]);
-        assert_eq!((g.members.len(), g.start, g.middle), (0, vec![0, 0], 0.0));
+        assert_eq!((g.members.len(), g.start), (0, vec![0, 0]));
     }
 }
