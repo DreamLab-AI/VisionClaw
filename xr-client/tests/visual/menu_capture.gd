@@ -100,6 +100,7 @@ func capture() -> void:
 	await _shot("decision")
 	scene.hud.forget_case("case-7")
 	await _tasks()
+	await _results()
 	voice._say("“go to violet gate”", "Going to Violet Gate.", voice.VoiceCard.BLUE, 0.0)
 	await _shot("voice-with-the-panel")
 	scene.hud.position = Vector3(6.0, 1.0, 6.0)
@@ -165,6 +166,28 @@ func _tasks() -> void:
 	tasks._show()
 	await _shot("task-longest")
 	tasks._forget()
+
+
+# An agent's result, as the forum's board has it.
+func _results() -> void:
+	var d: Node = scene.hud.decisions
+	var r: Dictionary = {"request": "r", "from": "Atlas", "title": "Compare the page on Violet Gate with its sources",
+			"text": "Compare the page on Violet Gate with its sources and write down what is missing.", "column": "Review",
+			"result": "https://pods.example/atlas/results/violet-gate.md#sha256=" + "0f".repeat(32),
+			"run": "https://pods.example/atlas/runs/2026-12-25-17", "shown": "s"}
+	for state: String in ["shown", "longest", "too-long", "signed"]:
+		match state:
+			"longest":
+				r["text"] = "compare every page about gates with its sources ".repeat(9).left(400)
+			"too-long":
+				r["text"] = "compare every page about gates with its sources ".repeat(40)
+			"signed":
+				r["text"] = "Compare the page on Violet Gate with its sources."
+				r["signed"] = {"action": "approve", "reasoning": "It reads well."}
+		d.results.on_list(true, 200, JSON.stringify({"set_up": true, "results": [r]}))
+		scene.hud.open_case("result:r")
+		await _shot("result-" + state)
+	d.results.on_list(true, 200, JSON.stringify({"set_up": true, "results": []}))
 
 
 # A day's work, as the scene would report it.

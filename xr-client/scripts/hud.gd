@@ -590,6 +590,7 @@ func _on_connection_status(connected: bool) -> void:
 	_connected = connected
 	_refresh_connection()
 	room_pages.set_connected(connected)
+	decisions.results.set_connected(connected)
 	_refresh_room_line()
 
 
