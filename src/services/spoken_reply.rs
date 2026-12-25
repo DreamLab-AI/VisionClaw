@@ -106,7 +106,8 @@ pub async fn speak(
 }
 
 /// Whether `response` says that it is what was asked for, samples and nothing else. A web
-/// page or an error in JSON would be played as noise.
+/// page or an error in JSON would be played as noise, and so would `audio/L16`, whose samples
+/// are big endian (RFC 2586).
 pub(crate) fn is_raw_sound(response: &reqwest::Response) -> bool {
     let kind = response.headers().get(reqwest::header::CONTENT_TYPE);
     let kind = kind.and_then(|v| v.to_str().ok()).unwrap_or_default();
@@ -114,7 +115,6 @@ pub(crate) fn is_raw_sound(response: &reqwest::Response) -> bool {
     [
         "audio/pcm",
         "audio/x-pcm",
-        "audio/l16",
         "audio/raw",
         "audio/x-raw",
         "application/octet-stream",

@@ -12,6 +12,8 @@ The headset uses this socket for *hold to talk* ([ADR-2262](../../adr/ADR-2262-h
   them the settings `pocketTts.apiUrl` and `pocketTts.defaultVoice` count. Pocket TTS and the Piper service both take
   that request.
 - Speech to text (`stt`) calls the service at the `whisper.apiUrl` setting. Nothing in this repository starts one.
+- What people say goes to these addresses directly. `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are ignored, so a server
+  that reaches the internet only through a proxy cannot use a cloud service such as OpenAI for speech.
 - Held speech (`utterance_*`) calls the recogniser at `VISIONCLAW_ASR_URL`. It has no default.
 
 ## Connect
