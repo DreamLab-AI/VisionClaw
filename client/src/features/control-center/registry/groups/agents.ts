@@ -44,10 +44,6 @@ const fields: RegistryField[] = [
   { key: 'agentColorDefault', subgroup: 'Agent Type Colours', label: 'Default / Other', type: 'color', path: `${C}default`, description: 'Fallback colour for agent types without a specific palette entry' },
   { key: 'agentShowTrails', subgroup: 'Behaviour', label: 'Motion Trails', type: 'toggle', path: `${A}showTrails`, description: 'Draw a fading motion-trail ribbon behind each moving agent so the swarm reads as in motion' },
   { key: 'agentTrailLength', subgroup: 'Behaviour', label: 'Trail Length', type: 'slider', min: 8, max: 48, step: 1, path: `${A}trailLength`, description: 'Number of sampled positions retained in each agent trail (longer = more history)' },
-  { key: 'agentBioluminescence', subgroup: 'Behaviour', label: 'Bioluminescent Intensity', type: 'slider', min: 0, max: 3, step: 0.05, path: `${A}bioluminescentIntensity`, description: 'Membrane bioluminescence of agent capsules' },
-  { key: 'agentNucleusGlow', subgroup: 'Behaviour', label: 'Nucleus Glow', type: 'slider', min: 0, max: 2, step: 0.05, path: `${A}nucleusGlowIntensity`, description: 'Base emissive of the agent capsule core' },
-  { key: 'agentBreathingSpeed', subgroup: 'Behaviour', label: 'Breathing Speed', type: 'slider', min: 0, max: 3, step: 0.05, path: `${A}breathingSpeed`, description: 'Rate of the idle/active breathing pulse' },
-  { key: 'agentBreathingAmplitude', subgroup: 'Behaviour', label: 'Breathing Amplitude', type: 'slider', min: 0, max: 1, step: 0.05, path: `${A}breathingAmplitude`, description: 'Depth of the breathing pulse' },
   { key: 'agentBeamRadius', subgroup: 'Behaviour', label: 'Action Beam Radius', type: 'slider', min: 0.05, max: 1.5, step: 0.05, path: `${A}beamRadius`, description: 'Cylinder radius of embodied agent-action beams (0x23)' },
   { key: 'agentBeamOpacity', subgroup: 'Behaviour', label: 'Action Beam Opacity', type: 'slider', min: 0, max: 1, step: 0.05, path: `${A}beamOpacity`, description: 'Peak opacity of agent-action beams during their hold phase' },
   // Nameplate LOD — declutter dense swarms (client-typed graphTypeVisuals.agent; consumed by AgentNameplate).

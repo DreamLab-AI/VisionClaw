@@ -68,7 +68,7 @@ vi.mock('react/jsx-runtime', async (orig) =>
 // --- the async TSL augments load three/webgpu; not under test ----------------
 vi.mock('../../../../rendering/materials/GemNodeMaterial', async (orig) => {
   const real = await orig<typeof import('../../../../rendering/materials/GemNodeMaterial')>();
-  return { ...real, createTslGemMaterial: async () => undefined, applyTslInstanceTransform: async () => false };
+  return { ...real, applyTslInstanceTransform: async () => false };
 });
 
 import { GemNodes, type GemNodesHandle } from '../GemNodes';

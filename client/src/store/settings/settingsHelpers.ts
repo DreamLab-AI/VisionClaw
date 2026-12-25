@@ -42,7 +42,6 @@ export const ESSENTIAL_PATHS = [
   'visualisation.animations.enableNodeAnimations',
   'visualisation.animations.pulseEnabled',
   'visualisation.animations.pulseSpeed',
-  'visualisation.animations.pulseStrength',
   'visualisation.animations.selectionWaveEnabled',
   'visualisation.animations.waveRate'
 ];

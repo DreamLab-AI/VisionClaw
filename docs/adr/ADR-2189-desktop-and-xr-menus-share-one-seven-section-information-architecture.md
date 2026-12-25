@@ -500,3 +500,19 @@ From the review of 959e88569: a dialog in place of the menu, which kept Tab from
 narrow window the words give way; capitals by one rule for every reader; tests for both changes.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
+
+The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
+scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
+called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
+
+From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
+brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
+GemNodes and GlassEdges have tests that catch the reviewer's plants.
+
+**The decision holds.**

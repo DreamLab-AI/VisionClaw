@@ -426,7 +426,6 @@ export interface KnowledgeGraphVisualSettings {
   gemGlow?: number;
   /** What the pulse adds to a gem's emission at its height. */
   gemPulse?: number;
-  /** Read for ontology and agent bodies while Pulse is off. */
   innerGlowIntensity?: number;
   facetDetail?: number;
   authorityScaleFactor?: number;
@@ -438,8 +437,8 @@ export interface KnowledgeGraphVisualSettings {
   showRecencyIndicator?: boolean;
   showConnectionDensity?: boolean;
   /** Client-only: knowledge (and ontology) nodes heat up as agents touch them via
-   *  0x23 AGENT_ACTION; the heat decays and glows through the recency emissive
-   *  path (GemNodes → metadata texture w channel). No Rust field — persisted via
+   *  0x23 AGENT_ACTION; the heat decays and shows as brightness of the
+   *  node's own colour (GemNodes). No Rust field — persisted via
    *  localStorage like the other graphTypeVisuals. Default true. */
   attentionHeatEnabled?: boolean;
   /** Client-only: half-life in seconds for a node's attention heat to fade by
@@ -529,12 +528,7 @@ export interface SceneEffectsSettings {
 }
 
 export interface GemMaterialSettings {
-  ior: number;                // 1.0-3.0, default 2.42
-  transmission: number;       // 0-1, default 0.6
-  clearcoat: number;          // 0-1, default 1.0
-  clearcoatRoughness: number; // 0-0.5, default 0.02
-  emissiveIntensity: number;  // 0-2, default 0.3
-  iridescence: number;        // 0-1, default 0.3
+  ior: number;                // of the edges' glass tubes, 1.0-3.0, default 2.42
 }
 
 export interface ClusterHullSettings {

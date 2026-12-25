@@ -1265,34 +1265,6 @@
           "label": "Close-up nodes (gems)",
           "fields": [
             {
-              "key": "gemIor",
-              "label": "Gem IOR",
-              "path": "visualisation.gemMaterial.ior",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "gemTransmission",
-              "label": "Gem Transmission",
-              "path": "visualisation.gemMaterial.transmission",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "gemClearcoat",
-              "label": "Gem Clearcoat",
-              "path": "visualisation.gemMaterial.clearcoat",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "gemClearcoatRoughness",
-              "label": "Clearcoat Rough",
-              "path": "visualisation.gemMaterial.clearcoatRoughness",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
               "key": "gemGlow",
               "label": "Gem Glow",
               "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
@@ -1303,13 +1275,6 @@
               "key": "gemPulse",
               "label": "Gem Pulse",
               "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemPulse",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "gemIridescence",
-              "label": "Gem Iridescence",
-              "path": "visualisation.gemMaterial.iridescence",
               "control": "slider",
               "scope": "server"
             }
@@ -1345,6 +1310,13 @@
               "label": "Edge colour: agent mode",
               "path": "visualisation.graphTypeVisuals.agent.edgeColor",
               "control": "color",
+              "scope": "server"
+            },
+            {
+              "key": "edgeIor",
+              "label": "Edge Reflection (close-up tubes)",
+              "path": "visualisation.gemMaterial.ior",
+              "control": "slider",
               "scope": "server"
             },
             {
@@ -1589,13 +1561,6 @@
               "scope": "server"
             },
             {
-              "key": "pulseStrength",
-              "label": "Pulse Strength",
-              "path": "visualisation.animations.pulseStrength",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
               "key": "selectionWave",
               "label": "Selection Wave",
               "path": "visualisation.animations.selectionWaveEnabled",
@@ -1701,34 +1666,6 @@
               "key": "agentTrailLength",
               "label": "Trail Length",
               "path": "visualisation.graphTypeVisuals.agent.trailLength",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBioluminescence",
-              "label": "Bioluminescent Intensity",
-              "path": "visualisation.graphTypeVisuals.agent.bioluminescentIntensity",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentNucleusGlow",
-              "label": "Nucleus Glow",
-              "path": "visualisation.graphTypeVisuals.agent.nucleusGlowIntensity",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBreathingSpeed",
-              "label": "Breathing Speed",
-              "path": "visualisation.graphTypeVisuals.agent.breathingSpeed",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBreathingAmplitude",
-              "label": "Breathing Amplitude",
-              "path": "visualisation.graphTypeVisuals.agent.breathingAmplitude",
               "control": "slider",
               "scope": "server"
             },
