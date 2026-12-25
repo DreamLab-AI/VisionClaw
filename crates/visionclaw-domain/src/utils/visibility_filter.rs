@@ -283,16 +283,18 @@ pub fn subgraph_without(
     view.unwrap_or_else(|| Arc::clone(graph))
 }
 
-/// The last few of something that is asked for again and again.
+/// The few things asked for last, of those that are asked for again and again.
 struct Recent<T>(Mutex<Vec<T>>);
 
 impl<T: Clone> Recent<T> {
     /// Enough for the anonymous reader and a few others, before and after a change.
-    const MOST: usize = 4;
+    const MOST: usize = 8;
 
     fn find(&self, is_it: impl Fn(&T) -> bool) -> Option<T> {
-        let kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        kept.iter().find(|one| is_it(one)).cloned()
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let at = kept.iter().position(is_it)?;
+        kept[..=at].rotate_right(1);
+        kept.first().cloned()
     }
 
     /// Keep `one`, and of the others those that are still `of_use`.
@@ -2162,6 +2164,21 @@ mod withheld_tests {
                 time(&format!("{what}, {sight}: a node moved"), &|| look(&g));
             }
         }
+    }
+
+    /// What is asked for all the time stays, however many others come and go.
+    #[test]
+    fn the_one_not_asked_for_longest_makes_room() {
+        let recent = Recent(Mutex::new(Vec::new()));
+        let most = Recent::<usize>::MOST;
+        for one in 0..3 * most {
+            recent.keep(one, |_| true);
+            assert_eq!(recent.find(|kept| *kept == 0), Some(0), "after {one}");
+        }
+        let last = 3 * most - 1;
+        assert_eq!(recent.find(|kept| *kept == last), Some(last));
+        assert_eq!(recent.find(|kept| *kept == last - most), None);
+        assert_eq!(recent.0.lock().unwrap().len(), most);
     }
 
     /// A view is kept only for the graph, the reader and the record it was made for.
