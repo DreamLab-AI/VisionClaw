@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -418,5 +418,11 @@ No tag byte, dispatch arm or registry entry changes.
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs`: a field more in outbound text messages. No tag byte is added, dropped or read otherwise.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+`binary_protocol.rs`: when an agent's question ends, and the page in outbound layout messages. No tag byte is added or read differently.
 
 **The decision holds.** Checked by reading the diff.

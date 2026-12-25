@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -94,5 +94,11 @@ Decision 8 gained its last sentence: a question stays through the keep-alives an
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs` and `render_store.rs`: outbound layout messages and one lookup. When an agent leaves is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+Decision 8 gained its last sentence: a question does not come back at another page after a silence. When an agent leaves is untouched.
 
 **The decision holds.** Checked by reading the diff.

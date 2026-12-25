@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -361,3 +361,9 @@ Titles are chosen in Rust, a fade changes the pack plan in place, and the 4 Hz c
 A drag names the page beside the number and keeps that page until the hand opens, and a drag that the server refuses or ends opens the hand. Which hand may hold what is as decided. With the connection down nothing can be taken.
 
 **The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass, and the Rust tests of what is sent, which catch a page left out or read anew. No headset.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag lets go. Either hand still grabs in any VisionClaw volume; `test_layout_messages.gd` reads what the client sends.
+
+**The decision holds.** Checked by reading the diff.

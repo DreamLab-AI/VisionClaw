@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -92,5 +92,11 @@ The meshes are made once for everybody, and the shader mixes in the colour and m
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `person_look.gd`: both hands come from one mesh, whose thumb the shader puts on the right side, and somebody with five others nearer has a simpler shape with the same outline, colours, bands, crown and visor (ADR-2268, decision 14). Colour and marking still come from the key alone.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+`person_look.gd`: head and body are one mesh, whose body the shader hangs from the neck and turns. Shapes, colours, bands, cuffs and the ring are as they were, compared with main side by side.
 
 **The decision holds.** Checked by reading the diff.

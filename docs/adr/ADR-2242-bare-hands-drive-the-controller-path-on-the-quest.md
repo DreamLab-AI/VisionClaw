@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -86,5 +86,11 @@ An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta p
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `headset_config.gd`: under test the settings are kept in a folder of that run. The wearer's own are where they were.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+`hand_input.gd`: the palm gauge is drawn in the app's font, with a small dot for a step still to come. The gesture and its time are untouched.
 
 **The decision holds.** Checked by reading the diff.

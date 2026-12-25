@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f584eb3008a65dc6d4b89241398c528d13e687fb
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -89,5 +89,11 @@ The changes are the ones decisions 10, 12 and 13 describe.
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 Decision 14 is new, and decisions 3, 5 and 9 follow it: far shapes, a first badge that is never lost, titles never in the badges' step.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+The changes are the ones decisions 1, 10 and 14 describe.
 
 **The decision holds.** Checked by reading the diff.

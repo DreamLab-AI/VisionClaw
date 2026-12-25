@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cc4cb2e7d7a427c0a644ed91e19df4b8d9619849
+verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -68,3 +68,9 @@ All others were rewritten for the new places.
 `node_menu.gd`: pins are kept by page, so a pin follows its page to a new number; only a refusal that names a role reads as a missing role, and none ends a known pin; an answer that comes late still counts, and two pages never wait for one under the same number. Places and words of the menu are as decided.
 
 **The decision holds.** Checked by reading the diff; `test_node_menu.gd` passes.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+`node_menu.gd`: a pin belongs to its page, and an unpin that is refused leaves the pin before it known. The places and their words are untouched.
+
+**The decision holds.** Checked by reading the diff.
