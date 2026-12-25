@@ -18,6 +18,7 @@ extends Node
 ## There is no voice entry: the headset's only microphone path is the beat
 ## analyser, whose audio never leaves the device (Invariant 10).
 
+const Refusal := preload("res://scripts/refusal.gd")
 const ENDPOINT := "/api/memory-cloud/query"
 ## The server's ceiling (memory_query.rs HEADSET_K): the cloud samples thinly,
 ## so a top-10 rarely has two hits with a point to route through. The HUD
@@ -43,6 +44,7 @@ var _query: RefCounted = null      # Rust MemoryQuery
 var _http: HTTPRequest = null
 var _http_base: String = ""
 var _auth: Callable = Callable()
+var _signed: bool = false          # the query under way, with a key of this headset
 var _layer: Node = null            # memory_cloud_layer.gd
 var _hud: Node = null
 var _presets: Array = []
@@ -195,6 +197,7 @@ func _run(p: Dictionary) -> bool:
 	if not _post(url, headers, body):
 		_status("Query not sent: the request could not start")
 		return false
+	_signed = "\n".join(headers).contains("Authorization: Nostr ")
 	_pending = true
 	_pending_preset = p
 	queries_sent += 1
@@ -279,7 +282,7 @@ func focus_hit(i: int) -> bool:
 func _describe_failure(code: int, body: PackedByteArray) -> String:
 	match code:
 		401, 403:
-			return "Memory search locked (HTTP %d): needs a power-user NIP-98 key, or VISIONCLAW_DEV_MODE=1 on a dev backend" % code
+			return "Memory search: " + Refusal.why(code, body, _signed, Refusal.ADMIN)
 		429:
 			return "Memory search budget used up (HTTP 429): retry in a minute"
 		503:

@@ -15,6 +15,7 @@ const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const BuildStamp := preload("res://scripts/build_stamp.gd")
 const SpacePortalsScript := preload("res://scripts/space_portals.gd")
 const RoomSize := preload("res://scripts/room_size.gd")
+const Refusal := preload("res://scripts/refusal.gd")
 const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
@@ -1013,6 +1014,7 @@ var _nostr_auth: RefCounted = null
 # HTTP writes (the dev bearer 401s in release builds where the token literal is
 # stripped from the binary).
 var _nostr_secret_present: bool = false
+var _write_takes: String = Refusal.ADMIN   # the role the write under way takes
 
 # Agent embodiments (M3), keyed by agent id, distinct from human peer _avatars.
 var _agents: Dictionary = {}
@@ -3450,6 +3452,7 @@ func _post_layout_mode(mode: String) -> bool:
 	if err != OK:
 		push_warning("GraphScene: layout mode POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.EDITOR
 	_physics_pending = true
 	return true
 
@@ -3472,6 +3475,7 @@ func _post_radial(body: Dictionary) -> bool:
 	if err != OK:
 		push_warning("GraphScene: radial POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.EDITOR
 	_physics_pending = true
 	return true
 
@@ -3500,7 +3504,7 @@ func _request_physics_reset() -> void:
 
 # Fired when any physics request resolves (success, timeout, or failure) — reopens
 # the gate so the next press can dispatch.
-func _on_physics_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+func _on_physics_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_physics_pending = false
 	var ok := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
 	if ok:
@@ -3510,7 +3514,7 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 			set(field, _physics_staged[field])
 		_last_write_error = ""
 	else:
-		_last_write_error = _describe_write_failure(result, response_code)
+		_last_write_error = _describe_write_failure(result, response_code, body)
 		push_warning("GraphScene: physics request failed (result=%d code=%d) — staged change discarded: %s" % [result, response_code, _last_write_error])
 		if hud != null and hud.has_method("flash_notice"):
 			hud.flash_notice(_last_write_error)
@@ -3549,6 +3553,7 @@ func _post_physics_reset() -> bool:
 	if err != OK:
 		push_warning("GraphScene: reset-layout POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.ADMIN
 	_physics_pending = true
 	return true
 
@@ -3559,21 +3564,16 @@ func _put_physics_params(repel_k: float, rest_length: float) -> bool:
 	return _put_physics_body({"repelK": repel_k, "restLength": rest_length})
 
 
-# Operator-readable reason (with the remedy) for a failed server write. 401/403
-# means the credential did not carry: the headset is not a loopback peer, so the
-# dev bearer is always refused. A NIP-98 identity (XR_NOSTR_SECRET) whose key holds
-# the Owner or Admin role unlocks the server-routed HUD buttons (View 3D/Flat,
-# Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset) on every profile;
-# physics writes need WriteSettings, which an editor lacks. VISIONCLAW_DEV_MODE=1
-# (ADR-2039) exists on a dev-build backend only: the prod profile that
-# client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
-func _describe_write_failure(result: int, response_code: int) -> String:
+# Why a write to the server failed, in words for the wearer. Layout modes and shells take an
+# Editor; physics settings (Spread, Hierarchy, View 3D/Flat, Planes) and Reset layout take WriteSettings, which
+# an Editor lacks. VISIONCLAW_DEV_MODE=1 (ADR-2039) exists on a dev-build backend only: the prod
+# profile that client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
+func _describe_write_failure(result: int, response_code: int, body := PackedByteArray()) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
 		return "Backend unreachable (result %d) — layout write dropped" % result
 	match response_code:
 		401, 403:
-			var cred: String = "NIP-98 identity" if _nostr_secret_present else "dev bearer"
-			return "Layout write denied (HTTP %d via %s): set XR_NOSTR_SECRET to an Owner/Admin key, or VISIONCLAW_DEV_MODE=1 on a dev backend only" % [response_code, cred]
+			return "Nothing changed. " + Refusal.why(response_code, body, _nostr_secret_present, _write_takes)
 		_:
 			return "Layout write failed (HTTP %d) — change discarded" % response_code
 
@@ -3593,6 +3593,7 @@ func _put_physics_body(body: Dictionary) -> bool:
 	if err != OK:
 		push_warning("GraphScene: physics PUT failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.ADMIN
 	_physics_pending = true
 	return true
 

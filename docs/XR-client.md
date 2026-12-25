@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.66
+version: 0.1.67
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.67 (2026-12-25): the second of two presses counts from when the words that ask for it have been drawn (`second_press.gd`, one script for all four places), a teleport reaches as far as the room and never through its walls (ADR-2271), another server whose settings cannot be read gives the default room size, and a refused write says whether a key, a valid signature or a role is missing. No invariant changed. Rust and headless GUT evidence only, no headset."
   - "0.1.66 (2026-12-25): spoken replies (ADR-2262, proposed): what a spoken command did is said aloud to this wearer, by the operator's own speech service, never while the microphone is open. Invariant 10 gains that. Rust and headless GUT evidence only, no headset."
   - "0.1.65 (2026-12-25, allowed by the owner): hold to talk also works unencrypted with a server on a home network, judged by the address the connection reached, and says while Voice is on that others on the network could listen (ADR-2246 rule 5, ADR-2262 decision 3). There it signs only an answer to a challenge of that one connection (ADR-2075), which needs a server from the same day. No invariant changed. Local sockets, headless GUT and software-GL evidence only, no headset."
   - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
@@ -347,7 +348,7 @@ keyboard in `hud_keyboard.gd`. `hud_widgets.gd` makes the controls and knows whi
   - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. It ends, and the room is told, when the headset is taken off or the app pauses; and when tracking is lost for more than 0.15 s. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
   - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). From behind, where it is not drawn, a panel or menu takes no ray. The node menu closes on a new topology.
   - *Nothing covers a panel.* The panel, the node menu and the hand hint skip the depth test and draw at render priority 20 or above, so a nearer node does not cover them and a node halo behind them does not show through. They stamp their own depth (`XRTheme.lay_over`), and the wearer's hands and aim rays (`HAND_PRIORITY` 25) draw after them with the depth test on, so a hand in front of a panel is seen there and one behind it is not. The node menu draws over the panel. Another person's avatar is painted over. Anything added for the wearer to read at arm's length needs the same. The Compatibility renderer is the only one the project uses; checked in software GL, not in stereo.
-  - *Shared and irreversible buttons.* Reset layout arms on the first press and acts on a second, 0.6 s to 6 s later. An early press starts the 0.6 s again. Leaving the page, or a card or page opening over it, forgets the first press.
+  - *Shared and irreversible buttons.* Reset layout arms on the first press and acts on a second, up to 6 s later. The second counts from 0.6 s after "Press again" has been drawn for three frames, so that a picture that stands still after the first press lets nothing through unread. An early press starts the 0.6 s again. `second_press.gd` holds this rule for the panel, Approve and Deny, the connection panel and the node menu (`tests/unit/test_second_press.gd`). Leaving the page, or a card or page opening over it, forgets the first press.
   - *Decisions.* Approve and Deny take the same two presses, and none counts until 0.8 s after the card opens or is uncovered, nor while the panel is outside 45 degrees of the view or turned away, the node menu is open or a room is changing (`_decision_blocked`). The card says why (`tests/unit/test_decisions.gd`).
   - *One aim.* Hover, select, node menu and drag pick the same node (`reach`, `interaction.rs`; `tests/unit/test_one_aim.gd`).
   - *Reduce motion.* Bring-to-front (link follow, HUD Front) changes the boxes at once.
@@ -530,7 +531,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
 - **Reaching a server (ADR-2246).** A headset with no address opens the connection panel in front of the wearer. A key without a role is shown to be approved. See Transport.
 - **The room behind the graph (ADR-2246).** Settings › Comfort › See the room; off by default, and grey unless the runtime reports an alpha blend mode. On a Quest that takes the OpenXR Vendors plugin, which is not installed. `passthrough.gd` clears the background, dims the room and strengthens links. Never offered on a Vive.
-- **Thumbsticks (ADR-2246).** On controllers whose main input is a thumbstick, the right one turns by 30° and teleports as hands do, and the left one flies (`stick_travel.gd`). Trackpads fly as before.
+- **Thumbsticks (ADR-2246).** On controllers whose main input is a thumbstick, the right one turns by 30° and teleports as hands do, and the left one flies (`stick_travel.gd`). How far a teleport goes follows the room (ADR-2271); from inside a room it never lands outside the walls, and the height never changes. Trackpads fly as before.
 - **Cost.** 1 656 triangles and one draw call a hand.
 
 ### Rendering offload and edge stride (INVARIANT 16)
@@ -581,7 +582,7 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   typed Search POSTs `/api/memory-cloud/query {text, k: 50, namespace?}`
   signed by
   `_auth_headers` for the exact URL (ADR-2076, Invariant 6), one query in
-  flight; 401/403 (power user or dev mode needed, ADR-2133), 429, 503, 400 and
+  flight; 401/403 (in the words of `refusal.gd`, ADR-2133), 429, 503, 400 and
   transport failures are spelled out on the caption line. The hits list shows
   rank · key · namespace · score and ● (sampled, has a point) or — (not
   sampled) for the top eight. k is the server's ceiling because the cloud
@@ -1308,6 +1309,9 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
   also flashes the rejection and its remedy in the HUD bottom strip
   (`hud.flash_notice`, `graph_scene._describe_write_failure`), instead of a log-only `push_warning`.
+  `refusal.gd` words it for these writes and for memory search. A 401 is a missing key, clocks that differ, a
+  body changed on the way or a signature not accepted; a 403 is a role that is too low, and names the one it takes
+  (Editor for layout modes and shells, Admin or Owner for physics, Reset layout and memory).
 - **Legend (2026-09-08).** A colour swatch key (`hud_legend.gd`)
   mirrors the live palette: community hue / anomaly / query marks
   (`render_store.rs`), agent status halo + Swarm dot (`SWARM_STATUS_COLORS`),
@@ -1483,7 +1487,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   - **Cost.** The unclaimed-press candidate merge is one native transform per volume (about 0.17 ms per hand at 13k nodes on the HP; the per-node loop it replaced was 8 ms).
 - **Entered space and portals (ADR-2166; headless GUT only, no headset run).**
   - **State.** "Entered" is not `IMMERSIVE`. The entered box stays `BOUNDED` with the room's size (`RoomSize.bounds`, next point) through `set_runtime_bounds`, centred on the user's floor position, frame and handles hidden, not movable or resizable. E7 holds for it. The other open, visible boxes sit on a ring outside it, facing the user at eye height; the ring radius guarantees no portal box meets the room box. The ring stays the default layout, and E3's E7–E9 and the 90 Hz baseline are defined on it.
-  - **Size (ADR-2271, proposed).** The width is `headset.roomWidthM` in the `visual` settings, 6 to 66 m in steps of 6, 60 by default, and the room is half as high. Range, step, default and words come from `headset_config.rs`; both panels load the emitted JSON. A size of one's own (Show › In view, `xr_prefs.cfg`) goes before the shared one (desktop: Look › Headset), which GraphParity reads at the start and on every `settingsUpdated` for `visual`. A change inside a room lands in the dark and drops what the grips did. The room's middle is at most 1.5 m above the floor. What follows the size is in `room_size.gd` alone: the portals' size, the reach of rays, of a held node and of a teleport, the ends of both grips, how far names are read, the pace of flight and the veil. `travel_tunnel.gd` darkens the edge of the view while flight is faster than 1.5 m/s.
+  - **Size (ADR-2271, proposed).** The width is `headset.roomWidthM` in the `visual` settings, 6 to 66 m in steps of 6, 60 by default, and the room is half as high. Range, step, default and words come from `headset_config.rs`; both panels load the emitted JSON. A size of one's own (Show › In view, `xr_prefs.cfg`) goes before the shared one (desktop: Look › Headset), which GraphParity reads at the start and on every `settingsUpdated` for `visual`. A failed read keeps the size, but the first one from another server gives the default. A change inside a room lands in the dark and drops what the grips did. The room's middle is at most 1.5 m above the floor. What follows the size is in `room_size.gd` alone: the portals' size, the reach of rays, of a held node and of a teleport, the ends of both grips, how far names are read, the pace of flight and the veil. `travel_tunnel.gd` darkens the edge of the view while flight is faster than 1.5 m/s.
   - **Portals.** A portal is the box's real content seen through a membrane (`materials/portal_membrane.gdshader`: rim and edge glow, near-clear centre, unshaded additive, no depth write). All membranes are one MultiMesh (one draw call) with a per-instance tint and focus highlight. There is no second camera, render-to-texture, stencil, or screen/depth read.
   - **Comfort.** Reduced motion on (the default): one dim over the whole view (0.12 s each way), an instant snap while dark, and the dim back; nothing around the user moves or scales by itself while visible, and the static membrane look does not pulse. The same holds when a portal appears, goes or resizes while entered, and when the room goes offline, hidden or closed: each lands in the dark. Reduced motion off: Enter and a portal re-layout ease the boxes over 0.5 s (smoothstep) in a room of 6 m, and dim in a wider one, and the rim pulses, but Leave and a swap always dim, because they shrink a room's content and E7 forbids an eased shrink. An arrangement that carries a two-hand transform always takes the dim path.
   - **Walk-through.** Off by default (`xr.portal_walkthrough` in `user://xr_prefs.cfg`): the head inside a portal box for 0.25 s enters it; it re-arms after the head has been 0.3 m outside every portal.

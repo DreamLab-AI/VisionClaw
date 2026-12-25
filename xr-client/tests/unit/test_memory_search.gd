@@ -176,10 +176,14 @@ func test_failures_are_explained_and_release_the_gate() -> void:
 	var hud: Node3D = await _make_hud()
 	var layer: Node3D = await _make_layer("snap-7f3a", 40)
 	var s := _search(layer, hud)
-	for c in [[401, "power-user"], [403, "power-user"], [429, "budget"], [503, "unavailable"], [400, "rejected"]]:
+	for c in [[401, "did not accept this headset's signature"], [403, "admin or owner"], [429, "budget"], [503, "unavailable"], [400, "rejected"]]:
 		assert_true(s.run_preset(0), "gate open for %d" % c[0])
 		s.on_query_completed(OK_RESULT, int(c[0]), PackedStringArray(), "{\"error\":\"nope\"}".to_utf8_buffer())
 		assert_true(hud.find_pages.memory_status.text.to_lower().contains(str(c[1])), "%d: %s" % [c[0], hud.find_pages.memory_status.text])
+	s._auth = func(_url: String, _method: String, _body: String) -> PackedStringArray: return ["Authorization: Bearer dev"]
+	assert_true(s.run_preset(0))
+	s.on_query_completed(OK_RESULT, 401, PackedStringArray(), PackedByteArray())
+	assert_string_contains(hud.find_pages.memory_status.text, "no key of its own")
 	assert_true(s.run_preset(0))
 	s.on_query_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 	assert_true(hud.find_pages.memory_status.text.to_lower().contains("unreachable"))
