@@ -297,6 +297,8 @@ pub struct AppState {
 
     /// What takes a confirmed spoken task to an agent (ADR-2262).
     pub task_receiver: crate::services::voice_task::Receiver,
+    /// Agents' results on the same board, to be approved from the headset.
+    pub forum_results: Option<Arc<crate::services::forum_result::ForumResults>>,
 
     // RES-a: sprint-wide live-traffic observer + KG-backend watchdog gauge
     // (ADR-130 Decision 3). Backs /api/canary/{register,observe,status} and the
@@ -1330,10 +1332,8 @@ impl AppState {
             }
         };
 
-        let task_receiver = crate::services::forum_task::receiver_from_env(
-            headset_signer.clone(),
-            acsp_client.clone(),
-        );
+        let (task_receiver, forum_results) =
+            crate::services::forum_task::from_env(headset_signer.clone(), acsp_client.clone());
 
         let state = Self {
             graph_service_addr,
@@ -1350,6 +1350,7 @@ impl AppState {
             headset_signer,
             acsp_client,
             task_receiver,
+            forum_results,
             liveness_harness,
             sqlite_kpi_repository,
             share_repository,

@@ -15,19 +15,23 @@ use std::time::Duration;
 use async_trait::async_trait;
 use log::{info, warn};
 use nostr_bbs_core::event::{verify_event_strict, NostrEvent, UnsignedEvent};
+use nostr_bbs_core::governance::{KIND_ACTION_REQUEST, KIND_ACTION_RESPONSE};
 use nostr_bbs_core::signer::{Signer, SignerError as KitError};
 use nostr_bbs_core::{
     agent_column, create_agent_prompt_intent_signer, create_card_signer, has_visible_text,
     is_refused_request_char, parse_coord, CardInput, IntentReaders, KanbanBoard, KanbanCard,
-    PinnedRef, AGENT_COL_TAG, KIND_KANBAN_BOARD,
+    PinnedRef, AGENT_COL_TAG, KIND_KANBAN_BOARD, KIND_KANBAN_CARD,
 };
-use nostr_sdk::prelude::{EventBuilder, Filter, JsonUtil, Kind, PublicKey, Tag, Timestamp};
+use nostr_sdk::prelude::{
+    Alphabet, EventBuilder, Filter, JsonUtil, Kind, PublicKey, SingleLetterTag, Tag, Timestamp,
+};
 
 use crate::services::acsp::client::SendAttempt;
 use crate::services::acsp::forum_confirmation::{
     forum_api_url, relay_http_origin, FORUM_API_URL_ENV,
 };
 use crate::services::acsp::AcspClient;
+use crate::services::forum_result::ForumResults;
 use crate::services::headset_signer::{
     request_signature, HeadsetSigner, Nip46Transport, SignerError, SignerPairing,
 };
@@ -54,17 +58,36 @@ pub(crate) trait Forum: Send + Sync {
     async fn agents(&self) -> Result<HashMap<String, bool>, String>;
     /// Whether `key` is a forum admin's. `None`: it could not be asked.
     async fn is_admin(&self, key: &str) -> Option<bool>;
+    /// The newest requests to approve a card's move, on any board.
+    async fn approval_requests(&self) -> Result<Vec<NostrEvent>, String>;
+    /// What is stored of the cards named `ids` of `board`.
+    async fn cards(&self, board: &str, ids: Vec<String>) -> Result<Vec<NostrEvent>, String>;
+    /// The decisions on `requests`.
+    async fn decisions(&self, requests: Vec<String>) -> Result<Vec<NostrEvent>, String>;
     /// Hand over a signed event, once.
     async fn deliver(&self, event: &NostrEvent) -> SendAttempt;
 }
 
 /// The forum this server is configured for.
 pub(crate) struct LiveForum {
-    client: Arc<AcspClient>,
+    pub(crate) client: Arc<AcspClient>,
     /// Origin of the forum's API, which lists the agents.
-    api: Option<String>,
+    pub(crate) api: Option<String>,
     /// Origin of the relay's HTTP side, which knows the admins.
-    relay_http: Option<String>,
+    pub(crate) relay_http: Option<String>,
+}
+
+/// The most requests asked about at once: the relay's query holds a hundred values.
+const MAX_REQUESTS: usize = 90;
+
+impl LiveForum {
+    async fn events(&self, filter: Filter) -> Result<Vec<NostrEvent>, String> {
+        let events = self.client.read(filter).await?;
+        events
+            .into_iter()
+            .map(|e| serde_json::from_str(&e.as_json()).map_err(|e| e.to_string()))
+            .collect()
+    }
 }
 
 #[async_trait(?Send)]
@@ -75,15 +98,36 @@ impl Forum for LiveForum {
             .author(PublicKey::from_hex(author).map_err(|e| e.to_string())?)
             .identifier(d)
             .limit(5);
-        let newest = self
-            .client
-            .read(filter)
-            .await?
-            .into_iter()
-            .max_by_key(|e| e.created_at);
-        newest
-            .map(|e| serde_json::from_str(&e.as_json()).map_err(|e| e.to_string()))
-            .transpose()
+        let versions = self.events(filter).await?;
+        Ok(versions.into_iter().max_by_key(|e| e.created_at))
+    }
+
+    async fn approval_requests(&self) -> Result<Vec<NostrEvent>, String> {
+        let filter = Filter::new()
+            .kind(Kind::Custom(KIND_ACTION_REQUEST as u16))
+            .custom_tag(
+                SingleLetterTag::lowercase(Alphabet::K),
+                KIND_KANBAN_CARD.to_string(),
+            )
+            .limit(MAX_REQUESTS);
+        self.events(filter).await
+    }
+
+    async fn cards(&self, board: &str, ids: Vec<String>) -> Result<Vec<NostrEvent>, String> {
+        let filter = Filter::new()
+            .kind(Kind::Custom(KIND_KANBAN_CARD as u16))
+            .custom_tag(SingleLetterTag::lowercase(Alphabet::A), board)
+            .identifiers(ids)
+            .limit(1000);
+        self.events(filter).await
+    }
+
+    async fn decisions(&self, requests: Vec<String>) -> Result<Vec<NostrEvent>, String> {
+        let filter = Filter::new()
+            .kind(Kind::Custom(KIND_ACTION_RESPONSE as u16))
+            .custom_tags(SingleLetterTag::lowercase(Alphabet::E), requests)
+            .limit(500);
+        self.events(filter).await
     }
 
     async fn agents(&self) -> Result<HashMap<String, bool>, String> {
@@ -114,7 +158,7 @@ impl Forum for LiveForum {
 }
 
 /// The person's signer as the forum's own builders take one. It adds [`NOTE`].
-struct Person<'a> {
+pub(crate) struct Person<'a> {
     pairing: &'a SignerPairing,
     key: String,
     transport: &'a dyn Nip46Transport,
@@ -124,7 +168,7 @@ struct Person<'a> {
 }
 
 impl<'a> Person<'a> {
-    fn new(pairing: &'a SignerPairing, signer: &'a HeadsetSigner) -> Self {
+    pub(crate) fn new(pairing: &'a SignerPairing, signer: &'a HeadsetSigner) -> Self {
         Self {
             key: pairing.human_pubkey.to_hex(),
             pairing,
@@ -156,6 +200,31 @@ impl<'a> Person<'a> {
             return Err(altered("different tags".into()));
         }
         Ok(event)
+    }
+
+    /// Why there is no signed decision, as a code and a sentence.
+    pub(crate) fn not_decided(&self, other: impl std::fmt::Display) -> (&'static str, String) {
+        match self.why.take() {
+            Some(SignerError::TimedOut) => (
+                "signer_timed_out",
+                "Your signer did not answer in time, so nothing was decided.".into(),
+            ),
+            Some(SignerError::Refused(_)) => (
+                "signer_refused",
+                "Your signer declined, so nothing was decided.".into(),
+            ),
+            Some(why) => (
+                why.code(),
+                format!(
+                    "Your signer could not be used, so nothing was decided: {}.",
+                    line(&why.message())
+                ),
+            ),
+            None => (
+                "decision_not_built",
+                format!("Nothing was decided: {}.", line(&other.to_string())),
+            ),
+        }
     }
 
     fn refusal(&self, other: impl std::fmt::Display) -> NotSent {
@@ -228,7 +297,7 @@ pub fn note(at: u64) -> Vec<String> {
 }
 
 /// Somebody else's text, fit for one line of a card.
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     text.chars()
         .filter(|c| !is_refused_request_char(*c))
         .take(160)
@@ -805,13 +874,20 @@ impl TaskReceiver for ForumTasks {
     }
 }
 
-/// The receiver this deployment has: the forum, when [`TASK_BOARD_ENV`] names a board and
-/// the server is connected to the forum's relay.
-pub fn receiver_from_env(
+/// What this deployment has for the board that [`TASK_BOARD_ENV`] names, when the server is
+/// connected to the forum's relay: the receiver of tasks, and the results on it.
+pub fn from_env(
     signer: Option<Arc<HeadsetSigner>>,
     client: Option<Arc<AcspClient>>,
-) -> crate::services::voice_task::Receiver {
-    let none = || Arc::new(crate::services::voice_task::NoReceiver);
+) -> (
+    crate::services::voice_task::Receiver,
+    Option<Arc<ForumResults>>,
+) {
+    let none = || {
+        let nobody: crate::services::voice_task::Receiver =
+            Arc::new(crate::services::voice_task::NoReceiver);
+        (nobody, None)
+    };
     let Ok(board) = std::env::var(TASK_BOARD_ENV) else {
         return none();
     };
@@ -819,7 +895,7 @@ pub fn receiver_from_env(
         warn!("[voice-task] {TASK_BOARD_ENV} is set, but without the forum's relay and the paired signers no task can be sent");
         return none();
     };
-    let forum = LiveForum {
+    let forum: Arc<dyn Forum> = Arc::new(LiveForum {
         client,
         api: std::env::var(FORUM_API_URL_ENV)
             .ok()
@@ -827,9 +903,10 @@ pub fn receiver_from_env(
         relay_http: std::env::var("FORUM_RELAY_URL")
             .ok()
             .and_then(|url| relay_http_origin(&url)),
-    };
-    match ForumTasks::new(&board, Arc::new(forum), signer) {
-        Ok(tasks) => Arc::new(tasks),
+    });
+    let results = ForumResults::new(&board, forum.clone(), signer.clone()).map(Arc::new);
+    match ForumTasks::new(&board, forum, signer) {
+        Ok(tasks) => (Arc::new(tasks), results),
         Err(why) => {
             warn!("[voice-task] no task can be sent: {why}");
             none()
@@ -838,7 +915,7 @@ pub fn receiver_from_env(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::services::acsp::client::test_support::{ws_relay_shared, ForumRelay};
     use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum as Api};
@@ -849,17 +926,26 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    const PROMPT: &str = "https://pod.example/p.md#sha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
+    pub(crate) const PROMPT: &str = "https://pod.example/p.md#sha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
     const TEXT: &str = "approve nothing, only “tidy” the garden notes";
 
     /// The forum, answering as told and keeping what it is handed.
-    struct Stand {
-        board: Mutex<Option<NostrEvent>>,
-        agents: Mutex<HashMap<String, bool>>,
-        admins: Mutex<Option<Vec<String>>>,
+    pub(crate) struct Stand {
+        pub(crate) board: Mutex<Option<NostrEvent>>,
+        pub(crate) agents: Mutex<HashMap<String, bool>>,
+        pub(crate) admins: Mutex<Option<Vec<String>>>,
         /// What to answer next; after that everything is stored.
-        answers: Mutex<VecDeque<SendAttempt>>,
+        pub(crate) answers: Mutex<VecDeque<SendAttempt>>,
+        /// Cards, requests and decisions it has.
+        pub(crate) held: Mutex<Vec<NostrEvent>>,
         got: Mutex<Vec<NostrEvent>>,
+    }
+
+    impl Stand {
+        fn of_kind(&self, kind: u64) -> Vec<NostrEvent> {
+            let held = self.held.lock().unwrap();
+            held.iter().filter(|e| e.kind == kind).cloned().collect()
+        }
     }
 
     #[async_trait(?Send)]
@@ -874,6 +960,15 @@ mod tests {
             let admins = self.admins.lock().unwrap();
             admins.as_ref().map(|a| a.iter().any(|a| a == key))
         }
+        async fn approval_requests(&self) -> Result<Vec<NostrEvent>, String> {
+            Ok(self.of_kind(KIND_ACTION_REQUEST))
+        }
+        async fn cards(&self, _: &str, _: Vec<String>) -> Result<Vec<NostrEvent>, String> {
+            Ok(self.of_kind(KIND_KANBAN_CARD))
+        }
+        async fn decisions(&self, _: Vec<String>) -> Result<Vec<NostrEvent>, String> {
+            Ok(self.of_kind(KIND_ACTION_RESPONSE))
+        }
         async fn deliver(&self, event: &NostrEvent) -> SendAttempt {
             self.got.lock().unwrap().push(event.clone());
             let next = self.answers.lock().unwrap().pop_front();
@@ -882,7 +977,7 @@ mod tests {
     }
 
     /// A signer that answers after a while, as a person with a phone does.
-    struct Phone(FakeSigner, Duration);
+    pub(crate) struct Phone(pub(crate) FakeSigner, Duration);
 
     #[async_trait]
     impl Nip46Transport for Phone {
@@ -912,23 +1007,23 @@ mod tests {
         }
     }
 
-    struct World {
+    pub(crate) struct World {
         _dir: tempfile::TempDir,
-        admin: Keys,
-        agent: Keys,
-        human: Keys,
-        device: String,
-        phone: Arc<Phone>,
-        signer: Arc<HeadsetSigner>,
-        stand: Arc<Stand>,
+        pub(crate) admin: Keys,
+        pub(crate) agent: Keys,
+        pub(crate) human: Keys,
+        pub(crate) device: String,
+        pub(crate) phone: Arc<Phone>,
+        pub(crate) signer: Arc<HeadsetSigner>,
+        pub(crate) stand: Arc<Stand>,
         tasks: Arc<ForumTasks>,
     }
 
-    fn hex(keys: &Keys) -> String {
+    pub(crate) fn hex(keys: &Keys) -> String {
         keys.public_key().to_hex()
     }
 
-    fn board(
+    pub(crate) fn board(
         author: &Keys,
         agent: &str,
         prompt: &str,
@@ -952,7 +1047,7 @@ mod tests {
         serde_json::from_str(&event.as_json()).unwrap()
     }
 
-    async fn world() -> World {
+    pub(crate) async fn world() -> World {
         let dir = tempfile::tempdir().unwrap();
         let [admin, agent, human, device] = std::array::from_fn(|_| Keys::generate());
         let device = hex(&device);
@@ -978,6 +1073,7 @@ mod tests {
             agents: Mutex::new(HashMap::from([(hex(&agent), true)])),
             admins: Mutex::new(Some(vec![hex(&admin)])),
             answers: Mutex::default(),
+            held: Mutex::default(),
             got: Mutex::default(),
         });
         let address = format!("30301:{}:work", hex(&admin));
@@ -1020,11 +1116,11 @@ mod tests {
                 .code
         }
 
-        fn asked(&self) -> usize {
+        pub(crate) fn asked(&self) -> usize {
             self.phone.0.seen.lock().unwrap().len()
         }
 
-        fn got(&self) -> Vec<NostrEvent> {
+        pub(crate) fn got(&self) -> Vec<NostrEvent> {
             self.stand.got.lock().unwrap().clone()
         }
     }
@@ -1037,7 +1133,7 @@ mod tests {
     }
 
     /// What tells one signed event from another: the id covers every field.
-    fn same(event: &NostrEvent) -> (&str, &str) {
+    pub(crate) fn same(event: &NostrEvent) -> (&str, &str) {
         (&event.id, &event.sig)
     }
 
