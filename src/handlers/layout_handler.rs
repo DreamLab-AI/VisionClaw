@@ -389,6 +389,7 @@ mod layout_run_state_tests {
             kinetic_energy: 0.25,
             physics_running: true,
             iterations: 28_440,
+            engine_missing: false,
         };
         assert_eq!(layout_run_state(Some(&snap)), (28_440, true, 0.25));
     }

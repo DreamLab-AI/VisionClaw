@@ -642,6 +642,23 @@ async fn classes_of_either_sync_are_hidden_without_their_pages() {
     }
 }
 
+/// A full sync takes every class away and brings it back, so an ontology read that straddles it has
+/// to be refused. An ordinary sync without anything new overtakes nobody.
+#[actix_rt::test]
+async fn a_full_sync_counts_as_an_addition() {
+    let h = harness().await;
+    let mut marks = Vec::new();
+    for full in [false, false, true, true] {
+        let stats = h.service.sync_graphs_with(full).await.expect("sync");
+        assert_no_stage_failed(&stats);
+        marks.push(h.onto_repo.last_corpus_addition().await.unwrap());
+    }
+    assert!(marks[0].is_some());
+    assert_eq!(marks[0], marks[1], "nothing new");
+    assert_ne!(marks[1], marks[2], "a full sync");
+    assert_ne!(marks[2], marks[3], "and another");
+}
+
 /// A page that joins the corpus later brings its class with the next ordinary sync, related to the
 /// classes that are there and not to one that was deleted.
 #[actix_rt::test]

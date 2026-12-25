@@ -15,6 +15,8 @@ export interface PhysicsState {
   /** false when the GPU actor did not answer: the numbers are run-state fallbacks. */
   telemetryLive: boolean;
   physicsRunning: boolean;
+  /** The server found no usable graphics card. A server from before this field says nothing: false. */
+  engineMissing: boolean;
 }
 
 export type PhysicsTone = 'moving' | 'settled' | 'paused' | 'unknown';
@@ -29,7 +31,7 @@ const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Numb
 
 export function parsePhysicsState(raw: unknown): PhysicsState | null {
   const body = (raw as { data?: unknown } | null)?.data ?? raw;
-  const b = body as { settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown } | null;
+  const b = body as { settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown; engineMissing?: unknown } | null;
   const s = b?.settlementState;
   if (!s || typeof s !== 'object') return null;
   return {
@@ -38,6 +40,7 @@ export function parsePhysicsState(raw: unknown): PhysicsState | null {
     kineticEnergy: num(s.kineticEnergy),
     telemetryLive: b?.telemetryLive === true,
     physicsRunning: b?.physicsRunning === true,
+    engineMissing: b?.engineMissing === true,
   };
 }
 
@@ -45,6 +48,9 @@ export function describePhysicsState(p: PhysicsState | null): PhysicsDescription
   if (!p) return { label: 'Unavailable', detail: 'physics state endpoint unreachable', tone: 'unknown' };
   if (!p.telemetryLive) {
     return { label: 'GPU not reporting', detail: 'no telemetry from the GPU actor', tone: 'unknown' };
+  }
+  if (p.engineMissing) {
+    return { label: 'No graphics card', detail: 'the layout stands still; the server keeps looking for a card', tone: 'unknown' };
   }
   if (!p.physicsRunning) return { label: 'Paused', detail: 'physics loop stopped', tone: 'paused' };
   if (p.isSettled) return { label: 'Settled', detail: `${p.stableFrameCount} stable frames`, tone: 'settled' };
