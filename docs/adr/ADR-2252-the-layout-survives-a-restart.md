@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 0c1ec6d0357d0fa77372c5117554da8aabbd76a5
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -569,3 +569,9 @@ semantic_dag agrees with its reference on the processor. semantic_production has
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`force_compute_actor.rs` uploads domains without charges and compares the new numbers; the snapshot and its restore are untouched.
+
+**The decision holds.** Checked by reading the diff.

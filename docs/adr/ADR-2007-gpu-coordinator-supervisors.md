@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
+verified_commit: 0c1ec6d0357d0fa77372c5117554da8aabbd76a5
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -302,3 +302,9 @@ see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to rea
 Not run on a card yet.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`mod.rs` loses one helper module (`domain_charge`), the governing document gains the global `g_force_settings`. The coordinators and their supervision are untouched.
+
+**The decision holds.** Checked by reading the diff.

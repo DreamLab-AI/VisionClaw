@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 0c1ec6d0357d0fa77372c5117554da8aabbd76a5
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -307,3 +307,9 @@ semantic_dag agrees with its reference on the processor. semantic_production has
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Both actors compare the new numbers when settings change; what physics off means is untouched.
+
+**The decision holds.** Checked by reading the diff.

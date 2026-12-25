@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
+verified_commit: 0c1ec6d0357d0fa77372c5117554da8aabbd76a5
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -437,5 +437,11 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`class_charge` left the list of graph-sized buffers and `class_id` starts at -1 (never uploaded). The rest of the list and the resize are the same.
 
 **The decision holds.** Checked by reading the diff.
