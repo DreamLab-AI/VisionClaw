@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -670,5 +670,35 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. No profile or flag changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The profiles are as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**

@@ -15,6 +15,7 @@ pub struct Vec3 {
     pub z: f32,
 }
 
+/// A figure is `None` when its source did not tell it: unknown, not zero.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentStatus {
     #[serde(rename = "id")]
@@ -22,10 +23,10 @@ pub struct AgentStatus {
     pub profile: AgentProfile,
     pub status: String,
 
-    pub active_tasks_count: u32,
-    pub completed_tasks_count: u32,
-    pub failed_tasks_count: u32,
-    pub success_rate: f32,
+    pub active_tasks_count: Option<u32>,
+    pub completed_tasks_count: Option<u32>,
+    pub failed_tasks_count: Option<u32>,
+    pub success_rate: Option<f32>,
     pub timestamp: DateTime<Utc>,
     pub current_task: Option<TaskReference>,
 
@@ -40,27 +41,27 @@ pub struct AgentStatus {
     pub position: Option<Vec3>,
 
     #[serde(rename = "cpuUsage")]
-    pub cpu_usage: f32,
+    pub cpu_usage: Option<f32>,
 
     #[serde(rename = "memoryUsage")]
-    pub memory_usage: f32,
+    pub memory_usage: Option<f32>,
 
-    pub health: f32,
-    pub activity: f32,
+    pub health: Option<f32>,
+    pub activity: Option<f32>,
 
     #[serde(rename = "tasksActive")]
-    pub tasks_active: u32,
+    pub tasks_active: Option<u32>,
 
     #[serde(rename = "tasksCompleted")]
-    pub tasks_completed: u32,
+    pub tasks_completed: Option<u32>,
 
     #[serde(rename = "successRate")]
-    pub success_rate_normalized: f32,
+    pub success_rate_normalized: Option<f32>,
 
-    pub tokens: u64,
+    pub tokens: Option<u64>,
 
     #[serde(rename = "tokenRate")]
-    pub token_rate: f32,
+    pub token_rate: Option<f32>,
 
     pub performance_metrics: PerformanceMetrics,
     pub token_usage: TokenUsage,
@@ -80,20 +81,20 @@ pub struct AgentStatus {
     #[serde(rename = "createdAt")]
     pub created_at: String,
 
-    pub age: u64,
+    pub age: Option<u64>,
     pub workload: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PerformanceMetrics {
-    pub tasks_completed: u32,
-    pub success_rate: f32,
+    pub tasks_completed: Option<u32>,
+    pub success_rate: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenUsage {
-    pub total: u64,
-    pub token_rate: f32,
+    pub total: Option<u64>,
+    pub token_rate: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -292,35 +293,19 @@ impl ClaudeFlowClient {
             })
             .unwrap_or_else(|| vec![agent_type.clone()]);
 
-        let success_rate_raw = agent_data
-            .get("success_rate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.95) as f32;
-        let success_rate_normalized = if success_rate_raw > 1.0 {
-            success_rate_raw / 100.0
-        } else {
-            success_rate_raw
+        let float = |key: &str| {
+            agent_data
+                .get(key)
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
         };
-
-        let cpu_usage_raw = agent_data
-            .get("cpu_usage")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(25.0) as f32;
-        let cpu_usage = if cpu_usage_raw > 1.0 {
-            cpu_usage_raw / 100.0
-        } else {
-            cpu_usage_raw
-        };
-
-        let memory_usage_raw = agent_data
-            .get("memory_usage")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(128.0) as f32;
-        let memory_usage = if memory_usage_raw > 1.0 {
-            memory_usage_raw / 100.0
-        } else {
-            memory_usage_raw
-        };
+        let count = |key: &str| agent_data.get(key).and_then(|v| v.as_u64());
+        // A percentage or already a fraction.
+        let fraction = |v: f32| if v > 1.0 { v / 100.0 } else { v };
+        let success_rate_raw = float("success_rate");
+        let success_rate_normalized = success_rate_raw.map(fraction);
+        let cpu_usage = float("cpu_usage").map(fraction);
+        let memory_usage = float("memory_usage").map(fraction);
 
         let now = time::now();
         let created_at = now.to_rfc3339();
@@ -348,18 +333,9 @@ impl ClaudeFlowClient {
             },
             status: status.clone(),
 
-            active_tasks_count: agent_data
-                .get("active_tasks")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            completed_tasks_count: agent_data
-                .get("completed_tasks")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            failed_tasks_count: agent_data
-                .get("failed_tasks")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+            active_tasks_count: count("active_tasks").map(|v| v as u32),
+            completed_tasks_count: count("completed_tasks").map(|v| v as u32),
+            failed_tasks_count: count("failed_tasks").map(|v| v as u32),
             success_rate: success_rate_raw,
             timestamp: now,
             current_task: current_task_description
@@ -376,48 +352,21 @@ impl ClaudeFlowClient {
             position,
             cpu_usage,
             memory_usage,
-            health: agent_data
-                .get("health")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.9) as f32,
-            activity: agent_data
-                .get("activity")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.5) as f32,
-            tasks_active: agent_data
-                .get("tasks_active")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1) as u32,
-            tasks_completed: agent_data
-                .get("completed_tasks")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+            health: float("health"),
+            activity: float("activity"),
+            tasks_active: count("tasks_active").map(|v| v as u32),
+            tasks_completed: count("completed_tasks").map(|v| v as u32),
             success_rate_normalized,
-            tokens: agent_data
-                .get("total_tokens")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1500),
-            token_rate: agent_data
-                .get("token_rate")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.1) as f32,
+            tokens: count("total_tokens"),
+            token_rate: float("token_rate"),
 
             performance_metrics: PerformanceMetrics {
-                tasks_completed: agent_data
-                    .get("completed_tasks")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0) as u32,
+                tasks_completed: count("completed_tasks").map(|v| v as u32),
                 success_rate: success_rate_normalized,
             },
             token_usage: TokenUsage {
-                total: agent_data
-                    .get("total_tokens")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1500),
-                token_rate: agent_data
-                    .get("token_rate")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.1) as f32,
+                total: count("total_tokens"),
+                token_rate: float("token_rate"),
             },
             swarm_id: agent_data
                 .get("swarm_id")
@@ -433,11 +382,8 @@ impl ClaudeFlowClient {
                 .map(|s| s.to_string()),
             processing_logs: Some(vec![]),
             created_at,
-            age: 0,
-            workload: agent_data
-                .get("workload")
-                .and_then(|v| v.as_f64())
-                .map(|v| v as f32),
+            age: None,
+            workload: float("workload"),
         })
     }
 

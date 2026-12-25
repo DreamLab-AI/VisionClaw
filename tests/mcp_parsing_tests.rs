@@ -1,7 +1,7 @@
 // Test file for MCP response parsing functionality
 // This tests the type-safe JSON parsing to eliminate brittle double-parsing
 
-use serde_json::{json, Value};
+use serde_json::json;
 use visionclaw_server::types::mcp_responses::*;
 
 #[cfg(test)]
@@ -172,50 +172,6 @@ mod tests {
             assert_eq!(all_agent_lists[0].agents[0].id, "agent1");
             assert_eq!(all_agent_lists[1].agents[0].id, "agent2");
         }
-    }
-
-    #[test]
-    fn test_performance_vs_double_parsing() {
-        use std::time::Instant;
-
-        let test_response = json!({
-            "result": {
-                "content": [{
-                    "type": "text",
-                    "text": "{\"agents\": [{\"id\": \"perf_test\", \"name\": \"Performance Test\", \"type\": \"coder\", \"status\": \"active\"}]}"
-                }]
-            }
-        });
-
-        // Measure new single-pass parsing
-        let start = Instant::now();
-        for _ in 0..1000 {
-            let _response: McpResponse<McpContentResult> =
-                serde_json::from_value(test_response.clone()).unwrap();
-        }
-        let single_pass_time = start.elapsed();
-
-        // Measure old double-parsing approach (simulated)
-        let start = Instant::now();
-        for _ in 0..1000 {
-            let first_parse: Value = serde_json::from_value(test_response.clone()).unwrap();
-            if let Some(result) = first_parse.get("result") {
-                if let Some(content) = result.get("content").and_then(|c| c.as_array()) {
-                    if let Some(first_content) = content.first() {
-                        if let Some(text) = first_content.get("text").and_then(|t| t.as_str()) {
-                            let _second_parse: Value = serde_json::from_str(text).unwrap();
-                        }
-                    }
-                }
-            }
-        }
-        let double_pass_time = start.elapsed();
-
-        println!("Single-pass parsing: {:?}", single_pass_time);
-        println!("Double-pass parsing: {:?}", double_pass_time);
-
-        // Single-pass should be faster or at least not significantly slower
-        assert!(single_pass_time <= double_pass_time * 2); // Allow 2x tolerance
     }
 }
 

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: d16542da5e7750cdd3adea9b14ea170b9a832941
+verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -390,5 +390,67 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
 
 ADR-2040 gains the rule; elsewhere no decision changed.
+
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+`src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. Node numbers and the saved layout are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
+
+The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The saved layout is neither read nor written there.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
+
+The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
+
+**The decision holds.** Checked by comparing the changes of each side.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Positions are kept and restored as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
+
+Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
+
+The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
+## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
+
+A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
+
+All seven reviewed branches are in.
 
 **The decision holds.**

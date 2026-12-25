@@ -5,17 +5,14 @@
 
 use actix::Addr;
 use async_trait::async_trait;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
 use crate::actors::graph_state_actor::GraphStateActor;
 use crate::actors::messages as actor_msgs;
-use crate::ports::graph_repository::{
-    GraphRepository, GraphRepositoryError, PathfindingParams, PathfindingResult, Result,
-};
+use crate::ports::graph_repository::{GraphRepository, GraphRepositoryError, Result};
 use glam::Vec3;
-use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -78,10 +75,6 @@ impl GraphRepository for ActorGraphRepository {
         Ok(())
     }
 
-    async fn clear_dirty_nodes(&self) -> Result<()> {
-        Ok(())
-    }
-
     async fn get_graph(&self) -> Result<Arc<GraphData>> {
         self.actor_addr
             .send(actor_msgs::GetGraphData)
@@ -116,65 +109,10 @@ impl GraphRepository for ActorGraphRepository {
         Ok(positions)
     }
 
-    async fn get_constraints(&self) -> Result<ConstraintSet> {
-        // GraphStateActor doesn't handle physics operations
-        // Return empty constraint set
-        log::debug!("ActorGraphRepository: get_constraints called but GraphStateActor doesn't handle physics");
-        Ok(ConstraintSet::default())
-    }
-
     async fn get_auto_balance_notifications(&self) -> Result<Vec<AutoBalanceNotification>> {
         // GraphStateActor doesn't handle physics operations
         // Return empty notification list
         log::debug!("ActorGraphRepository: get_auto_balance_notifications called but GraphStateActor doesn't handle physics");
         Ok(Vec::new())
     }
-
-    async fn get_equilibrium_status(&self) -> Result<bool> {
-        // GraphStateActor doesn't handle physics operations
-        // Return false (not in equilibrium) as default
-        log::debug!("ActorGraphRepository: get_equilibrium_status called but GraphStateActor doesn't handle physics");
-        Ok(false)
-    }
-
-    async fn compute_shortest_paths(&self, params: PathfindingParams) -> Result<PathfindingResult> {
-        use visionclaw_domain::ports::gpu_semantic_analyzer::PathfindingResult as GpuPathfindingResult;
-
-        let gpu_result: GpuPathfindingResult = self
-            .actor_addr
-            .send(actor_msgs::ComputeShortestPaths {
-                source_node_id: params.start_node,
-            })
-            .await
-            .map_err(|e| GraphRepositoryError::AccessError(format!("Mailbox error: {}", e)))?
-            .map_err(GraphRepositoryError::AccessError)?;
-
-        let path = gpu_result
-            .paths
-            .get(&params.end_node)
-            .cloned()
-            .unwrap_or_default();
-
-        let total_distance = gpu_result
-            .distances
-            .get(&params.end_node)
-            .copied()
-            .unwrap_or(f32::INFINITY);
-
-        Ok(PathfindingResult {
-            path,
-            total_distance,
-        })
-    }
-
-    async fn get_dirty_nodes(&self) -> Result<HashSet<u32>> {
-        Ok(HashSet::new())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-
-    #[test]
-    fn test_repository_construction() {}
 }

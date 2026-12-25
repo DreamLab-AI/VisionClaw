@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.5
+version: 0.1.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.6 (2026-12-24): `OntologyMutationService` is removed (ADR-2267), and with it its `execution:propose-*` mint. No grammar changed."
   - "0.1.5 (2026-12-24): stored node ids described; each sync reports different pages that share one. No id changes."
   - "0.1.4 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the urn:visionclaw:room:nip29-<32 hex> form, its single mint room_from_group() and room binding registry, and the urn:visionclaw:dataspace:<node-key-hex>:<space-id> grammar (the node key held by agentbox only; audit round 2 recorded). Current state, Invariants and verified_commit are untouched. Drafted against e74bcddc7."
@@ -17,7 +18,6 @@ sources:
   - src/services/nostr_identity_verifier.rs
   - src/handlers/enrichment_proposals_handler.rs
   - src/domain/broker/precedent_registry.rs
-  - src/services/ontology_mutation_service.rs
   - docs/adr/ADR-074-D2-supersession-multikey-convergence.md
   - docs/adr/ADR-125-did-nostr-multikey-convergence.md
 date: 2026-08-31
@@ -63,7 +63,6 @@ SHA-256 digest, byte-identical to the agentbox `sha12()` helper
 (`is_pubkey_hex()` `:136-140`; `src/uri/mod.rs:31`).
 
 Live emission sites confirm the grammar in production, not just tests:
-`execution:<activity_kind>-<proposal_id>` in `ontology_mutation_service.rs:118`;
 `urn:visionclaw:execution:*` and `urn:visionclaw:kg:<pk>:*` in
 `enrichment_proposals_handler.rs:89-91,697-702`;
 `urn:visionclaw:concept:bc:*` in `precedent_registry.rs:47-50`.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -32,7 +32,7 @@ ADR-2170 enters a splat scene as a 6 × 3 × 6 m room (ADR-2166) and reserves a 
    - the ontology volume is the guest: a cube on the sight line from the eye to the focus, in plan between the user and the focus, centre at most 4 m from the start (the wand ray is 5 m), near face at least 1 m away, at least 0.3 m off the floor and at most 1.5 m above the eye, edge 1.2–3 m by distance; it keeps its own fit, has no membrane, and its nodes grab under ADR-2172;
    - every other volume is hidden and shown again on leave; there are no portals; the ring and bounds come back from the ADR-2166 snapshot;
    - entering, leaving and every scale change land in full dark (the room is tens of metres).
-3. **Viewer scale** = `metresPerUnit` × a multiplier stepped by the HUD (0.25, 0.5, 0.71, 1, 1.41, 2), stored in `xr.merged_splat_scale`. A step re-scales about the user's floor point, so the scene point under the user stays under them.
+3. **Viewer scale** = `metresPerUnit` × a multiplier stepped by the HUD (0.25, 0.5, 0.71, 1, 1.41, 2), stored in `xr.merged_splat_scale`. A step re-scales about the user's floor point, so the scene point under the user stays under them. *Amended 2026-12-25:* both grips also turn, move and scale the space by hand (ADR-2166, item 5); that is on top of the multiplier, is not stored, is kept through a step, and goes with **Fit view**.
 4. **Off by default**, as ADR-2170: the button appears only with the splat scene on (`XR_SPLATS=1` or the HUD toggle) and a staged asset loaded.
 
 ## Consequences
@@ -298,5 +298,17 @@ As in ADR-2166; the merged space is untouched.
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `graph_scene.gd`: one line, which tells the texts when a memory route is shown. The staged space is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
+
+`space_portals.gd`, `graph_scene.gd`: both grips move, turn and scale this space too, and a step of the viewer scale keeps that. `hud.gd`: the words of a hint. Placement, the guest and the stored multiplier are untouched; item 3 is amended.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
+
+`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: another server clears what was done to this space, and one that is stood in goes back in the dark. Placement, the guest and the stored multiplier are untouched.
 
 **The decision holds.** Checked by reading the diff.

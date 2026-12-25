@@ -64,6 +64,11 @@ pub struct UpdateChainPayments {
 #[rtype(result = "ChainPaymentsView")]
 pub struct GetChainPaymentsView;
 
+/// What the polls of the Management API's task list brought; `None` when it is not polled.
+#[derive(Message)]
+#[rtype(result = "Option<crate::services::agent_source::SourceLog>")]
+pub struct GetManagementApiSource;
+
 /// Reply to [`GetChainPaymentsView`].
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct ChainPaymentsView {

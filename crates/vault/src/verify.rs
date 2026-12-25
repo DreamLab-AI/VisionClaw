@@ -47,8 +47,7 @@
 use std::path::Path;
 
 use vault_core::apply::{apply_promotion, Citation, PAGE_ABSENT};
-use vault_core::apply::{decision_stamps, DecisionStamp};
-use vault_core::okf::Actor;
+use vault_core::apply::{check_latest_stamp, DecisionStamp, StampFault};
 use vault_core::page::Page;
 use vault_core::promotion::PromotionState;
 use vault_core::proposal::PatchProposal;
@@ -292,38 +291,37 @@ pub fn verify_page(
 ) -> Verdict {
     let text = page.source.as_str();
     let invalid = |kind: &'static str, detail: String| Verdict::Invalid(Reason::new(kind, detail));
-    let stamps = match decision_stamps(text) {
-        Ok(s) => s,
-        Err(e) => return invalid("its stamps cannot be read", e),
+    let stamp = match check_latest_stamp(text, roster) {
+        Ok(stamp) => stamp,
+        Err(StampFault::Unreadable(e)) => return invalid("its stamps cannot be read", e),
+        Err(StampFault::NoDecision) => {
+            return invalid(
+                "it reads as reviewed, but no stamp cites a decision (a hand-written or pre-governance review stamp)",
+                String::new(),
+            )
+        }
+        Err(StampFault::Malformed(e)) => {
+            return invalid("its latest decision stamp is malformed", e)
+        }
+        Err(StampFault::Mismatch { detail, .. }) => {
+            return invalid(
+                "it does not match its latest decision stamp",
+                detail,
+            )
+        }
+        Err(StampFault::NoHumanSigner) => {
+            return invalid(
+                "its latest change was applied with no human signer (--allow-no-human-signer)",
+                String::new(),
+            )
+        }
+        Err(StampFault::NotHuman(by)) => {
+            return invalid(
+                "its decider is not a human principal of the corpus roster",
+                by,
+            )
+        }
     };
-    let Some(stamp) = stamps.last() else {
-        return invalid(
-            "it reads as reviewed, but no stamp cites a decision (a hand-written or pre-governance review stamp)",
-            String::new(),
-        );
-    };
-    if let Err(e) = stamp.well_formed() {
-        return invalid("its latest decision stamp is malformed", e);
-    }
-    if let Err(e) = stamp.matches_page(text) {
-        return invalid("it changed after its latest decision stamp was written", e);
-    }
-    if stamp.no_human_signer {
-        return invalid(
-            "its latest change was applied with no human signer (--allow-no-human-signer)",
-            String::new(),
-        );
-    }
-    let decider = stamp
-        .by
-        .strip_prefix(vault_core::principal::DID_NOSTR)
-        .unwrap_or(&stamp.by);
-    if !roster.is_human(&Actor::Did(decider.to_owned())) {
-        return invalid(
-            "its decider is not a human principal of the corpus roster",
-            stamp.by.clone(),
-        );
-    }
     let Some(events) = events else {
         return Verdict::UnverifiableOffline;
     };
@@ -331,7 +329,7 @@ pub fn verify_page(
         source,
         proposal,
         citation,
-    } = match events.check(&page.id, stamp) {
+    } = match events.check(&page.id, &stamp) {
         Ok(backing) => backing,
         Err(NotBacked::Refuted(reason)) => return Verdict::Invalid(reason),
         Err(NotBacked::Unanswered(reason)) => return Verdict::NotChecked(reason),
@@ -438,7 +436,7 @@ pub fn display_name(report: &PageReport, show_private: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vault_core::apply::{case_id_for, page_digest};
+    use vault_core::apply::{case_id_for, decision_stamps, page_digest};
     use vault_core::proposal::Level;
 
     const HUMAN: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
@@ -647,7 +645,7 @@ mod tests {
     fn stamps_that_cannot_stand_are_invalid_offline() {
         let edited = applied(HUMAN).replace("body", "body, edited later");
         assert!(
-            matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("changed after"))
+            matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("does not match"))
         );
         let hand = format!("---\ntype: Class\nstatus: stable\nverified:\n- by: did:nostr:{HUMAN}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
         assert!(

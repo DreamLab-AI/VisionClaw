@@ -667,12 +667,12 @@ kernel.launch(
 
 **NVIDIA GPU Dependency:**
 - Requires NVIDIA GPU (no AMD/Intel/Apple support yet)
-- Mitigation: CPU fallback for non-CUDA systems, WebGPU planned
+- Without a CUDA card the server runs, but the layout stands still; WebGPU planned
 
 **Operational Complexity:**
 - CUDA drivers must be installed and maintained
 - GPU memory management (OOM errors, context switches)
-- Mitigation: Automatic CPU fallback, error recovery, memory pooling
+- Mitigation: error recovery, memory pooling
 
 **Development Complexity:**
 - CUDA kernel debugging is harder than CPU code

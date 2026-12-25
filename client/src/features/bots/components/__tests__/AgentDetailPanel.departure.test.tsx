@@ -1,4 +1,4 @@
-// The panel holds the Interrupt button, so the agent it acts on must never change by itself.
+// The panel holds the Stop button, so the agent it acts on must never change by itself.
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
@@ -20,7 +20,7 @@ describe('AgentDetailPanel when the roster changes', () => {
     expect(screen.getByRole('heading', { name: 'Agent 1' })).toBeInTheDocument();
     ctx.agents = [agent(2)];
     rerender(<AgentDetailPanel />);
-    expect(screen.queryByText('Interrupt / Stop Agent')).toBeNull();
+    expect(screen.queryByText('Stop this agent')).toBeNull();
     expect(screen.getByText('Select an agent to view details')).toBeInTheDocument();
   });
 

@@ -250,16 +250,19 @@ export function buildLabelLines(
     const agentType = (node.metadata?.agentType ?? node.metadata?.type ?? 'unknown').toUpperCase();
     const status = node.metadata?.status ?? 'idle';
     const statusColor = getAgentStatusHex(status);
-    const health = node.metadata?.health ?? 100;
-    const tokenRate = node.metadata?.tokenRate ?? 0;
-    const activeTasks = node.metadata?.tasksActive ?? node.metadata?.tasks ?? 0;
+    const { health, tokenRate } = node.metadata ?? {};
+    const activeTasks = node.metadata?.tasksActive ?? node.metadata?.tasks;
     const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
-    const agentLine2 = `\u25CF ${statusLabel}  \u2665 ${health}%`;
-    const agentLine3 = `\u26A1 ${tokenRate} tok/min \u00B7 ${activeTasks} task${activeTasks !== 1 ? 's' : ''}`;
+    // Only what was told: an unknown figure is left out.
+    const agentLine2 = `\u25CF ${statusLabel}${health == null ? '' : `  \u2665 ${health}%`}`;
+    const agentLine3 = [
+      tokenRate == null ? '' : `\u26A1 ${tokenRate} tok/min`,
+      activeTasks == null ? '' : `${activeTasks} task${Number(activeTasks) !== 1 ? 's' : ''}`,
+    ].filter(Boolean).join(' \u00B7 ');
 
     lines.push({ text: agentType, color: textColor, fontSize });
     if (showMetadata) lines.push({ text: agentLine2, color: statusColor, fontSize: metaFontSize });
-    if (showMetadata) lines.push({ text: agentLine3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
+    if (showMetadata && agentLine3) lines.push({ text: agentLine3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
   } else {
     lines.push({ text: labelText, color: textColor, fontSize });
   }

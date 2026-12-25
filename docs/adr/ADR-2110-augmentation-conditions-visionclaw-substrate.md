@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -513,3 +513,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 `src/handlers/broker_inbox_handler.rs` leaves links to pages the reader may not see out of the excerpt of the source page, and the excerpt itself when the graph cannot be read. The proposal, its reasons and the decision path are as before. The same rule now also hides classes the ontology only names by a hidden page.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**

@@ -411,6 +411,31 @@ mod tests {
         assert!(log.iter().all(|l| l.starts_with("left")), "{log:?}");
     }
 
+    /// `attempt`, again for a second while it fails: a child that another test starts keeps a copy
+    /// of a lock given back here until it runs its own program.
+    #[cfg(feature = "solid-pod-embed")]
+    async fn in_a_second<T, E: std::fmt::Debug, F: std::future::Future<Output = Result<T, E>>>(
+        attempt: impl Fn() -> F,
+    ) -> T {
+        for _ in 0..20 {
+            if let Ok(done) = attempt().await {
+                return done;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        attempt().await.unwrap()
+    }
+
+    /// What applying the plan says.
+    #[cfg(feature = "solid-pod-embed")]
+    async fn applied(data: &Path, solid: &Path) -> Vec<String> {
+        in_a_second(|| async {
+            let mut log = Vec::new();
+            run(data, solid, true, &mut log).await.map(|_| log)
+        })
+        .await
+    }
+
     #[cfg(feature = "solid-pod-embed")]
     #[tokio::test]
     async fn a_pods_owner_is_let_in_again_and_nobody_else() {
@@ -468,7 +493,7 @@ mod tests {
             serde_json::from_slice(&std::fs::read(solid.join(path)).unwrap()).unwrap()
         };
 
-        let (mut dry, mut log) = (Vec::new(), Vec::new());
+        let mut dry = Vec::new();
         run(&data, &solid, false, &mut dry).await.unwrap();
         assert_eq!(read(&root), rules(&shout(&owner)));
         assert!(!data.exists(), "a dry run writes nothing");
@@ -485,7 +510,7 @@ mod tests {
         drop(server);
         dry.clear();
         run(&data, &solid, false, &mut dry).await.unwrap();
-        run(&data, &solid, true, &mut log).await.unwrap();
+        let mut log = applied(&data, &solid).await;
         assert_eq!(dry, log);
 
         assert_eq!(
@@ -507,11 +532,10 @@ mod tests {
         }
         let guest_line = format!("left: rules /{root} name {:?}", shout(&guest));
         assert!(log.iter().any(|l| l.starts_with(&guest_line)), "{log:#?}");
-        log.clear();
-        run(&data, &solid, true, &mut log).await.unwrap();
+        log = applied(&data, &solid).await;
         assert!(!log.iter().any(|l| l.starts_with("fold")), "{log:?}");
 
-        let _server = sole_process::claim(&data).unwrap();
+        let _server = in_a_second(|| async { sole_process::claim(&data) }).await;
         assert!(run(&data, &solid, true, &mut log).await.is_err());
     }
 }

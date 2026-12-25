@@ -116,3 +116,7 @@ capture the id it mints:
 - **Next:** None. `decision_status` set to `rejected`; the other fields are unchanged. If end-to-end traceability is wanted for the ADR-2116 path, raise it there, against the event ids.
 
 > Note 2026-11-21: `src/events/` (cited above as an unrelated event-tracing field) has been deleted (CD-F1, CD-F2): it was a domain-event bus and store with no publisher in the product. The conclusion stands: the governed-write path has no `correlation_id`; `src/telemetry/agent_telemetry.rs` is the remaining unrelated hit.
+
+## Note 2026-12-24 (ADR-2267)
+
+`src/services/ontology_mutation_service.rs`, named above as a stage that would carry the id, is removed. Proposals are made by `vault propose` (ADR-2116); the id would have to travel there.

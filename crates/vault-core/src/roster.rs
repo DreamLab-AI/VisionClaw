@@ -148,6 +148,17 @@ impl Roster {
         }
     }
 
+    /// A digest that differs when the roster does, to notice that pages judged by
+    /// it must be judged again. Not for storing beside a decision: a new build
+    /// may give another digest for the same roster.
+    #[must_use]
+    pub fn digest(&self) -> String {
+        use sha2::Digest;
+        let generators: std::collections::BTreeMap<_, _> = self.generators.iter().collect();
+        let facts = format!("{:?}{generators:?}", self.principals);
+        hex::encode(sha2::Sha256::digest(facts.as_bytes()))
+    }
+
     /// Parse a roster; text that is not a YAML mapping gives an empty roster.
     /// For test fixtures and literals: a file on disk goes through
     /// [`Roster::load`], which reports the error.

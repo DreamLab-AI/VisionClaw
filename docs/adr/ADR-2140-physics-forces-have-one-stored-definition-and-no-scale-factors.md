@@ -587,6 +587,30 @@ Its parts together; no decision changed.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
+
+Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
+
+The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
+
+The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
 
 The settings store has a table for these targets. No physics setting moved.

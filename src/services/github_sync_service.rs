@@ -35,6 +35,7 @@ use oxigraph::model::Quad;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
+use vault_core::apply::{approval_state, ApprovalState};
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::models::canonical_entity::{CanonicalEntity, EntityKind};
 use visionclaw_domain::models::edge::{Edge, DOMAIN_MEMBER_EDGE_TYPE};
@@ -69,9 +70,17 @@ const BATCH_SIZE: usize = 50;
 const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 
 /// Sync-database key holding the publication rule the stored graph was judged
-/// by: [`PUBLICATION_RULE`] and the corpus vocabulary's version. When either
-/// changes, a sync reads every page again, changed or not.
+/// by: [`PUBLICATION_RULE`], the corpus vocabulary's version and its roster. When
+/// one changes, a sync reads every page again, changed or not.
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
+
+/// Sync-database key that is "1" from before a full sync empties the store until its outcome is
+/// recorded. The page markers outlive the emptied store, so if the server stops in between, only
+/// this tells the next sync that the pages are not stored.
+const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
+
+/// What comes before the roster's digest in the recorded rule.
+const ROSTER_PART: &str = ";roster=";
 
 /// Names the current publication rule. Change it with any change to which
 /// pages are public or to what a node keeps of its page (since 2026-12-24 its
@@ -117,6 +126,45 @@ pub struct SyncStatistics {
     pub pages_sharing_a_node: Vec<Vec<String>>,
     /// Pages on the record of unpublished pages that no sync could ever read.
     pub unread_pages: usize,
+    /// What the offline check of the approval stamps said of the published
+    /// pages this sync stored (ADR-2267); `None` when the roster did not load.
+    pub approvals: Option<ApprovalCounts>,
+}
+
+/// Node metadata key: the page's [`ApprovalState`] when a sync last read it.
+/// The node's visibility governs it like every other key.
+const APPROVAL_STATE_KEY: &str = "approval_state";
+
+/// Published pages by [`ApprovalState`]. Held-back pages are not counted, so a
+/// count cannot tell that one exists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ApprovalCounts {
+    pub approval_claimed: usize,
+    pub approval_mismatch: usize,
+    pub never_approved: usize,
+    pub unconfirmed: usize,
+}
+
+impl ApprovalCounts {
+    fn add(&mut self, state: ApprovalState) {
+        *match state {
+            ApprovalState::Claimed => &mut self.approval_claimed,
+            ApprovalState::Mismatch => &mut self.approval_mismatch,
+            ApprovalState::Never => &mut self.never_approved,
+            ApprovalState::Unconfirmed => &mut self.unconfirmed,
+        } += 1;
+    }
+}
+
+/// Put the page's approval state on its node.
+fn write_approval_state(
+    node: &mut visionclaw_domain::models::node::Node,
+    state: Option<ApprovalState>,
+) {
+    if let Some(state) = state {
+        node.metadata
+            .insert(APPROVAL_STATE_KEY.to_string(), state.as_str().to_string());
+    }
 }
 
 /// Build a graph node directly from a canonical entity.
@@ -443,6 +491,7 @@ impl GitHubSyncService {
             corpus_history_not_recorded: None,
             quarantined_relation_targets: 0,
             pages_sharing_a_node: Vec::new(),
+            approvals: None,
             unread_pages: 0,
         };
         Quarantine::global().clear();
@@ -557,6 +606,16 @@ impl GitHubSyncService {
                 return Err(format!("Corpus sync failed: vocabulary: {}", e));
             }
         };
+        // Reported, never enforced: a roster that will not load costs the
+        // approval states of this sync and nothing else.
+        let roster = match self.source.roster().await {
+            Ok(roster) => Some(roster.unwrap_or_default()),
+            Err(e) => {
+                warn!("Corpus roster failed to load; approval states are not reported: {e}");
+                None
+            }
+        };
+        stats.approvals = roster.as_ref().map(|_| ApprovalCounts::default());
         let node_id = |path: &str| {
             let identity = vault_ctx.identity_of(path)?;
             Some(self.kg_parser.page_name_to_id(&identity))
@@ -599,8 +658,19 @@ impl GitHubSyncService {
         stats.total_files = files.len();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
 
+        let unfinished = self
+            .sync_db
+            .get_sync_config(FULL_SYNC_UNFINISHED_KEY)
+            .await
+            .map_err(|e| format!("Reading whether a full sync was stopped failed: {e}"))?
+            .as_deref()
+            == Some("1");
+        if unfinished {
+            warn!("The last full sync did not finish, so this one is full");
+        }
         let force_full_sync = force_full_override
             || base_path_changed
+            || unfinished
             || std::env::var("FORCE_FULL_SYNC")
                 .map(|v| v == "1" || v.to_lowercase() == "true")
                 .unwrap_or(false);
@@ -614,12 +684,21 @@ impl GitHubSyncService {
         // Which pages are public is decided by the rule as well as by the page,
         // so a new rule re-reads every page. The store is NOT cleared for it:
         // a clear also drops governed classes and agent nodes.
-        let publication_rule = format!(
-            "{PUBLICATION_RULE};vocabulary={:?}",
+        // The approval states follow the roster, so it is part of the rule: when a
+        // key leaves it, the pages it approved are read again.
+        let rule = format!(
+            "{PUBLICATION_RULE};vocabulary={:?}{ROSTER_PART}",
             vocabulary.as_ref().map(|v| v.version)
         );
+        let digest = roster.as_ref().map(|roster| roster.digest());
+        // Recorded without a digest while the roster does not load, so that the
+        // pages read meanwhile get their state once it does.
+        let publication_rule = format!("{rule}{}", digest.as_deref().unwrap_or_default());
         let rule_changed = match self.sync_db.get_sync_config(PUBLICATION_RULE_KEY).await {
-            Ok(stored) => stored.as_deref() != Some(publication_rule.as_str()),
+            Ok(stored) => match digest {
+                Some(_) => stored.as_deref() != Some(publication_rule.as_str()),
+                None => !stored.is_some_and(|stored| stored.starts_with(&rule)),
+            },
             Err(e) => {
                 warn!("Failed to read the recorded publication rule: {}", e);
                 true
@@ -657,9 +736,10 @@ impl GitHubSyncService {
         };
         // Pages to read again when they are listed: their recorded marker is emptied.
         let mut read_again = Vec::new();
-        if read_every_page {
+        if read_every_page || unfinished {
             // The rule is recorded as applied at the end, so the pages the listing left out are
-            // judged by it too, read by their path.
+            // judged by it too, read by their path. After a full sync that was stopped they may be
+            // missing from the store, whatever their marker says.
             for path in &unlisted {
                 match self.source.page_at(path) {
                     Some(page) => files_to_process.push(page),
@@ -734,6 +814,7 @@ impl GitHubSyncService {
             vocabulary: vocabulary.as_ref(),
             jev: jev_suggester.as_ref(),
             history: &history,
+            roster: roster.as_ref(),
             read: &read,
             judged: &judged,
         };
@@ -753,6 +834,10 @@ impl GitHubSyncService {
         // an unchanged corpus leaves the store empty after the clear + no-op
         // batch loop, wiping out the previous good state.
         if replace_store {
+            self.sync_db
+                .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "1")
+                .await
+                .map_err(|e| format!("Not emptying the store, noting it failed: {e}"))?;
             if let Err(e) = self.kg_repo.clear_graph().await {
                 error!("Failed to clear graph before sync: {}", e);
                 stats.errors.push(format!("clear_graph: {}", e));
@@ -2329,6 +2414,7 @@ impl GitHubSyncService {
     ) -> Result<PageVerdicts, String> {
         let mut verdicts = PageVerdicts::new();
         let mut published = Vec::new();
+        let mut approvals = stats.approvals;
         let mut failed = 0;
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
@@ -2384,10 +2470,20 @@ impl GitHubSyncService {
 
             match content_result {
                 Ok(content) => {
+                    let gate = Gate {
+                        base_paths: scope.vault.base_paths(),
+                        vocabulary: scope.vocabulary,
+                    };
+                    let admitted = gate.admits(&content, &file.path);
+                    let approval = scope
+                        .roster
+                        .filter(|_| admitted)
+                        .map(|roster| approval_state(&content, roster));
                     match self
                         .process_fetched_file(
                             &file,
                             &content,
+                            approval,
                             &mut batch_nodes,
                             &mut batch_edges,
                             &mut public_pages,
@@ -2398,13 +2494,13 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
-                            let gate = Gate {
-                                base_paths: scope.vault.base_paths(),
-                                vocabulary: scope.vocabulary,
-                            };
-                            let admitted = gate.admits(&content, &file.path);
                             if admitted {
                                 published.push(file.name.clone());
+                            }
+                            if let (Some(counts), Some(state)) = (approvals.as_mut(), approval) {
+                                if page_is_public(&content, scope.rules_for(&file.path)) {
+                                    counts.add(state);
+                                }
                             }
                             verdicts.insert(file.path.clone(), admitted);
                             let names = withheld_pages::judge(
@@ -2530,6 +2626,7 @@ impl GitHubSyncService {
 
         // Named only now that the batch is in the store.
         stats.processed_pages.append(&mut published);
+        stats.approvals = approvals;
         Ok(verdicts)
     }
 
@@ -2627,6 +2724,7 @@ impl GitHubSyncService {
                 remove.remove(&id);
                 continue;
             }
+            let counted = stats.approvals;
             let stored = self
                 .process_batch_incremental(
                     std::slice::from_ref(twin),
@@ -2635,6 +2733,10 @@ impl GitHubSyncService {
                     twin_scope,
                 )
                 .await?;
+            // Read a second time in this sync: already counted.
+            if verdicts.contains_key(&twin.path) {
+                stats.approvals = counted;
+            }
             match stored.get(&twin.path) {
                 Some(true) => {
                     remove.remove(&id);
@@ -2696,6 +2798,7 @@ impl GitHubSyncService {
         &self,
         file: &CorpusPage,
         content: &str,
+        approval: Option<ApprovalState>,
         nodes: &mut std::collections::HashMap<u32, visionclaw_domain::models::node::Node>,
         edges: &mut std::collections::HashMap<String, Edge>,
         public_pages: &mut std::collections::HashSet<String>,
@@ -2707,7 +2810,9 @@ impl GitHubSyncService {
         let parsed = match parse_page(content, &file.path, scope.vault.base_paths()) {
             Ok(Some(parsed)) => parsed,
             Ok(None) => {
-                self.process_plain_vault_file(file, content, nodes, edges, stub_ids, scope);
+                self.process_plain_vault_file(
+                    file, content, approval, nodes, edges, stub_ids, scope,
+                );
                 // VC-21-S1-01: an opt-in draft suggestion for a page the §V4
                 // gate admitted and that declares no `type`. After the node is
                 // built and independent of it: the result is never read back.
@@ -2759,8 +2864,7 @@ impl GitHubSyncService {
             h.temporal_keys().write(&mut page_node.metadata);
         }
         scope.sign(&mut page_node, &file.path);
-        // WS-0: guarantee a non-NULL source_domain for this node.
-        ensure_source_domain(&mut page_node, &file.path);
+        settle_domain(&mut page_node, &file.path);
         // Total outbound wikilink degree (resolved + dangling). Dangling links
         // do not materialise stub nodes, so this count is the weight signal
         // the GPU can consume for connectivity-based mass.
@@ -2773,6 +2877,7 @@ impl GitHubSyncService {
         page_node
             .metadata
             .insert(ONTOLOGY_TYPE_KEY.to_string(), parsed.ontology_type.clone());
+        write_approval_state(&mut page_node, approval);
         nodes.insert(source_id, page_node);
         // A real authored node always supersedes a stub — or a yielding
         // working-graph twin — that a sibling file put in this batch earlier.
@@ -2932,10 +3037,12 @@ impl GitHubSyncService {
     /// join. The knowledge page wins that join: a working twin is written as
     /// a yielding (insert-if-absent) node, so it never clobbers the class
     /// whichever batch either lands in.
+    #[allow(clippy::too_many_arguments)]
     fn process_plain_vault_file(
         &self,
         file: &CorpusPage,
         content: &str,
+        approval: Option<ApprovalState>,
         nodes: &mut std::collections::HashMap<u32, visionclaw_domain::models::node::Node>,
         edges: &mut std::collections::HashMap<String, Edge>,
         stub_ids: &mut std::collections::HashSet<u32>,
@@ -2982,13 +3089,11 @@ impl GitHubSyncService {
             if is_stub {
                 continue;
             }
-            // WS-0: plain working-graph pages never carry a `vc:sourceDomain`
-            // quad, so without this they were the bulk of the ~100%-NULL
-            // MetadataStore. Derive a deterministic domain from path + label.
-            ensure_source_domain(&mut node, &file.path);
+            settle_domain(&mut node, &file.path);
             scope.sign(&mut node, &file.path);
             node.metadata
                 .insert("wikilink_count".to_string(), wikilink_count.to_string());
+            write_approval_state(&mut node, approval);
             if let Some(h) = scope.history.get(&file.path) {
                 h.temporal_keys().write(&mut node.metadata);
             }
@@ -3205,8 +3310,8 @@ impl GitHubSyncService {
     }
 
     /// Record what this sync settled: each page's marker, the pages that left
-    /// the corpus, and last the publication rule all of it was judged by and the
-    /// source it came from.
+    /// the corpus, the publication rule all of it was judged by, the source it
+    /// came from, and last that no full sync is unfinished.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
@@ -3229,6 +3334,10 @@ impl GitHubSyncService {
             .map_err(failed)?;
         self.sync_db
             .set_sync_config(SOURCE_IDENTITY_KEY, &self.source.describe().identity())
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "0")
             .await
             .map_err(failed)
     }
@@ -3356,6 +3465,12 @@ impl Gate<'_> {
             (false, false) => Standing::Private,
         }
     }
+}
+
+/// Whether the page is published, not only admitted: a formal class is admitted
+/// whatever its publication key says.
+fn page_is_public(content: &str, rules: visionclaw_domain::vault::Rules) -> bool {
+    visionclaw_domain::vault::parse(content, rules).public
 }
 
 /// The pages whose change marker is not the recorded one.
@@ -3539,6 +3654,9 @@ struct SyncScope<'a> {
     /// Commit history per page path, when the source can read it (ADR-2184/2185 temporal
     /// keys). A page absent from it gets no temporal keys.
     history: &'a crate::services::corpus_source::HistoryMap,
+    /// Who is a human reviewer; `None` when the roster did not load, and then no
+    /// approval state is worked out.
+    roster: Option<&'a vault_core::roster::Roster>,
     /// The token of each file, by path.
     file_tokens: &'a std::collections::HashMap<String, String>,
     known_tokens: &'a std::collections::HashSet<&'a str>,
@@ -3619,7 +3737,7 @@ fn enrich_node_from_frontmatter(
         }
         .to_string(),
     );
-    if let Some(domain) = fm.text("domain").filter(|d| !d.trim().is_empty()) {
+    if let Some(domain) = crate::services::page_parser::written_domain(fm) {
         node.group = Some(domain.clone());
         node.metadata
             .insert("source_domain".to_string(), domain.clone());
@@ -3865,29 +3983,24 @@ pub(crate) fn domain_membership_edge(root_id: u32, member_id: u32) -> Edge {
 }
 
 // ---------------------------------------------------------------------------
-// WS-0 — MetadataStore population: deterministic `source_domain` derivation
-// (ADR-100 D5). The "empty-MetadataStore bug" is that the upstream rarely
-// emits `vc:sourceDomain`, so ~100% of nodes had a NULL domain and the live
-// 6-bucket repulsion table received nothing. We derive a domain for EVERY
-// node from the only signals always present at ingest — the file path and the
-// page label/IRI — so coverage reaches ≥95% without inventing data.
+// The domain of a page (ADR-2255). It colours the node, hangs it on its domain
+// root and feeds the layout's domain forces, so a wrong one shows.
 // ---------------------------------------------------------------------------
 
-/// The canonical six NarrativeGoldmine domains, as `(slug, keyword markers)`.
-/// Markers are matched case-insensitively against the file path and label.
-/// First match wins; order is deliberate (most specific first).
-const DOMAIN_TABLE: &[(&str, &[&str])] = &[
+/// Words in a path or title that point to a domain, as `(slug, words)`; the first match wins. A word
+/// of up to three letters must stand alone (or in the plural), a longer one may be the start of a
+/// word: `robot` finds "robotics", `rag` does not find "storage".
+const DOMAIN_WORDS: &[(&str, &[&str])] = &[
     (
         "spatial-computing",
         &[
-            "spatial", "/xr", "ar-", "vr-", "webxr", "babylon", "render", "hologram", "godot",
+            "spatial", "xr", "ar", "vr", "webxr", "babylon", "render", "hologra", "godot",
         ],
     ),
     (
         "artificial-intelligence",
         &[
-            "/ai",
-            "ai-",
+            "ai",
             "agent",
             "llm",
             "ml",
@@ -3895,21 +4008,13 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
             "transformer",
             "rag",
             "embedding",
-            "reason",
+            "reasoner",
+            "reasoning",
         ],
     ),
     (
         "blockchain",
-        &[
-            "blockchain",
-            "nostr",
-            "did",
-            "crypto",
-            "ledger",
-            "web3",
-            "chain",
-            "wallet",
-        ],
+        &["blockchain", "nostr", "crypto", "ledger", "web3", "wallet"],
     ),
     (
         "robotics",
@@ -3928,7 +4033,6 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
             "swarm",
         ],
     ),
-    // Infrastructure is the catch-all default, placed last.
     (
         "infrastructure",
         &[
@@ -3937,45 +4041,65 @@ const DOMAIN_TABLE: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Deterministically derive a node's `source_domain` from its file path and
-/// label. Always returns a non-empty domain slug (defaults to
-/// `infrastructure`), so the MetadataStore is never NULL. Deterministic:
-/// identical (path,label) inputs always yield the same domain.
-pub fn derive_source_domain(file_path: &str, label: &str) -> &'static str {
-    let haystack = format!("{} {}", file_path.to_lowercase(), label.to_lowercase());
-    for (slug, markers) in DOMAIN_TABLE {
-        if markers.iter().any(|m| haystack.contains(m)) {
-            return slug;
-        }
-    }
-    "infrastructure"
+/// The domain a page's path and title point to, if any.
+fn guess_domain(file_path: &str, label: &str) -> Option<&'static str> {
+    let text = format!("{file_path} {label}").to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let points_to = |sign: &str| {
+        words.iter().any(|w| match w.strip_prefix(sign) {
+            Some(rest) => sign.len() > 3 || matches!(rest, "" | "s"),
+            None => false,
+        })
+    };
+    DOMAIN_WORDS
+        .iter()
+        .find(|(_, signs)| signs.iter().any(|s| points_to(s)))
+        .map(|(slug, _)| *slug)
 }
 
-/// Stamp `source_domain` onto a node if (and only if) it is not already set
-/// from an authoritative `vc:sourceDomain` quad. Sets both `node.group` (the
-/// field the live 6-bucket GPU repulsion table reads) and a `source_domain`
-/// metadata entry (the MetadataStore key). Returns `true` if a value was
-/// applied here (used for coverage accounting).
-fn ensure_source_domain(node: &mut visionclaw_domain::models::node::Node, file_path: &str) -> bool {
-    // Already authoritatively domained (quad-sourced) — leave it.
-    if node
-        .group
-        .as_deref()
-        .map(|g| !g.is_empty())
-        .unwrap_or(false)
-        && node.metadata.contains_key("source_domain")
-    {
-        return false;
+/// Give a page its domain: the one its author wrote, else the one its path and title point to, else
+/// none. A page without one has no line to a domain root and the neutral colour.
+fn settle_domain(node: &mut visionclaw_domain::models::node::Node, file_path: &str) {
+    let written = node
+        .metadata
+        .get("source_domain")
+        .filter(|d| !d.trim().is_empty())
+        .cloned();
+    let Some(domain) = written.or_else(|| guess_domain(file_path, &node.label).map(str::to_string))
+    else {
+        return;
+    };
+    for key in ["source_domain", "domain"] {
+        node.metadata.insert(key.to_string(), domain.clone());
     }
-    let domain = derive_source_domain(file_path, &node.label);
-    node.group = Some(domain.to_string());
-    node.metadata
-        .insert("source_domain".to_string(), domain.to_string());
-    // Keep the legacy `domain` key in sync for the existing UI color-by path.
-    node.metadata
-        .entry("domain".to_string())
-        .or_insert_with(|| domain.to_string());
-    true
+    node.group = Some(domain);
+}
+
+#[cfg(test)]
+mod page_domain_tests {
+    use super::*;
+
+    #[test]
+    fn a_guess_needs_a_word_that_points_to_the_domain() {
+        for (title, domain) in [
+            ("Robotics overview", Some("robotics")),
+            ("AI in practice", Some("artificial-intelligence")),
+            ("Comparing LLMs", Some("artificial-intelligence")),
+            ("Object storage", Some("infrastructure")), // not RAG
+            ("Fragments of HTML", None),                // neither RAG nor ML
+            ("Solar-powered garden", None),             // not AR
+            ("Supply chain risk", None),                // not a blockchain
+            ("Articles on aircraft", None),             // neither AR nor AI
+            ("Reasons to walk", None),
+            ("Reading list", None),
+        ] {
+            let path = format!("knowledge/{title}.md");
+            assert_eq!(guess_domain(&path, title), domain, "{title}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -4767,6 +4891,7 @@ mod sovereign_corpus_scope_tests {
             vocabulary: None,
             jev: None,
             history: &crate::services::corpus_source::HistoryMap::new(),
+            roster: None,
             read: &std::sync::Mutex::default(),
             judged: &std::sync::Mutex::default(),
         };

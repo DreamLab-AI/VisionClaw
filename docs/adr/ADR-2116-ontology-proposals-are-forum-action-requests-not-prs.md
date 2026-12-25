@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -218,3 +218,15 @@ The .env reader, two argument checks and the help of the vault commands changed;
 Its parts together; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
+
+Point 3 no longer describes the tree: nothing called `OntologyMutationService` after this record retired its route, so it is removed, with `ProposeInput`. The three error prefixes live in `src/services/proposal_spine.rs`. `src/handlers/ontology_agent_handler.rs` changes in comments only; `/propose` still answers 410.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+Comments only: the service behind the retired route is deleted (ADR-2267). The route still answers as retired.
+
+**The decision holds.** Checked by reading the diff to main.

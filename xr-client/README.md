@@ -379,8 +379,15 @@ vocabulary. Provenance and licence governance for the mined features:
   predicate, mark as variable, use as anchor, join, clear). Grip stays HUD-grab;
   trigger stays grab/click — the face button was the free input.
 - **Both-grips pinch manipulation.** Holding **both grips** scales / rotates /
-  translates the whole graph about its bounding-sphere centroid
+  translates the whole graph about the middle of its open boxes
   (`graph_scene.gd::_update_two_hand_manip`) — a Graph2VR-style two-hand transform.
+  On a Vive wand that is all four side buttons; bare hands close two fists. It works in
+  the ring view and inside a room (a volume one has entered, the scanned scene and the
+  merged space). A room is found again as it was left until the client is closed or uses
+  another server, and the ring is not changed by it. Grips that were closed through a change
+  of space, or while the headset was off, must open before they take anything again. **Fit view** puts the room, or the ring, back to its own size
+  and place, and **Back** undoes that. Other people do not see the room turn, and stay
+  life-size where they stand. One grip moves a box in the ring view only.
   A reference-frame reset avoids rotational drift. (This is why the fold-ladder
   gesture is *not* both-grips — see the fold PRD §5.)
 - **Drag pins a node; Unpin All clears them.** A wand grab-drag now pins the node

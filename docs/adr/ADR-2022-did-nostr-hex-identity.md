@@ -83,3 +83,7 @@ gate; complete route and durable-store coverage for
 > **Note, 2026-12-24.** `verify_did_matches_challenge` is removed: nothing called it but its own tests. A
 > presence sign-in no longer states a DID beside its signature. The member is the key that signed the event
 > (ADR-2264, proposed), in canonical hex, so the rule of this record holds with nothing left to compare.
+
+## Note 2026-12-24 (ADR-2267)
+
+The `ontology_mutation_service` mint site named above is removed with the file.

@@ -104,6 +104,12 @@ Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
+
+The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
 A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.

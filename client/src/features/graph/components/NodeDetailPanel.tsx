@@ -379,6 +379,14 @@ const ExpandRelationsButton: React.FC<{ nodeId: string; label: string }> = ({ no
 
 const NOT_RECORDED = 'not recorded';
 
+/** What the last sync read from the page's approval stamp (ADR-2267). It does not check signatures, so no wording says that a page is approved. */
+const APPROVAL: Record<string, string> = {
+  approval_claimed: 'approval claimed, not verified',
+  approval_mismatch: 'does not match its approval stamp',
+  never_approved: 'never approved',
+  unconfirmed: 'stamp cannot be confirmed',
+};
+
 const Facts: React.FC<{ title: string; rows: Array<[name: string, value: string | null]> }> = ({ title, rows }) => (
   <section aria-label={title} style={{ marginBottom: 14 }}>
     <h3 style={sectionHeadingStyle}>{title}</h3>
@@ -403,6 +411,7 @@ const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
   const changes = Number(text(m.change_count) ?? NaN);
   const file = text(m.source_file);
   const authority = score(m.authority_score);
+  const approval = APPROVAL[text(m.approval_state) ?? ''];
   return (
     <>
       <Facts title="About this node" rows={[
@@ -416,6 +425,7 @@ const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
         ['Quality', score(m.quality_score)],
         // Nothing in the corpus import writes this, so an empty row would be on every node.
         ...(authority ? [['Authority', authority] as [string, string]] : []),
+        ...(approval ? [['Approval', approval] as [string, string]] : []),
       ]} />
     </>
   );

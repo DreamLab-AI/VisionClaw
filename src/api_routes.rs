@@ -13,8 +13,9 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
-    multi_mcp_websocket_handler, pages_handler, retired_handler, validation_handler,
+    multi_mcp_websocket_handler, retired_handler, validation_handler,
 };
+use crate::middleware::classes_of_one_moment::classes_of_one_moment;
 use crate::middleware::listed_sockets::listed_sockets_only;
 use crate::middleware::{PublicDemoGuard, RateLimit, RbacGate};
 
@@ -29,6 +30,8 @@ pub fn mount(
     memory_cloud_query_limit: RateLimit,
 ) {
     let api = web::scope("/api")
+        // An ontology read during which a sync changed the classes answers 503.
+        .wrap(from_fn(classes_of_one_moment))
         // With PUBLIC_DEMO=read-only every mutating method answers 403. Off by default.
         .wrap(PublicDemoGuard::from_env())
         // The central gate (ADR-142): who may call what, `rbac_gate::required_level`.
@@ -153,7 +156,6 @@ pub fn configure(
         .configure(metrics_handler::configure_routes)
         // Multi-MCP WebSocket
         .configure(multi_mcp_websocket_handler::configure_multi_mcp_routes)
-        .service(web::scope("/pages").configure(pages_handler::config))
         .service(web::scope("/bots").configure(api_handler::bots::config))
         .configure(bots_visualization_handler::configure_routes)
         .configure(|cfg| graph_export_handler::configure_routes(cfg, graph_export))
@@ -616,6 +618,19 @@ mod tests {
         }
         assert_eq!(app.matches(".configure(").count(), 1, "only `mount`");
         assert_eq!(app.matches("api_routes::mount(").count(), 1);
+    }
+
+    /// The layer itself is tested in `tests/classes_of_pages_not_loaded.rs`. This reads the source: that
+    /// it lies over all of `/api`, and that the report on the socket goes through it too.
+    #[::core::prelude::v1::test]
+    fn a_read_that_a_sync_overtakes_is_withheld_everywhere() {
+        let table = include_str!("api_routes.rs");
+        let table = table.split("web::scope(\"/api\")").nth(1).unwrap();
+        let api = table.split(".configure(").next().unwrap();
+        assert!(api.contains(".wrap(from_fn(classes_of_one_moment))"));
+        let socket = include_str!("handlers/socket_flow_handler/filter_auth.rs");
+        assert_eq!(socket.matches("report_reader(").count(), 1);
+        assert_eq!(socket.matches("unless_overtaken(").count(), 1);
     }
 
     /// The relay routes ran `docker exec` for any caller. They are gone, not merely guarded.

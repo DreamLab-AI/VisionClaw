@@ -233,7 +233,7 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
             term_id: fm.text("legacy-term-id"),
             preferred_term: Some(parsed.entity.title.clone()),
             label: Some(parsed.entity.title.clone()),
-            source_domain: fm.text("domain"),
+            source_domain: written_domain(fm),
             class_type: Some(parsed.ontology_type.clone()),
             status: fm.text("status"),
             maturity: fm.text("maturity"),
@@ -282,6 +282,12 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
     }
     out.written = written;
     out
+}
+
+/// The domain a page's frontmatter names, see [`vault_core::domains::written_domain`].
+pub(crate) fn written_domain(fm: &vault_core::frontmatter::Frontmatter) -> Option<String> {
+    let [domain, older] = ["domain", "source-domain"].map(|key| fm.text(key));
+    vault_core::domains::written_domain([domain.as_deref(), older.as_deref()])
 }
 
 #[cfg(test)]

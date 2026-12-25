@@ -1,6 +1,7 @@
 //! Middleware modules for request processing
 
 pub mod auth;
+pub mod classes_of_one_moment;
 pub mod listed_sockets;
 pub mod public_demo;
 pub mod rate_limit;

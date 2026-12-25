@@ -4,6 +4,7 @@ use log::{debug, error, info, warn};
 use crate::actors::gpu::force_compute_actor::PhysicsStats;
 use crate::actors::messages::{GetGPUStatus, GetPhysicsStats};
 use crate::handlers::graph_access::caller_pubkey;
+use crate::utils::unified_gpu_compute::ComputeMode;
 use crate::AppState;
 use crate::{ok_json, service_unavailable};
 
@@ -76,50 +77,6 @@ fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStat
     }
 }
 
-pub(crate) async fn calculate_network_metrics(
-    _app_state: &AppState,
-    physics_stats: &Option<GPUPhysicsStats>,
-) -> (f32, f32, f32, f32, f32) {
-    let active_nodes = physics_stats.as_ref().map(|s| s.nodes_count).unwrap_or(0) as f32;
-    let active_edges = physics_stats.as_ref().map(|s| s.edges_count).unwrap_or(0) as f32;
-
-    let bytes_per_node_per_frame = 38.0;
-    let frames_per_second = 60.0;
-    let seconds_per_minute = 60.0;
-
-    let data_transfer_mb =
-        (active_nodes * bytes_per_node_per_frame * frames_per_second * seconds_per_minute)
-            / (1024.0 * 1024.0);
-
-    let bandwidth_usage_mbps =
-        (active_nodes * bytes_per_node_per_frame * frames_per_second * 8.0) / (1024.0 * 1024.0);
-
-    let cost_per_gb = 0.09;
-    let cost_per_mb = cost_per_gb / 1024.0;
-    let network_cost_per_mb = cost_per_mb;
-
-    let total_network_cost = data_transfer_mb * network_cost_per_mb;
-
-    let base_latency = 15.0;
-    let complexity_factor = (active_edges / (active_nodes + 1.0)).min(10.0);
-    let network_latency_ms = base_latency + (complexity_factor * 2.0);
-
-    let base_mcp_latency = 5.0;
-
-    let coordination_overhead = (active_edges / 1000.0).min(20.0);
-    let mcp_latency = base_mcp_latency + coordination_overhead;
-
-    let final_network_latency = network_latency_ms + mcp_latency;
-
-    (
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        final_network_latency,
-    )
-}
-
 pub async fn get_performance_stats(
     app_state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
@@ -154,34 +111,23 @@ pub async fn get_performance_stats(
             None
         };
 
-    let (
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        network_latency_ms,
-    ) = calculate_network_metrics(&app_state, &physics_stats).await;
-
     let active_nodes = physics_stats.as_ref().map(|s| s.nodes_count).unwrap_or(0);
     let active_edges = physics_stats.as_ref().map(|s| s.edges_count).unwrap_or(0);
 
-    // Frame timing not yet instrumented — report zero rather than fabricate
-    let frame_time_ms = 0.0f32;
-    let fps = 0.0f32;
-
+    // Null: nobody measures it. The keys stay for whoever reads them.
     let system_metrics = SystemMetrics {
-        fps,
-        frame_time_ms,
-        gpu_utilization: 0.0, // not yet measured — requires GPU-specific query
-        memory_usage_mb: 0.0, // not yet measured — requires GPU memory query
+        fps: None,
+        frame_time_ms: None,
+        gpu_utilization: None,
+        memory_usage_mb: None,
         active_nodes,
         active_edges,
-        render_time_ms: 0.0, // not yet measured — requires render pipeline instrumentation
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        network_latency_ms,
+        render_time_ms: None,
+        network_cost_per_mb: None,
+        total_network_cost: None,
+        bandwidth_usage_mbps: None,
+        data_transfer_mb: None,
+        network_latency_ms: None,
     };
 
     ok_json!(StatsResponse {
@@ -241,6 +187,16 @@ pub async fn get_gpu_metrics(
     }
 }
 
+/// The mode by the name `POST /kernel-mode` takes for it. No request sets `Constraints`.
+fn kernel_mode_name(mode: ComputeMode) -> &'static str {
+    match mode {
+        ComputeMode::Basic => "legacy",
+        ComputeMode::DualGraph => "dual_graph",
+        ComputeMode::Advanced => "advanced",
+        ComputeMode::Constraints => "constraints",
+    }
+}
+
 pub async fn get_gpu_status(
     app_state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
@@ -266,7 +222,7 @@ pub async fn get_gpu_status(
                     "gpu_available": true,
                     "status": "active",
                     "compute": {
-                        "kernel_mode": "advanced",
+                        "kernel_mode": kernel_mode_name(stats.compute_mode),
                         "nodes_processed": stats.nodes_count,
                         "edges_processed": edge_count(&stats),
                         "iteration_count": stats.iteration_count
@@ -278,11 +234,12 @@ pub async fn get_gpu_status(
                         "anomalies_detected": anomaly_state.stats.total,
                         "critical_anomalies": anomaly_state.stats.critical
                     },
+                    // Nobody measures these.
                     "performance": {
-                        "gpu_utilization": 0.0,  // not yet measured
-                        "memory_usage_percent": 0.0,  // not yet measured
-                        "temperature": 0.0,  // not yet measured
-                        "power_draw": 0.0  // not yet measured
+                        "gpu_utilization": null,
+                        "memory_usage_percent": null,
+                        "temperature": null,
+                        "power_draw": null
                     },
                     "features": {
                         "stress_majorization": false,
@@ -439,6 +396,18 @@ pub(super) fn physics_stats_fixture(nodes: u32, entries: u32) -> PhysicsStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// By the names that `set_kernel_mode` takes.
+    #[test]
+    fn the_kernel_mode_is_the_one_that_was_set() {
+        let told = [
+            ComputeMode::Basic,
+            ComputeMode::DualGraph,
+            ComputeMode::Advanced,
+        ]
+        .map(kernel_mode_name);
+        assert_eq!(told, ["legacy", "dual_graph", "advanced"]);
+    }
 
     #[test]
     fn stats_carry_the_measured_counts_and_name_what_was_not_measured() {

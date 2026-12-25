@@ -1,6 +1,7 @@
 // ADR-110 — ACSP producer: agentic actors project control panels into the
 // forum governance page and receive human decisions (kinds 31400-31405).
 pub mod acsp;
+pub mod agent_source;
 pub mod agent_visualization_processor;
 pub mod agent_visualization_protocol;
 pub mod audio_router;
@@ -62,7 +63,6 @@ pub mod ontology_checkpoint;
 pub mod ontology_class_index;
 #[cfg(feature = "solid-pod-embed")]
 pub mod ontology_generation;
-pub mod ontology_mutation_service;
 pub mod ontology_pull;
 pub mod ontology_query_service;
 pub mod ontology_view_reasoner;

@@ -144,7 +144,7 @@ mod task_orchestrator_tests {
         );
         let msg = result.unwrap_err();
         assert!(
-            msg.contains("draining"),
+            msg.to_string().contains("draining"),
             "error should mention draining, got: {}",
             msg
         );
@@ -170,7 +170,7 @@ mod task_orchestrator_tests {
         // The HTTP call will fail (no real workstation), but it must NOT say "draining"
         if let Err(ref msg) = result {
             assert!(
-                !msg.contains("draining"),
+                !msg.to_string().contains("draining"),
                 "fresh actor should not be in drain mode; got: {}",
                 msg
             );

@@ -8,8 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
-use crate::ports::graph_repository::{GraphRepository, PathfindingParams, PathfindingResult};
-use visionclaw_domain::models::constraints::ConstraintSet;
+use crate::ports::graph_repository::GraphRepository;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
 
@@ -156,122 +155,6 @@ impl QueryHandler<GetAutoBalanceNotifications, Vec<AutoBalanceNotification>>
     }
 }
 
-// ============================================================================
-// GET CONSTRAINTS
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct GetConstraints;
-
-pub struct GetConstraintsHandler {
-    repository: Arc<dyn GraphRepository>,
-}
-
-impl GetConstraintsHandler {
-    pub fn new(repository: Arc<dyn GraphRepository>) -> Self {
-        Self { repository }
-    }
-}
-
-impl QueryHandler<GetConstraints, ConstraintSet> for GetConstraintsHandler {
-    fn handle(&self, _query: GetConstraints) -> HexResult<ConstraintSet> {
-        log::debug!("Executing GetConstraints query");
-
-        let repository = self.repository.clone();
-
-        tokio::runtime::Handle::current().block_on(async move {
-            repository.get_constraints().await.map_err(|e| {
-                Hexserror::adapter("E_GRAPH_006", &format!("Failed to get constraints: {}", e))
-            })
-        })
-    }
-}
-
-// ============================================================================
-// GET EQUILIBRIUM STATUS
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct GetEquilibriumStatus;
-
-pub struct GetEquilibriumStatusHandler {
-    repository: Arc<dyn GraphRepository>,
-}
-
-impl GetEquilibriumStatusHandler {
-    pub fn new(repository: Arc<dyn GraphRepository>) -> Self {
-        Self { repository }
-    }
-}
-
-impl QueryHandler<GetEquilibriumStatus, bool> for GetEquilibriumStatusHandler {
-    fn handle(&self, _query: GetEquilibriumStatus) -> HexResult<bool> {
-        log::debug!("Executing GetEquilibriumStatus query");
-
-        let repository = self.repository.clone();
-
-        tokio::runtime::Handle::current().block_on(async move {
-            repository.get_equilibrium_status().await.map_err(|e| {
-                Hexserror::adapter(
-                    "E_GRAPH_007",
-                    &format!("Failed to get equilibrium status: {}", e),
-                )
-            })
-        })
-    }
-}
-
-// ============================================================================
-// COMPUTE SHORTEST PATHS
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct ComputeShortestPaths {
-    pub start_node: u32,
-    pub end_node: u32,
-    pub max_depth: Option<usize>,
-}
-
-pub struct ComputeShortestPathsHandler {
-    repository: Arc<dyn GraphRepository>,
-}
-
-impl ComputeShortestPathsHandler {
-    pub fn new(repository: Arc<dyn GraphRepository>) -> Self {
-        Self { repository }
-    }
-}
-
-impl QueryHandler<ComputeShortestPaths, PathfindingResult> for ComputeShortestPathsHandler {
-    fn handle(&self, query: ComputeShortestPaths) -> HexResult<PathfindingResult> {
-        log::debug!(
-            "Executing ComputeShortestPaths query: start={}, end={}, max_depth={:?}",
-            query.start_node,
-            query.end_node,
-            query.max_depth
-        );
-
-        let repository = self.repository.clone();
-        let params = PathfindingParams {
-            start_node: query.start_node,
-            end_node: query.end_node,
-            max_depth: query.max_depth,
-        };
-
-        tokio::runtime::Handle::current().block_on(async move {
-            repository
-                .compute_shortest_paths(params)
-                .await
-                .map_err(|e| {
-                    Hexserror::adapter(
-                        "E_GRAPH_008",
-                        &format!("Failed to compute shortest paths: {}", e),
-                    )
-                })
-        })
-    }
-}
-
 #[cfg(test)]
 mod runtime_tests {
     //! X-2: the sync query handlers are dispatched through `execute_in_thread`
@@ -285,7 +168,6 @@ mod runtime_tests {
     use crate::ports::graph_repository::{GraphRepositoryError, Result as RepoResult};
     use async_trait::async_trait;
     use glam::Vec3;
-    use std::collections::HashSet;
     use std::sync::Mutex;
     use visionclaw_domain::models::edge::Edge;
 
@@ -317,9 +199,6 @@ mod runtime_tests {
         async fn update_positions(&self, _: Vec<(u32, BinaryNodeData)>) -> RepoResult<()> {
             self.note()
         }
-        async fn clear_dirty_nodes(&self) -> RepoResult<()> {
-            self.note()
-        }
         async fn get_graph(&self) -> RepoResult<Arc<GraphData>> {
             self.note()
         }
@@ -332,22 +211,7 @@ mod runtime_tests {
         async fn get_node_positions(&self) -> RepoResult<Vec<(u32, Vec3)>> {
             self.note()
         }
-        async fn get_constraints(&self) -> RepoResult<ConstraintSet> {
-            self.note()
-        }
         async fn get_auto_balance_notifications(&self) -> RepoResult<Vec<AutoBalanceNotification>> {
-            self.note()
-        }
-        async fn get_equilibrium_status(&self) -> RepoResult<bool> {
-            self.note()
-        }
-        async fn compute_shortest_paths(
-            &self,
-            _: PathfindingParams,
-        ) -> RepoResult<PathfindingResult> {
-            self.note()
-        }
-        async fn get_dirty_nodes(&self) -> RepoResult<HashSet<u32>> {
             self.note()
         }
     }

@@ -363,50 +363,7 @@ pub struct TraversalEdge {
     pub basis: FactBasis,
 }
 
-// ---------- Propose ----------
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "action")]
-pub enum ProposeInput {
-    #[serde(rename = "create")]
-    Create(NoteProposal),
-    #[serde(rename = "amend")]
-    Amend {
-        target_iri: String,
-        amendment: NoteAmendment,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NoteProposal {
-    pub preferred_term: String,
-    pub definition: String,
-    pub owl_class: String,
-    pub physicality: String,
-    pub role: String,
-    pub domain: String,
-    pub is_subclass_of: Vec<String>,
-    #[serde(default)]
-    pub relationships: HashMap<String, Vec<String>>,
-    #[serde(default)]
-    pub alt_terms: Vec<String>,
-    /// Per-user note ownership
-    pub owner_user_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NoteAmendment {
-    #[serde(default)]
-    pub add_relationships: HashMap<String, Vec<String>>,
-    #[serde(default)]
-    pub remove_relationships: HashMap<String, Vec<String>>,
-    pub update_definition: Option<String>,
-    pub update_quality_score: Option<f32>,
-    #[serde(default)]
-    pub add_alt_terms: Vec<String>,
-    #[serde(default)]
-    pub custom_fields: HashMap<String, String>,
-}
+// ---------- Governed writes ----------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentContext {
@@ -429,27 +386,6 @@ pub struct AgentContext {
     pub user_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProposalResult {
-    pub proposal_id: String,
-    pub action: String,
-    pub target_iri: String,
-    pub consistency: ConsistencyReport,
-    pub quality_score: f32,
-    pub markdown_preview: String,
-    pub pr_url: Option<String>,
-    pub status: ProposalStatus,
-    /// W-E transaction spine (ADR-049/DDD-020): the idempotent proposal receipt
-    /// — proposal id + idempotency key + content-addressed graph/envelope hashes.
-    /// `None` on legacy/replay-less paths.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub receipt: Option<ProposalReceipt>,
-    /// Per-gate outcome summary (conflict / whelk consistency / ACSP governance).
-    /// Orthogonal to `status`. camelCase-serialised wire contract for the client.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gates: Option<GateSummary>,
-}
-
 /// Idempotent proposal receipt (W-E / ADR-049). A single proposal id and
 /// idempotency key span every stage of the propose pipeline; the three hashes
 /// content-address the projected asserted-graph triples, the appended
@@ -467,9 +403,9 @@ pub struct ProposalReceipt {
     pub envelope_hash: String,
 }
 
-/// Serialisable per-gate summary surfaced on `ProposalResult`. Each gate is
-/// ORTHOGONAL to `ProposalStatus`; a still-pending proposal can already carry a
-/// passing conflict gate and a consistent Whelk gate. The Whelk gate reports
+/// Serialisable per-gate summary returned with a governed write. The gates are
+/// independent: a write can carry a passing conflict gate and a consistent Whelk
+/// gate while its governance gate is still pending. The Whelk gate reports
 /// classifier consistency of the asserted projection — never reachability and
 /// never "Whelk-classified" transitive truth.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -529,21 +465,6 @@ impl GateSummary {
         self.acsp = outcome;
         self
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ProposalStatus {
-    Staged,
-    PRCreated,
-    Merged,
-    Rejected,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConsistencyReport {
-    pub consistent: bool,
-    pub new_subsumptions: usize,
-    pub explanation: Option<String>,
 }
 
 // ---------- Validate ----------
