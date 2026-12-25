@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -151,5 +151,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 The frames for a spoken task are the headset's (ADR-2262). Nothing that was withdrawn comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+Decision 5 stands: `/ws/speech` stays, and a command that names no agent, or names one badly, is refused with that reason. One that names an agent well is now refused too, for want of a confirmation (ADR-2262, decision 15).
 
 **The decision holds.** Checked by reading the diff.

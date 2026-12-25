@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -322,5 +322,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`DATA-authority-erasure.md` says that the words of a recording reach no agent (ADR-2262, decision 15). The relation law is untouched.
 
 **The decision holds.** Checked by reading the diff.

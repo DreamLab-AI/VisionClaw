@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -156,5 +156,15 @@ Decisions 11 to 14 are new, and decision 10 ends a reply when its listener loses
 - Pictures of the cards were looked at, the longest task with the longest notice included.
 - Planted and caught at the server: a confirmation whose signature, key, kind, time, server or tags are not checked, or that is not looked at; a kept task that goes without one; the faults of a result's approval (another column, shown to anybody, not read again after signing, two presses, one's own request, forged events, strangers). In the headset: "send it" without encryption, no warning of it, signs that cannot be seen, a text without room, the message signed instead of the card, a resend without a card, silence or a lost connection not told, a result decided without encryption.
 - **Not tried:** a headset, the real forum and its relay, a person's real signer, an agent that takes the task.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+Decision 15 is new.
+
+- `cargo test --test speech_socket_auth`: 82 passed; after that the settings test gained a control (the same request from the panel does start a run) and passed again with the two beside it. Library tests of speech and voice: 75 passed, 2 ignored.
+- Planted and caught: the old code of each way with the rule off, one failing test each. With the rule on, the old code of recordings and of settings gave no agent work either.
+- No client in this repository sends a `voice_command`, a `set_ptt` or a recording; the browser's were withdrawn on 2026-12-23 (ADR-2247). Clients outside it are not known.
 
 **The decision holds.**

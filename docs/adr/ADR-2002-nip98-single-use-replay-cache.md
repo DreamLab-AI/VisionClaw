@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -484,5 +484,11 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 `urls_match` is used in one more place, the confirmation of a spoken task (ADR-2262, decision 11), and is unchanged. `SECURITY-profiles.md` gains two paragraphs. Sign-in and its replay cache are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`SECURITY-profiles.md` says that the older voice ways give no agent work (ADR-2262, decision 15). Sign-in and its replay cache are untouched.
 
 **The decision holds.** Checked by reading the diff.

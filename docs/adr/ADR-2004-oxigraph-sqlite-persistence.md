@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
+verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -529,5 +529,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
 `nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. `app_state.rs` holds what sends a spoken task and what reads results from the forum. The store is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`app_state.rs`: the actor that answers spoken requests about the interface no longer gets the task orchestrator, and two log lines about the voice loop are gone (ADR-2262, decision 15). The store is untouched.
 
 **The decision holds.** Checked by reading the diff.
