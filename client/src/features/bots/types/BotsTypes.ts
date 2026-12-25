@@ -21,8 +21,6 @@ export interface BotsAgent {
   memoryUsage?: number; 
   /** A 0-1 fraction. */
   workload?: number; 
-  /** CPU and memory are the whole container's, shared by every agent in it, not this agent's. */
-  containerFigures?: boolean;
   createdAt?: string; 
   age?: number; 
   name?: string;

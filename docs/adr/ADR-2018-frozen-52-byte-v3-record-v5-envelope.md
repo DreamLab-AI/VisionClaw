@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -418,5 +418,11 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `binary_protocol.rs`: one test more. The position record is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
 **The decision holds.** Checked by reading the diff.

@@ -65,19 +65,6 @@ pub struct McpContentResult {
     pub content: Vec<McpContent>,
 }
 
-fn default_cpu_usage() -> f32 {
-    0.0
-}
-fn default_health() -> f32 {
-    1.0
-}
-fn default_workload() -> f32 {
-    0.0
-}
-fn default_memory_usage() -> f32 {
-    0.0
-}
-
 /// MCP agent record. Sourced from the bots-client wire protocol, mirrored
 /// here so the domain crate can describe agent-list responses without
 /// pulling in the services layer.
@@ -94,14 +81,10 @@ pub struct Agent {
     pub y: f32,
     #[serde(default)]
     pub z: f32,
-    #[serde(default = "default_cpu_usage")]
-    pub cpu_usage: f32,
-    #[serde(default = "default_health")]
-    pub health: f32,
-    #[serde(default = "default_workload")]
-    pub workload: f32,
-    #[serde(default = "default_memory_usage")]
-    pub memory_usage: f32,
+    pub cpu_usage: Option<f32>,
+    pub health: Option<f32>,
+    pub workload: Option<f32>,
+    pub memory_usage: Option<f32>,
     #[serde(rename = "createdAt", skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

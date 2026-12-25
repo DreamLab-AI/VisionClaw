@@ -150,7 +150,7 @@ parents, `DisjointWith` pushes classes apart, inferred axioms apply weaker
 influence than asserted ones. The result is a layout that reflects meaning.
 
 The GPU path is what makes live layout of the full graph (17,147 nodes
-captured) interactive; the CPU fallback stays usable to roughly 10K nodes.
+captured) interactive. There is no CPU fallback: without a card the layout stands still.
 Computed positions stream out over the binary protocol. See
 [Physics GPU Engine](physics-gpu-engine.md) and
 [Agent–Physics Bridge](agent-physics-bridge.md).

@@ -33,6 +33,7 @@ import { GlassPanel } from '../primitives/GlassPanel';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import { isActiveState, type AgentRow } from '../../bots/agentRows';
+import { rosterNotice } from '../../bots/sourceSilence';
 import { MultiAgentInitializationPrompt } from '../../bots/components';
 import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
@@ -133,7 +134,8 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const [graphData, setGraphData] = useState<GraphData | null>(() => graphDataManager.getLastGraphData());
   useEffect(() => graphDataManager.onGraphDataChange(setGraphData), []);
 
-  const botsData = useBotsDataOptional()?.botsData ?? null;
+  const bots = useBotsDataOptional();
+  const botsData = bots?.botsData ?? null;
 
   const agentRows = useAgentRows();
   // Roster records plus agents heard from on the stream (the demo never enters the roster).
@@ -283,7 +285,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       <SettingsSyncToggle />
 
       {/* (b) Agents summary */}
-      <AgentsSection botsData={botsData} rows={agentRows} total={agentTotal} />
+      <AgentsSection botsData={botsData} rows={agentRows} total={agentTotal} notice={rosterNotice(bots?.pollingStatus)} />
 
       {/* (c) SpacePilot — connection, device name, connect button, and the
           support/secure-context guidance folded in from SpaceMouseStatus. */}
@@ -311,10 +313,10 @@ export function layoutModeLabel(mode: string | undefined): string {
 
 /**
  * Agents summary, and Initialize (the only entry point to
- * MultiAgentInitializationPrompt). Per-agent steering / New Task live in the Agent
+ * MultiAgentInitializationPrompt). Stopping an agent and starting one with a task live in the Agent
  * Ops surface, reachable via the Manage link.
  */
-const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number }> = ({ botsData, rows, total }) => {
+const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; total: number; notice?: string }> = ({ botsData, rows, total, notice }) => {
   const [showInitPrompt, setShowInitPrompt] = useState(false);
   const nodeCount = botsData?.nodeCount ?? 0;
   const activeCount = botsData?.multiAgentMetrics?.activeAgents
@@ -338,6 +340,8 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
           Manage <ArrowUpRight size={11} />
         </button>
       </div>
+
+      {notice && <div data-testid="status-agents-notice" className="cc-helper-text mb-1 text-amber-300">{notice}</div>}
 
       {total > 0 && (
         <>
@@ -363,7 +367,7 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null; rows: AgentRow[]; 
 
       {nodeCount === 0 && (
         <div className="py-1 text-center">
-          {total === 0 && <div className="cc-helper-text mb-1.5">No agents reporting</div>}
+          {total === 0 && !notice && <div className="cc-helper-text mb-1.5">No agents reporting</div>}
           <button
             type="button"
             data-testid="status-agents-initialize"

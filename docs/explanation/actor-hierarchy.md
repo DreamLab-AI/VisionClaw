@@ -608,19 +608,17 @@ graph TB
 | Zone | Failure Type | Impact | Escalation |
 |---|---|---|---|
 | Zone 1 (Resources) | OOM, CUDA init | All GPU ops blocked | Full GPU restart |
-| Zone 2 (Physics) | CUDA errors, NaN divergence | Physics paused, CPU fallback | Degraded mode |
+| Zone 2 (Physics) | CUDA errors, NaN divergence | The layout stands still | Degraded mode |
 | Zone 3 (Analytics) | Algorithm errors | Analytics unavailable | Feature disabled |
 | Zone 4 (Graph Analytics) | Path query errors | Path queries fail | Feature disabled |
 
 ### GPU Self-Init (`ForceComputeActor`)
 
-`ForceComputeActor` initialises CUDA independently on `started()`:
-
-1. Detect available CUDA device (driver API)
-2. Allocate node position and velocity CUDA buffers
-3. Compile/load PTX kernels (build.rs downgrades `.version` from 9.2 to 9.0 for driver compatibility)
-4. Request stream handle from `GPUResourceActor`
-5. Signal `PhysicsOrchestratorActor` readiness via `GpuInitComplete`
+The engine normally comes from the supervisor, which shares it with the analytics
+(`SetSharedGPUContext`). If a graph has waited 10 s without one, `ForceComputeActor` builds its own.
+A failed attempt is repeated after 1 s, 2 s, 4 s and so on, at most a minute apart, without an end. It
+tells `PhysicsOrchestratorActor`: `GPUInitialized` once the graph is on the card, `GPUInitFailed` while
+there is no engine. The layout stands still until then.
 
 On CUDA OOM mid-simulation, `ForceComputeActor` emits `ctx.stop()`. The `PhysicsSupervisor` AllForOne strategy restarts all five physics actors, which hands the GPU context to the new actors and re-uploads the current constraint set from `OntologyConstraintActor`.
 
