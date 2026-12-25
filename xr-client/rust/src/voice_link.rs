@@ -601,7 +601,7 @@ mod tests {
             "[fe80::1]:80",
             "[::ffff:10.0.0.7]:80",
         ] {
-            let (sent, _) = sent_to("localhost", Some(peer));
+            let (sent, _) = sent_to("[::ffff:127.0.0.1]", Some(peer));
             assert!(sent > 0, "{peer}");
         }
     }
@@ -609,9 +609,22 @@ mod tests {
     /// Each connection is judged by what that one reached.
     #[test]
     fn a_name_that_moves_outside_is_refused_from_then_on() {
-        assert!(sent_to("localhost", Some("192.168.0.2:80")).0 > 0);
-        assert_eq!(sent_to("localhost", Some("203.0.113.7:80")).0, 0);
-        assert!(sent_to("localhost", Some("192.168.0.2:80")).0 > 0);
+        let name = "[::ffff:127.0.0.1]";
+        assert!(sent_to(name, Some("192.168.0.2:80")).0 > 0);
+        assert_eq!(sent_to(name, Some("203.0.113.7:80")).0, 0);
+        assert!(sent_to(name, Some("192.168.0.2:80")).0 > 0);
+    }
+
+    /// To this device the headset signs its upgrade and warns of nobody, so `localhost` must be
+    /// this device by the address it reached and not by its name.
+    #[test]
+    fn localhost_that_leads_to_another_machine_is_sent_nothing() {
+        for peer in ["192.168.0.2:80", "[fe80::1]:80", "203.0.113.7:80"] {
+            assert_eq!(sent_to("localhost", Some(peer)).0, 0, "{peer}");
+        }
+        for peer in ["127.0.0.1:80", "[::1]:80", "[::ffff:127.0.0.1]:80"] {
+            assert!(sent_to("localhost", Some(peer)).0 > 0, "{peer}");
+        }
     }
 
     fn samples(pcm: &[u8]) -> Vec<f32> {

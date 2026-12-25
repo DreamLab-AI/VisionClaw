@@ -731,7 +731,8 @@ impl Dialler {
     }
 
     /// The same, but an unencrypted connection is given up, before a byte goes out, unless the
-    /// address it has reached is on a [home network](is_home_network). The name that was dialled
+    /// address it has reached is on a [home network](is_home_network), and is this device if
+    /// `localhost` was dialled. The name that was dialled
     /// does not count, nor what it stood for a moment ago.
     pub fn plain_at_home_only(mut self) -> Self {
         self.plain_at_home_only = true;
@@ -771,7 +772,12 @@ impl Dialler {
         #[cfg(test)]
         let peer = self.peer_as.unwrap_or(peer);
         if !address.secure {
-            if self.plain_at_home_only && !peer.is_some_and(|a| is_home_network(a.ip())) {
+            // A name for this device lets the caller sign as nobody can listen, so it must be so.
+            let expected = |ip: IpAddr| match address.is_loopback() {
+                true => ip.to_canonical().is_loopback(),
+                false => is_home_network(ip),
+            };
+            if self.plain_at_home_only && !peer.is_some_and(|a| expected(a.ip())) {
                 let at = peer.map_or("an unknown address".into(), |a| a.ip().to_string());
                 return Err(fail(ProblemKind::Exposed, at));
             }
