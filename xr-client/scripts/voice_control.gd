@@ -47,6 +47,10 @@ const WITHOUT_ENCRYPTION: Array[String] = [
 	"find", "choose", "dismiss", "open_document", "clear_selection", "fit_view", "back", "mute",
 	"show", "place", "labels", "next_volume", "volume", "help",
 ]
+## Of what "show" can show, what this headset already holds. Memory is fetched when it is shown,
+## with a signed request that whoever changed the words could read the answer to, or use again.
+## Hiding asks for nothing.
+const SHOWN_WITHOUT_ENCRYPTION: Array[String] = ["knowledge", "ontology", "agent"]
 const NEEDS_ENCRYPTION := "Nothing done: that needs an encrypted connection to the server."
 const SENDING_TITLE := XRTheme.MIC_SENDING
 const MUTED_TITLE := XRTheme.MIC_MUTED
@@ -516,7 +520,7 @@ func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> v
 	var said: String = "“%s”" % (text if text.length() <= 80 else text.left(79) + "…")
 	var kind: String = str(command.get("kind", ""))
 	var does: Array = ["Nothing done: that is not something I know. Say “help” for what is.", false]
-	if kind != "" and kind not in WITHOUT_ENCRYPTION and _exposed():
+	if kind != "" and _exposed() and not _may_do_exposed(command):
 		_say(said, NEEDS_ENCRYPTION, VoiceCard.AMBER, READ_SEC)
 		return
 	match kind:
@@ -563,6 +567,12 @@ func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> v
 	# Names on offer stay to be read for as long as they are.
 	var seconds: float = 0.0 if kind == "find" and not _choices.is_empty() else READ_SEC
 	_say(said, does[0], VoiceCard.BLUE if does[1] else VoiceCard.AMBER, seconds)
+
+
+static func _may_do_exposed(command: Dictionary) -> bool:
+	if command["kind"] == "show" and command["on"]:
+		return command["what"] in SHOWN_WITHOUT_ENCRYPTION
+	return command["kind"] in WITHOUT_ENCRYPTION
 
 
 static func help_text() -> String:

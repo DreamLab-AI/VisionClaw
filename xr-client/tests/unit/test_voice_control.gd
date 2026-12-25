@@ -8,6 +8,7 @@ const NetTrust := preload("res://scripts/net_trust.gd")
 const State := preload("res://scripts/voice_control.gd").State
 const DT := 0.1
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
+const GraphParity := preload("res://scripts/graph_parity.gd")
 
 
 class Mic:
@@ -280,6 +281,78 @@ func test_unencrypted_no_command_does_more_than_move_the_wearer_or_the_view() ->
 				assert_eq(http.get_http_client_status(), HTTPClient.STATUS_DISCONNECTED, "%s asks through %s" % [kind, http.name])
 	assert_signal_not_emitted(_scene.hud, "control_pressed")
 	assert_signal_not_emitted(_scene.hud, "decision_submitted")
+
+
+# Somebody who changes the words could have a signed request sent, read what comes back or use the
+# request again. So what they can have said is said, and two real servers listen for anything at all:
+# one where the signed requests go, one at the other end of the graph's socket.
+func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() -> void:
+	var asked := TCPServer.new()
+	assert_eq(asked.listen(0, "127.0.0.1"), OK)
+	OS.set_environment("XR_BACKEND_HTTP", "http://127.0.0.1:%d" % asked.get_local_port())
+	_scene._sync_hud_backend()
+	assert_eq(_scene._memory_cloud._http_base, _scene._http_base(), "precondition: it asks our server")
+	var graph := TCPServer.new()
+	assert_eq(graph.listen(0, "127.0.0.1"), OK)
+	var peer := WebSocketPeer.new()
+	peer.supported_protocols = ["visionclaw"]
+	_scene._vc_conn.client.connect_to_url("ws://127.0.0.1:%d" % graph.get_local_port(), "")
+	for i: int in 600:
+		_scene._vc_conn.client.poll()
+		peer.poll()
+		if graph.is_connection_available():
+			peer.accept_stream(graph.take_connection())
+		if i > 60 and peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			break
+		await get_tree().process_frame
+	assert_eq(peer.get_ready_state(), WebSocketPeer.STATE_OPEN, "precondition")
+	_load_graph(["Harbour 1", "Harbour 2"])
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	# What graph_parity.gd asks every few seconds, whatever is said.
+	var by_the_clock: Array[String] = ["GET " + GraphParity.SETTLE_PATH, "GET " + GraphParity.DEMO_PATH]
+	var heard := func(say: String) -> String:
+		_hear(say)
+		var got: String = ""
+		for i: int in 8:
+			_scene._vc_conn.client.poll()
+			peer.poll()
+			await get_tree().process_frame
+		while asked.is_connection_available():
+			var one: StreamPeerTCP = asked.take_connection()
+			for i: int in 60:
+				one.poll()
+				if one.get_available_bytes() > 0:
+					break
+				await get_tree().process_frame
+			var line: String = one.get_utf8_string(one.get_available_bytes()).get_slice(" HTTP", 0)
+			if line not in by_the_clock:
+				got += line + " "
+		while peer.get_available_packet_count() > 0:
+			var frame: String = peer.get_packet().get_string_from_utf8()
+			if not frame.begins_with('{"type":"ping"'):  # it keeps time by itself
+				got += frame
+		return got
+	await heard.call("help")  # the client's own greetings
+	var all: PackedStringArray = VoiceGrammar.shows_and_places()
+	assert_has(all, "show memory")
+	assert_has(all, "hide agents")
+	assert_has(all, "server")
+	# Each from both sides: shown when it was hidden, and hidden when it was shown.
+	all += all + PackedStringArray(["go to harbour", "two", "clear selection", "fit view", "go back", "next box", "switch to ontology", "help"])
+	for say: String in all:
+		assert_eq(await heard.call(say), "", "“%s”" % say)
+		assert_eq(_card().contains(_voice.NEEDS_ENCRYPTION), say == "show memory", say)
+	assert_false(_scene._memory_cloud.is_enabled())
+	# Shown by hand, it may be hidden by voice.
+	_scene._memory_cloud._enabled = true
+	assert_eq(await heard.call("hide memory"), "")
+	assert_false(_scene._memory_cloud.is_enabled())
+	# With encryption it is asked for, and the servers above do see it.
+	_scene._vc_conn.ws_base = "wss://192.168.0.2:3001"
+	assert_eq(await heard.call("show memory"), "GET /api/memory-cloud ")
+	OS.unset_environment("XR_BACKEND_HTTP")
+	peer.close()
 
 
 func test_a_command_added_later_is_refused_without_encryption_until_it_is_allowed() -> void:
