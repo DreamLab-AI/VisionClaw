@@ -276,3 +276,66 @@ async fn a_full_sync_without_history_closes_that_of_a_deleted_page() {
     let starts = c.onto.class_history_starts().await.unwrap();
     assert!(!starts.contains_key("urn:t:Other"), "{starts:?}");
 }
+
+/// The page could not be read, so the graph lost it, and then the settings are lost as well: nobody
+/// knows any more that it was public. It is private now. Another page that gives the class does not
+/// vouch for it, even if it says the same.
+#[actix_rt::test]
+async fn a_new_page_with_the_class_does_not_speak_for_the_withdrawn_one() {
+    let c = Corpus::new().await;
+    let settings = c.dir.path().join("settings.sqlite3");
+    c.write("Former", true);
+    c.sync(&settings).await;
+    c.record("2026-12-01T00:00:00Z").await;
+    c.sync(&settings).await;
+    let former = c.vault.path().join("knowledge/Former.md");
+    std::fs::write(former, [0xff, 0xfe, 0x00]).unwrap();
+    c.sync_with(&settings, true).await;
+    assert_eq!(c.start().await, None, "only unreadable");
+    c.write("Former", false);
+    c.write("Namesake", true);
+    c.sync(&c.dir.path().join("new.sqlite3")).await;
+    assert!(c.start().await.is_some());
+}
+
+/// The server stopped after a page was published and before it was taken off the record of the
+/// unpublished ones.
+#[actix_rt::test]
+async fn a_page_that_is_still_on_the_record_is_withdrawn_like_any_other() {
+    let c = Corpus::new().await;
+    let settings = c.dir.path().join("settings.sqlite3");
+    let sql = |statements: &str| {
+        let db = rusqlite::Connection::open(&settings).unwrap();
+        db.execute_batch(statements).unwrap();
+    };
+    c.write("Former", false);
+    c.write("Namesake", true);
+    c.sync(&settings).await;
+    sql("CREATE TABLE saved AS SELECT * FROM withheld_pages");
+    c.write("Former", true);
+    c.sync(&settings).await;
+    c.record("2026-12-01T00:00:00Z").await;
+    c.sync(&settings).await;
+    assert_eq!(c.start().await, None);
+    let rows = || -> i64 {
+        let db = rusqlite::Connection::open(&settings).unwrap();
+        let count = "SELECT count(*) FROM withheld_pages";
+        db.query_row(count, [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(rows(), 0, "taken off");
+    sql("INSERT OR REPLACE INTO withheld_pages SELECT * FROM saved");
+    assert_eq!(rows(), 1);
+    c.write("Former", false);
+    let stats = c.sync_with(&settings, true).await;
+    assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    assert!(c.start().await.is_some());
+    // It stays private, and is not withdrawn again.
+    c.record("2026-12-05T00:00:00Z").await;
+    c.sync(&settings).await;
+    let closed = c.start().await;
+    let stats = c.sync_with(&settings, true).await;
+    assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    c.record("2026-12-06T00:00:00Z").await;
+    c.sync(&settings).await;
+    assert_eq!(c.start().await, closed);
+}

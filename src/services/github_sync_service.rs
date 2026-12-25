@@ -865,6 +865,14 @@ impl GitHubSyncService {
                 // The graph has no name of a file that gives way, whatever it had before.
                 |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
                 |path| record_is_current && recorded.contains_key(path),
+                // The row of a page can be left over, if the server stopped before it was taken off.
+                |path, iri| {
+                    let ids = classes_before
+                        .get(iri)
+                        .filter(|_| !gives_way.contains(path));
+                    ids.zip(node_id(path))
+                        .is_some_and(|(ids, id)| ids.contains(&id))
+                },
                 scope,
             )
             .await;
@@ -1099,13 +1107,15 @@ impl GitHubSyncService {
                 _ => Default::default(),
             },
             before: &classes_before,
-            // The store was replaced: a class it lacks has left, unless its page was not read. With
-            // another corpus nothing of the old one stays.
-            unread: replace_store.then(|| {
-                let unread = files_to_process
-                    .iter()
-                    .filter(|f| !base_path_changed && !verdicts.contains_key(&f.path));
-                unread.filter_map(|f| node_id(&f.path)).collect()
+            replaced: replace_store,
+            // With another corpus nothing of the old one stays.
+            unread: (!base_path_changed).then(|| {
+                let read = files_to_process.iter().map(|f| f.path.as_str());
+                let read = read.filter(|path| verdicts.contains_key(*path));
+                let settled = read.chain(vanished.iter().map(String::as_str));
+                let settled: std::collections::HashSet<u32> =
+                    settled.filter_map(&node_id).collect();
+                Box::new(move |id| !settled.contains(&id)) as Box<dyn Fn(u32) -> bool + Send + Sync>
             }),
         };
         let unread_classes = self.close_histories(histories).await;
@@ -3176,6 +3186,7 @@ impl GitHubSyncService {
         left_out: &[String],
         read_before: impl Fn(&str) -> bool,
         was_public: impl Fn(&str) -> bool,
+        gave_class: impl Fn(&str, &str) -> bool,
         scope: SyncScope<'_>,
     ) -> Result<(Vec<Withheld>, std::collections::HashSet<String>), String> {
         let failed = |e| format!("record of unpublished pages: {}", e);
@@ -3212,11 +3223,14 @@ impl GitHubSyncService {
         // A page that was read before and is not on record was public until now. A new one never was.
         let closing: Vec<String> = rows
             .iter()
-            .filter(|row| {
+            .flat_map(|row| {
                 let path = row.page.path.as_str();
-                !known.contains_key(path) && was_public(path)
+                let public = !known.contains_key(path) && was_public(path);
+                let iris = row.page.iris.iter();
+                iris.filter(|iri| public || gave_class(path, iri))
+                    .cloned()
+                    .collect::<Vec<_>>()
             })
-            .flat_map(|row| row.page.iris.iter().cloned())
             .collect();
         self.onto_repo
             .close_class_history(&closing)
@@ -3244,7 +3258,13 @@ impl GitHubSyncService {
         let failed = |e: visionclaw_domain::ports::ontology_repository::OntologyRepositoryError| {
             e.to_string()
         };
-        if histories.in_doubt.is_empty() && histories.unread.is_none() {
+        let stored = self.sync_db.get_sync_config(UNREAD_CLASSES_KEY).await;
+        let stored = stored.map_err(|e| e.to_string())?;
+        let earlier: UnreadClasses = match stored {
+            Some(text) => serde_json::from_str(&text).map_err(|e| e.to_string())?,
+            None => Default::default(),
+        };
+        if histories.in_doubt.is_empty() && !histories.replaced && earlier.is_empty() {
             return Ok(Default::default());
         }
         let graph = self.corpus_ontology_graph().await?.unwrap_or_default();
@@ -3268,43 +3288,48 @@ impl GitHubSyncService {
             .map_err(failed)?;
         closing.extend(changed);
 
-        let mut unread_classes = std::collections::BTreeMap::new();
-        if let Some(unread) = &histories.unread {
-            let stored = self.sync_db.get_sync_config(UNREAD_CLASSES_KEY).await;
-            let stored = stored.map_err(|e| e.to_string())?;
-            let earlier: std::collections::BTreeMap<String, u32> = match stored {
-                Some(text) => serde_json::from_str(&text).map_err(|e| e.to_string())?,
-                None => Default::default(),
-            };
-            let page_unread = |iri: &String| {
-                let ids = histories.before.get(iri).into_iter().flatten();
-                ids.chain(earlier.get(iri))
-                    .copied()
-                    .find(|id| unread.contains(id))
-            };
+        // Every sync can learn what became of a page that could not be read. If it is gone, or read
+        // and does not give the class, the history of the class is of a withdrawn page, whichever
+        // other page has the class now.
+        let page_unread = |id: &u32| histories.unread.as_ref().is_some_and(|unread| unread(*id));
+        let mut unread_classes = UnreadClasses::new();
+        for (iri, ids) in &earlier {
+            let (still, settled): (Vec<u32>, Vec<u32>) = ids.iter().partition(|id| page_unread(id));
+            let gives = |id: &u32| now.get(iri).is_some_and(|ids| ids.contains(id));
+            if !settled.iter().all(gives) {
+                closing.push(iri.clone());
+            }
+            if !still.is_empty() {
+                unread_classes.insert(iri.clone(), still.into_iter().collect());
+            }
+        }
+        // The store was replaced: a class it lacks has left, unless its page was not read.
+        if histories.replaced {
             let open = self.onto_repo.classes_with_open_history().await;
             for iri in open.map_err(failed)? {
-                if now.contains_key(&iri) || closing.contains(&iri) {
-                    continue;
-                }
-                match page_unread(&iri) {
-                    Some(id) => {
-                        unread_classes.insert(iri, id);
-                    }
-                    None => closing.push(iri),
+                let ids = histories.before.get(&iri).into_iter().flatten();
+                let ids: Vec<u32> = ids.copied().filter(page_unread).collect();
+                if !ids.is_empty() {
+                    unread_classes.entry(iri).or_default().extend(ids);
+                } else if !now.contains_key(&iri) && !unread_classes.contains_key(&iri) {
+                    closing.push(iri);
                 }
             }
+        }
+        self.onto_repo
+            .close_class_history(&closing)
+            .await
+            .map_err(failed)?;
+        // Only now: what is off the list is not looked at again.
+        if unread_classes != earlier {
             let text = serde_json::to_string(&unread_classes).map_err(|e| e.to_string())?;
             self.sync_db
                 .set_sync_config(UNREAD_CLASSES_KEY, &text)
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        self.onto_repo
-            .close_class_history(&closing)
-            .await
-            .map_err(failed)?;
-        Ok(unread_classes.into_keys().collect())
+        let unread = unread_classes.into_keys();
+        Ok(unread.filter(|iri| !closing.contains(iri)).collect())
     }
 
     /// Take off the record what this sync published, mark what the corpus no longer has, and note
@@ -3707,9 +3732,15 @@ struct Histories<'a> {
     in_doubt: std::collections::HashSet<String>,
     /// The public classes before this sync.
     before: &'a PublicClasses,
-    /// For a sync that replaced the store: the node ids of the pages it could not read.
-    unread: Option<std::collections::HashSet<u32>>,
+    /// Whether the store was cleared and built anew.
+    replaced: bool,
+    /// Whether this sync could not tell what became of the page with this node id: it was neither
+    /// read nor gone. `None` if no page of before counts any more.
+    unread: Option<Box<dyn Fn(u32) -> bool + Send + Sync>>,
 }
+
+/// The classes whose public page could not be read, with the node ids of these pages.
+type UnreadClasses = std::collections::BTreeMap<String, std::collections::BTreeSet<u32>>;
 
 /// What one sync run resolves every page against. Bundled because each
 /// per-file function needs all three, and passing them separately pushed

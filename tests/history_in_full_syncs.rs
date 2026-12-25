@@ -49,6 +49,10 @@ impl Corpus {
     }
 
     async fn full_sync(&self) {
+        self.sync(true).await;
+    }
+
+    async fn sync(&self, full: bool) {
         let settings = self.dir.path().join("settings.sqlite3");
         let settings = SqliteSettingsRepository::open(&settings).await;
         let service = GitHubSyncService::new(
@@ -63,7 +67,7 @@ impl Corpus {
             Arc::new(settings.unwrap()),
             Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
         );
-        let stats = service.sync_graphs_with(true).await.unwrap();
+        let stats = service.sync_graphs_with(full).await.unwrap();
         assert_eq!(stats.corpus_history_not_recorded, None);
         let of_history = |e: &&String| e.starts_with("corpus_history");
         assert_eq!(stats.errors.iter().find(of_history), None);
@@ -138,6 +142,54 @@ async fn a_private_copy_does_not_close_the_history_at_a_start() {
     c.full_sync().await;
     c.write("Draft", "Plan", false);
     c.full_sync().await;
+    c.full_sync().await;
+    assert!(c.is_whole("Plan").await);
+}
+
+/// An ordinary sync is the first to see what became of the page. Another one takes its class then,
+/// or had it before.
+#[actix_rt::test]
+async fn an_ordinary_sync_settles_a_page_that_was_unreadable() {
+    for (deleted, taken_before) in [(true, false), (true, true), (false, false), (false, true)] {
+        let c = Corpus::new().await;
+        c.write("Plan", "Plan", true);
+        c.write("Other", "Other", true);
+        c.full_sync().await;
+        c.unreadable("Plan");
+        c.full_sync().await;
+        if taken_before {
+            c.write("Namesake", "Plan", true);
+            c.full_sync().await;
+        }
+        c.sync(false).await;
+        if deleted {
+            std::fs::remove_file(c.page("Plan")).unwrap();
+        } else {
+            // Private, and of another class than it was.
+            c.write("Plan", "Elsewhere", false);
+        }
+        c.sync(false).await;
+        c.write("Namesake", "Plan", true);
+        c.sync(false).await;
+        let case = format!("deleted: {deleted}, taken before: {taken_before}");
+        assert!(!c.is_whole("Plan").await, "{case}");
+        assert!(c.is_whole("Other").await, "{case}");
+    }
+}
+
+#[actix_rt::test]
+async fn a_page_that_an_ordinary_sync_can_read_again_keeps_its_history() {
+    let c = Corpus::new().await;
+    c.write("Plan", "Plan", true);
+    c.write("Other", "Other", true);
+    c.full_sync().await;
+    c.unreadable("Plan");
+    c.full_sync().await;
+    // Still unreadable, while there is something else to do.
+    c.write("New", "New", true);
+    c.sync(false).await;
+    c.write("Plan", "Plan", true);
+    c.sync(false).await;
     c.full_sync().await;
     assert!(c.is_whole("Plan").await);
 }
