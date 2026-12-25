@@ -35,9 +35,9 @@ node count.
 
 1. **The engine saves its layout** to `saved-layout.json` in `DATA_DIR`: its own positions, not the
    display projection, by `metadata_id`. The numeric ids are renumbered at each load.
-2. **When:** as the layout freezes, as the server stops, and every 30 s if a node has moved more than
-   half a unit. A stop waits at most 5 s for open connections: with the 30 s of before, a server with one
-   page open was killed before it saved. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
+2. **When:** as the layout freezes, as the server is told to stop and as it ends, and every 30 s if a node has moved more than
+   half a unit. A stop saves first and then waits about 5 s for open
+   connections. Before, it waited 30 s and saved last, and with one page open it was killed before that. A frame that is not finite, or that follows a tripped divergence breaker, is not saved.
    The file is synced and then replaced by a rename, so a crash leaves the old layout or the new one.
    A step that was in flight while the graph or its layout was replaced is dropped: its positions
    belong to other nodes.
@@ -72,7 +72,8 @@ node count.
     not come back with it. A page that is made private keeps its pin: the engine knows nodes by identity, not
     by who may see them. Everybody who sees the page can take the pin off. Whoever does not see it any more can
     take off the pin they set themselves, by name or by the number they used, and gets the same answer as for a
-    page that is gone; a pin that somebody else has set on it stays. While a hand holds a node, its client may go on using the
+    page that is gone; a pin that somebody else has set on it stays. An unpin that frees nothing does not
+    stir the layout, so nobody can tell the two apart by that either. While a hand holds a node, its client may go on using the
     number it knows; that ends when it lets go. The engine's own mask goes by index, so it is written for
     every new graph, also when the last pin has just ended. A hold that nobody refreshes ends after 5 s,
     with physics off too. The desktop keeps its pins by page, so "Unpin all" releases the right nodes
@@ -105,7 +106,10 @@ node count.
     count. K-means and DBSCAN now take turns with community runs, so the last one asked for is the one shown.
     A graph that arrives while the GPU starts is sent once it is ready; before, the GPU kept the older one. The
     kept PageRank result is not given out after such a load, nor are the clusters kept for the insights and for
-    "focus on cluster". Both say that the graph has changed since the last run.
+    "focus on cluster". Both say that the graph has changed since the last run. What a caller may see of
+    a run's result is decided after the run, by the graph of that moment, and only if its numbers are those from
+    before the run. This holds for outliers, communities, centrality, paths, distances and components. A caller
+    from whom a page was hidden during the run gets the answer over their own view.
 
 ## Consequences
 
@@ -286,6 +290,28 @@ Main merged; GPU tests ask for their device through test_device.
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). The saved layout is neither read nor written there.
@@ -307,5 +333,9 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
 The cited code holds.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
 **The decision holds.**

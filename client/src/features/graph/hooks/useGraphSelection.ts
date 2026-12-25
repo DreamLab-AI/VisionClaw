@@ -5,7 +5,10 @@
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import * as THREE from 'three'
-import type { GraphData, Node as GraphNode } from '../managers/graphDataManager'
+import { graphDataManager, type GraphData, type Node as GraphNode } from '../managers/graphDataManager'
+import { isLinkedPageStub } from '../managers/dataManager/nodeUtils'
+import { useGraphDoubt } from '../../../store/websocket/graphDoubt'
+import { maybeHidden } from '../utils/hiddenPages'
 import {
   highlightMask as sharedMask, type HighlightMask,
   HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_SEARCH_HIT, HIGHLIGHT_FILTERED_OUT,
@@ -15,7 +18,7 @@ import { heldSelection, releaseView, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
 import { useNodePaths } from '../paths/useNodePaths'
 import { pathNodeIds, type NodePath } from '../paths/pathStore'
-import { buildEdgesByNode, buildNodeById, connectionsOf, neighbourIds, type GraphIndex } from '../utils/graphIndex'
+import { buildEdgesByNode, buildNodeById, connectionsOf, idOfPage, neighbourIds, pageIdFrom, type GraphIndex } from '../utils/graphIndex'
 import { createSettleTrigger, fitPosePoints, FOCUS_LABEL_ROOM, neighbourhoodPoints, unoccludedRect } from '../utils/sceneFitBounds'
 import { occluderKey, occluderRects } from '../utils/sceneOccluders'
 
@@ -23,6 +26,9 @@ import { occluderKey, occluderRects } from '../utils/sceneOccluders'
 const FOCUS_FOLLOW_MS = 4000
 const FOCUS_POLL_MS = 100
 const FOCUS_SETTLE_MS = 250
+
+/** Stands for the name of a selected page that is missing: it may no longer be ours to read. */
+export const NOT_SHOWN = 'Not in the graph shown'
 
 export interface GraphSelectionOptions {
   graphData: GraphData
@@ -110,25 +116,52 @@ function extractAttribution(
   }
 }
 
-/** The page's vault identity; both spellings are on the wire (restClient.ts). */
-function pageIdFrom(node: GraphNode): string | undefined {
-  const n = node as { metadataId?: string; metadata_id?: string }
-  return n.metadataId ?? n.metadata_id
-}
-
 export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionReturn {
   const { graphData, nodeIdToIndexMap, nodePositionsRef, connectionCountMap, camera, canvas } = opts
   const mask = opts.mask ?? sharedMask
   const explore = opts.explore ?? sharedExploreStore
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(heldSelection)
+  // One id map per graph load.
+  const nodeById = useMemo(() => buildNodeById(graphData.nodes), [graphData.nodes])
+  // The page chosen, by the number it had then. A new graph can give it another.
+  const [chosen, setChosen] = useState<{ id: string; page?: string } | null>(() => {
+    const id = heldSelection()
+    return id === null ? null : { id }
+  })
+  // A selection carried over a canvas rebuild, or made before the graph came, learns its page here.
+  useEffect(() => {
+    if (!chosen || chosen.page !== undefined) return
+    const page = pageIdFrom(nodeById.get(chosen.id))
+    if (page !== undefined) setChosen({ id: chosen.id, page })
+  }, [chosen, nodeById])
+  const selectedNodeId = useMemo(() => chosen && idOfPage(nodeById, chosen.id, chosen.page), [chosen, nodeById])
+  useEffect(() => {
+    if (chosen && chosen.id !== selectedNodeId) setChosen(selectedNodeId === null ? null : { ...chosen, id: selectedNodeId })
+  }, [chosen, selectedNodeId])
+  // A page the server no longer gives is let go. One that a choice of the user may hide stays chosen,
+  // without its name (see the announcement below), and is found again when it is back.
+  const inDoubt = useGraphDoubt((s) => s.inDoubt)
+  const stubRef = useRef(false)
+  useEffect(() => {
+    if (!chosen || selectedNodeId === null) return
+    const node = nodeById.get(selectedNodeId)
+    if (node) { stubRef.current = isLinkedPageStub(node); return }
+    if (nodeById.size === 0 || inDoubt || maybeHidden(stubRef.current)) return
+    // The doubt can be settled before the graph that settled it is drawn.
+    const latest = graphDataManager.getLastGraphData()?.nodes ?? []
+    if (latest.some((n) => (chosen.page === undefined ? String(n.id) === chosen.id : pageIdFrom(n) === chosen.page))) return
+    setChosen(null)
+  }, [chosen, selectedNodeId, nodeById, inDoubt])
+  const latestRef = useRef({ nodeById, selectedNodeId })
+  latestRef.current = { nodeById, selectedNodeId }
   const flyToTargetRef  = useRef<THREE.Vector3 | null>(null)
   const flyToLookAtRef  = useRef<THREE.Vector3 | null>(null)
   const flyToProgressRef = useRef(0)
   // Guards the click-to-focus effect so it fires once per selection CHANGE, not
   // on every graphData tick (the position stream churns graphData constantly).
   // A selection carried over a canvas rebuild keeps the held camera: it does not fly.
-  const lastFocusedIdRef = useRef<string | null>(heldSelection())
+  // Nor does one whose page has only got another number.
+  const lastFocusedRef = useRef<{ id: string; page?: string } | null>(chosen)
 
   useEffect(() => { trackSelection(selectedNodeId) }, [selectedNodeId])
   // KeepView, useCameraAutoFit and the state above read the held view while mounting. It is
@@ -146,8 +179,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     return null
   }
 
-  // One id map and one adjacency index per graph load.
-  const nodeById = useMemo(() => buildNodeById(graphData.nodes), [graphData.nodes])
+  // One adjacency index per graph load.
   const edgesByNode = useMemo(() => buildEdgesByNode(graphData.edges), [graphData.edges])
   const index = useMemo<GraphIndex>(() => ({ nodeById, edgesByNode }), [nodeById, edgesByNode])
 
@@ -211,13 +243,16 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   // refetch, a filter reply, an expansion) and must never open anything.
   // undefined = nothing announced yet, so the first run still reports "no selection".
   const announcedIdRef = useRef<string | null | undefined>(undefined)
-  const announce = (type: 'visionclaw:node-selected' | 'visionclaw:node-updated', id: string): void => {
+  const announcedPageRef = useRef<string | undefined>(undefined)
+  const announce = (type: 'visionclaw:node-selected' | 'visionclaw:node-updated', id: string, previousNodeId?: string): void => {
     const node = index.nodeById.get(id)
     if (!node) return
     const connections = connectionsOf(index, id)
     window.dispatchEvent(new CustomEvent(type, {
       detail: {
         nodeId: id,
+        // The number the same page had until now.
+        ...(previousNodeId !== undefined && { previousNodeId }),
         label: node.label,
         // Stands in for the page slug when metadata carries none (pageLinks.ts).
         metadataId: pageIdFrom(node),
@@ -238,11 +273,21 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null }))
       return
     }
-    if (!index.nodeById.has(selectedNodeId)) return
-    const type = announcedIdRef.current === selectedNodeId ? 'visionclaw:node-updated' : 'visionclaw:node-selected'
+    const before = announcedIdRef.current
+    if (!index.nodeById.has(selectedNodeId)) {
+      if (before !== selectedNodeId || inDoubt) return
+      window.dispatchEvent(new CustomEvent('visionclaw:node-updated', {
+        detail: { nodeId: selectedNodeId, label: NOT_SHOWN, notShown: true, metadata: {}, connectionCount: 0, connections: [] },
+      }))
+      return
+    }
+    const page = pageIdFrom(index.nodeById.get(selectedNodeId))
+    const renumbered = typeof before === 'string' && before !== selectedNodeId && page !== undefined && announcedPageRef.current === page
+    const type = before === selectedNodeId || renumbered ? 'visionclaw:node-updated' : 'visionclaw:node-selected'
     announcedIdRef.current = selectedNodeId
-    announce(type, selectedNodeId)
-  }, [selectedNodeId, index, connectionCountMap])
+    announcedPageRef.current = page
+    announce(type, selectedNodeId, renumbered ? before : undefined)
+  }, [selectedNodeId, index, connectionCountMap, inDoubt])
 
   // Choosing the node that is already selected changes no state, so the effect above
   // stays silent. The user still expects to see it: the drawer may be on another tab,
@@ -254,8 +299,11 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     return true
   }
   const choose = useCallback<React.Dispatch<React.SetStateAction<string | null>>>((next) => {
-    if (typeof next === 'string' && reannounceRef.current(next)) return
-    setSelectedNodeId(next)
+    const { nodeById: held, selectedNodeId: current } = latestRef.current
+    const id = typeof next === 'function' ? next(current) : next
+    if (id !== null && reannounceRef.current(id)) return
+    if (id === current) return
+    setChosen(id === null ? null : { id, page: pageIdFrom(held.get(id)) })
   }, [])
 
   // ADR-2183: selection and its neighbourhood emphasise through the highlight mask.
@@ -279,15 +327,32 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
 
   // Click-to-focus: when the selection changes (node click, neighbour click, or
   // search), ease the camera to look at + approach the node. Guarded by
-  // lastFocusedIdRef so the constant graphData churn from the position stream
+  // lastFocusedRef so the constant graphData churn from the position stream
   // does not re-trigger a fly every frame.
   useEffect(() => {
-    if (!selectedNodeId) { lastFocusedIdRef.current = null; endFocus(); return }
-    if (selectedNodeId === lastFocusedIdRef.current) return
-    lastFocusedIdRef.current = selectedNodeId
+    if (!selectedNodeId) { lastFocusedRef.current = null; endFocus(); return }
+    const last = lastFocusedRef.current
+    const page = chosen?.page
+    lastFocusedRef.current = { id: selectedNodeId, page }
+    if (last && (last.id === selectedNodeId ? (last.page ?? page) === page : last.page !== undefined && last.page === page)) return
     const node = nodeById.get(selectedNodeId)
     if (node) focusNode(node)
   }, [selectedNodeId, nodeById, nodeIdToIndexMap, connectionCountMap, camera])
+
+  // What was last searched for: its hits are found again in every new graph, where their numbers may
+  // stand for other pages.
+  const searchRef = useRef<{ query: string } | { id: string; page?: string } | null>(null)
+  const markHits = useCallback(() => {
+    const search = searchRef.current
+    let hits: string[] = []
+    if (search && 'query' in search) hits = searchHitIds(graphData.nodes, search.query)
+    else if (search) {
+      const id = idOfPage(nodeById, search.id, search.page)
+      if (id !== null) hits = [id]
+    }
+    writeEmphasis(SOURCE.SEARCH, HIGHLIGHT_SEARCH_HIT, hits.filter((id) => nodeById.has(id)), mask)
+  }, [graphData.nodes, nodeById, mask])
+  useEffect(() => { if (searchRef.current) markHits() }, [markHits])
 
   // Search and deselect event listeners
   useEffect(() => {
@@ -297,8 +362,9 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
 
       // Search hits → SEARCH_HIT emphasis: every label match for a text query, or
       // the one requested node.
-      const hits = query ? searchHitIds(graphData.nodes, String(query)) : nodeId ? [String(nodeId)] : []
-      writeEmphasis(SOURCE.SEARCH, HIGHLIGHT_SEARCH_HIT, hits, mask)
+      searchRef.current = query ? { query: String(query) }
+        : nodeId ? { id: String(nodeId), page: pageIdFrom(nodeById.get(String(nodeId))) } : null
+      markHits()
 
       if (nodeId) {
         targetNode = nodeById.get(String(nodeId))
@@ -325,7 +391,8 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     }
 
     const handleDeselect = () => {
-      setSelectedNodeId(null)
+      choose(null)
+      searchRef.current = null
       writeEmphasis(SOURCE.SEARCH, HIGHLIGHT_SEARCH_HIT, null, mask)
     }
 
@@ -335,7 +402,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       window.removeEventListener('visionclaw:search', handleSearch)
       window.removeEventListener('visionclaw:node-deselect', handleDeselect)
     }
-  }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask, choose])
+  }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask, choose, markHits])
 
   return { selectedNodeId, setSelectedNodeId: choose, flyToTargetRef, flyToLookAtRef, flyToProgressRef, tickFocus, endFocus, path }
 }

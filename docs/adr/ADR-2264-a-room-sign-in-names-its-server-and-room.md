@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: 813de99646c1eb7913793656b8958504a71e85d8
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -60,3 +60,9 @@ Run on 2026-12-24 at the `verified_commit`.
 `presence_handler.rs` changes one comment, `presence.rs` and `transport.rs` read the room frame through the shared codec. The sign-in is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`813de9964`, the real headset's sign-in)
+
+Only the test changes. `cargo test --test presence_relay -- --ignored` now builds the headset's `live_handshake` itself and gives it a key made in the test. The room knows the wearer by that key, and somebody already in the room hears of nobody through the dishonest server. Both tests pass; with the key not handed on, the second fails. Without TLS, on one machine; no CI job runs it.
+
+**The decision holds.**

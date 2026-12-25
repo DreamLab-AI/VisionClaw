@@ -1,0 +1,76 @@
+/** A page in the hand when the connection drops: the grab ends here, and nothing of it goes out later. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import * as THREE from 'three';
+
+const ws = vi.hoisted(() => ({ ready: true, sent: [] as string[], status: new Set<(open: boolean) => void>() }));
+vi.mock('../../../../store/websocketStore', () => ({
+  webSocketService: { onConnectionStatusChange: (f: (open: boolean) => void) => { ws.status.add(f); f(ws.ready); return () => ws.status.delete(f); } },
+}));
+vi.mock('../../managers/graphDataManager', () => ({
+  graphDataManager: {
+    nodeIdMap: new Map([['7', 7]]),
+    webSocketService: { isReady: () => ws.ready, sendMessage: (type: string) => { ws.sent.push(type); } },
+  },
+}));
+
+import { useGraphEventHandlers } from '../useGraphEventHandlers';
+
+const connection = (open: boolean) => act(() => { ws.ready = open; ws.status.forEach((f) => f(open)); });
+const pointer = (x: number) => ({
+  stopPropagation: () => undefined, instanceId: 0, pointerId: 1, target: {}, pointer: new THREE.Vector2(x / 100, 0),
+  nativeEvent: { offsetX: x, offsetY: 0 },
+}) as never;
+
+function setup() {
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.z = 50;
+  camera.updateMatrixWorld();
+  const drag = { current: { isDragging: false, pointerDown: false, nodeId: null, instanceId: null } as Record<string, unknown> };
+  const nodes = [{ id: '7', label: 'a', position: { x: 0, y: 0, z: 0 } }] as never;
+  const dragging = vi.fn<(on: boolean) => void>(), selected = vi.fn();
+  const mesh = { current: new THREE.InstancedMesh(undefined, undefined, 1) };
+  const hook = renderHook(() => useGraphEventHandlers(mesh, drag as never, vi.fn(), null, nodes, camera, { width: 1, height: 1 }, null, vi.fn(), (on) => dragging(on), selected)); // a new callback each time, as in GraphCanvas
+  const grab = () => { act(() => hook.result.current.handlePointerDown(pointer(0))); act(() => hook.result.current.handlePointerMove(pointer(20))); };
+  return { ...hook, drag, dragging, selected, grab };
+}
+
+beforeEach(() => { vi.useFakeTimers(); ws.ready = true; ws.sent = []; });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it('ends with the connection, sends nothing on the next, and can begin again', () => {
+  const { result, drag, dragging, selected, grab } = setup();
+  grab();
+  act(() => result.current.handlePointerMove(pointer(30))); // leaves an update waiting in the throttle
+  expect(ws.sent).toContain('nodeDragStart');
+  connection(false);
+  expect(drag.current).toMatchObject({ isDragging: false, pointerDown: false, nodeId: null });
+  expect(dragging).toHaveBeenLastCalledWith(false);
+  ws.sent = [];
+  connection(true);
+  act(() => result.current.handlePointerMove(pointer(40))); // the button is still down
+  act(() => { vi.advanceTimersByTime(5000); }); // the heartbeat's time
+  act(() => result.current.handlePointerUp(pointer(40)));
+  expect(ws.sent).toEqual([]);
+  expect(selected).not.toHaveBeenCalled();
+  grab();
+  expect(ws.sent[0]).toBe('nodeDragStart');
+});
+
+it('ends a grab begun without a connection when there is one', () => {
+  const { drag, grab } = setup();
+  connection(false);
+  grab();
+  expect(drag.current.isDragging).toBe(true);
+  connection(true);
+  act(() => { vi.advanceTimersByTime(5000); });
+  expect(drag.current.isDragging).toBe(false);
+  expect(ws.sent).toEqual([]);
+});
+
+it('goes on over a render and a graph load while connected', () => {
+  const { rerender, drag, grab } = setup();
+  grab();
+  rerender();
+  expect(drag.current.isDragging).toBe(true);
+});

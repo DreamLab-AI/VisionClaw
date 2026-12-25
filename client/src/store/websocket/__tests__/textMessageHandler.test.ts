@@ -29,6 +29,7 @@ vi.mock('../../../features/graph/managers/graphDataManager', () => ({
     fetchInitialData: vi.fn().mockResolvedValue(undefined),
     setGraphData: vi.fn().mockResolvedValue(undefined),
     getGraphVersion: () => 0,
+    getGraphTypeFilter: () => null,
     isRestLoadInFlight: () => mockIsRestLoadInFlight(),
     offerServerGraphLoad: (...a: unknown[]) => mockOfferServerGraphLoad(...a),
   },

@@ -144,3 +144,19 @@ describe('path line', () => {
     expect(m.visible).toBe(false);
   });
 });
+
+describe('a new graph that renumbers the pages', () => {
+  const pages = (...names: string[]) => ({ nodes: names.map((name, i) => ({ id: String(i + 1), label: name, metadataId: name, metadata: {} })), edges: [] }) as unknown as GraphData;
+
+  it('keeps the start of a path and of the distances, and the node in the panel', () => {
+    const view = render(<Harness data={pages('a', 'b', 'c')} />);
+    pick('3');
+    press('Find a path from here');
+    press('Colour by distance from here');
+    view.rerender(<Harness data={pages('c', 'b')} />);
+    expect(usePathStore.getState()).toMatchObject({ pathFrom: '1', distanceFrom: '1' });
+    expect(section().getByRole('status')).toHaveTextContent('Now select another node');
+    view.rerender(<Harness data={pages('b')} />);
+    expect(usePathStore.getState()).toMatchObject({ pathFrom: null, distanceFrom: null });
+  });
+});
