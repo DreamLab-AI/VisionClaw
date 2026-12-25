@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -409,5 +409,11 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `settings_routes.rs`: a physics write and a layout reset first archive a row that was never archived. The cycle route and the layout modes are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
 **The decision holds.** Checked by reading the diff.

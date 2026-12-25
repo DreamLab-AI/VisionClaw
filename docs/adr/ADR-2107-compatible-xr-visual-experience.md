@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -357,5 +357,11 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `hud.gd` passes on whether the hierarchy's spheres act. Colours, comfort and budgets are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
 **The decision holds.** Checked by reading the diff.

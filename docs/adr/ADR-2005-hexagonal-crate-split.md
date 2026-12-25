@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1287,5 +1287,11 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `physics_restore.rs`: what the start did with the physics row in `app_state.rs` is done there, still through the settings port. No layer gained a dependency.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. The governed files were changed on one side only.
 
 **The decision holds.** Checked by reading the diff.
