@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a343fa5ea4e6f50279bfd5aa429ee05b0c55e8e3
+verified_commit: ce20e9f21379d46f1d0d2053fb70c64fd306c4b6
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -122,7 +122,7 @@ Decision 1 is extended: a title in a DOT file is judged with and without quoting
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
+## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
 
 The rule for class IRIs asks the links on record as well. Which pages a share shows did not change.
 
