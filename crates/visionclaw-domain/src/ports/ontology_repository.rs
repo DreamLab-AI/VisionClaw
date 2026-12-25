@@ -107,6 +107,10 @@ pub trait OntologyRepository: Send + Sync {
         Ok(iris)
     }
 
+    /// The classes of the store that a page of the corpus gave it, whatever has become of the page,
+    /// without those `known`. A class written at runtime is not one of them.
+    async fn corpus_classes_but(&self, known: HashSet<String>) -> Result<HashSet<String>>;
+
     /// The corpus class IRIs (`urn:ngm:class:<slug>`) that the store names, as a parent or in
     /// another relation, and has no class for: nobody wrote the page, or it is not published. With
     /// `slugs`, only those of them.

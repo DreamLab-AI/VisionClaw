@@ -75,6 +75,13 @@ impl Default for MockOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for MockOntologyRepository {
+    async fn corpus_classes_but(
+        &self,
+        _: std::collections::HashSet<String>,
+    ) -> OntResult<std::collections::HashSet<String>> {
+        Ok(Default::default())
+    }
+
     async fn classes_only_named(
         &self,
         _: Option<Vec<String>>,
