@@ -91,9 +91,9 @@ The grammar gains sentences: go back, fit view, show or hide a population, the n
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`54dd290d3`, voice on a local network)
+## Re-verified 2026-12-25 (`99e4ee3e0`, voice on a local network)
 
-Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only. `localhost` that leads to another machine is given up.
+Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only, none of which asks the server for anything. `localhost` that leads to another machine is given up.
 
 **The decision holds.** Checked by reading the diff.
 
