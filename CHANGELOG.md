@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-25: a wide room, voice at home without encryption, and orders that say what became of them
+
+**Update server and headsets together.** A headset of this release needs this server for voice on an
+unencrypted connection, and learns the size of its room from it.
+
+- **A room one enters is 60 m wide** (ADR-2271); it was 6 m. The size is a stored setting, `headset.roomWidthM`, 6 to
+  66 m: for everybody at the desk under Look, Headset, and for oneself in the headset under Show, In view.
+- **Voice works without encryption on a home network** (ADR-2075, ADR-2262). While it is on, the headset says
+  that others on the network could listen. Such a connection can do held speech and nothing else.
+- The headset signs each write together with its body, so another body under that signature is refused.
+- The voice card says when the microphone is losing sound. The headset also says why the layout stands still,
+  and when a source of agents has fallen silent.
+- Starting or stopping an agent says what became of the order, also when the answer never came, and an order
+  outlives the panel it was given in.
+- A page's name is the same name however a link spells it, and exported DOT files quote their titles.
+- The server's five SQLite stores wait up to ten seconds for another writer. Four waited five seconds, and none
+  waited while a new file was being opened: that failed at once with "database is locked".
+
+### 2026-12-25: levels that follow the graph, an engine that recovers, and spoken replies
+
+**Going back to an older server:** not while an emptied graph store is still being refilled. The older server
+leaves it partly filled until a full sync. Let the refill finish, or go back together with a copy of the store.
+
+- "DAG Layering" and "Maturity Layering" act on what the graph really stores (ADR-2256): a class lies below all
+  its parents. **DAG Layering stored as on is turned off once**, at the first start, because until now it did
+  nothing; the old row is kept in `settings_archive`. Switch it on again to see the levels.
+- A server with "Maturity Layering" on gets a new layout, because the force now reaches more pages.
+- `nodeLevels` of `GET /api/semantic-forces/hierarchy-levels` is keyed by node id for everybody.
+- A layout that ran away starts again from its last good places, and a start without a graphics driver does no
+  harm.
+- A sync that finds none of the published pages in the graph store reads them all again. It used to skip them as
+  unchanged and leave the graph empty.
+- The server can answer a spoken command aloud.
+
 ### 2026-12-24: a headset's sign-in to a room is good for one server only
 
 **Update server and headsets together.** An old headset cannot enter a room on a new server, nor a new
