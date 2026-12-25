@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.60
+version: 0.1.61
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.61 (2026-12-25, allowed by the owner): hold to talk also works unencrypted with a server on a home network, judged by the address the connection reached, and says while Voice is on that others on the network could listen (ADR-2246 rule 5, ADR-2262 decision 3). There it signs only an answer to a challenge of that one connection (ADR-2075), which needs a server from the same day. No invariant changed. Local sockets, headless GUT and software-GL evidence only, no headset."
   - "0.1.60 (2026-12-25): both grips turn and scale the view about the middle of its boxes at any size; the pivot left out the scale, which threw a scaled room metres away. Grips held through a change of space, a dark moment, or the headset losing focus or being taken off must open before they take anything again, and another server clears what was done to each room (ADR-2166, item 5). No invariant changed. Headless GUT evidence only, no headset."
   - "0.1.59 (2026-12-25): both grips, or two fists, move, turn and scale the room one is in again, as before 0.1.38. A room stays as it was left for the session, the ring is not touched, and Fit view puts the room back in the dark (ADR-2166, item 5). No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.58 (2026-12-24): the titles of nodes are chosen in Rust, a fade no longer packs every node anew, and slow chores take turns, so the longest physics step is shorter. Only the nearest five people and ten agents have their full shape, and 64 agents with 20 people, one speaking and eight agents faded, stay under 50 calls and 100 000 triangles, also with a query route, gaze cones and a memory's name on show, which the shipping check now measures (ADR-2268, decisions 10 and 14). A blocked agent's question stays until it goes on, and does not come back at another page after a silence (ADR-2266, decision 8), and its badge is never left out without being counted. A refused unpin leaves the pin before it known. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -372,7 +373,12 @@ before; to another host it works and is marked "not encrypted". There is no way 
 the check. `connection_guide.gd` runs the panel (Settings › Server › Choose a server…), and
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Hold to talk opens
-`/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
+`/ws/speech` the same way (`voice_link.rs`), but unencrypted only
+to this device or a private or link-local address, judged by what the connection reached and before the
+sign-in is written. While Voice is on there, the Voice line and every voice card say "Not encrypted: others on
+this network could listen." 100.64/10 does not count as home. There the headset signs a challenge the
+open socket sets (ADR-2075), so a listener cannot reuse what they saw; somebody who can change the traffic still can act as
+the wearer (ADR-2262).
 
 **Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
 event that names the address it dialled, the room it wants and the server's challenge

@@ -202,19 +202,112 @@ func test_a_server_without_a_recogniser_is_said_plainly() -> void:
 	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "no speech recogniser")
 
 
-func test_no_audio_goes_over_a_connection_others_can_read() -> void:
-	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
-	_voice.set_on(true)
-	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not encrypted")
+func test_nothing_goes_unencrypted_to_an_address_outside() -> void:
+	for outside: String in ["ws://203.0.113.7:3001", "ws://100.64.0.1:3001", "ws://[2606:4700::1111]:3001", "ws://[::ffff:8.8.8.8]:3001", "ws://two words"]:
+		_scene._vc_conn.ws_base = outside
+		_voice.set_on(true)
+		assert_false(_voice.is_on(), outside)
+		assert_eq(_link.opened, 0, "nothing is dialled")
+		assert_string_contains(_line(), "not encrypted")
 	# Nor after a move to such a server.
-	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
 	_ready_to_hear()
 	_hold(5)
-	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_scene._vc_conn.ws_base = "ws://203.0.113.7:3001"
 	_voice.server_changed()
 	assert_false(_voice.is_on())
 	assert_false(_mic.running)
+	assert_string_contains(_line(), "not on your local network")
+
+
+func _line() -> String:
+	return _scene.hud.settings_pages.voice_line.text
+
+
+func test_unencrypted_at_home_it_works_and_says_who_could_listen() -> void:
+	for home: String in ["ws://192.168.0.2:3001", "ws://172.17.0.2:3001", "ws://[fd00::7]:3001", "ws://server.local:3001"]:
+		_scene._vc_conn.ws_base = home
+		assert_false(_line().contains(_voice.EXPOSED), "off, there is nothing to hear")
+		_mic.allowed = false
+		_voice.set_on(true)
+		assert_string_contains(_line(), _voice.EXPOSED, "before the microphone is even allowed")
+		_mic.allowed = true
+		_mic.answered.emit(true)
+		assert_eq(_link.log.count("start"), 0, "before anything is said")
+		assert_string_contains(_card(), _voice.EXPOSED)
+		_ready_to_hear()
+		assert_eq(_link.url, home + "/ws/speech")
+		assert_string_contains(_line(), _voice.EXPOSED)
+		_hold(5)
+		assert_true(_mic.running)
+		assert_string_contains(_card(), _voice.EXPOSED, "and while it listens")
+		_voice.set_muted(true)
+		assert_string_contains(_line(), _voice.EXPOSED)
+		_voice.set_muted(false)
+		_voice.step(DT, false)
+		_voice.set_on(false)
+		assert_false(_line().contains(_voice.EXPOSED))
+		_link.log.clear()
+
+
+func test_encrypted_or_on_this_device_there_is_no_such_warning() -> void:
+	for base: String in ["wss://server.local:3001", "wss://203.0.113.7:3001", "ws://127.0.0.1:3001", "ws://localhost:3001", "ws://[::1]:3001"]:
+		_scene._vc_conn.ws_base = base
+		_ready_to_hear()
+		assert_false(_line().contains(_voice.EXPOSED), base)
+		_hold(5)
+		assert_true(_mic.running, base)
+		assert_false(_card().contains(_voice.EXPOSED), base)
+		_voice.set_on(false)
+
+
+# Only the connection can tell where a name leads, and it may lead elsewhere the next time.
+func test_a_name_that_turns_out_to_lead_outside_turns_voice_off_and_says_why() -> void:
+	_scene._vc_conn.ws_base = "ws://server.example.org:3001"
+	_ready_to_hear()
+	_hold(5)
+	_link.events = [{"kind": "closed"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_voice.is_on(), "it tries again")
+	for i: int in 30:
+		_voice.step(DT, false)
+	assert_eq(_link.opened, 2)
+	_link.events = [{"kind": "failed", "problem": JSON.stringify({"kind": "exposed", "authority": "server.example.org:3001", "detail": "203.0.113.7"})}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_line(), "not on your local network")
+	assert_string_contains(_card(), "not on your local network")
+	for i: int in 400:
+		_voice.step(DT, false)
+	assert_eq(_link.opened, 2, "and does not try again")
+
+
+func test_a_server_too_old_to_sign_in_to_safely_turns_voice_off_and_says_why() -> void:
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	_link.events = [{"kind": "failed", "problem": JSON.stringify({"kind": "old_server", "authority": "192.168.0.2:3001", "detail": ""})}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_line(), "too old")
+
+
+func test_the_warning_goes_and_comes_with_the_server() -> void:
+	_ready_to_hear()
+	assert_false(_line().contains(_voice.EXPOSED))
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_voice.server_changed()
+	assert_true(_voice.is_on())
+	assert_string_contains(_line(), _voice.EXPOSED)
+	assert_string_contains(_card(), _voice.EXPOSED, "said before the first word to this server")
+	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_voice.server_changed()
+	assert_false(_line().contains(_voice.EXPOSED))
+
+
+func test_an_address_says_whether_it_is_a_number_outside() -> void:
+	assert_true(bool(ServerTrust.read_address("ws://203.0.113.7:1")["outside"]))
+	assert_false(bool(ServerTrust.read_address("ws://10.0.0.7:1")["outside"]))
+	assert_false(bool(ServerTrust.read_address("ws://server.example.org:1")["outside"]), "a name says nothing")
 
 
 func test_without_a_key_there_is_no_voice() -> void:

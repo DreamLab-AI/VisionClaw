@@ -2,6 +2,7 @@ extends SceneTree
 ## Screenshots of hold to talk (ADR-2262) in the real GraphScene: listening, what was heard,
 ## the choice list, the help, the Headset page and Mute. No headset and no microphone: the samples
 ## and the server's answers are given here. Run as connection_capture.gd is; output: CAP_OUT.
+## CAP_BASE is the server's address, encrypted if it is not given.
 const DT := 1.0 / 90.0
 
 
@@ -81,7 +82,8 @@ func capture() -> void:
 	for l: Node3D in scene._offline_labels.values():
 		l.visible = false
 	scene._nostr_secret_present = true
-	scene._vc_conn.ws_base = "wss://server.local:3001"
+	var base: String = OS.get_environment("CAP_BASE")
+	scene._vc_conn.ws_base = base if base != "" else "wss://server.local:3001"
 	scene._vc_conn._connected = true
 	_graph()
 	var knowledge: Node3D = scene._volumes[&"knowledge"]
