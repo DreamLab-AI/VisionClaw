@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: f8e2f39f700b39284b9ba516ca963c2a2c05ce31
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -372,5 +372,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
 
 **The decision holds.**
