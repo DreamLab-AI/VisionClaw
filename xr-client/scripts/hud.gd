@@ -290,7 +290,7 @@ func _build_actions() -> void:
 	_back = widgets.state("Back", "back", "To where you stood before the last jump, Enter or Fit view")
 	_back.name = "BackButton"
 	r.add_child(_back)
-	var fit := widgets.button("Fit view", "fit_view", "Brings the whole of the box in focus back into view")
+	var fit := widgets.button("Fit view", "fit_view", "Fits the box in focus, and undoes what both hands did to the graph or room")
 	fit.name = "FitButton"
 	r.add_child(fit)
 	_mute = widgets.state("Mute", func() -> void: mute_toggled.emit(not _muted), "")

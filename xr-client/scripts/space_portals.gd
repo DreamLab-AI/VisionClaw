@@ -39,6 +39,10 @@ extends Node3D
 ## swapping always take the dim path, in either setting: both shrink a room's
 ## content, and E7 forbids an eased shrink. An arrangement that carries a
 ## two-hand transform cannot ease without jumping, so it takes the dim path too.
+##
+## Both grips move, turn and scale the arrangement in a space as in the ring. Each
+## space keeps what was done to it (`remember_by_hand`) until the scene goes away, and
+## has it again on the next enter, about the floor point and heading of that enter.
 
 const VolumeArrangement := preload("res://scripts/volume_arrangement.gd")
 const SpatialVolume := preload("res://scripts/spatial_volume.gd")
@@ -124,6 +128,7 @@ var _entered: StringName = &""
 var _guest: StringName = &""          # ADR-2178: the merged space's guest volume
 var _stage: Dictionary = {}           # {metres_per_unit, focus, content} of the merged room
 var _scale_mult := 1.0
+var _by_hand: Dictionary = {}         # space → what both grips did to it, in the frame of _placement()
 var _hidden: Array[StringName] = []   # volumes the merged space hid, shown again on leave
 var _snap: Dictionary = {}
 var _user := Vector3.ZERO          # floor point, arrangement parent frame
@@ -410,7 +415,7 @@ func enter(id: StringName, user_world: Vector3, heading_world: Vector3 = Vector3
 	_dwell_id = &""
 	arrangement.layout_locked = true
 	# A swap shrinks the outgoing room's content, and E7 forbids an eased shrink.
-	var instant := reduced_motion or old != &"" \
+	var instant := reduced_motion or old != &"" or _by_hand.has(_space_key()) \
 			or not arrangement.transform.is_equal_approx(Transform3D.IDENTITY)
 	var apply := func(duration: float) -> void:
 		_apply_layout(old, duration, duration <= 0.0)
@@ -505,10 +510,11 @@ func viewer_scale() -> float:
 func set_merged_scale(mult: float, head_world: Vector3) -> bool:
 	if _guest == &"" or _phase != Phase.IDLE or mult <= 0.0 or is_equal_approx(mult, _scale_mult):
 		return false
-	var about := _parent_inverse() * head_world
+	var about := arrangement.transform.affine_inverse() * (_parent_inverse() * head_world)
 	about.y = _user.y
 	_user = rescale_start(_user, about, mult / _scale_mult)
 	_scale_mult = mult
+	remember_by_hand()  # the same change, about the start's new place
 	_begin_dim(_apply_merged)
 	return true
 
@@ -574,6 +580,41 @@ func portal_ids() -> Array[StringName]:
 	return out
 
 
+# --- moved by hand ------------------------------------------------------------
+
+## The space as it now stands is how it is found on the next enter. The scene calls this
+## whenever it has written the arrangement's transform in an entered space.
+func remember_by_hand() -> void:
+	if _entered == &"":
+		return
+	# The room moved, not the user: a portal that swept over the head is not walked into.
+	_armed = false
+	_dwell = 0.0
+	_dwell_id = &""
+	if arrangement.transform.is_equal_approx(Transform3D.IDENTITY):
+		_by_hand.erase(_space_key())
+		return
+	var p := _placement()
+	_by_hand[_space_key()] = p.affine_inverse() * arrangement.transform * p
+
+
+# The merged space and the scanned scene's own room are two spaces with one entered id.
+func _space_key() -> String:
+	return "%s+%s" % [_entered, _guest]
+
+
+# Where the present enter put the space: the floor point and heading.
+func _placement() -> Transform3D:
+	return Transform3D(heading_basis(_heading), _user)
+
+
+func _arrangement_by_hand() -> Transform3D:
+	if not _by_hand.has(_space_key()):
+		return Transform3D.IDENTITY
+	var p := _placement()
+	return p * (_by_hand[_space_key()] as Transform3D) * p.affine_inverse()
+
+
 # --- layout -------------------------------------------------------------------
 
 func _parent_inverse() -> Transform3D:
@@ -588,7 +629,7 @@ func _apply_layout(old: StringName, duration: float, snap_content: bool) -> void
 	if _entered == &"" or arrangement == null:
 		return
 	if duration <= 0.0:
-		arrangement.transform = Transform3D.IDENTITY
+		arrangement.transform = _arrangement_by_hand()
 	if old != &"" and old != _entered:
 		var o: Node3D = arrangement.volume(old)
 		if o != null:
@@ -614,7 +655,7 @@ func _apply_layout(old: StringName, duration: float, snap_content: bool) -> void
 func _apply_merged() -> void:
 	if _entered == &"" or _guest == &"" or arrangement == null:
 		return
-	arrangement.transform = Transform3D.IDENTITY
+	arrangement.transform = _arrangement_by_hand()
 	var room: Node3D = arrangement.volume(_entered)
 	var guest: Node3D = arrangement.volume(_guest)
 	if room == null or guest == null:
