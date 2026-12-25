@@ -25,6 +25,7 @@
 //! `urn:ngm:axiom:<sha256-12>` content-addressed.
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -583,6 +584,9 @@ const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
 const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
 /// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
 const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
+/// On a class, in [`GRAPH_MIGRATIONS`]: its page was withdrawn, and what the history recorded of it
+/// up to this instant is not shown again, whichever page has the class later.
+pub(crate) const P_HISTORY_CLOSED: &str = "https://narrativegoldmine.com/ns/v1#historyClosedUpTo";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -775,6 +779,53 @@ impl OxigraphOntologyRepository {
         .await
     }
 
+    /// Close what the history has recorded of these classes so far: their page was withdrawn. The
+    /// provenance graph itself is not changed. The instant is that of the last recorded sync, not
+    /// the clock's, and lies in the store with the history, so neither a clock that goes back nor
+    /// another database that is lost opens it again. A class the history does not know is not noted.
+    pub async fn close_class_history(&self, iris: &[String]) -> RepoResult<()> {
+        let iris: Vec<&String> = iris.iter().filter(|iri| is_insertable_iri(iri)).collect();
+        if iris.is_empty() {
+            return Ok(());
+        }
+        let Some(latest) =
+            crate::corpus_history::latest_sync_instant(&self.store).map_err(db_err)?
+        else {
+            return Ok(());
+        };
+        let latest = latest.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let updates: Vec<String> = iris
+            .iter()
+            .map(|iri| {
+                format!(
+                    "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
+                     INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> \"{latest}\" }} }}\n\
+                     WHERE {{\n\
+                       GRAPH <{GRAPH_PROVENANCE}> {{ ?version rdf:subject <{iri}> }}\n\
+                       OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
+                     }}\n"
+                )
+            })
+            .collect();
+        self.run_update(format!("{PROLOGUE}{}", updates.join(" ;\n")))
+            .await
+    }
+
+    /// The instant of the last sync the history has recorded.
+    pub fn latest_history_instant(&self) -> RepoResult<Option<DateTime<Utc>>> {
+        crate::corpus_history::latest_sync_instant(&self.store).map_err(db_err)
+    }
+
+    /// The classes that came back after they were withdrawn, with the instant their present history
+    /// starts at. What was recorded of them before is not shown.
+    pub async fn class_history_starts(&self) -> RepoResult<HashMap<String, DateTime<Utc>>> {
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || crate::corpus_history::class_history_starts(&store))
+            .await
+            .map_err(|e| db_err(format!("join error: {e}")))?
+            .map_err(db_err)
+    }
+
     async fn select_iris(&self, query: String) -> RepoResult<HashSet<String>> {
         let (_v, rows) = self.run_select(query).await?;
         Ok(rows
@@ -797,9 +848,12 @@ impl OxigraphOntologyRepository {
     }
 
     /// Remove the class of a page that left the corpus, and the record that it was given: if the
-    /// page comes back, so does its class. A class deleted by hand
+    /// page comes back, so does its class, but not its history ([`Self::close_class_history`]). A
+    /// class deleted by hand
     /// ([`OntologyRepository::remove_owl_class`]) keeps its record and stays deleted.
     pub async fn withdraw_corpus_class(&self, iri: &str) -> RepoResult<()> {
+        // First, so that no reader finds the class gone and its past open.
+        self.close_class_history(&[iri.to_string()]).await?;
         self.run_update(format!(
             "{PROLOGUE}{} ;\n\
              DELETE DATA {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \

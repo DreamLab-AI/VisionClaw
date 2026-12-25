@@ -494,7 +494,7 @@ The rule for links holds for every text of a page the server gives to a reader, 
 - The ontology reads (`read`, `discover`, `traverse`, class lists, a class, the derived graphs): page text, description, properties and summaries. A search does not find a page by a link the reader may not see.
 - The markdown mirror: links as an anonymous reader may see them, whoever asks. The copy itself keeps its text, because the sync compares it with the page.
 - The broker inbox: the excerpt of the source page. The proposed content stays, because it is what the reader decides on. Through the agentbox bridge the reader is the bridge's own identity; the server does not know the person behind it.
-- History (`state-at`, `provenance`): a class whose page was withdrawn or deleted is left out, as in shares.
+- History (`state-at`, `provenance`): a class whose page was withdrawn or deleted is left out, as in shares. If a public page has the class later, its history starts anew (next amendment).
 
 Left as they are: what agents write (their messages, proposals and reasons). It is their own text and not that of a page.
 
@@ -505,3 +505,17 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
 The two amendments of 2026-12-25 above. The gate itself is as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Amended 2026-12-25 (the history of a class that came back)
+
+A class whose page was withdrawn can come back with another page. What the history recorded of it before is not shown again, in `state-at` or in `provenance`:
+
+- A withdrawal notes on the class the instant of the last recorded sync, before the class is removed. What the history has up to then is closed. The instant does not depend on the clock and lies in the same store as the history.
+- The next full sync ends the versions from before that are still open and starts them anew if the present page says the same.
+- A class that a full sync did not find is closed too, until a later one records it again.
+- If the settings database is lost or older than the history, the sync reads every page again and closes the history of the class of every private page.
+- Nothing is removed from the provenance graph (ADR-2016).
+
+This errs on the closed side: if two pages give a class and one is withdrawn, the history up to then is closed although the other was public all along. Until the next full sync `state-at` does not list a class that came back. A page that replaces a deleted one in the same full sync counts as the same page moved, and keeps the history.
+
+Tests: `tests/history_of_a_withdrawn_class.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.

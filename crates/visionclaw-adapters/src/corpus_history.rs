@@ -62,8 +62,9 @@ use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 use sha2::{Digest, Sha256};
 
-use crate::oxigraph_ontology_repository::ontology_graph_iri_triples;
+use crate::oxigraph_ontology_repository::{ontology_graph_iri_triples, P_HISTORY_CLOSED};
 use crate::provenance_emitter::{build_activity_quads, ActivityRecord};
+use crate::sparql_migrations::GRAPH_MIGRATIONS;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::utils::visibility_filter::NodeVisibility;
 
@@ -361,6 +362,78 @@ WHERE {{
     Ok(out)
 }
 
+/// The classes whose page was withdrawn, with the instant up to which their history is closed
+/// ([`crate::OxigraphOntologyRepository::close_class_history`]). An instant that cannot be read is
+/// an error, or the history of its class would be shown.
+fn closed_histories(store: &Store) -> Result<HashMap<String, DateTime<Utc>>, String> {
+    let sparql = format!(
+        "SELECT ?class ?at WHERE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ ?class <{P_HISTORY_CLOSED}> ?at }} }}"
+    );
+    let mut closed = HashMap::new();
+    for row in solutions(store, &sparql)? {
+        let (class, at) = term_str(row.get("class"))
+            .zip(term_time(row.get("at")))
+            .ok_or("closed class histories: a row that cannot be read")?;
+        closed.insert(class, at);
+    }
+    Ok(closed)
+}
+
+/// The classes that were gone once, with the instant their present history starts at. A sync that
+/// did not find the class ended the version of its typing: a later version is a new start, and
+/// without one there is no present history yet. A withdrawal that no such sync has seen is noted
+/// with the class ([`closed_histories`]).
+pub fn class_history_starts(store: &Store) -> Result<HashMap<String, DateTime<Utc>>, String> {
+    let sparql = format!(
+        r#"PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX temporal: <{TEMPORAL_NS}>
+SELECT ?class ?from ?closure WHERE {{
+  GRAPH <{GRAPH_PROVENANCE}> {{
+    ?version rdf:predicate rdf:type ;
+             rdf:object <http://www.w3.org/2002/07/owl#Class> ;
+             rdf:subject ?class ;
+             temporal:validFrom ?from .
+    OPTIONAL {{ ?closure temporal:supersedes ?version }}
+  }}
+}}"#
+    );
+    // A sync records a later second than the one before it ([`monotonic_sync_instant`]).
+    let after = |at: DateTime<Utc>| at + chrono::Duration::seconds(1);
+    let next = latest_sync_instant(store)?.map(after);
+    // Per class: the first start of a version, and the first of one that is open.
+    let mut typings: HashMap<String, (DateTime<Utc>, Option<DateTime<Utc>>)> = HashMap::new();
+    for row in solutions(store, &sparql)? {
+        let (class, from) = term_str(row.get("class"))
+            .zip(term_time(row.get("from")))
+            .ok_or("starts of class histories: a row that cannot be read")?;
+        let typing = typings.entry(class).or_insert((from, None));
+        typing.0 = typing.0.min(from);
+        if row.get("closure").is_none() {
+            typing.1 = Some(typing.1.map_or(from, |open| open.min(from)));
+        }
+    }
+    let mut starts: HashMap<String, DateTime<Utc>> = typings
+        .into_iter()
+        .filter_map(|(class, (first, open))| {
+            let start = open.or(next).unwrap_or(DateTime::<Utc>::MAX_UTC);
+            (start > first).then_some((class, start))
+        })
+        .collect();
+    for (class, closed) in closed_histories(store)? {
+        let start = starts.entry(class).or_insert(after(closed));
+        *start = after(closed).max(*start);
+    }
+    Ok(starts)
+}
+
+fn solutions(store: &Store, sparql: &str) -> Result<Vec<oxigraph::sparql::QuerySolution>, String> {
+    let failed = |e: oxigraph::sparql::EvaluationError| format!("class histories: {e}");
+    match store.query(sparql).map_err(failed)? {
+        QueryResults::Solutions(rows) => rows.map(|row| row.map_err(failed)).collect(),
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// The triples `:assert` currently holds with an IRI object and a subject in
 /// `subjects`, restricted to `predicates`.
 pub fn assert_triples_for(
@@ -424,10 +497,13 @@ impl HistoryPlan {
 /// Every open version whose triple is gone is closed at `now` (an added
 /// closure record, nothing deleted); every new triple opens a version valid from
 /// `now`. A triple with two open versions keeps the earliest and closes the
-/// rest, restoring one open version per triple. Pure: no store access.
+/// rest, restoring one open version per triple. A version that names a class whose history is
+/// `closed` up to a later instant ends too, and its triple starts anew if it is there. Pure: no
+/// store access.
 pub fn plan_history(
     current: &BTreeSet<Triple>,
     open: &[AssertionVersion],
+    closed: &HashMap<String, DateTime<Utc>>,
     now: DateTime<Utc>,
     agent_iri: &str,
 ) -> HistoryPlan {
@@ -439,7 +515,10 @@ pub fn plan_history(
     let mut kept: BTreeSet<Triple> = BTreeSet::new();
     for v in sorted {
         let triple = (v.subject.clone(), v.predicate.clone(), v.object.clone());
-        if current.contains(&triple) && kept.insert(triple) {
+        let ended = [&v.subject, &v.object]
+            .into_iter()
+            .any(|class| closed.get(class).is_some_and(|at| v.valid_from <= *at));
+        if !ended && current.contains(&triple) && kept.insert(triple) {
             continue;
         }
         let closure = build_closure(
@@ -629,13 +708,14 @@ pub fn verify_and_record(
     };
 
     let public = corpus_triples(&public_subgraph(graph));
-    let plan = match open_corpus_versions(store) {
-        Ok(open) => plan_history(&public, &open, now, agent_iri),
-        Err(e) => {
-            report.errors.push(format!("corpus_history: {e}"));
-            return report;
-        }
-    };
+    let plan =
+        match open_corpus_versions(store).and_then(|open| Ok((open, closed_histories(store)?))) {
+            Ok((open, closed)) => plan_history(&public, &open, &closed, now, agent_iri),
+            Err(e) => {
+                report.errors.push(format!("corpus_history: {e}"));
+                return report;
+            }
+        };
     if plan.skipped > 0 {
         report.errors.push(format!(
             "corpus_history: skipped {} invalid triples",
@@ -946,7 +1026,7 @@ mod tests {
     fn sync(store: &Store, g: &GraphData, now: DateTime<Utc>) -> HistoryPlan {
         let current = corpus_triples(&public_subgraph(g));
         let open = open_corpus_versions(store).unwrap();
-        let plan = plan_history(&current, &open, now, AGENT);
+        let plan = plan_history(&current, &open, &HashMap::new(), now, AGENT);
         apply_history(store, &plan).unwrap();
         plan
     }
@@ -1105,7 +1185,13 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
         let store = Store::new().unwrap();
         sync(&store, &graph(vec![node(1, "camera", true)], vec![]), t(9));
         let open = open_corpus_versions(&store).unwrap();
-        let plan = plan_history(&BTreeSet::new(), &open, t(10), "not an iri");
+        let plan = plan_history(
+            &BTreeSet::new(),
+            &open,
+            &HashMap::new(),
+            t(10),
+            "not an iri",
+        );
         assert!(plan.quads.is_empty());
         assert_eq!((plan.opened, plan.closed), (0, 0));
         assert!(plan.skipped > 0);
@@ -1380,7 +1466,7 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
         sync(&store, &g, t(9));
         // Force a second open version of the same triples (as a crash-replay might).
         let current = corpus_triples(&public_subgraph(&g));
-        let dup = plan_history(&current, &[], t(10), AGENT);
+        let dup = plan_history(&current, &[], &HashMap::new(), t(10), AGENT);
         apply_history(&store, &dup).unwrap();
         let plan = sync(&store, &g, t(11));
         assert_eq!((plan.opened, plan.closed), (0, 2));

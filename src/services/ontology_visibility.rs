@@ -13,6 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
 use rayon::prelude::*;
 
 use crate::services::owl_validator::ValidationReport;
@@ -24,11 +25,16 @@ use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 /// The class IRIs hidden from one caller
 /// ([`crate::handlers::graph_access::hidden_class_iris`]), and the links their text loses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HiddenClasses(HashSet<String>, Option<HiddenLinks>);
+pub struct HiddenClasses(
+    HashSet<String>,
+    Option<HiddenLinks>,
+    /// Classes that came back, and since when their history may be shown.
+    HashMap<String, DateTime<Utc>>,
+);
 
 impl From<HashSet<String>> for HiddenClasses {
     fn from(iris: HashSet<String>) -> Self {
-        Self(iris, None)
+        Self(iris, None, HashMap::new())
     }
 }
 
@@ -39,14 +45,30 @@ impl HiddenClasses {
     }
 
     /// These classes, and `links` for the text of the others.
-    pub fn with_links(self, links: Option<HiddenLinks>) -> Self {
-        Self(self.0, links)
+    pub fn with_links(mut self, links: Option<HiddenLinks>) -> Self {
+        self.1 = links;
+        self
     }
 
     /// These classes and `iris`: classes that were there once and are not any more.
     pub fn with_withdrawn(mut self, iris: HashSet<String>) -> Self {
         self.0.extend(iris);
         self
+    }
+
+    /// These classes, and of the classes in `starts` what the history recorded earlier than that:
+    /// another page had them then.
+    pub fn with_history_starts(mut self, starts: HashMap<String, DateTime<Utc>>) -> Self {
+        self.2 = starts;
+        self
+    }
+
+    /// Whether the history recorded `at` of `iri` is hidden. An instant that cannot be read is.
+    fn is_before_start(&self, iri: &str, at: Option<&str>) -> bool {
+        self.2.get(iri).is_some_and(|start| {
+            at.and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .is_none_or(|at| at < *start)
+        })
     }
 
     /// `text` without the links to pages hidden from the caller.
@@ -249,7 +271,7 @@ impl HiddenClasses {
 
     /// SPARQL 1.1 JSON results without any row in which a binding's value is a hidden IRI.
     pub fn sparql_json(&self, mut results: serde_json::Value) -> serde_json::Value {
-        if self.is_empty() {
+        if self.is_empty() && self.2.is_empty() {
             return results;
         }
         if let Some(rows) = results
@@ -257,12 +279,16 @@ impl HiddenClasses {
             .and_then(serde_json::Value::as_array_mut)
         {
             rows.retain(|row| {
+                let value = |b: &'_ serde_json::Value| Some(b.get("value")?.as_str()?.to_string());
+                // Only answers about the past have these, and only for them there are starts.
+                let at = ["validFrom", "earliest"]
+                    .iter()
+                    .find_map(|name| value(row.get(name)?));
                 !row.as_object().is_some_and(|bindings| {
-                    bindings.values().any(|b| {
-                        b.get("value")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|v| self.contains(v))
-                    })
+                    bindings
+                        .values()
+                        .filter_map(value)
+                        .any(|v| self.contains(&v) || self.is_before_start(&v, at.as_deref()))
                 })
             });
         }
@@ -345,7 +371,7 @@ impl HiddenClasses {
     /// otherwise without the nodes for or about a hidden class and without derivation links to
     /// one.
     pub fn provenance_chain(&self, mut chain: ProvenanceChain) -> ProvenanceChain {
-        if self.is_empty() {
+        if self.is_empty() && self.2.is_empty() {
             return chain;
         }
         if self.contains(&chain.root) {
@@ -353,7 +379,10 @@ impl HiddenClasses {
             return chain;
         }
         chain.nodes.retain(|n| {
-            !self.contains(&n.entity) && !n.subject.as_deref().is_some_and(|s| self.contains(s))
+            !self.contains(&n.entity)
+                && !n.subject.as_deref().is_some_and(|s| {
+                    self.contains(s) || self.is_before_start(s, n.generated_at.as_deref())
+                })
         });
         for node in &mut chain.nodes {
             self.keep_visible(&mut node.derived_from);

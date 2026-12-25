@@ -1472,7 +1472,8 @@ pub struct StateAtParams {
 }
 
 /// What is hidden from the caller in answers about the past: the classes hidden from them now
-/// (ADR-060), and those whose page was public once and was withdrawn or deleted.
+/// (ADR-060), and those whose page was public once and was withdrawn or deleted. If another page
+/// has such a class now, its history starts there.
 async fn hidden_in_history(
     state: &AppState,
     caller: &crate::settings::OptionalAuth,
@@ -1483,10 +1484,20 @@ async fn hidden_in_history(
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
         return Ok(hidden);
     }
-    let withdrawn = state.ontology_repository.withdrawn_classes().await;
-    withdrawn
-        .map(|iris| hidden.with_withdrawn(iris))
+    withdrawn_from_history(&state.ontology_repository, hidden)
+        .await
         .map_err(actix_web::error::ErrorServiceUnavailable)
+}
+
+async fn withdrawn_from_history(
+    repo: &OxigraphOntologyRepository,
+    hidden: crate::services::ontology_visibility::HiddenClasses,
+) -> visionclaw_domain::ports::ontology_repository::Result<
+    crate::services::ontology_visibility::HiddenClasses,
+> {
+    Ok(hidden
+        .with_withdrawn(repo.withdrawn_classes().await?)
+        .with_history_starts(repo.class_history_starts().await?))
 }
 
 /// Parse an RFC3339 timestamp into a UTC instant, returning the offending value
@@ -2236,5 +2247,145 @@ mod hidden_class_tests {
             json(report(true)),
             "full access sees the report as computed"
         );
+    }
+}
+
+/// A class whose page was withdrawn, and whose IRI another public page has later.
+#[cfg(test)]
+mod class_that_came_back_tests {
+    use super::*;
+    use crate::services::corpus_history::{verify_and_record, CorpusAgent};
+    use crate::services::ontology_visibility::HiddenClasses;
+    use std::sync::Arc;
+    use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+
+    const BACK: &str = "urn:t:Back";
+
+    /// `BACK` below `parent`, or without it the parents alone. All of it public.
+    fn corpus(parent: Option<&str>) -> GraphData {
+        let class = |id: u32, iri: &str| {
+            let mut node = Node::new_with_id(iri.to_string(), Some(id));
+            node.owl_class_iri = Some(iri.to_string());
+            node.metadata.insert("public".into(), "true".into());
+            node
+        };
+        let mut nodes = vec![class(1, "urn:t:Former"), class(2, "urn:t:New")];
+        let mut edges = Vec::new();
+        if let Some(parent) = parent {
+            nodes.push(class(3, BACK));
+            let target = if parent == "urn:t:Former" { 1 } else { 2 };
+            let mut edge = Edge::new(3, target, 1.0);
+            edge.edge_type = Some("is_subclass_of".into());
+            edges.push(edge);
+        }
+        GraphData {
+            nodes,
+            edges,
+            ..GraphData::new()
+        }
+    }
+
+    async fn full_sync(repo: &OxigraphOntologyRepository, graph: &GraphData, day: u32) {
+        repo.save_ontology_graph(graph).await.unwrap();
+        repo.record_corpus_rebuild(graph).await.unwrap();
+        let agent = CorpusAgent::Ready(format!("did:nostr:{}", "b".repeat(64)));
+        let report = verify_and_record(repo.store(), graph, &agent, at(day));
+        assert!(report.recorded, "{report:?}");
+    }
+
+    fn empty() -> OxigraphOntologyRepository {
+        OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()))
+    }
+
+    fn at(day: u32) -> DateTime<Utc> {
+        parse_rfc3339_utc(&format!("2026-12-{day:02}T00:00:00Z")).unwrap()
+    }
+
+    /// The parents that the past of `day` gives `BACK`.
+    async fn parents(repo: &OxigraphOntologyRepository, day: u32) -> Vec<String> {
+        let hidden = withdrawn_from_history(repo, HiddenClasses::none());
+        let hidden = hidden.await.unwrap();
+        let query = build_state_at_sparql(at(day), None);
+        let rows = hidden.sparql_json(repo.sparql_select_json(query).await.unwrap());
+        map_state_at_rows(&rows)
+            .iter()
+            .filter(|row| row["subject"] == BACK && row["predicate"] != RDF_TYPE)
+            .map(|row| row["object"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+
+    /// Every sync a full one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn after_a_full_sync_without_it() {
+        let repo = empty();
+        full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
+        full_sync(&repo, &corpus(None), 3).await;
+        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "withdrawn");
+        full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
+        assert_eq!(parents(&repo, 6).await, ["urn:t:New"]);
+        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "came back");
+    }
+
+    /// Deleted before a full sync and brought back by an ordinary one, which records no history. The
+    /// clock of the second full sync was behind.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn before_the_history_knows_that_it_is_back() {
+        let repo = empty();
+        full_sync(&repo, &corpus(Some("urn:t:Former")), 3).await;
+        full_sync(&repo, &corpus(None), 1).await;
+        repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
+            .await
+            .unwrap();
+        for day in [3, 4] {
+            assert_eq!(parents(&repo, day).await, Vec::<String>::new(), "{day}");
+        }
+    }
+
+    /// Provenance names the versions of the present page alone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_provenance() {
+        let repo = empty();
+        full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
+        let query = format!(
+            "SELECT ?version WHERE {{ GRAPH <{}> {{ ?version \
+             <http://www.w3.org/1999/02/22-rdf-syntax-ns#subject> <{BACK}> }} }}",
+            visionclaw_adapters::provenance_writer::GRAPH_PROVENANCE
+        );
+        let rows = repo.sparql_select_json(query).await.unwrap();
+        let version = rows["results"]["bindings"][0]["version"]["value"].clone();
+        let version = version.as_str().unwrap();
+        let chain = |hidden: HiddenClasses| {
+            let chain = repo.provenance_for_entity(version.to_string(), 16);
+            async move { hidden.provenance_chain(chain.await.unwrap()) }
+        };
+        let of_back = |chain: &visionclaw_adapters::provenance_emitter::ProvenanceChain| {
+            let subjects = chain.nodes.iter().filter_map(|n| n.subject.as_deref());
+            subjects.filter(|s| *s == BACK).count()
+        };
+        let before = of_back(&chain(HiddenClasses::none()).await);
+        repo.withdraw_corpus_class(BACK).await.unwrap();
+        repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
+            .await
+            .unwrap();
+        let hidden = withdrawn_from_history(&repo, HiddenClasses::none());
+        let after = of_back(&chain(hidden.await.unwrap()).await);
+        assert_eq!((before > 0, after), (true, 0), "{before}");
+    }
+
+    /// Withdrawn and brought back by ordinary syncs, which record no history.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn between_two_full_syncs() {
+        let repo = empty();
+        full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
+        repo.withdraw_corpus_class(BACK).await.unwrap();
+        repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
+            .await
+            .unwrap();
+        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "before");
+        full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
+        assert_eq!(parents(&repo, 6).await, ["urn:t:New"]);
+        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "after");
     }
 }

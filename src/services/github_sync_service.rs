@@ -71,6 +71,10 @@ const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 /// changes, a sync reads every page again, changed or not.
 const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 
+/// Sync-database key with the instant of the last sync the history has recorded. The history lies in
+/// another store: if the two differ, one of them was lost or put back.
+const HISTORY_INSTANT_KEY: &str = "corpus_history_instant";
+
 /// Names the current publication rule. Change it with any change to which
 /// pages are public or to what a node keeps of its page (since 2026-12-24 its
 /// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
@@ -605,7 +609,19 @@ impl GitHubSyncService {
                 None
             }
         };
-        let read_every_page = rule_changed || reach.is_none();
+        // Which pages were public meanwhile is not known then.
+        let record_is_current = match self.history_instant() {
+            Ok(instant) => self
+                .sync_db
+                .get_sync_config(HISTORY_INSTANT_KEY)
+                .await
+                .is_ok_and(|stored| stored.unwrap_or_default() == instant),
+            Err(e) => {
+                warn!("Failed to read the last instant of the history: {}", e);
+                false
+            }
+        };
+        let read_every_page = rule_changed || reach.is_none() || !record_is_current;
         let mut files_to_process = if force_full_sync || read_every_page {
             info!(
                 "{} — processing ALL {} files (bypassing SHA1 filter)",
@@ -722,6 +738,7 @@ impl GitHubSyncService {
                 &files_to_process,
                 left_out.as_deref().unwrap_or(&[]),
                 |path| reach.is_some() && recorded.contains_key(path),
+                record_is_current,
                 scope,
             )
             .await;
@@ -2888,6 +2905,7 @@ impl GitHubSyncService {
         read: &[CorpusPage],
         left_out: &[String],
         read_before: impl Fn(&str) -> bool,
+        record_is_current: bool,
         scope: SyncScope<'_>,
     ) -> Result<Vec<Withheld>, String> {
         let failed = |e| format!("record of unpublished pages: {}", e);
@@ -2921,6 +2939,20 @@ impl GitHubSyncService {
             unread: false,
             gone: false,
         }));
+        // The class of a page that was public until now: its history is closed. If the record is
+        // of another time than the history, every page on it may have been public in between.
+        let classes: Vec<String> = rows
+            .iter()
+            .filter(|row| {
+                let before = known.get(row.page.path.as_str());
+                !record_is_current || before.is_none_or(|before| before.gone)
+            })
+            .flat_map(|row| row.page.iris.iter().cloned())
+            .collect();
+        self.onto_repo
+            .close_class_history(&classes)
+            .await
+            .map_err(|e| format!("closing the history of withdrawn classes: {e}"))?;
         rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
         if !rows.is_empty() {
             self.sync_db.put_withheld(rows).await.map_err(failed)?;
@@ -2979,6 +3011,14 @@ impl GitHubSyncService {
         Ok(map)
     }
 
+    /// The instant of the last sync the history has recorded, empty if there is none.
+    fn history_instant(&self) -> Result<String, String> {
+        let latest = self.onto_repo.latest_history_instant();
+        latest
+            .map(|at| at.map(|at| at.to_rfc3339()).unwrap_or_default())
+            .map_err(|e| e.to_string())
+    }
+
     /// Record what this sync settled: each page's marker, the pages that left
     /// the corpus, and last the publication rule all of it was judged by and the
     /// source it came from.
@@ -2996,6 +3036,10 @@ impl GitHubSyncService {
             .map_err(failed)?;
         self.sync_db
             .remove_file_sha1s(vanished)
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(HISTORY_INSTANT_KEY, &self.history_instant()?)
             .await
             .map_err(failed)?;
         self.sync_db
