@@ -215,8 +215,8 @@ fn a_data_directory_in_use_refuses_start_up() {
     assert_eq!(stores, ["visionclaw-server.lock"], "no store was opened");
 }
 
-/// What the server prints up to the point where it finds its data directory taken, with this `.env`
-/// and `set`.
+/// What the server prints up to the point where it finds its data directory taken, with `set` and
+/// this `.env` in the folder above the working directory.
 #[cfg(unix)]
 fn first_words(env_file: &[u8], set: &[(&str, &[u8])]) -> String {
     use std::os::unix::ffi::OsStrExt;
@@ -224,7 +224,10 @@ fn first_words(env_file: &[u8], set: &[(&str, &[u8])]) -> String {
     std::fs::write(dir.path().join(".env"), env_file).unwrap();
     let data = dir.path().join("data");
     let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
+    let below = dir.path().join("below");
+    std::fs::create_dir(&below).unwrap();
     let mut cmd = server(&dir);
+    cmd.current_dir(below);
     cmd.env("DATA_DIR", &data).env_remove(SIGNED);
     for (name, value) in set {
         cmd.env(name, std::ffi::OsStr::from_bytes(value));

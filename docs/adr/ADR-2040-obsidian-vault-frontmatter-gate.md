@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: 7e56bc533e531f31c434e1de46e8172eae29fb00
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -510,7 +510,20 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
 
 - **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
 - **An alias written as a link is not a name of the page.**
-- **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store stays, with or without a page.
+- **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store stays, with or without a page: one that was declared, not one that an axiom only names.
+- **An IRI made of a link to a part of a page** (`[[Page#Heading]]`, `[[Page^block]]`, `[[Page.md]]`) is judged by the page. The projection now makes the IRI of the page alone. In a store from before, the part stands behind the page's slug, and any words can be a heading, so the longest beginning of the slug that ends at a word and is the name of a page decides; at the same length a page the reader sees wins. The price: a relation to a page nobody wrote, `ai-safety`, goes too if there is a private page `AI`. Another run of `load_ontology` adds no such IRIs and removes none. A full sync with a complete listing removes them, because it clears the ontology graph and builds it from the corpus; classes and axioms added at run time go with it, and `load_ontology` has to run again afterwards if its axioms are wanted. The price for unwritten pages stays after that, because a store does not say with which rule it was filled.
+- **The reads keep nothing of what the store said about such IRIs.** Many parts of the server write to it. Its classes are read at each request and every IRI is judged when it goes out.
+- **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete. That is almost the whole sync (31 s with 3,000 changed pages), and links to pages nobody has written yet are missing from what is read in that time. This is accepted.
+- **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not; the eight asked for last. This changes no answer.
+
+- **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store follows the next point.
+- **A class whose page is not loaded is hidden.** The store records which classes the corpus gave it
+  (`corpusClassGiven`), in the transaction that writes them (`rebuild_from_corpus`). During a sync, and
+  after a stop in one, it has classes of pages that the running graph lacks, and nobody can say whose
+  they are. So a class on that record is shown only if a loaded page that the caller sees gives it. A
+  class written at runtime has no page and stays (`HiddenClasses::with_unknown`, for every route that
+  asks `caller_hidden_classes` and for `report_reader`). The record is kept in memory by its revision,
+  which every change to it replaces.
 - **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete.
 - **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not. This changes no answer.
 - The log gives the number of pages that could not be read; their names are in the answer of `POST /api/admin/sync` and at debug level.
@@ -540,5 +553,23 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
+
+The amendment on names in IRIs was extended: links to a part of a page, what the reads keep, and how long the record is open during a sync. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
+
+Merged branches; the decisions are those of their records.
 
 **The decision holds.**

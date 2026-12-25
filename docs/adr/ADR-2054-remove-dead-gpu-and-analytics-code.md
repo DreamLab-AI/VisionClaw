@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: a1e5246071fcd4470efea58fb03803b7051e1129
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -273,8 +273,18 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 
 **The decision holds.**
 
+## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
+
+Decisions are plain functions now and drags are tested against the engine; no decision changed.
+
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
+
+The settings file and tests; no decision changed.
 
 **The decision holds.**

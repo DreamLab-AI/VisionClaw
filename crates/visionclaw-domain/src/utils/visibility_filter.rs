@@ -283,16 +283,18 @@ pub fn subgraph_without(
     view.unwrap_or_else(|| Arc::clone(graph))
 }
 
-/// The last few of something that is asked for again and again.
+/// The few things asked for last, of those that are asked for again and again.
 struct Recent<T>(Mutex<Vec<T>>);
 
 impl<T: Clone> Recent<T> {
     /// Enough for the anonymous reader and a few others, before and after a change.
-    const MOST: usize = 4;
+    const MOST: usize = 8;
 
     fn find(&self, is_it: impl Fn(&T) -> bool) -> Option<T> {
-        let kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        kept.iter().find(|one| is_it(one)).cloned()
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let at = kept.iter().position(is_it)?;
+        kept[..=at].rotate_right(1);
+        kept.first().cloned()
     }
 
     /// Keep `one`, and of the others those that are still `of_use`.
@@ -455,29 +457,27 @@ impl HiddenLinks {
         self.0.cut_value(value)
     }
 
-    /// The slugs hidden pages can have and no visible one has, for the class IRIs made of them.
-    /// `None` without a complete record: then it is every slug no visible page has
-    /// ([`Self::is_a_visible_slug`]).
-    pub fn hidden_slugs(&self) -> Option<Vec<&str>> {
+    /// Whether a class IRI with this slug is made of the name of a hidden page, and no page the
+    /// caller sees can have given it. Without a complete record every slug is that no visible page
+    /// has.
+    ///
+    /// A store can hold IRIs of links to a part of a page, `note-heading` for `[[Note#Heading]]`,
+    /// and any words can be a heading. So the longest beginning that is a page's name decides: of
+    /// `public-page-heading` that is `Public Page`, also if there is a hidden `Public`.
+    pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
-        names.withheld.is_complete().then(|| {
-            let is_slug = |name: &&str| {
-                let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-                name.bytes().all(plain)
-            };
-            [&names.hidden, &names.withheld.names]
-                .into_iter()
-                .flat_map(|of| of.full.iter().chain(&of.short).chain(&of.lossy))
-                .map(String::as_str)
-                .filter(is_slug)
-                .filter(|slug| !self.is_a_visible_slug(slug))
-                .collect()
+        if !names.withheld.is_complete() {
+            return !names.visible.has_slug(slug);
+        }
+        let hidden = [&names.hidden, &names.withheld.names];
+        std::iter::successors(Some(slug), |slug| {
+            slug.rsplit_once('-').map(|(page, _)| page)
         })
-    }
-
-    /// Whether a page the caller sees can have this slug.
-    pub fn is_a_visible_slug(&self, slug: &str) -> bool {
-        self.0.visible.has_slug(slug)
+        .find_map(|page| {
+            let visible = names.visible.has_slug(page).then_some(false);
+            visible.or_else(|| hidden.iter().any(|of| of.has_slug(page)).then_some(true))
+        })
+        .unwrap_or(false)
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
@@ -2166,6 +2166,21 @@ mod withheld_tests {
                 time(&format!("{what}, {sight}: a node moved"), &|| look(&g));
             }
         }
+    }
+
+    /// What is asked for all the time stays, however many others come and go.
+    #[test]
+    fn the_one_not_asked_for_longest_makes_room() {
+        let recent = Recent(Mutex::new(Vec::new()));
+        let most = Recent::<usize>::MOST;
+        for one in 0..3 * most {
+            recent.keep(one, |_| true);
+            assert_eq!(recent.find(|kept| *kept == 0), Some(0), "after {one}");
+        }
+        let last = 3 * most - 1;
+        assert_eq!(recent.find(|kept| *kept == last), Some(last));
+        assert_eq!(recent.find(|kept| *kept == last - most), None);
+        assert_eq!(recent.0.lock().unwrap().len(), most);
     }
 
     /// A view is kept only for the graph, the reader and the record it was made for.

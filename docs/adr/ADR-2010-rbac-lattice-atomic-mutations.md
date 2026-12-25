@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: de2c48f75a7eaaed064fb0a2dd5e7fd5175b9483
+verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -346,5 +346,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`de2c48f75`, the second candidate)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
+
+Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
 **The decision holds.**

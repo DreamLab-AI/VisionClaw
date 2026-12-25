@@ -59,6 +59,8 @@ struct LoadedOntology {
     generation: Option<String>,
     /// Whether the Whelk engine held a closure when this was built.
     inference_loaded: bool,
+    /// Every IRI the axioms and the closure name.
+    named: HashSet<String>,
 }
 
 impl LoadedOntology {
@@ -194,6 +196,11 @@ impl OntologyQueryService {
             )
         };
 
+        let pairs = axioms.iter().map(|a| (&a.subject, &a.object));
+        let pairs = pairs.chain(hierarchy.iter().map(|(sub, sup)| (sub, sup)));
+        let mut named: HashSet<&String> = HashSet::new();
+        pairs.for_each(|(sub, sup)| named.extend([sub, sup]));
+        let named = named.into_iter().cloned().collect();
         let (index, relations, asserted) = Self::indexes(&axioms, hierarchy);
         let generation = match &self.generation_source {
             GenerationSource::Fixed(g) => g.clone(),
@@ -233,6 +240,7 @@ impl OntologyQueryService {
             asserted,
             generation,
             inference_loaded,
+            named,
         });
         *self.loaded.write().await = Some(fresh.clone());
         fresh
@@ -296,7 +304,9 @@ impl OntologyQueryService {
                 whelk.has_closure(),
             )
         };
-        if hidden.is_empty() || whole.is_empty() {
+        let names_hidden =
+            |(sub, sup): &(String, String)| hidden.contains(sub) || hidden.contains(sup);
+        if whole.is_empty() || (hidden.is_empty() && !whole.iter().any(names_hidden)) {
             return Ok((whole, inference_loaded));
         }
         let view: HashSet<(String, String)> = self
@@ -325,10 +335,13 @@ impl OntologyQueryService {
         classes: Option<&[OwlClass]>,
     ) -> Result<Arc<LoadedOntology>, String> {
         if hidden.is_empty() {
-            return Ok(match classes {
+            let whole = match classes {
                 Some(classes) => self.loaded_for(classes).await,
                 None => self.loaded().await,
-            });
+            };
+            if !whole.named.iter().any(|iri| hidden.contains(iri)) {
+                return Ok(whole);
+            }
         }
         let generation = self.loaded().await.generation.clone();
         let axioms = hidden.axioms(
@@ -346,6 +359,7 @@ impl OntologyQueryService {
             asserted,
             generation,
             inference_loaded,
+            named: HashSet::new(),
         }))
     }
 

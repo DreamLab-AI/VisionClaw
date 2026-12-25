@@ -1120,6 +1120,22 @@ mod tests {
         assert!(again.converged, "one round shows that nothing changes");
     }
 
+    /// Louvain only moves single nodes, so from one group that holds everything it cannot part two
+    /// cliques. The search from nothing can, and is clearly better, so it has to be taken.
+    #[test]
+    fn a_clearly_better_search_from_nothing_replaces_the_known_groups() {
+        let mut links = vec![(4, 5, 1.0)];
+        for clique in [0, 5] {
+            for a in clique..clique + 5 {
+                links.extend((a + 1..clique + 5).map(|b| (a, b, 1.0)));
+            }
+        }
+        let graph = Graph::new(10, &links);
+        let found = detect_near(graph.links(), 1.0, false, 100, &[0; 10]);
+        assert_eq!(found, detect(graph.links(), 1.0, false, 100));
+        assert_eq!(found.sizes.len(), 2);
+    }
+
     #[test]
     fn a_weight_that_is_not_finite_counts_as_none() {
         let links = |w| Graph::new(5, &[(0, 1, 1.0), (1, 2, w), (2, 3, 1.0), (3, 4, 1.0)]);

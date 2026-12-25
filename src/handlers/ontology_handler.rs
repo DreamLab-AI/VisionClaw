@@ -770,8 +770,15 @@ pub async fn answer_get_inference_results(
     reasoner: &ViewReasoner,
     hidden: &HiddenClasses,
 ) -> Result<HttpResponse, actix_web::Error> {
+    let hidden = match hidden.settled(repo.as_ref()).await {
+        Ok(settled) => settled,
+        Err(e) => {
+            error!("Per-view inference failed: {}", e);
+            return service_unavailable!(VIEW_REASONING_UNAVAILABLE);
+        }
+    };
     if !hidden.is_empty() {
-        return match view_inference_results(repo, reasoner, hidden)
+        return match view_inference_results(repo, reasoner, &hidden)
             .await
             .as_deref()
         {
@@ -793,7 +800,11 @@ pub async fn answer_get_inference_results(
     match result {
         Ok(Ok(Some(results))) => {
             info!("Inference results retrieved successfully via CQRS");
-            ok_json!(results)
+            // The run can be older than the axioms.
+            ok_json!(InferenceResults {
+                inferred_axioms: hidden.axioms(results.inferred_axioms),
+                ..results
+            })
         }
         Ok(Ok(None)) => {
             info!("No inference results found");
@@ -876,6 +887,13 @@ pub async fn answer_validate_ontology(
 ) -> Result<HttpResponse, actix_web::Error> {
     // A store-wide check cannot be filtered after the fact: run it over the store as this
     // caller sees it.
+    let hidden = match hidden.settled(repo.as_ref()).await {
+        Ok(settled) => settled,
+        Err(e) => {
+            error!("Failed to validate ontology for a restricted caller: {}", e);
+            return error_json!("Failed to validate ontology", e);
+        }
+    };
     if !hidden.is_empty() {
         return match repo.validate_ontology_excluding(hidden.as_set()).await {
             Ok(report) => ok_json!(report),
@@ -1348,8 +1366,15 @@ pub async fn answer_get_inferred_graph_page(
     offset: usize,
     limit: usize,
 ) -> Result<HttpResponse, actix_web::Error> {
+    let hidden = match hidden.settled(repo.as_ref()).await {
+        Ok(settled) => settled,
+        Err(e) => {
+            error!("Per-view inference failed: {}", e);
+            return service_unavailable!(VIEW_REASONING_UNAVAILABLE);
+        }
+    };
     if !hidden.is_empty() {
-        return match view_inferred_graph(repo, reasoner, hidden).await {
+        return match view_inferred_graph(repo, reasoner, &hidden).await {
             Ok(json) => ok_json!(page_inferred_json(
                 hidden.triples_json(json.as_ref().clone()),
                 offset,
@@ -1389,6 +1414,16 @@ pub async fn answer_get_ontology_metrics(
     hidden: &HiddenClasses,
 ) -> Result<HttpResponse, actix_web::Error> {
     // Counts are of what survives: count over the store as this caller sees it.
+    let hidden = match hidden.settled(repo.as_ref()).await {
+        Ok(settled) => settled,
+        Err(e) => {
+            error!(
+                "Failed to get ontology metrics for a restricted caller: {}",
+                e
+            );
+            return error_json!("Failed to get ontology metrics", e);
+        }
+    };
     if !hidden.is_empty() {
         return match repo.get_metrics_excluding(hidden.as_set()).await {
             Ok(metrics) => ok_json!(metrics),
