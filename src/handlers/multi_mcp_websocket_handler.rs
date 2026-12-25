@@ -937,9 +937,9 @@ mod tests {
             "swarm-1".to_string(),
             SwarmTopologyData {
                 topology_type: "mesh".to_string(),
-                total_agents: 0,
-                coordination_layers: 1,
-                efficiency_score: 1.0,
+                total_agents: Some(0),
+                coordination_layers: Some(1),
+                efficiency_score: None,
                 load_distribution: vec![],
                 critical_paths: vec![],
                 bottlenecks: vec![],

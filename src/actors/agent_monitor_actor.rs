@@ -19,21 +19,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::actors::messages::*;
+use crate::services::bots_client::{age_ms, Agent};
 use crate::services::chain_payments::{self, ChainPaymentsResponse, ChainPaymentsSnapshot};
-use crate::services::management_api_client::{ManagementApiClient, TaskInfo};
+use crate::services::management_api_client::{ManagementApiClient, TaskInfo, TaskState};
 use crate::utils::time;
 use visionclaw_domain::types::claude_flow::{
     AgentProfile, AgentStatus, AgentType, ClaudeFlowClient, PerformanceMetrics, TokenUsage,
 };
 
-/// Container telemetry metrics from Management API /v1/status
-#[derive(Debug, Clone, Default)]
-struct ContainerTelemetry {
-    cpu_usage: f32,
-    memory_usage_mb: f32,
-}
-
-fn task_to_agent_status(task: TaskInfo, telemetry: &ContainerTelemetry) -> AgentStatus {
+/// The Management API tells what a task is and when it began, and measures nothing about it. (Its
+/// `/v1/status` is about the whole machine.)
+fn task_to_agent_status(task: TaskInfo) -> AgentStatus {
     use chrono::TimeZone;
 
     let agent_type_enum = match task.agent.as_str() {
@@ -45,12 +41,12 @@ fn task_to_agent_status(task: TaskInfo, telemetry: &ContainerTelemetry) -> Agent
         _ => AgentType::Coordinator,
     };
 
-    let timestamp = chrono::Utc
+    let started = chrono::Utc
         .timestamp_millis_opt(task.start_time as i64)
         .single()
-        .unwrap_or_else(time::now);
-
-    let age = (time::timestamp_millis() - task.start_time as i64) / 1000;
+        .filter(|_| task.start_time > 0);
+    let timestamp = started.unwrap_or_else(time::now);
+    let running = task.status == TaskState::Running;
 
     AgentStatus {
         agent_id: task.task_id.clone(),
@@ -63,40 +59,62 @@ fn task_to_agent_status(task: TaskInfo, telemetry: &ContainerTelemetry) -> Agent
             tags: vec![task.agent.clone(), task.provider.clone()],
         },
         status: format!("{:?}", task.status),
-        active_tasks_count: 1,
-        completed_tasks_count: 0,
-        failed_tasks_count: 0,
-        success_rate: 100.0,
+        active_tasks_count: Some(running.into()),
+        completed_tasks_count: None,
+        failed_tasks_count: None,
+        success_rate: None,
         timestamp,
         current_task: None,
         agent_type: task.agent.clone(),
         current_task_description: Some(task.task.clone()),
         capabilities: vec![format!("Provider: {}", task.provider)],
         position: None,
-        cpu_usage: telemetry.cpu_usage,
-        memory_usage: telemetry.memory_usage_mb,
-        health: 1.0,
-        activity: 0.8,
-        tasks_active: 1,
-        tasks_completed: 0,
-        success_rate_normalized: 1.0,
-        tokens: 0,
-        token_rate: 0.0,
+        cpu_usage: None,
+        memory_usage: None,
+        health: None,
+        activity: None,
+        tasks_active: Some(running.into()),
+        tasks_completed: None,
+        success_rate_normalized: None,
+        tokens: None,
+        token_rate: None,
         performance_metrics: PerformanceMetrics {
-            tasks_completed: 0,
-            success_rate: 100.0,
+            tasks_completed: None,
+            success_rate: None,
         },
         token_usage: TokenUsage {
-            total: 0,
-            token_rate: 0.0,
+            total: None,
+            token_rate: None,
         },
         swarm_id: None,
         agent_mode: Some("active".to_string()),
         parent_queen_id: None,
         processing_logs: None,
         created_at: timestamp.to_rfc3339(),
-        age: age as u64,
-        workload: Some(0.5),
+        age: started.map(|t| age_ms(t.timestamp()) / 1000),
+        workload: None,
+    }
+}
+
+/// The roster's record of `status`. `did` is the task's DID when the Management API echoes one and it
+/// passed the `uri::did_nostr()` round-trip (COM-14, S5).
+fn roster_agent(status: &AgentStatus, (x, y, z): (f32, f32, f32), did: Option<String>) -> Agent {
+    Agent {
+        id: status.agent_id.clone(),
+        name: status.profile.name.clone(),
+        agent_type: format!("{:?}", status.profile.agent_type).to_lowercase(),
+        status: status.status.clone(),
+        x,
+        y,
+        z,
+        cpu_usage: status.cpu_usage,
+        memory_usage: status.memory_usage,
+        health: status.health,
+        workload: status.workload,
+        tokens: status.tokens,
+        created_at: status.age.map(|_| status.timestamp.to_rfc3339()),
+        age: status.age.map(|_| age_ms(status.timestamp.timestamp())),
+        did_nostr: did,
     }
 }
 
@@ -212,9 +230,6 @@ pub struct AgentMonitorActor {
 
     consecutive_poll_failures: u32,
     last_successful_poll: Option<DateTime<Utc>>,
-
-    /// Cached container telemetry from Management API /v1/status
-    container_telemetry: ContainerTelemetry,
 
     /// ADR-031 item 1: Round-robin poll offset.
     /// Incremented each successful poll so the golden-spiral starting index
@@ -341,7 +356,6 @@ impl AgentMonitorActor {
             agent_cache: HashMap::new(),
             consecutive_poll_failures: 0,
             last_successful_poll: None,
-            container_telemetry: ContainerTelemetry::default(),
             poll_offset: 0,
             last_bots_emit_nonempty: false,
             consecutive_empty_polls: 0,
@@ -365,44 +379,8 @@ impl AgentMonitorActor {
 
         ctx.spawn(
             async move {
-                // Fetch tasks and system status concurrently
-                let (tasks_result, status_result, chain_result) = tokio::join!(
-                    api_client.list_tasks(),
-                    api_client.get_system_status(),
-                    api_client.get_chain_payments()
-                );
-
-                // Extract container telemetry from system status
-                let telemetry = match &status_result {
-                    Ok(sys_status) => {
-                        let cpu = sys_status
-                            .system
-                            .get("cpu")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0) as f32;
-                        let mem = sys_status
-                            .system
-                            .get("memory")
-                            .and_then(|v| {
-                                // Try nested "used_mb" first, then top-level numeric
-                                v.get("used_mb")
-                                    .and_then(|m| m.as_f64())
-                                    .or_else(|| v.as_f64())
-                            })
-                            .unwrap_or(0.0) as f32;
-                        ContainerTelemetry {
-                            cpu_usage: cpu,
-                            memory_usage_mb: mem,
-                        }
-                    }
-                    Err(e) => {
-                        debug!(
-                            "[AgentMonitorActor] System status unavailable, using defaults: {}",
-                            e
-                        );
-                        ContainerTelemetry::default()
-                    }
-                };
+                let (tasks_result, chain_result) =
+                    tokio::join!(api_client.list_tasks(), api_client.get_chain_payments());
 
                 match tasks_result {
                     Ok(task_list) => {
@@ -416,14 +394,10 @@ impl AgentMonitorActor {
                         let agents: Vec<AgentStatus> = task_list
                             .active_tasks
                             .into_iter()
-                            .map(|task| task_to_agent_status(task, &telemetry))
+                            .map(task_to_agent_status)
                             .collect();
 
-                        ctx_addr.do_send(ProcessAgentStatuses {
-                            agents,
-                            telemetry,
-                            dids,
-                        });
+                        ctx_addr.do_send(ProcessAgentStatuses { agents, dids });
                     }
                     Err(e) => {
                         error!("[AgentMonitorActor] Management API query failed: {}", e);
@@ -480,7 +454,6 @@ impl AgentMonitorActor {
 #[rtype(result = "()")]
 struct ProcessAgentStatuses {
     agents: Vec<AgentStatus>,
-    telemetry: ContainerTelemetry,
     /// Task id → verified `did:nostr` (see [`verified_task_dids`]).
     dids: HashMap<String, String>,
 }
@@ -526,7 +499,7 @@ impl Handler<crate::actors::messages::InitializeActor> for AgentMonitorActor {
     }
 }
 
-/// Build the default mock swarm agents for dev mode (MOCK_AGENTS=true).
+/// Build the default mock swarm agents for dev mode (MOCK_AGENTS=true). Their names say what they are.
 fn build_mock_swarm_agents() -> Vec<AgentStatus> {
     use crate::utils::time;
 
@@ -582,7 +555,7 @@ fn build_mock_swarm_agents() -> Vec<AgentStatus> {
             AgentStatus {
                 agent_id: id.to_string(),
                 profile: AgentProfile {
-                    name: name.to_string(),
+                    name: format!("{name} (mock)"),
                     agent_type: agent_type_enum,
                     capabilities: vec![agent_type.to_string()],
                     description: Some(task.to_string()),
@@ -590,40 +563,40 @@ fn build_mock_swarm_agents() -> Vec<AgentStatus> {
                     tags: vec![agent_type.to_string(), "mock".to_string()],
                 },
                 status: status.to_string(),
-                active_tasks_count: if status == "idle" { 0 } else { 1 },
-                completed_tasks_count: 0,
-                failed_tasks_count: 0,
-                success_rate: 100.0,
+                active_tasks_count: None,
+                completed_tasks_count: None,
+                failed_tasks_count: None,
+                success_rate: None,
                 timestamp: now,
                 current_task: None,
                 agent_type: agent_type.to_string(),
                 current_task_description: Some(task.to_string()),
                 capabilities: vec![agent_type.to_string()],
                 position: None,
-                cpu_usage: 12.0,
-                memory_usage: 128.0,
-                health: 1.0,
-                activity: if status == "idle" { 0.2 } else { 0.8 },
-                tasks_active: if status == "idle" { 0 } else { 1 },
-                tasks_completed: 0,
-                success_rate_normalized: 1.0,
-                tokens: 0,
-                token_rate: 0.0,
+                cpu_usage: None,
+                memory_usage: None,
+                health: None,
+                activity: None,
+                tasks_active: None,
+                tasks_completed: None,
+                success_rate_normalized: None,
+                tokens: None,
+                token_rate: None,
                 performance_metrics: PerformanceMetrics {
-                    tasks_completed: 0,
-                    success_rate: 100.0,
+                    tasks_completed: None,
+                    success_rate: None,
                 },
                 token_usage: TokenUsage {
-                    total: 0,
-                    token_rate: 0.0,
+                    total: None,
+                    token_rate: None,
                 },
                 swarm_id: Some("mock-swarm-001".to_string()),
                 agent_mode: Some("mock".to_string()),
                 parent_queen_id: None,
                 processing_logs: None,
                 created_at: now.to_rfc3339(),
-                age: 0,
-                workload: Some(if status == "idle" { 0.2 } else { 0.7 }),
+                age: None,
+                workload: None,
             }
         })
         .collect()
@@ -648,20 +621,15 @@ impl Handler<ProcessAgentStatuses> for AgentMonitorActor {
         };
 
         info!(
-            "[AgentMonitorActor] Processing {} agent statuses (cpu={:.1}%, mem={:.0}MB)",
-            agents.len(),
-            msg.telemetry.cpu_usage,
-            msg.telemetry.memory_usage_mb
+            "[AgentMonitorActor] Processing {} agent statuses",
+            agents.len()
         );
-
-        // Cache latest container telemetry
-        self.container_telemetry = msg.telemetry;
 
         let agent_count = agents.len() as f32;
         // ADR-031 item 1: capture offset before the closure (borrow-checker).
         let spiral_offset = self.poll_offset;
         let agent_count_usize = agents.len().max(1);
-        let agents_list: Vec<crate::services::bots_client::Agent> = agents
+        let agents_list: Vec<Agent> = agents
             .iter()
             .enumerate()
             .map(|(i, status)| {
@@ -675,26 +643,12 @@ impl Handler<ProcessAgentStatuses> for AgentMonitorActor {
                 let radius_at_y = (1.0 - y_pos * y_pos).sqrt();
                 let scale = 15.0; // Radius of agent sphere
 
-                crate::services::bots_client::Agent {
-                    id: status.agent_id.clone(),
-                    name: status.profile.name.clone(),
-                    agent_type: format!("{:?}", status.profile.agent_type).to_lowercase(),
-                    status: status.status.clone(),
-                    x: radius_at_y * theta.cos() * scale,
-                    y: y_pos * scale,
-                    z: radius_at_y * theta.sin() * scale,
-                    cpu_usage: status.cpu_usage,
-                    memory_usage: status.memory_usage,
-                    health: status.health,
-                    workload: status.activity,
-                    created_at: Some(status.timestamp.to_rfc3339()),
-                    age: Some(
-                        (time::timestamp_seconds() - status.timestamp.timestamp()) as u64 * 1000,
-                    ),
-                    // The task's DID when the Management API echoes one and it
-                    // passed the uri::did_nostr() round-trip (COM-14, S5).
-                    did_nostr: msg.dids.get(&status.agent_id).cloned(),
-                }
+                let position = (
+                    radius_at_y * theta.cos() * scale,
+                    y_pos * scale,
+                    radius_at_y * theta.sin() * scale,
+                );
+                roster_agent(status, position, msg.dids.get(&status.agent_id).cloned())
             })
             .collect();
 
@@ -867,6 +821,57 @@ impl Handler<TaskStatusChanged> for AgentMonitorActor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn task_begun(start_time: u64) -> TaskInfo {
+        serde_json::from_value(serde_json::json!({
+            "taskId": "task-0001", "agent": "coder", "task": "t", "provider": "p",
+            "status": "running", "startTime": start_time, "duration": 0,
+        }))
+        .unwrap()
+    }
+
+    /// What the roster says about it, in JSON.
+    fn told(status: &AgentStatus) -> serde_json::Value {
+        serde_json::to_value(roster_agent(status, (0.0, 0.0, 0.0), None)).unwrap()
+    }
+
+    const FIGURES: [&str; 5] = ["cpu_usage", "memory_usage", "health", "workload", "tokens"];
+
+    #[test]
+    fn a_task_has_its_age_and_no_figure_nobody_measured() {
+        let began = time::timestamp_millis() - 90_000;
+        let said = told(&task_to_agent_status(task_begun(began as u64)));
+        for key in FIGURES {
+            assert_eq!(said.get(key), Some(&serde_json::Value::Null), "{key}");
+        }
+        let age = said["age"].as_u64().unwrap();
+        assert!((89_000..=95_000).contains(&age), "{age}");
+        let created = DateTime::parse_from_rfc3339(said["createdAt"].as_str().unwrap()).unwrap();
+        assert_eq!(created.timestamp(), began / 1000);
+    }
+
+    #[test]
+    fn a_task_without_a_start_has_no_age_and_one_from_the_future_is_new() {
+        let said = told(&task_to_agent_status(task_begun(0)));
+        assert!(
+            said.get("age").is_none() && said.get("createdAt").is_none(),
+            "{said}"
+        );
+        let ahead = time::timestamp_millis() as u64 + 60_000;
+        assert_eq!(told(&task_to_agent_status(task_begun(ahead)))["age"], 0);
+    }
+
+    #[test]
+    fn a_mock_agent_says_so_and_has_no_figures() {
+        for mock in build_mock_swarm_agents() {
+            let said = told(&mock);
+            assert!(
+                said["name"].as_str().unwrap().ends_with(" (mock)"),
+                "{said}"
+            );
+            assert!(FIGURES.iter().all(|key| said[key].is_null()), "{said}");
+        }
+    }
 
     /// A populated poll always emits and resets the debounce, regardless of prior
     /// state — a non-empty roster is authoritative.

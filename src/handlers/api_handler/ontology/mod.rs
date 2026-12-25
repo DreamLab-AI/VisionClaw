@@ -177,6 +177,19 @@ pub struct ValidationResponse {
     pub websocket_url: Option<String>,
 }
 
+impl ValidationResponse {
+    /// The actor tells neither when a job will be done nor its place in the queue, so both are null.
+    fn of(job_id: String, status: &str, client_id: Option<&String>) -> Self {
+        Self {
+            job_id,
+            status: status.to_string(),
+            estimated_completion: None,
+            queue_position: None,
+            websocket_url: client_id.map(|id| format!("/api/ontology/ws?client_id={}", id)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyInferencesRequest {
@@ -585,16 +598,8 @@ pub async fn validate_ontology(
 
     match ontology_addr.send(validation_msg).await {
         Ok(Ok(report)) => {
-            let response = ValidationResponse {
-                job_id: report.id.clone(),
-                status: "completed".to_string(),
-                estimated_completion: Some(Utc::now()),
-                queue_position: None,
-                websocket_url: req
-                    .client_id
-                    .as_ref()
-                    .map(|id| format!("/api/ontology/ws?client_id={}", id)),
-            };
+            let response =
+                ValidationResponse::of(report.id.clone(), "completed", req.client_id.as_ref());
 
             info!(
                 "Validation completed for {}: {} violations found",
@@ -999,16 +1004,7 @@ pub async fn validate_graph(
 
     match ontology_addr.send(validation_msg).await {
         Ok(Ok(_pending_report)) => {
-            let response = ValidationResponse {
-                job_id: job_id.clone(),
-                status: "queued".to_string(),
-                estimated_completion: Some(Utc::now() + chrono::Duration::seconds(30)),
-                queue_position: Some(1),
-                websocket_url: req
-                    .client_id
-                    .as_ref()
-                    .map(|id| format!("/api/ontology/ws?client_id={}", id)),
-            };
+            let response = ValidationResponse::of(job_id.clone(), "queued", req.client_id.as_ref());
 
             info!("Validation job queued with ID: {}", response.job_id);
             accepted!(response)
@@ -1834,6 +1830,18 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_validation_promises_no_time_and_no_place() {
+        let said = ValidationResponse::of("j".into(), "queued", Some(&"c".to_string()));
+        let null = serde_json::Value::Null;
+        let websocket = "/api/ontology/ws?client_id=c";
+        assert_eq!(
+            serde_json::to_value(said).unwrap(),
+            serde_json::json!({ "jobId": "j", "status": "queued", "estimatedCompletion": null,
+                "queuePosition": null, "websocketUrl": websocket })
+        );
+    }
 
     #[actix_web::test]
     async fn test_health_endpoint_structure() {

@@ -197,11 +197,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
               {([
                 ['Health', selectedAgent.health, '%'],
                 ['Success Rate', selectedAgent.successRate, '%'],
-                [selectedAgent.containerFigures ? 'Container CPU' : 'CPU Usage', selectedAgent.cpuUsage, '%'],
-                // Only the container's memory has a stated unit; the MCP and REST producers name none.
-                selectedAgent.containerFigures
-                  ? ['Container Memory', selectedAgent.memoryUsage, ' MB']
-                  : ['Memory Usage', selectedAgent.memoryUsage, ''],
+                ['CPU Usage', selectedAgent.cpuUsage, '%'],
+                // The producers name no unit for memory.
+                ['Memory Usage', selectedAgent.memoryUsage, ''],
               ] as Array<[string, number | undefined, string]>).map(([label, value, unit]) => value !== undefined && (
                 <div key={label} className="bg-muted rounded p-3">
                   <div className="text-xs text-muted-foreground">{label}</div>

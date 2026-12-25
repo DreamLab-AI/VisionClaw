@@ -36,8 +36,6 @@ export function transformAgentData(data: AgentSwarmData): {
 
   const agents = agentNodes.map(node => {
     const agentType = node.metadata?.agent_type || node.type || 'specialist';
-    // The MCP client stamps `created_at` with the time of each poll, so an age of zero says nothing.
-    const age = figure(node.metadata?.age) || undefined;
 
     return {
       id: node.metadataId || String(node.id),
@@ -46,9 +44,7 @@ export function transformAgentData(data: AgentSwarmData): {
       status: rosterStatus(node.metadata?.status),
       wireId: node.id,
       ...reportedFigures(node.metadata),
-      tokens: figure(node.metadata?.tokens),
-      createdAt: (age !== undefined && node.metadata?.created_at) || undefined,
-      age,
+      createdAt: node.metadata?.created_at || undefined,
       targetNodeId: figure(node.metadata?.target_node_id),
       swarmId: node.metadata?.swarm_id,
       parentQueenId: node.metadata?.parent_queen_id,

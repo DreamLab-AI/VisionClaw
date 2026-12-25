@@ -114,13 +114,13 @@ export const AgentTelemetryStream: React.FC = () => {
     const parts: string[] = [];
 
     if (agent.status) parts.push(`STS:${String(agent.status).toUpperCase()}`);
-    if (agent.health !== undefined) parts.push(`HP:${Math.round(Number(agent.health))}%`);
+    if (agent.health != null) parts.push(`HP:${Math.round(Number(agent.health))}%`);
 
     const cpuUsage = agent.cpuUsage ?? agent.cpu_usage;
-    if (cpuUsage !== undefined) parts.push(`CPU:${Math.round(Number(cpuUsage))}%`);
+    if (cpuUsage != null) parts.push(`CPU:${Math.round(Number(cpuUsage))}%`);
     const memoryUsage = agent.memoryUsage ?? agent.memory_usage;
-    if (memoryUsage !== undefined) parts.push(`MEM:${Math.round(Number(memoryUsage))}MB`);
-    if (agent.workload !== undefined) parts.push(`WL:${Math.round(Number(agent.workload))}`);
+    if (memoryUsage != null) parts.push(`MEM:${Math.round(Number(memoryUsage))}MB`);
+    if (agent.workload != null) parts.push(`WL:${Math.round(Number(agent.workload) * 100)}%`);
     const currentTask = (agent.current_task ?? agent.currentTask) as string | undefined;
     if (currentTask) parts.push(`TSK:${currentTask.substring(0, 20)}`);
 
@@ -128,7 +128,8 @@ export const AgentTelemetryStream: React.FC = () => {
   };
 
   const getMessageLevel = (agent: Record<string, unknown>): 'info' | 'warning' | 'error' | 'success' => {
-    const health = Number(agent.health ?? 100);
+    // An unknown health is no alarm.
+    const health = agent.health == null ? Infinity : Number(agent.health);
     if (agent.status === 'error' || health < 30) return 'error';
     if (agent.status === 'warning' || health < 60) return 'warning';
     if (agent.status === 'active' || agent.status === 'working') return 'success';

@@ -560,10 +560,19 @@ impl RosterFeed {
             m.insert("is_agent".into(), "true".into());
             m.insert("agent_type".into(), a.agent_type.clone());
             m.insert("status".into(), a.status.clone());
-            m.insert("cpu_usage".into(), a.cpu_usage.to_string());
-            m.insert("memory_usage".into(), a.memory_usage.to_string());
-            m.insert("health".into(), a.health.to_string());
-            m.insert("workload".into(), a.workload.to_string());
+            // A map of strings has no null: a figure nobody told is left out.
+            let figures = [
+                ("cpu_usage", a.cpu_usage.map(|v| v.to_string())),
+                ("memory_usage", a.memory_usage.map(|v| v.to_string())),
+                ("health", a.health.map(|v| v.to_string())),
+                ("workload", a.workload.map(|v| v.to_string())),
+                ("tokens", a.tokens.map(|v| v.to_string())),
+            ];
+            for (key, figure) in figures {
+                if let Some(figure) = figure {
+                    m.insert(key.into(), figure);
+                }
+            }
             if let Some(c) = &a.created_at {
                 m.insert("created_at".into(), c.clone());
             }
@@ -622,10 +631,11 @@ mod tests {
             x: 0.0,
             y: 0.0,
             z: 0.0,
-            cpu_usage: 1.0,
-            memory_usage: 2.0,
-            health: 100.0,
-            workload: 0.5,
+            cpu_usage: Some(1.0),
+            memory_usage: Some(2.0),
+            health: Some(100.0),
+            workload: Some(0.5),
+            tokens: None,
             created_at: None,
             age: None,
             did_nostr: None,
@@ -841,6 +851,36 @@ mod tests {
 
     fn said(ev: &AgentActionEvent) -> serde_json::Value {
         serde_json::from_slice(&ev.payload).unwrap()
+    }
+
+    #[test]
+    fn the_view_names_only_the_figures_the_producer_told() {
+        let mut f = RosterFeed::new();
+        let mut bare = agent("bare", "active");
+        (bare.cpu_usage, bare.memory_usage) = (None, None);
+        (bare.health, bare.workload) = (None, None);
+        let mut full = agent("full", "active");
+        full.tokens = Some(7);
+        f.apply(RosterSource::Mcp, &[bare, full], &[], 1_000);
+        let view = f.view();
+        let of = |id: &str| {
+            &view
+                .nodes
+                .iter()
+                .find(|n| n.metadata_id == id)
+                .unwrap()
+                .metadata
+        };
+        for (key, told) in [
+            ("cpu_usage", "1"),
+            ("memory_usage", "2"),
+            ("health", "100"),
+            ("workload", "0.5"),
+            ("tokens", "7"),
+        ] {
+            assert_eq!(of("bare").get(key), None, "{key}");
+            assert_eq!(of("full").get(key).map(String::as_str), Some(told), "{key}");
+        }
     }
 
     #[test]

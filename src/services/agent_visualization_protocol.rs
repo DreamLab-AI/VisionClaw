@@ -40,6 +40,7 @@ pub struct InitializeMessage {
     pub positions: HashMap<String, Position>,
 }
 
+/// A figure is `None`, null in JSON, when the agent's source did not tell it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentInit {
     pub id: String,
@@ -52,20 +53,20 @@ pub struct AgentInit {
     pub shape: String,
     pub size: f32,
 
-    pub health: f32,
-    pub cpu: f32,
-    pub memory: f32,
-    pub activity: f32,
+    pub health: Option<f32>,
+    pub cpu: Option<f32>,
+    pub memory: Option<f32>,
+    pub activity: Option<f32>,
 
-    pub tasks_active: u32,
-    pub tasks_completed: u32,
-    pub success_rate: f32,
+    pub tasks_active: Option<u32>,
+    pub tasks_completed: Option<u32>,
+    pub success_rate: Option<f32>,
 
-    pub tokens: u64,
-    pub token_rate: f32,
+    pub tokens: Option<u64>,
+    pub token_rate: Option<f32>,
 
     pub capabilities: Vec<String>,
-    pub created_at: i64,
+    pub created_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,7 +75,7 @@ pub struct ConnectionInit {
     pub source: String,
     pub target: String,
     pub strength: f32,
-    pub flow_rate: f32,
+    pub flow_rate: Option<f32>,
     pub color: String,
     pub active: bool,
 }
@@ -300,8 +301,8 @@ pub struct MultiMcpAgentStatus {
     pub metadata: AgentExtendedMetadata,
     pub performance: AgentPerformanceData,
     pub neural_info: Option<NeuralAgentData>,
-    pub created_at: i64,
-    pub last_active: i64,
+    pub created_at: Option<i64>,
+    pub last_active: Option<i64>,
     /// Raw `did:nostr` claim as received on the agentbox agent record (spawn
     /// response or the agent-list snapshot — same record shape). Carried
     /// unvalidated here; the `uri::did_nostr()` gate runs at the
@@ -317,9 +318,9 @@ pub struct AgentExtendedMetadata {
     pub parent_id: Option<String>,
     pub topology_position: Option<TopologyPosition>,
     pub coordination_role: Option<String>,
-    pub task_queue_size: u32,
-    pub error_count: u32,
-    pub warning_count: u32,
+    pub task_queue_size: Option<u32>,
+    pub error_count: Option<u32>,
+    pub warning_count: Option<u32>,
     pub tags: Vec<String>,
 }
 
@@ -332,20 +333,21 @@ pub struct TopologyPosition {
     pub coordination_level: u32,
 }
 
+/// A figure is `None`, null in JSON, when the agent's source did not tell it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentPerformanceData {
-    pub cpu_usage: f32,
-    pub memory_usage: f32,
-    pub health_score: f32,
-    pub activity_level: f32,
-    pub tasks_active: u32,
-    pub tasks_completed: u32,
-    pub tasks_failed: u32,
-    pub success_rate: f32,
-    pub token_usage: u64,
-    pub token_rate: f32,
-    pub response_time_ms: f32,
-    pub throughput: f32,
+    pub cpu_usage: Option<f32>,
+    pub memory_usage: Option<f32>,
+    pub health_score: Option<f32>,
+    pub activity_level: Option<f32>,
+    pub tasks_active: Option<u32>,
+    pub tasks_completed: Option<u32>,
+    pub tasks_failed: Option<u32>,
+    pub success_rate: Option<f32>,
+    pub token_usage: Option<u64>,
+    pub token_rate: Option<f32>,
+    pub response_time_ms: Option<f32>,
+    pub throughput: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -354,18 +356,18 @@ pub struct NeuralAgentData {
     pub model_size: String,
     pub training_status: String,
     pub cognitive_pattern: String,
-    pub learning_rate: f32,
-    pub adaptation_score: f32,
-    pub memory_capacity: u64,
+    pub learning_rate: Option<f32>,
+    pub adaptation_score: Option<f32>,
+    pub memory_capacity: Option<u64>,
     pub knowledge_domains: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SwarmTopologyData {
     pub topology_type: String,
-    pub total_agents: u32,
-    pub coordination_layers: u32,
-    pub efficiency_score: f32,
+    pub total_agents: Option<u32>,
+    pub coordination_layers: Option<u32>,
+    pub efficiency_score: Option<f32>,
     pub load_distribution: Vec<LayerLoad>,
     pub critical_paths: Vec<CriticalPath>,
     pub bottlenecks: Vec<Bottleneck>,
@@ -395,19 +397,6 @@ pub struct Bottleneck {
     pub severity: f32,
     pub impact_agents: Vec<String>,
     pub suggested_action: String,
-}
-
-/// Aggregate performance metrics across every discovered MCP swarm.
-///
-/// Reported by `src/services/multi_mcp_agent_discovery.rs`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GlobalPerformanceMetrics {
-    pub total_throughput: f32,
-    pub average_latency: f32,
-    pub system_efficiency: f32,
-    pub resource_utilization: f32,
-    pub error_rate: f32,
-    pub coordination_overhead: f32,
 }
 
 pub struct AgentVisualizationProtocol {
@@ -510,73 +499,27 @@ impl AgentVisualizationProtocol {
     pub fn create_init_message(
         swarm_id: &str,
         topology: &str,
-        agents: Vec<visionclaw_domain::types::claude_flow::AgentStatus>,
+        agents: Vec<crate::services::bots_client::Agent>,
     ) -> String {
-        use crate::services::agent_visualization_processor::AgentVisualizationProcessor;
-        use crate::utils::json::to_json;
+        use crate::services::agent_visualization_processor::{agent_init, connections};
 
-        let mut processor = AgentVisualizationProcessor::new();
-        let viz_data = processor.create_visualization_packet(
-            agents,
-            swarm_id.to_string(),
-            topology.to_string(),
-        );
+        fn named<V, T: From<V>, const N: usize>(entries: [(&str, V); N]) -> HashMap<String, T> {
+            entries
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), T::from(value)))
+                .collect()
+        }
 
-        let init_agents: Vec<AgentInit> = viz_data
-            .agents
-            .into_iter()
-            .map(|agent| AgentInit {
-                id: agent.id,
-                name: agent.name,
-                agent_type: agent.agent_type,
-                status: agent.status,
-                color: agent.color,
-                shape: match agent.shape_type {
-                    crate::services::agent_visualization_processor::ShapeType::Sphere => "sphere",
-                    crate::services::agent_visualization_processor::ShapeType::Cube => "cube",
-                    crate::services::agent_visualization_processor::ShapeType::Octahedron => {
-                        "octahedron"
-                    }
-                    crate::services::agent_visualization_processor::ShapeType::Cylinder => {
-                        "cylinder"
-                    }
-                    crate::services::agent_visualization_processor::ShapeType::Torus => "torus",
-                    crate::services::agent_visualization_processor::ShapeType::Cone => "cone",
-                    crate::services::agent_visualization_processor::ShapeType::Pyramid => "pyramid",
-                }
-                .to_string(),
-                size: agent.size,
-                health: agent.health,
-                cpu: agent.cpu_usage,
-                memory: agent.memory_usage,
-                activity: agent.activity_level,
-                tasks_active: agent.active_tasks,
-                tasks_completed: agent.completed_tasks,
-                success_rate: agent.success_rate,
-                tokens: agent.token_usage,
-                token_rate: agent.token_rate,
-                capabilities: agent.metadata.capabilities,
-                created_at: agent.metadata.created_at.timestamp(),
-            })
-            .collect();
-
-        let init_connections: Vec<ConnectionInit> = viz_data
-            .connections
-            .into_iter()
-            .map(|conn| ConnectionInit {
-                id: conn.id,
-                source: conn.source_id,
-                target: conn.target_id,
-                strength: conn.strength,
-                flow_rate: conn.flow_rate,
-                color: conn.color,
-                active: conn.is_active,
-            })
-            .collect();
+        let init_agents: Vec<AgentInit> = agents.into_iter().map(agent_init).collect();
+        let init_connections = connections(&init_agents);
 
         let visual_config = VisualConfig {
-            colors: viz_data.visual_config.color_scheme,
-            sizes: viz_data.visual_config.size_multipliers,
+            colors: named([
+                ("background", "#000033"),
+                ("grid", "#003366"),
+                ("text", "#FFFFFF"),
+            ]),
+            sizes: named([("coordinator", 1.5), ("architect", 1.3), ("default", 1.0)]),
             animations: {
                 let mut anims = HashMap::new();
                 anims.insert(
@@ -621,7 +564,10 @@ impl AgentVisualizationProtocol {
             agents: init_agents,
             connections: init_connections,
             visual_config,
-            physics_config: viz_data.physics_config,
+            physics_config: PhysicsConfig {
+                gravity_k: 0.001,
+                ..PhysicsConfig::default()
+            },
             positions: HashMap::new(),
         };
 
