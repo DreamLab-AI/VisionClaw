@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
+verified_commit: 103423c7eaa362a3d5bb2f95f7e3221e1cc835e0
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -352,7 +352,7 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
 
 One module was added to the list. No supervision came back.
 

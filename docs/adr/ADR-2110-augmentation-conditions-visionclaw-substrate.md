@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
+verified_commit: 103423c7eaa362a3d5bb2f95f7e3221e1cc835e0
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -514,7 +514,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
 
 What the elevation actor proposes comes from public pages only. What this record counts and joins is as before.
 

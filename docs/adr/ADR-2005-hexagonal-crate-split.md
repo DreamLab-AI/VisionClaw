@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
+verified_commit: 103423c7eaa362a3d5bb2f95f7e3221e1cc835e0
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1093,7 +1093,7 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
 
 The elevation actor's view of the graph is a module of its own beside it. No crate boundary moved.
 
