@@ -161,6 +161,10 @@ After a loss of that database, or a restore from an older copy, the next sync re
 nodes new tokens. A node whose token nobody knows and that no listed file claims was of a deleted file, and goes. It
 stays, and the answer of the sync says how many there are, if not every page was listed and read, if a base path lists
 no page, or if there are more of them than of the pages that are there. A node without a token never goes this way.
+So if the database is lost while files are missing from the vault, up to half of the pages can go, provided that every
+base path still lists one: 50 missing of 100 go, 51 stay. The pages come back with the next sync that lists their files.
+Their pins do not, and their saved places are lost once the running engine has saved its layout without them
+(ADR-2252 point 13); the pages are placed anew then.
 Every sync looks for this over the whole corpus, except for a page and its `working/` twin. The log gives the
 number of files, their names at debug level; the answer of the sync names those that are public (`pages_sharing_a_node`). Renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
