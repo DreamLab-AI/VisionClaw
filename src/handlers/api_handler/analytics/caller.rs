@@ -11,14 +11,11 @@ use std::sync::{Arc, Weak};
 use futures_util::future::LocalBoxFuture;
 
 use crate::handlers::graph_access::{
-    current_graph, partial_size, whole_or_view, CallerGate, ViewSize,
+    current_graph, gate_for_graph_with, partial_size, whole_or_view, CallerGate, ViewSize,
 };
 use crate::AppState;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::utils::visibility_filter::filter_enabled;
-
-/// The caller's gate over a graph, by their pubkey: `gate_for_graph` or `node_gate_for_graph`.
-type GateFor = fn(&Arc<GraphData>, Option<&str>) -> Option<CallerGate>;
 
 /// The present graph, or why it cannot be read.
 type GraphReader = dyn Fn() -> LocalBoxFuture<'static, Result<Arc<GraphData>, String>>;
@@ -27,7 +24,6 @@ type GraphReader = dyn Fn() -> LocalBoxFuture<'static, Result<Arc<GraphData>, St
 pub(crate) struct Caller {
     graph: Box<GraphReader>,
     pubkey: Option<String>,
-    gate: GateFor,
     filter_on: bool,
     /// The last answer of [`Self::partial_size`] and the graph it is about. A graph that changes
     /// becomes another allocation while this points to it (`Arc::make_mut`), and its address is
@@ -37,7 +33,7 @@ pub(crate) struct Caller {
 
 impl Caller {
     /// The caller with `pubkey` (`None` is anonymous) on a running server.
-    pub fn of(app_state: &AppState, pubkey: Option<&str>, gate: GateFor) -> Self {
+    pub fn of(app_state: &AppState, pubkey: Option<&str>) -> Self {
         let supervisor = app_state.graph_service_addr.clone();
         Self {
             graph: Box::new(move || {
@@ -45,7 +41,6 @@ impl Caller {
                 Box::pin(async move { current_graph(&supervisor).await })
             }),
             pubkey: pubkey.map(str::to_owned),
-            gate,
             filter_on: filter_enabled(),
             size: RefCell::default(),
         }
@@ -79,7 +74,9 @@ impl Caller {
         view: impl FnOnce(&CallerGate) -> T,
         whole: impl Future<Output = T>,
     ) -> Result<T, String> {
-        let gate = |graph: &Arc<GraphData>| (self.gate)(graph, self.pubkey.as_deref());
+        let gate = |graph: &Arc<GraphData>| {
+            gate_for_graph_with(graph, self.pubkey.as_deref(), self.filter_on)
+        };
         whole_or_view(&self.graph, gate, view, whole).await
     }
 }
@@ -111,7 +108,6 @@ mod tests {
         answer_communities, pagerank_handlers as pagerank, pathfinding as path,
         performance_handlers as perf,
     };
-    use crate::handlers::graph_access::node_gate_for_graph_with;
 
     /// Stands in every whole-graph result of the stub and in no answer over a view.
     const WHOLE: u32 = 987_654;
@@ -190,7 +186,6 @@ mod tests {
         let caller = Caller {
             graph: Box::new(move || Box::pin(std::future::ready(Ok(now.borrow().clone())))),
             pubkey: None,
-            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
             filter_on: true,
             size: RefCell::default(),
         };
@@ -285,7 +280,6 @@ mod tests {
                 Box::pin(std::future::ready(Ok(two(numbering, false))))
             }),
             pubkey: None,
-            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
             filter_on: true,
             size: RefCell::default(),
         };
@@ -299,7 +293,6 @@ mod tests {
         Caller {
             graph: Box::new(move || Box::pin(std::future::ready(Ok(graph.clone())))),
             pubkey: None,
-            gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
             filter_on: true,
             size: RefCell::default(),
         }
@@ -380,7 +373,7 @@ mod tests {
         let owner = "aa".repeat(32);
         for graph in [Arc::new(graph), Arc::new(elsewhere)] {
             for (who, on) in [(None, true), (Some(owner.as_str()), true), (None, false)] {
-                let gate = node_gate_for_graph_with(&graph, who, on);
+                let gate = gate_for_graph_with(&graph, who, on);
                 let view = gate.map(|g| (g.view().nodes.len(), g.view().edges.len()));
                 let size = partial_size(&graph, who, on).map(|s| (s.nodes, s.edges));
                 assert_eq!(size, view, "{who:?}, {on}");
@@ -410,7 +403,9 @@ mod tests {
         let graph = caller.graph().await.unwrap();
         let start = std::time::Instant::now();
         for _ in 0..20 {
-            std::hint::black_box((caller.gate)(&graph, None));
+            std::hint::black_box(
+                gate_for_graph_with(&graph, None, true).map(|gate| gate.view().clone()),
+            );
         }
         println!("a view: {:?}", took(20, start));
         let start = std::time::Instant::now();

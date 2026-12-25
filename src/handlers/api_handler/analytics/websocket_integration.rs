@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use crate::app_state::AppState;
 use crate::handlers::api_handler::analytics::{ANOMALY_STATE, CLUSTERING_TASKS};
-use crate::handlers::graph_access::node_gate_for_graph;
 
 use super::caller::Caller;
 use super::performance_handlers::{edge_count, stats_for};
@@ -109,7 +108,7 @@ pub struct GpuAnalyticsWebSocket {
 
 impl GpuAnalyticsWebSocket {
     pub fn new(app_state: actix_web::web::Data<AppState>, pubkey: Option<String>) -> Self {
-        let caller = Caller::of(&app_state, pubkey.as_deref(), node_gate_for_graph);
+        let caller = Caller::of(&app_state, pubkey.as_deref());
         Self {
             client_id: uuid::Uuid::new_v4().to_string(),
             app_state,

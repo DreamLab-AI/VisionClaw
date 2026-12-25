@@ -1,7 +1,7 @@
 use actix_web::web;
 use log::debug;
 
-use crate::handlers::graph_access::{current_graph, node_gate_for_graph};
+use crate::handlers::graph_access::current_graph;
 use crate::middleware::{RateLimit, RequireAuth};
 use crate::ok_json;
 
@@ -70,7 +70,7 @@ pub async fn run_community_detection(
     request: web::Json<community::CommunityDetectionRequest>,
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     debug!("Community detection request: {:?}", request);
-    let caller = caller::Caller::of(&app_state, Some(&auth.pubkey), node_gate_for_graph);
+    let caller = caller::Caller::of(&app_state, Some(&auth.pubkey));
     let routes = gpu_routes::GpuAnalyticsRoutes::of(&app_state);
     answer_communities(&caller, routes.as_ref(), &request).await
 }

@@ -10,10 +10,11 @@
 use actix::Addr;
 use std::collections::HashSet;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::messages::GetGraphData;
+pub use crate::utils::visible_ids::VisibleIds;
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 
@@ -43,27 +44,11 @@ pub fn caller_view_for(graph: &Arc<GraphData>, pubkey: Option<&str>) -> Arc<Grap
     )
 }
 
-/// Node ids (`Node::id`) the caller may see. Results keyed by node id (DBSCAN clusters, the
-/// `/api/graph` reads, every CPU-over-view answer) are filtered with this.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct VisibleIds(HashSet<u32>);
-
 /// Positions in `graph.nodes` (the GPU's index space) the caller may see. Results the GPU
 /// analysers return per position are filtered with this, never with [`VisibleIds`]: the two
 /// agree only while the graph is compact, and mixing them is a compile error by design.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VisibleSlots(HashSet<u32>);
-
-impl VisibleIds {
-    /// Whether node `id` is visible.
-    pub fn contains(&self, id: u32) -> bool {
-        self.0.contains(&id)
-    }
-    /// The ids as a set.
-    pub fn as_set(&self) -> &HashSet<u32> {
-        &self.0
-    }
-}
 
 impl VisibleSlots {
     /// Whether position `slot` holds a visible node under its own id.
@@ -83,7 +68,8 @@ impl VisibleSlots {
 #[derive(Debug, Clone)]
 pub struct CallerGate {
     graph: Arc<GraphData>,
-    view: Arc<GraphData>,
+    pubkey: Option<String>,
+    view: OnceLock<Arc<GraphData>>,
     ids: VisibleIds,
     slots: VisibleSlots,
 }
@@ -93,9 +79,16 @@ impl CallerGate {
     pub fn graph(&self) -> &Arc<GraphData> {
         &self.graph
     }
-    /// The caller's view of it ([`caller_view`]).
+    /// The caller's view of it ([`caller_view`]), built when it is first asked for: that cleans
+    /// the text of every page. Who needs ids or numbers only takes them from the gate itself.
     pub fn view(&self) -> &Arc<GraphData> {
-        &self.view
+        self.view.get_or_init(|| {
+            visionclaw_domain::utils::visibility_filter::visible_subgraph(
+                &self.graph,
+                self.pubkey.as_deref(),
+                true,
+            )
+        })
     }
     /// Visible node ids.
     pub fn ids(&self) -> &VisibleIds {
@@ -117,8 +110,11 @@ impl CallerGate {
 }
 
 /// The caller's gate over `graph`, under the `PUBKEY_VISIBILITY_FILTER` flag. `None` means
-/// nothing is hidden from this caller (filter off, or every node visible): the whole-graph
-/// result passes through untouched.
+/// no node is hidden from this caller (filter off, or every node visible): figures about the whole
+/// graph pass through untouched. It asks the nodes, not whether [`caller_view_for`] gave back the same
+/// graph: that is another one as soon as a page that is not in the graph has a link cut out of some
+/// text, or a metadata row is left over from a deleted page. So `None` says nothing about text: a
+/// route that gives out text takes it from the view.
 pub fn gate_for_graph(graph: &Arc<GraphData>, pubkey: Option<&str>) -> Option<CallerGate> {
     gate_for_graph_with(
         graph,
@@ -133,23 +129,23 @@ pub fn gate_for_graph_with(
     pubkey: Option<&str>,
     filter_on: bool,
 ) -> Option<CallerGate> {
-    let view =
-        visionclaw_domain::utils::visibility_filter::visible_subgraph(graph, pubkey, filter_on);
-    if Arc::ptr_eq(&view, graph) {
+    use visionclaw_domain::utils::visibility_filter::node_is_visible;
+    if !filter_on || graph.nodes.iter().all(|n| node_is_visible(n, pubkey)) {
         return None;
     }
-    let ids: HashSet<u32> = view.nodes.iter().map(|n| n.id).collect();
+    let ids = VisibleIds::of(graph, pubkey, filter_on);
     let slots = graph
         .nodes
         .iter()
         .enumerate()
-        .filter(|(i, n)| n.id as usize == *i && ids.contains(&n.id))
+        .filter(|(i, n)| n.id as usize == *i && ids.contains(n.id))
         .map(|(i, _)| i as u32)
         .collect();
     Some(CallerGate {
         graph: Arc::clone(graph),
-        view,
-        ids: VisibleIds(ids),
+        pubkey: pubkey.map(str::to_owned),
+        view: OnceLock::new(),
+        ids,
         slots: VisibleSlots(slots),
     })
 }
@@ -178,28 +174,6 @@ pub async fn caller_gate(
     }
     let graph = current_graph(supervisor).await?;
     Ok(gate_for_graph(&graph, pubkey))
-}
-
-/// The gate for the routes that choose between the whole-graph GPU run and the CPU view path.
-///
-/// Those routes ask one question, "is any node hidden from this caller", because the GPU run is
-/// the only writer of `node_analytics`. [`gate_for_graph`] also answers `Some` when the graph holds
-/// a metadata row no node names (a deleted page's leftover), which hides no node; routing on it
-/// sent every caller to the CPU path and left the wire's analytics at zero. This returns `None`
-/// unless a node is actually hidden. Routes that return page metadata keep [`gate_for_graph`].
-pub fn node_gate_for_graph_with(
-    graph: &Arc<GraphData>,
-    pubkey: Option<&str>,
-    filter_on: bool,
-) -> Option<CallerGate> {
-    gate_for_graph_with(graph, pubkey, filter_on)
-        .filter(|gate| gate.view().nodes.len() != gate.graph().nodes.len())
-}
-
-/// [`node_gate_for_graph_with`] under the visibility flag.
-pub fn node_gate_for_graph(graph: &Arc<GraphData>, pubkey: Option<&str>) -> Option<CallerGate> {
-    let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
-    node_gate_for_graph_with(graph, pubkey, filter_on)
 }
 
 /// The answer to a caller of a route with two ways: a GPU run over the whole graph (`whole`), or
@@ -373,12 +347,20 @@ pub fn visible_counts(
     pubkey: Option<&str>,
     filter_on: bool,
 ) -> VisibleCounts {
-    let view =
-        visionclaw_domain::utils::visibility_filter::visible_subgraph(graph, pubkey, filter_on);
+    use visionclaw_domain::utils::visibility_filter::node_is_visible;
+    let size = view_size(graph, pubkey, filter_on);
+    let metadata = if filter_on {
+        let seen = graph.nodes.iter().filter(|n| node_is_visible(n, pubkey));
+        let rows: HashSet<&str> = seen.map(|n| n.metadata_id.as_str()).collect();
+        let named = |row: &&String| rows.contains(row.as_str());
+        graph.metadata.keys().filter(named).count()
+    } else {
+        graph.metadata.len()
+    };
     VisibleCounts {
-        nodes: view.nodes.len(),
-        edges: view.edges.len(),
-        metadata: view.metadata.len(),
+        nodes: size.nodes,
+        edges: size.edges,
+        metadata,
     }
 }
 
@@ -426,6 +408,14 @@ pub fn partial_size(graph: &GraphData, pubkey: Option<&str>, filter_on: bool) ->
     Some(ViewSize { nodes, edges })
 }
 
+/// The size of the caller's view, without building it: [`partial_size`], or the whole graph's.
+pub fn view_size(graph: &GraphData, pubkey: Option<&str>, filter_on: bool) -> ViewSize {
+    partial_size(graph, pubkey, filter_on).unwrap_or(ViewSize {
+        nodes: graph.nodes.len(),
+        edges: graph.edges.len(),
+    })
+}
+
 /// Fetch the current graph, or a message saying why it is unavailable.
 pub async fn current_graph(
     supervisor: &Addr<GraphServiceSupervisor>,
@@ -468,7 +458,7 @@ mod gate_keying_tests {
             };
             let answer = whole_or_view(
                 || std::future::ready(Ok(now.borrow().clone())),
-                |graph| node_gate_for_graph_with(graph, None, true),
+                |graph| gate_for_graph_with(graph, None, true),
                 |gate| format!("{} of 2", gate.view().nodes.len()),
                 run,
             )
@@ -569,7 +559,7 @@ mod routing_tests {
         // node_analytics) must be taken, not the CPU visible-subgraph route.
         let g = all_public_with_orphan_metadata();
         assert!(
-            node_gate_for_graph_with(&g, Some("anyone"), true).is_none(),
+            gate_for_graph_with(&g, Some("anyone"), true).is_none(),
             "a caller who sees every node must not be routed to the CPU view path"
         );
     }
@@ -578,7 +568,7 @@ mod routing_tests {
     fn a_genuinely_hidden_node_still_gates() {
         let mut g = (*all_public_with_orphan_metadata()).clone();
         g.nodes[2].metadata.insert("public".into(), "false".into());
-        assert!(node_gate_for_graph_with(&Arc::new(g), Some("anyone"), true).is_some());
+        assert!(gate_for_graph_with(&Arc::new(g), Some("anyone"), true).is_some());
     }
 }
 
