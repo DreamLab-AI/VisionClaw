@@ -38,12 +38,20 @@ export function useDockCompact<T extends HTMLElement>(): {
   const [narrow, setNarrow] = useState(false);
   const overflowAtRef = useRef<number | null>(null);
   const low = useSyncExternalStore(watchLow, isLow, () => false);
+  const measuredLowRef = useRef(low);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof window === 'undefined') return;
     // The element whose width is capped: the dock body (GlassPanel), else the bar itself.
     const box = (el.closest('.cc-dock-body') as HTMLElement | null) ?? el;
+
+    // Another height draws another dock: what was too wide before says nothing about this one.
+    if (measuredLowRef.current !== low) {
+      measuredLowRef.current = low;
+      overflowAtRef.current = null;
+      if (narrow) { setNarrow(false); return; }
+    }
 
     const check = () => {
       const overflowing = box.scrollWidth > box.clientWidth + 1;

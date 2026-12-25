@@ -79,4 +79,43 @@ describe('the dock in a low window', () => {
     expect(screen.queryByRole('dialog', { name: 'Dials' })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
+
+  it('unfolds when the window grows wider, and measures anew when its height changes', () => {
+    const w = windowOf(950);
+    let content = 1200;
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => content);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    const at = window.innerWidth;
+    const bar = () => screen.getByTestId('macro-bar').dataset.compact;
+    const flat = () => !screen.getByText('Physics').parentElement!.className.includes('flex-col');
+    render(<div className="cc-dock-body"><MacroBar /></div>);
+    expect([bar(), flat()]).toEqual(['true', false]);
+
+    content = 900; // folded, and now low: there is room for the words
+    w.resize(768);
+    expect([bar(), flat()]).toEqual(['true', true]);
+
+    content = 1200;
+    w.resize(950);
+    expect(bar()).toBe('true');
+    content = 900;
+    vi.stubGlobal('innerWidth', at + 49);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(bar()).toBe('false');
+  });
+
+  it('keeps the dials above their button when the window changes', async () => {
+    windowOf(768);
+    render(<MacroBar />);
+    const button = screen.getByTestId('dock-dials-menu');
+    let left = 260;
+    button.getBoundingClientRect = () => ({ left, top: 700 }) as DOMRect;
+    act(() => button.click());
+    const dials = await screen.findByRole('dialog', { name: 'Dials' });
+    expect(dials.style.left).toBe('260px');
+    expect(dials.style.bottom).toBe(`${window.innerHeight - 700 + 8}px`);
+    left = 78;
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(dials.style.left).toBe('78px');
+  });
 });

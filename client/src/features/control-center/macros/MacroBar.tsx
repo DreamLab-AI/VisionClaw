@@ -14,7 +14,7 @@
  * menu (useDockCompact), so no control is ever positioned off-screen.
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Maximize2, ChevronDown, Map as MapIcon, Search, RotateCcw, Gauge, Users } from 'lucide-react';
@@ -27,6 +27,7 @@ import { SettingToggle } from '../primitives/SettingToggle';
 import { useSettingField } from '../hooks/useSettingField';
 import { useMacro } from './useMacro';
 import { useDockCompact } from './useDockCompact';
+import { observeResize } from '../primitives/observeResize';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useEnsureMacroPathsLoaded } from '../state/useEnsureGroupLoaded';
 import { requestFit, useActiveFilterCount, type FitTarget } from '../integrationSlots';
@@ -103,12 +104,18 @@ const Dials: React.FC = () => (
 const DialsMenu: React.FC = () => {
   const trigger = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState({ left: 0, bottom: 0 });
-  const place = (open: boolean) => {
-    const r = trigger.current?.getBoundingClientRect();
-    if (open && r) setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
-  };
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !trigger.current) return;
+    const place = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (r) setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
+    };
+    place();
+    return observeResize(trigger.current, place);
+  }, [open]);
   return (
-    <Dialog.Root modal={false} onOpenChange={place}>
+    <Dialog.Root modal={false} open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
         <button ref={trigger} type="button" data-testid="dock-dials-menu" aria-label="Dials: Spread, Motion, Glow, Labels, Atmosphere" className={dockButton}>
           <Gauge size={15} aria-hidden="true" />
