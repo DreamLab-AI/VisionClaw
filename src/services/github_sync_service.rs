@@ -76,8 +76,12 @@ const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 
 /// Sync-database key that is "1" from before a full sync empties the store until its outcome is
 /// recorded. The page markers outlive the emptied store, so if the server stops in between, only
-/// this tells the next sync that the pages are not stored.
+/// this tells the next sync that the pages are not stored. It is [`REFILL_UNFINISHED`] while a store
+/// that lost its pages is filled again.
 const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
+
+/// The next sync reads every page too, but does not empty the store.
+const REFILL_UNFINISHED: &str = "refill";
 
 /// What comes before the roster's digest in the recorded rule.
 const ROSTER_PART: &str = ";roster=";
@@ -664,13 +668,13 @@ impl GitHubSyncService {
         stats.total_files = files.len();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
 
-        let unfinished = self
+        let stopped = self
             .sync_db
             .get_sync_config(FULL_SYNC_UNFINISHED_KEY)
             .await
-            .map_err(|e| format!("Reading whether a full sync was stopped failed: {e}"))?
-            .as_deref()
-            == Some("1");
+            .map_err(|e| format!("Reading whether a full sync was stopped failed: {e}"))?;
+        let unfinished = stopped.as_deref() == Some("1");
+        let refill_unfinished = stopped.as_deref() == Some(REFILL_UNFINISHED);
         if unfinished {
             warn!("The last full sync did not finish, so this one is full");
         }
@@ -727,11 +731,12 @@ impl GitHubSyncService {
                 .map_err(|e| format!("Corpus sync failed: load_graph: {}", e))?
         };
         // The page markers outlive a graph store that is lost or was emptied by hand.
-        let store_lost = !force_full_sync
+        let store_lost = !replace_store
+            && !refill_unfinished
             && self
                 .has_none_of_its_pages(&before, &files, &recorded, &node_id)
                 .await?;
-        let read_every_page = rule_changed || reach.is_none() || store_lost;
+        let read_every_page = rule_changed || reach.is_none() || store_lost || refill_unfinished;
         stats.store_replaced = replace_store;
         stats.every_page_read_because = [
             (force_full_override, "a full sync was asked for"),
@@ -741,6 +746,10 @@ impl GitHubSyncService {
             (
                 store_lost,
                 "the graph store had none of the published pages",
+            ),
+            (
+                refill_unfinished,
+                "filling the graph store again was stopped",
             ),
             (
                 rule_changed,
@@ -867,6 +876,12 @@ impl GitHubSyncService {
                 error!("Failed to clear graph before sync: {}", e);
                 stats.errors.push(format!("clear_graph: {}", e));
             }
+        } else if store_lost && !unfinished {
+            // With the first page the store no longer looks lost.
+            self.sync_db
+                .set_sync_config(FULL_SYNC_UNFINISHED_KEY, REFILL_UNFINISHED)
+                .await
+                .map_err(|e| format!("Not filling the store, noting it failed: {e}"))?;
         }
 
         // Collect all deferred (cross-graph bridge) edges across every batch.
@@ -3364,7 +3379,7 @@ impl GitHubSyncService {
 
     /// Record what this sync settled: each page's marker, the pages that left
     /// the corpus, the publication rule all of it was judged by, the source it
-    /// came from, and last that no full sync is unfinished.
+    /// came from, and last that neither a full sync nor a refill is unfinished.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
