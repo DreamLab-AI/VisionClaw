@@ -291,10 +291,11 @@ pub async fn caller_hidden_classes(
     let graph = graph_with_pages(supervisor)
         .await
         .map_err(pages_not_loaded)?;
-    hidden_classes(&graph, caller_pubkey(caller))
-        .with_only_named(ontology)
-        .await
-        .map_err(pages_not_loaded)
+    let pubkey = caller_pubkey(caller);
+    let hidden = hidden_classes(&graph, pubkey).with_unknown(&graph, pubkey, ontology);
+    let hidden = hidden.await.map_err(pages_not_loaded)?;
+    let hidden = hidden.with_only_named(ontology).await;
+    hidden.map_err(pages_not_loaded)
 }
 
 /// The classes of [`hidden_class_iris`], and the links that text loses for the same caller. A page
@@ -322,9 +323,13 @@ pub async fn report_reader(
         return Ok((Default::default(), true));
     }
     let graph = graph_with_pages(supervisor).await?;
-    let sees_all = partial_size(&graph, pubkey, true).is_none();
     let hidden = hidden_classes(&graph, pubkey);
-    Ok((hidden.with_only_named(ontology).await?, sees_all))
+    let hidden = hidden.with_unknown(&graph, pubkey, ontology).await?;
+    // The report has totals, so what is hidden has to be known before.
+    let hidden = hidden.with_only_named(ontology).await?;
+    let hidden = hidden.settled(ontology).await?;
+    let sees_all = partial_size(&graph, pubkey, true).is_none() && hidden.is_empty();
+    Ok((hidden, sees_all))
 }
 
 /// Node, edge and metadata-row counts of what a caller may see.

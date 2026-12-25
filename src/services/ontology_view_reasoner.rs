@@ -207,8 +207,9 @@ impl ViewReasoner {
     ) -> Result<Arc<ViewClosure>, String> {
         let mut class_iris = repo.class_iris().await.map_err(unavailable)?;
         class_iris.retain(|iri| !hidden.contains(iri));
-        let axioms = hidden.axioms(repo.get_axioms().await.map_err(unavailable)?);
-        let view = view_identity(hidden);
+        let axioms = repo.get_axioms().await.map_err(unavailable)?;
+        let view = view_identity(&hidden.settled_for(&axioms));
+        let axioms = hidden.axioms(axioms);
         let state = view_digest(view, &class_iris, &axioms);
         self.closures
             .get_or_compute(view, state, || async {
