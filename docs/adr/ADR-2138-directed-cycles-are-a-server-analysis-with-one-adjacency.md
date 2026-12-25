@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -399,5 +399,11 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Cycles are untouched.
 
 **The decision holds.** Checked by reading the diff.

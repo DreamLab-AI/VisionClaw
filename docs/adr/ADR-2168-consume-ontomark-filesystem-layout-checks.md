@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -282,3 +282,9 @@ Its parts together; no decision changed.
 `local.rs` gains the reading of the roster. The layout checks are as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. The ontomark checks are untouched; the vault's tests pass.
+
+**The decision holds.** Checked by reading the diff.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -154,5 +154,11 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. A result is decided by the same two presses as a case, and nothing is sent to the shared graph.
 
 **The decision holds.** Checked by reading the diff.

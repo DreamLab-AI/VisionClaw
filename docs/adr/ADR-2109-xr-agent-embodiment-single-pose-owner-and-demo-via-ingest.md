@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -503,5 +503,11 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. Agents are placed and shown as before.
 
 **The decision holds.** Checked by reading the diff.

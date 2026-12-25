@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -197,3 +197,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `crate
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. Certificates are untouched.
+
+**The decision holds.** Checked by reading the diff.

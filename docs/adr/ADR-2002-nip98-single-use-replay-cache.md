@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -480,3 +480,9 @@ Its parts together; no decision changed.
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`urls_match` is used in one more place, the confirmation of a spoken task (ADR-2262, decision 11), and is unchanged. `SECURITY-profiles.md` gains two paragraphs. Sign-in and its replay cache are untouched.
+
+**The decision holds.** Checked by reading the diff.

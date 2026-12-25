@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -322,5 +322,11 @@ As in ADR-2166; the merged space is untouched.
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. The merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.

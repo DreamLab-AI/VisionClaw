@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
+verified_commit: 6d39237a86791bfce6dbf807544655ed3af05df6
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -145,5 +145,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
 
 `speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+The frames for a spoken task are the headset's (ADR-2262). Nothing that was withdrawn comes back.
 
 **The decision holds.** Checked by reading the diff.
