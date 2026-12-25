@@ -418,6 +418,12 @@ pub struct AgentRec {
     pub expired: bool,
     /// Current task line from the JSON `state` channel (empty until it arrives).
     pub task: String,
+    /// The node the agent was at when it said that (0: not known). Words belong to their page: they
+    /// may not be shown at another, however long ago they were said (ADR-2266).
+    pub task_page: u32,
+    /// Whether the agent waits for its user. Unlike `status` it outlives
+    /// [`RenderStore::expire_stale_agents`]: a long gap answers no question.
+    pub waits: bool,
     /// With `AGENT_NO_WORD`: the store clock at the agent's last action. Kept as a moment, so
     /// the minutes run on between frames.
     pub silent_since_ms: f64,
@@ -923,10 +929,12 @@ impl RenderStore {
         rec.target_node_id = target_node_id & NODE_ID_MASK;
         rec.action_type = action_type;
         rec.status = AGENT_WORKING;
+        rec.waits = false;
         rec.last_action_ts = timestamp;
         rec.expired = false;
         if !task.is_empty() {
             rec.task = task.to_owned();
+            rec.task_page = rec.target_node_id;
         }
         let now = self.clock_ms;
         self.heat.touch(target_node_id, now);
@@ -1001,10 +1009,12 @@ impl RenderStore {
             return false;
         }
         rec.status = agent_status_code(status);
+        rec.waits = rec.status == AGENT_BLOCKED;
         rec.last_state_ts = timestamp;
         rec.expired = false;
         if !task.is_empty() {
             rec.task = task.to_owned();
+            rec.task_page = rec.target_node_id;
         }
         true
     }
@@ -1178,6 +1188,9 @@ impl RenderStore {
             .or_default();
         if target_node_id != 0 {
             rec.target_node_id = target_node_id & NODE_ID_MASK;
+            if !task.is_empty() {
+                rec.task_page = rec.target_node_id;
+            }
         }
         if !name.is_empty() {
             rec.name = name.to_owned();
@@ -1218,6 +1231,7 @@ impl RenderStore {
         if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
             if rec.status == AGENT_WORKING {
                 rec.status = AGENT_BLOCKED;
+                rec.waits = true;
             }
         }
     }

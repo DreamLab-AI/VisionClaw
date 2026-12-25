@@ -1050,13 +1050,16 @@ pub fn apply_agent_actions(
         // Only the server's keep-alives carry `blocked`, and they have no words of the agent's: for
         // one on a roster the `intent` is its name (ADR-2266). It must not replace the question.
         let words = if a.blocked { "" } else { a.task.as_str() };
-        // A question belongs to the wait and to the page it was asked at.
-        let before = store.agent_rec(a.source_agent_id);
+        // A question belongs to the wait and to the page it was asked at. Neither is over because
+        // nothing was heard for a while, which clears the agent's status and target.
+        let page = a.target_node_id & crate::render_store::NODE_ID_MASK;
         let question_ends = words.is_empty()
-            && before.is_some_and(|rec| {
-                let page = a.target_node_id & crate::render_store::NODE_ID_MASK;
-                rec.status == crate::render_store::AGENT_BLOCKED
-                    && (!a.blocked || (page != 0 && page != rec.target_node_id))
+            && store.agent_rec(a.source_agent_id).is_some_and(|rec| {
+                if a.blocked {
+                    page != 0 && page != rec.task_page
+                } else {
+                    rec.waits
+                }
             });
         if let Some(state) = &a.state {
             let applied = store.apply_agent_state_frame(
@@ -3070,6 +3073,40 @@ mod tests {
         // Its roster calls it blocked, and nobody has heard why.
         assert_eq!(run(&[(42, alive)]), waits("blocked"));
         assert_eq!(run(&[(42, at_work), (42, alive)]), waits("blocked"));
+    }
+
+    // A gap clears the agent's status and target. The words it said still belong to their page.
+    #[test]
+    fn a_question_does_not_come_back_at_another_page_after_a_silence() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_IDLE, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let reads = br#"{"intent":"Reading","state":"working"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let run = |first: &[u8], after: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            let tell = |store: &mut RenderStore, page, ts, payload: &[u8]| {
+                let frame = build_agent_action_frame(&[(7, page, 0, ts, payload)]);
+                apply_agent_actions(store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            };
+            tell(&mut store, 42, 1_000, first);
+            assert_eq!(store.expire_stale_agents(62_000, 30_000), 1);
+            assert_eq!(store.agent_rec(7).unwrap().status, AGENT_IDLE);
+            for (i, &(page, payload)) in after.iter().enumerate() {
+                tell(&mut store, page, 62_000 + i as u32, payload);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        let blocked = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        assert_eq!(run(asks, &[(43, alive)]), blocked("blocked"));
+        assert_eq!(run(asks, &[(43, alive), (42, alive)]), blocked("blocked"));
+        assert_eq!(run(asks, &[(42, alive)]), blocked("Which gate?"));
+        assert_eq!(
+            run(asks, &[(0, alive), (43, alive)]),
+            blocked("blocked"),
+            "a frame without a page in between"
+        );
+        assert_eq!(run(asks, &[(43, b"")]), (AGENT_WORKING, String::new()));
+        assert_eq!(run(reads, &[(43, alive)]), blocked("blocked"));
     }
 
     /// Review: whatever a frame claims as `quiet_s`, nothing breaks and only a `working`
