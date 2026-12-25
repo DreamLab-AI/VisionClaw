@@ -327,6 +327,11 @@ func test_the_same_server_chosen_again_forgets_nothing_and_dials_only_what_is_do
 func test_a_server_that_differs_in_anything_is_another_one() -> void:
 	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING  # nothing answers there
 	await _start("ws://127.0.0.1:9")
+	# Not one that only the settings spell in another way.
+	HeadsetConfig.chosen = {"XR_BACKEND_WS": "WS://127.0.0.1:9/"}
+	_leave_traces()
+	_scene._guide._on_address_chosen("ws://127.0.0.1:9")
+	assert_false(_forgotten())
 	for other: String in ["ws://127.0.0.1:8", "wss://127.0.0.1:8", "wss://127.0.0.1:8/kg"]:
 		_leave_traces()
 		_scene._guide._on_address_chosen(other)
