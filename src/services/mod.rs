@@ -10,6 +10,7 @@ pub mod corpus_history;
 pub mod corpus_source;
 // ADR-2022 P1 — conformance to the estate temporal contract (ontomark vectors).
 pub mod file_service;
+pub mod forum_task;
 pub mod github;
 pub mod github_sync_service;
 pub mod graph_serialization;
@@ -51,6 +52,7 @@ pub mod semantic_pathfinding_service;
 // signs a kind-31402 targeted at the selected agent's did:nostr and POSTs it to
 // the agentbox `/v1/voice-intent` producer (ADR-037 D7).
 pub mod voice_intent_client;
+pub mod voice_task;
 // V3 (PRD-023 WP-10): the conversational-grounding confidence gate that holds a
 // low-confidence / under-specified spoken command for a clarification turn
 // instead of dispatching it.

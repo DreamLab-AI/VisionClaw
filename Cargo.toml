@@ -145,7 +145,7 @@ tokio-tungstenite-026 = { package = "tokio-tungstenite", version = "0.26.2", fea
 # family crates take caret ranges, not `=` pins (ER-35, owner decision
 # 2026-10-18): Cargo.lock fixes the build, and a security release reaches us on
 # `cargo update` instead of through a republish chain.
-nostr-bbs-core = "1.0.0-beta.23"
+nostr-bbs-core = "1.0.0-beta.27"
 
 # Live memory cloud (ADR in docs/adr): read-only client for the RuVector
 # sidecar. Plain TCP on the internal network; the connection string comes

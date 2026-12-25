@@ -1,4 +1,4 @@
-use crate::actors::messages::GetSettings;
+use crate::actors::messages::{GetBotsGraphData, GetSettings};
 use crate::app_state::AppState;
 use crate::handlers::socket_flow_handler::ws_auth;
 use crate::handlers::socket_flow_handler::ws_upgrade::Standing;
@@ -8,6 +8,9 @@ use crate::services::speech_recogniser::{
 };
 use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
+use crate::services::voice_task::{
+    task_text, Destination, Gate, NotSent, Task, TaskStanding, PROPOSAL_LIFE,
+};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
 use actix::prelude::*;
@@ -125,6 +128,26 @@ struct SpeakRequest {
     text: String,
 }
 
+/// Asks for a task to be proposed. It starts nothing.
+#[derive(Deserialize)]
+struct TaskProposal {
+    /// The client's own number for it, given back in the answer.
+    id: u64,
+    /// The agent's wire id.
+    agent: u32,
+    text: String,
+}
+
+/// Names a proposal, or a task made of one. It has no place for a text or an agent: other
+/// words are another proposal.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskNamed {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+}
+
 /// Held speech of which the end has not come. Dropping it frees its user to begin again.
 struct OpenUtterance {
     id: u64,
@@ -204,6 +227,10 @@ pub struct SpeechSocket {
     recognising: Option<(u64, SpawnHandle)>,
     /// The reply being spoken; another takes its place.
     speaking: Option<SpawnHandle>,
+    /// The task that waits for its confirmation.
+    gate: Gate,
+    /// The proposal being made; another takes its place.
+    proposing: Option<SpawnHandle>,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
@@ -239,6 +266,8 @@ impl SpeechSocket {
             utterance: None,
             recognising: None,
             speaking: None,
+            gate: Gate::default(),
+            proposing: None,
             connection_url,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
@@ -342,6 +371,7 @@ impl SpeechSocket {
                 } else {
                     warn!("[SpeechSocket] {} may not use speech", caller.pubkey);
                     act.drop_utterance(ctx);
+                    act.drop_proposal(ctx);
                     ctx.text(json!({"type": "error", "message": NOT_PERMITTED}).to_string());
                 }
             }),
@@ -521,6 +551,168 @@ impl SpeechSocket {
         if let Some(task) = self.speaking.take() {
             ctx.cancel_future(task);
         }
+    }
+
+    fn drop_proposal(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        self.gate.clear();
+        if let Some(task) = self.proposing.take() {
+            ctx.cancel_future(task);
+        }
+    }
+
+    fn may_give_tasks(caller: &SpeechCaller) -> Result<(), NotSent> {
+        authorise(caller, VoiceAction::AddressAgent)
+            .map_err(|why| NotSent::new("not_permitted", why.to_string()))
+    }
+
+    /// Show what would be sent, and to whom. The agent is the one on this server's roster
+    /// under the number the client was sent, with the key the roster has for it.
+    fn propose_task(
+        &mut self,
+        caller: SpeechCaller,
+        asked: TaskProposal,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.drop_proposal(ctx);
+        let state = self.app_state.clone();
+        let number = asked.id;
+        let proposal = async move {
+            Self::may_give_tasks(&caller)?;
+            let text = task_text(&asked.text)?;
+            let (agent_name, agent) = Self::agent_on_roster(&state, asked.agent).await?;
+            let task = Task {
+                id: uuid::Uuid::new_v4().to_string(),
+                asker: caller.pubkey,
+                agent,
+                agent_name,
+                text,
+            };
+            let to = state.task_receiver.destination(&task).await?;
+            Ok::<_, NotSent>((task, to))
+        };
+        let made = ctx.spawn(actix::fut::wrap_future::<_, Self>(proposal).map(
+            move |made, act, ctx| {
+                act.proposing = None;
+                let mut answer = match made {
+                    Ok((task, to)) => {
+                        let answer = json!({
+                            "state": "proposed",
+                            "proposal": task.id,
+                            "agent": task.agent_name,
+                            "text": task.text,
+                            "to": to,
+                            "seconds": PROPOSAL_LIFE.as_secs()
+                        });
+                        act.gate.propose(task, to, Instant::now());
+                        answer
+                    }
+                    Err(why) => json!(TaskStanding::NotSent(why)),
+                };
+                answer["type"] = json!("task");
+                answer["id"] = json!(number);
+                ctx.text(answer.to_string());
+            },
+        ));
+        self.proposing = Some(made);
+    }
+
+    /// The name and key of the agent the roster has under `wire_id`.
+    async fn agent_on_roster(state: &AppState, wire_id: u32) -> Result<(String, String), NotSent> {
+        let roster = match state.graph_service_addr.send(GetBotsGraphData).await {
+            Ok(Ok(roster)) => roster,
+            _ => {
+                return Err(NotSent::new(
+                    "roster_unavailable",
+                    "The server cannot look up its agents now.",
+                ))
+            }
+        };
+        let agent = roster
+            .nodes
+            .iter()
+            .find(|node| node.id == wire_id)
+            .ok_or_else(|| NotSent::new("agent_gone", "That agent is no longer here."))?;
+        if agent.label.trim().is_empty() {
+            return Err(NotSent::new(
+                "agent_without_name",
+                "That agent has no name to show you, so it takes no tasks here.",
+            ));
+        }
+        let key = agent
+            .metadata
+            .get("did_nostr")
+            .and_then(|did| did.strip_prefix("did:nostr:"))
+            .ok_or_else(|| {
+                NotSent::new(
+                    "agent_without_identity",
+                    format!(
+                        "{} has no identity in the forum, so it takes no tasks.",
+                        agent.label
+                    ),
+                )
+            })?;
+        Ok((agent.label.clone(), key.to_ascii_lowercase()))
+    }
+
+    fn tell_task(ctx: &mut ws::WebsocketContext<Self>, proposal: &str, standing: &TaskStanding) {
+        let mut answer = json!(standing);
+        answer["type"] = json!("task");
+        answer["proposal"] = json!(proposal);
+        ctx.text(answer.to_string());
+    }
+
+    /// Handle a frame that names a proposal or a task made of one.
+    fn handle_task(
+        &mut self,
+        caller: SpeechCaller,
+        kind: &str,
+        id: String,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        let receiver = self.app_state.task_receiver.clone();
+        if kind == "task_cancel" {
+            if self.gate.withdraw(&id) {
+                let dropped = NotSent::new("task_given_up", "Dropped. Nothing was sent.");
+                return Self::tell_task(ctx, &id, &TaskStanding::NotSent(dropped));
+            }
+            let socket = ctx.address();
+            // Goes on without this socket, as the sending does: it may ask the signer to
+            // take a card off the board.
+            actix_web::rt::spawn(async move {
+                let standing = receiver.give_up(&caller.pubkey, &id).await;
+                let standing = standing.unwrap_or_else(|| {
+                    TaskStanding::NotSent(NotSent::new(
+                        "too_late",
+                        "Too late to drop: it is on its way, or over.",
+                    ))
+                });
+                socket.do_send(TaskTold { id, standing });
+            });
+            return;
+        }
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why));
+        }
+        let confirmed: Option<(Task, Destination)> = if kind == "task_confirm" {
+            match self.gate.confirm(&id, &caller.pubkey, Instant::now()) {
+                Ok(confirmed) => Some(confirmed),
+                Err(why) => return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why)),
+            }
+        } else {
+            None
+        };
+        if confirmed.is_some() {
+            Self::tell_task(ctx, &id, &TaskStanding::AwaitingSigner);
+        }
+        let socket = ctx.address();
+        // Not a future of this socket: its loss does not undo a confirmation.
+        actix_web::rt::spawn(async move {
+            let standing = match confirmed {
+                Some((task, shown)) => receiver.send(task, shown).await,
+                None => receiver.again(&caller.pubkey, &id).await,
+            };
+            socket.do_send(TaskTold { id, standing });
+        });
     }
 
     /// Handle one command frame from a signed-in speaker.
@@ -779,6 +971,7 @@ impl SpeechSocket {
             // Whether holding to talk can work here, for a client to say beforehand.
             Some("utterance_status") => {
                 let speech = self.app_state.speech_service.clone();
+                let tasks = self.app_state.task_receiver.is_set_up();
                 ctx.spawn(
                     actix::fut::wrap_future::<_, Self>(async move {
                         let speaks = match speech.as_ref() {
@@ -789,6 +982,7 @@ impl SpeechSocket {
                             "type": "utterance_status",
                             "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
                             "speaks": speaks,
+                            "tasks": tasks,
                             "maxSeconds": MAX_UTTERANCE.as_secs()
                         })
                     })
@@ -801,6 +995,28 @@ impl SpeechSocket {
                     .text(json!({"type": "error", "message": "Invalid speak format"}).to_string()),
             },
             Some("speak_stop") => self.stop_speaking(ctx),
+            Some("task_propose") => match serde_json::from_value::<TaskProposal>(msg) {
+                Ok(asked) => self.propose_task(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
+            // How the last confirmed task stands, for a client that was away.
+            Some("task_last") => {
+                let last = self.app_state.task_receiver.last(&caller.pubkey);
+                let mut answer = last.map_or_else(|| json!({"state": "none"}), |last| json!(last));
+                answer["type"] = json!("task");
+                ctx.text(answer.to_string());
+            }
+            Some(kind @ ("task_confirm" | "task_cancel" | "task_again")) => {
+                let kind = kind.to_string();
+                match serde_json::from_value::<TaskNamed>(msg) {
+                    Ok(named) => self.handle_task(caller, &kind, named.proposal, ctx),
+                    Err(_) => ctx.text(
+                        json!({"type": "error", "message": "Invalid task format"}).to_string(),
+                    ),
+                }
+            }
             Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
                 let kind = kind.to_string();
                 match serde_json::from_value::<UtteranceRequest>(msg) {
@@ -1239,6 +1455,22 @@ impl Handler<SpokenPiece> for SpeechSocket {
             })
             .to_string(),
         );
+    }
+}
+
+/// How a confirmed task went, for the socket that confirmed it.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct TaskTold {
+    id: String,
+    standing: TaskStanding,
+}
+
+impl Handler<TaskTold> for SpeechSocket {
+    type Result = ();
+
+    fn handle(&mut self, told: TaskTold, ctx: &mut Self::Context) {
+        Self::tell_task(ctx, &told.id, &told.standing);
     }
 }
 

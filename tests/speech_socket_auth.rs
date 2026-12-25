@@ -12,6 +12,7 @@
 //!   spoken;
 //! * every socket route (`ROUTES`) refuses an upgrade by the same rules;
 //! * held speech is answered to the socket that sent it and acts on nothing;
+//! * a task for an agent is sent only when its own proposal is confirmed, once;
 //! * a signature counts only for this server's own address, and a login only
 //!   for a fresh event made for it.
 
@@ -33,6 +34,9 @@ use tokio_tungstenite::tungstenite::{
     Error as WsError, Message as M,
 };
 
+use visionclaw_server::actors::agent_roster_feed::RosterSource;
+use visionclaw_server::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
+use visionclaw_server::actors::GraphServiceSupervisor;
 use visionclaw_server::api_routes;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
@@ -46,6 +50,9 @@ use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::services::speech_service::SpeechService;
+use visionclaw_server::services::voice_task::{
+    Confirmed, Destination, NotSent, Task, TaskReceiver, TaskStanding,
+};
 use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
 mod small_graph;
@@ -128,6 +135,9 @@ struct World {
     editor: Keys,
     other_editor: Keys,
     admin: Keys,
+    /// Where spoken tasks go.
+    tasks: Arc<Passed>,
+    graph: actix::Addr<GraphServiceSupervisor>,
     _data: tempfile::TempDir,
 }
 
@@ -331,6 +341,9 @@ impl World {
         .await
         .expect("application state");
         small_graph::load(&state).await;
+        let tasks = Arc::new(Passed::default());
+        state.task_receiver = tasks.clone();
+        let graph = state.graph_service_addr.clone();
 
         let roles = ROLES
             .get_or_init(|| async {
@@ -401,6 +414,8 @@ impl World {
             editor,
             other_editor,
             admin,
+            tasks,
+            graph,
             _data: data,
         }
     }
@@ -3457,4 +3472,226 @@ async fn a_reader_has_nothing_spoken() {
         assert!(!m.to_string().contains("spoken"), "{m}");
     }
     assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+}
+
+// ---- 10. Tasks for agents (ADR-2262, decision 11) ---------------------------
+
+/// Stands in for the forum: takes every task, unless told not to.
+#[derive(Default)]
+struct Passed {
+    sent: Mutex<Vec<Task>>,
+    refuses: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait(?Send)]
+impl TaskReceiver for Passed {
+    async fn destination(&self, _: &Task) -> Result<Destination, NotSent> {
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(NotSent::new("nobody_there", "Nobody takes tasks here."));
+        }
+        Ok(Destination {
+            board: "Work".into(),
+            column: "Mira".into(),
+            binding: vec![],
+        })
+    }
+
+    async fn send(&self, task: Task, _: Destination) -> TaskStanding {
+        let event = task.id.clone();
+        self.sent.lock().unwrap().push(task);
+        TaskStanding::Sent { event }
+    }
+
+    fn last(&self, _: &str) -> Option<Confirmed> {
+        None
+    }
+
+    async fn again(&self, _: &str, _: &str) -> TaskStanding {
+        TaskStanding::NotSent(NotSent::new("proposal_unknown", ""))
+    }
+
+    async fn give_up(&self, _: &str, _: &str) -> Option<TaskStanding> {
+        None
+    }
+}
+
+const TASK: &str = "summarise the violet notes";
+
+impl World {
+    /// Puts Mira, who has an identity, and Nemo, who has none, on the roster. Their wire ids.
+    async fn two_agents(&self) -> [u64; 2] {
+        let agent = |name: &str, did: Option<&str>| {
+            serde_json::from_value(json!({
+                "id": name, "name": name, "type": "coder", "status": "active", "did_nostr": did
+            }))
+            .unwrap()
+        };
+        self.graph.do_send(UpdateBotsGraph {
+            source: RosterSource::Rest,
+            agents: vec![agent("Mira", Some(AGENT_DID)), agent("Nemo", None)],
+            targets: Vec::new(),
+        });
+        let roster = self.graph.send(GetBotsGraphData).await.unwrap().unwrap();
+        ["Mira", "Nemo"].map(|name| {
+            let node = roster.nodes.iter().find(|n| n.label == name);
+            u64::from(node.expect("on the roster").id)
+        })
+    }
+
+    fn passed(&self) -> Vec<Task> {
+        self.tasks.sent.lock().unwrap().clone()
+    }
+}
+
+/// The next answer about a task, or an outright refusal.
+async fn about_task(ws: &mut Ws) -> Value {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(ws, end).await {
+        let v: Value = serde_json::from_str(&m.to_string()).unwrap_or_default();
+        if v["type"] == "task" || v["type"] == "error" {
+            return v;
+        }
+    }
+    panic!("no answer about the task");
+}
+
+async fn propose(ws: &mut Ws, agent: u64, text: &str) -> Value {
+    let frame = json!({"type": "task_propose", "id": 7, "agent": agent, "text": text});
+    ws.send(M::Text(frame.to_string())).await.unwrap();
+    about_task(ws).await
+}
+
+async fn proposed(ws: &mut Ws, agent: u64, text: &str) -> String {
+    let v = propose(ws, agent, text).await;
+    assert_eq!(v["state"], "proposed", "{v}");
+    v["proposal"].as_str().unwrap().to_string()
+}
+
+fn about(kind: &str, proposal: &str) -> M {
+    M::Text(json!({"type": kind, "proposal": proposal}).to_string())
+}
+
+#[actix_web::test]
+async fn a_task_is_sent_once_and_only_when_it_is_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = propose(&mut ws, mira, &format!("  {TASK} ")).await;
+    assert_eq!((&shown["id"], &shown["seconds"]), (&json!(7), &json!(60)));
+    assert_eq!(
+        (&shown["agent"], &shown["text"]),
+        (&json!("Mira"), &json!(TASK))
+    );
+    assert_eq!(shown["to"], json!({"board": "Work", "column": "Mira"}));
+    tokio::time::sleep(QUIET).await;
+    assert!(w.passed().is_empty(), "sent without a confirmation");
+
+    // Pressed twice, and once more later.
+    let id = shown["proposal"].as_str().unwrap();
+    for _ in 0..2 {
+        ws.send(about("task_confirm", id)).await.unwrap();
+    }
+    let mut states = Vec::new();
+    for _ in 0..3 {
+        let v = about_task(&mut ws).await;
+        assert_eq!(v["proposal"], id);
+        states.push(v["state"].as_str().unwrap().to_string());
+    }
+    states.sort();
+    assert_eq!(states, ["awaiting_signer", "not_sent", "sent"]);
+    ws.send(about("task_confirm", id)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+
+    let passed = w.passed();
+    assert_eq!(passed.len(), 1);
+    assert_eq!((passed[0].id.as_str(), passed[0].text.as_str()), (id, TASK));
+    assert_eq!(passed[0].asker, w.editor.public_key().to_hex());
+    assert_eq!(
+        Some(passed[0].agent.as_str()),
+        AGENT_DID.strip_prefix("did:nostr:")
+    );
+    let logged = LOGGED.lock().unwrap().join("\n");
+    assert!(!logged.contains("violet"), "the task was logged");
+    // Neither of the older ways to an agent was taken.
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert!(w.seen.tools().is_empty());
+}
+
+#[actix_web::test]
+async fn only_the_open_proposal_of_this_socket_can_be_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut same_user = w.speech_as(&w.editor).await;
+    let mut other_user = w.speech_as(&w.other_editor).await;
+    ws.send(about("task_confirm", "made up")).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    let id = proposed(&mut ws, mira, TASK).await;
+    for other in [&mut same_user, &mut other_user] {
+        other.send(about("task_confirm", &id)).await.unwrap();
+        assert_eq!(about_task(other).await["code"], "proposal_unknown");
+    }
+    // Other words, or another agent, are no confirmation of these.
+    for (key, value) in [("text", json!("delete them")), ("agent", json!(mira))] {
+        let mut frame = json!({"type": "task_confirm", "proposal": id});
+        frame[key] = value;
+        ws.send(M::Text(frame.to_string())).await.unwrap();
+        assert_eq!(about_task(&mut ws).await["type"], "error");
+    }
+    let second = proposed(&mut ws, mira, "something else").await;
+    ws.send(about("task_confirm", &id)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    ws.send(about("task_cancel", &second)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "task_given_up");
+    ws.send(about("task_confirm", &second)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    // A socket that another user signs in on is not theirs to confirm on.
+    let third = proposed(&mut ws, mira, TASK).await;
+    w.sign_in(&mut ws, &w.other_editor).await;
+    ws.send(about("task_confirm", &third)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_of_another");
+    // And with the connection the proposal goes.
+    let mut lost = w.speech_as(&w.editor).await;
+    let fourth = proposed(&mut lost, mira, TASK).await;
+    drop(lost);
+    let mut back = w.speech_as(&w.editor).await;
+    back.send(about("task_confirm", &fourth)).await.unwrap();
+    assert_eq!(about_task(&mut back).await["code"], "proposal_unknown");
+    assert!(w.passed().is_empty());
+}
+
+#[actix_web::test]
+async fn what_cannot_be_sent_is_said_before_it_is_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, nemo] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for (agent, text, why) in [
+        (nemo, TASK, "agent_without_identity"),
+        (u64::from(u32::MAX), TASK, "agent_gone"),
+        (mira, "  ", "task_unreadable"),
+        (mira, "tidy\u{202e}up", "task_unreadable"),
+        (mira, "a".repeat(401).as_str(), "task_too_long"),
+    ] {
+        let v = propose(&mut ws, agent, text).await;
+        assert_eq!((&v["state"], &v["code"]), (&json!("not_sent"), &json!(why)));
+        assert!(!v["message"].as_str().unwrap().is_empty());
+    }
+    w.tasks.refuses.store(true, Ordering::SeqCst);
+    assert_eq!(propose(&mut ws, mira, TASK).await["code"], "nobody_there");
+    w.tasks.refuses.store(false, Ordering::SeqCst);
+
+    // The role is asked again at the confirmation, and its loss ends the proposal.
+    let id = proposed(&mut ws, mira, TASK).await;
+    let editor = w.editor.public_key().to_hex();
+    w.roles.set(&editor, UserRole::Viewer, None).await.unwrap();
+    ws.send(about("task_confirm", &id)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["type"], "error");
+    assert_eq!(propose(&mut ws, mira, TASK).await["type"], "error");
+    w.roles.set(&editor, UserRole::Editor, None).await.unwrap();
+    ws.send(about("task_confirm", &id)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    assert!(w.passed().is_empty());
 }

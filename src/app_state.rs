@@ -295,6 +295,9 @@ pub struct AppState {
     // `forum_projection=skipped` and logs loudly (degraded must be visible).
     pub acsp_client: Option<Arc<crate::services::acsp::AcspClient>>,
 
+    /// What takes a confirmed spoken task to an agent (ADR-2262).
+    pub task_receiver: crate::services::voice_task::Receiver,
+
     // RES-a: sprint-wide live-traffic observer + KG-backend watchdog gauge
     // (ADR-130 Decision 3). Backs /api/canary/{register,observe,status} and the
     // tokio watchdog spawned in main.rs. Own SQLite file (data/liveness.sqlite3).
@@ -1327,6 +1330,11 @@ impl AppState {
             }
         };
 
+        let task_receiver = crate::services::forum_task::receiver_from_env(
+            headset_signer.clone(),
+            acsp_client.clone(),
+        );
+
         let state = Self {
             graph_service_addr,
             gpu_manager_addr,
@@ -1341,6 +1349,7 @@ impl AppState {
             sqlite_enrichment_repository,
             headset_signer,
             acsp_client,
+            task_receiver,
             liveness_harness,
             sqlite_kpi_repository,
             share_repository,
