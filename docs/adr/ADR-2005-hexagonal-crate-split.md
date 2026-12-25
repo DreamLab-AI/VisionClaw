@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
+verified_commit: c5ea33d1ba6281c8dfbcce05c5fd29558df0bea5
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1130,5 +1130,11 @@ Without a card the attempts have a growing pause, the log stays quiet and the de
 ## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
 
 The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`c5ea33d1b`, Seventh bundle: engine retries added)
+
+Agent figures, agent status and engine retries together; checked by reading the diff.
 
 **The decision holds.**
