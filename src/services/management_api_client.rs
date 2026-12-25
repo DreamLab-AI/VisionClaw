@@ -160,6 +160,15 @@ impl ManagementApiError {
         }
     }
 
+    /// Whether a stop was refused because the task is not at work: it is not known, or has ended.
+    pub fn has_ended(&self) -> bool {
+        use StatusCode as S;
+        matches!(
+            self,
+            Self::ApiError(_, S::NOT_FOUND | S::CONFLICT | S::GONE)
+        )
+    }
+
     /// Whether it is certain that the request had no effect: it was not sent, or it was refused.
     /// A server that fails (5xx) may have done its work before.
     pub fn had_no_effect(&self) -> bool {

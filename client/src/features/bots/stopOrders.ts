@@ -49,6 +49,12 @@ function refusal(name: string, before: boolean, error: { status?: number; data?:
         : 'It was not started through the task list, so it cannot be stopped from here.',
     };
   }
+  if ((error.data as { resolution?: unknown } | null | undefined)?.resolution === 'ended') {
+    return {
+      phase: 'closed', tone: 'unsure', mayHaveStopped: before,
+      message: `${name} is not at work any more, so there is nothing left to stop.`,
+    };
+  }
   if (!certainlyNot(error, 'stopped')) {
     return {
       phase: 'open', tone: 'unsure', mayHaveStopped: true,

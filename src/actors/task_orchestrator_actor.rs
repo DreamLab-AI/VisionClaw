@@ -284,6 +284,8 @@ pub enum InterruptError {
     /// More than one task was made for this agent id, so nobody can say which is meant. None was
     /// stopped.
     Ambiguous(String),
+    /// The task is not at work any more. An earlier stop may have ended it.
+    Ended(String),
     /// The id resolved to a `task_id` but the stop did not arrive or was refused.
     Stop(String),
     /// The stop may have arrived, so the task may have ended all the same.
@@ -296,6 +298,7 @@ impl std::fmt::Display for InterruptError {
             InterruptError::Unresolved(m)
             | InterruptError::Transport(m)
             | InterruptError::Ambiguous(m)
+            | InterruptError::Ended(m)
             | InterruptError::StopUnknown(m)
             | InterruptError::Stop(m) => {
                 write!(f, "{m}")
@@ -545,7 +548,9 @@ impl Handler<InterruptAgentTask> for TaskOrchestratorActor {
                 .await
                 .map(|()| resolved)
                 .map_err(|e| {
-                    if e.had_no_effect() {
+                    if e.has_ended() {
+                        InterruptError::Ended(e.to_string())
+                    } else if e.had_no_effect() {
                         InterruptError::Stop(e.to_string())
                     } else {
                         InterruptError::StopUnknown(e.to_string())

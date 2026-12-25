@@ -325,7 +325,9 @@ widgets — four sections:
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
   entry point to `MultiAgentInitializationPrompt`) and **Disconnect**.
   Either order takes the Editor role. After a timeout or a failed server the panel says that it is
-  not known whether the order was carried out, and an order is not sent twice by itself.
+  not known whether the order was carried out, and an order is not sent twice by itself. The box
+  for commands says the same of a request to the settings assistant. Orders outlive the panel: one
+  that is opened again shows the start or stop that is still out.
 - **SpacePilot** — connection state, device name, the Connect button
   (`SpaceDriver.scan`), and the WebHID-unsupported / insecure-context guidance
   that used to live in the standalone `SpaceMouseStatus` banner (folded in here,

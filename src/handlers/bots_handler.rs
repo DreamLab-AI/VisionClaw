@@ -490,10 +490,7 @@ pub async fn process_settings_command(
         }
         Ok(Err(e)) => {
             error!("Failed to dispatch settings command: {}", e);
-            Ok(HttpResponse::InternalServerError().json(json!({
-                "success": false,
-                "error": format!("Failed to create task: {}", e),
-            })))
+            Ok(not_created(&e))
         }
         Err(e) => {
             error!("Settings command actor communication error: {}", e);
@@ -653,6 +650,13 @@ fn not_interrupted(requested_id: &str, error: &InterruptError) -> HttpResponse {
             "success": false,
             "stopped": false,
             "resolution": "ambiguous",
+            "requestedId": requested_id,
+            "error": msg,
+        })),
+        InterruptError::Ended(msg) => HttpResponse::Conflict().json(json!({
+            "success": false,
+            "stopped": false,
+            "resolution": "ended",
             "requestedId": requested_id,
             "error": msg,
         })),
@@ -892,6 +896,7 @@ mod steering_tests {
         for (error, expected, stopped) in [
             (InterruptError::Unresolved("x".into()), 422, Some(&none)),
             (InterruptError::Ambiguous("x".into()), 409, Some(&none)),
+            (InterruptError::Ended("x".into()), 409, Some(&none)),
             (InterruptError::Transport("x".into()), 500, Some(&none)),
             (InterruptError::Stop("x".into()), 500, Some(&none)),
             (InterruptError::StopUnknown("x".into()), 500, None),

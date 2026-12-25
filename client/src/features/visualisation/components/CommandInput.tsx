@@ -14,6 +14,7 @@ import { runInsightFollowUp } from './insightRunner';
 import type { InsightAnswer } from './insightAnalysis';
 import { AnswerNodes } from './AnswerNodes';
 import { onSettledGraph } from '../../graph/utils/hiddenPages';
+import { certainlyNot, statusOf } from '../../bots/agentOrders';
 import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
@@ -162,18 +163,25 @@ async function dispatchToSettingsLLM(
       );
       return true;
     }
+    if (!certainlyNot({ data: payload }, 'started')) {
+      addStatus(NOT_KNOWN, true);
+      return false;
+    }
     addStatus(payload.message ?? 'The settings assistant did not take the request');
   } catch (e) {
-    const status = (e as { status?: number } | null)?.status;
-    addStatus(
-      status
-        ? `Settings assistant unavailable (HTTP ${status})`
-        : `Settings assistant error: ${e instanceof Error ? e.message : 'unknown'}`,
-    );
+    if (!certainlyNot(e, 'started')) {
+      addStatus(NOT_KNOWN, true);
+      return false;
+    }
+    addStatus(`Settings assistant unavailable (HTTP ${statusOf(e)})`);
   }
   addStatus(NOTHING_CHANGED, true);
   return false;
 }
+
+/** After a timeout, say: the assistant may be at work on it. */
+const NOT_KNOWN =
+  'It is not known whether the settings assistant got the request. Any change it makes will appear in the view, so look there before you ask again.';
 
 /** Shown when a command was not carried out: what the box can do without the assistant. */
 const NOTHING_CHANGED =

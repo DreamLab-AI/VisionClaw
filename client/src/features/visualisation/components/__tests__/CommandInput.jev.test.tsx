@@ -81,6 +81,20 @@ describe('CommandInput Jev option', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SETTINGS_ASSISTANT, expect.anything()));
   });
 
+  it.each([
+    ['a timeout', { status: 504 }, true],
+    ['a lost connection', { status: 0 }, true],
+    ['a failure', { status: 500, data: { success: false } }, true],
+    ['a refusal', { status: 403 }, false],
+    ['no task started', { status: 500, data: { started: false } }, false],
+  ])('says that nothing was changed only where that is certain: %s', async (_, error, open) => {
+    get.mockResolvedValue({ data: { enabled: {}, available: false } });
+    post.mockRejectedValue(error);
+    await submit('zorp the flibbertigibbet');
+    expect(await screen.findByText(open ? /It is not known whether the settings assistant got the request/ : /Nothing was changed/)).toBeInTheDocument();
+    expect(screen.queryByText(open ? /Nothing was changed/ : /It is not known/)).toBeNull();
+  });
+
   it('deterministic keyword commands never consult Jev', async () => {
     get.mockResolvedValue({ data: { enabled: { 'settings-patch': true }, available: true } });
     await submit('increase repulsion');

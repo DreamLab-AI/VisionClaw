@@ -31,7 +31,8 @@ struct Seen {
     stops: Mutex<Vec<String>>,
 }
 
-/// Serve `creation` for each `POST /v1/tasks`, `tasks` for the list, and 200 for each stop.
+/// Serve `creation` for each `POST /v1/tasks`, `tasks` for the list, and 200 for each stop. A task
+/// called `ended-<status>` is not at work any more, and its stop gets that status.
 fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
     let seen = Arc::new(Seen::default());
     let shared = seen.clone();
@@ -76,7 +77,11 @@ fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
                     }
                     "DELETE" => {
                         seen.stops.lock().unwrap().push(path.to_string());
-                        ("200 OK", json!({}))
+                        match path.rsplit_once("ended-") {
+                            Some((_, "404")) => ("404 Not Found", json!({ "error": "no" })),
+                            Some(_) => ("409 Conflict", json!({ "error": "no" })),
+                            None => ("200 OK", json!({})),
+                        }
                     }
                     _ => {
                         let count = tasks.as_array().map_or(0, Vec::len);
@@ -198,4 +203,29 @@ async fn an_agent_id_that_two_tasks_share_stops_neither() {
     assert_eq!(stop("own").await.unwrap(), Ok("t-3".into()));
     let stops = seen.stops.lock().unwrap().clone();
     assert_eq!(stops, ["/v1/tasks/t-2", "/v1/tasks/t-3"]);
+}
+
+/// The first stop did it and its answer was lost: the second finds a task that has ended, which is
+/// not the same as one that could not be stopped.
+#[actix_rt::test]
+async fn a_task_that_is_not_at_work_any_more_is_not_one_that_was_not_stopped() {
+    let task = |id: &str| {
+        json!({
+            "taskId": id, "agent": "coder", "task": "t", "provider": "p", "status": "running",
+            "startTime": 0, "duration": 0,
+        })
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tasks = json!([task("ended-404"), task("ended-409")]);
+    serve(listener, Creation::Accepted, tasks);
+    let addr = orchestrator(port);
+    for id in ["ended-404", "ended-409"] {
+        let answer = addr.send(InterruptAgentTask { id: id.into() }).await;
+        let answer = answer.unwrap();
+        assert!(
+            matches!(answer, Err(InterruptError::Ended(_))),
+            "{answer:?}"
+        );
+    }
 }
