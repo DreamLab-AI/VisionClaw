@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3519d59f418a5e4e4a61a6323672902c67d6eeb7
+verified_commit: d9c8c451141176d98717d2ac35e42feebc90ff61
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -526,5 +526,12 @@ Text conflicts only, in CHANGELOG and ADR-2189: both sides kept.
 ## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`d9c8c4511`, fix(client): the dock measures anew at another height, and the dials stay above their button)
+
+From the review of 492f14dc4: a dock that had folded for width stayed so after the window became low, and
+the open dials kept their place when the window changed.
 
 **The decision holds.**
