@@ -47,7 +47,7 @@ func test_a_crowd_costs_no_more_calls_than_a_few() -> void:
 	_agent(0, Vector3.ZERO)
 	view._process(0.0)
 	var few: int = view.draw_calls()
-	assert_eq(few, 6, "body, hands; core, glow, frame, pointer")
+	assert_eq(few, 5, "body, hands; core, glow, frame with its pointer")
 	for i: int in range(1, 20):
 		_person(i, Vector3(i, 1.6, 0))
 		_agent(i, Vector3(i, 1, 0))
@@ -55,13 +55,13 @@ func test_a_crowd_costs_no_more_calls_than_a_few() -> void:
 	assert_eq(view.draw_calls(), few + 3, "and far people, their hands and far cores")
 	assert_eq([view.count("People"), view.count("Hands"), view.count("FarPeople"), view.count("FarHands")],
 			[5, 10, 15, 30])
-	assert_eq([view.count("Cores"), view.count("FarCores"), view.count("Glows"), view.count("Pointers")], [10, 10, 20, 20])
+	assert_eq([view.count("Cores"), view.count("FarCores"), view.count("Glows")], [10, 10, 20])
 
 
 # Everything a body can have on show, near by and far off, solid and faded, is a call for each part.
 # With one more, look at the full room of perf/shipping_scene.gd before this number grows.
 func test_the_dearest_room_there_can_be() -> void:
-	assert_lte(view._parts.size(), 16)
+	assert_lte(view._parts.size(), 14)
 
 
 # What 64 agents and 20 people may take of the frame: with the graph and its panels it has 100,000.
@@ -75,8 +75,8 @@ func test_a_large_crowd_fits_in_the_frame() -> void:
 	for part: CrowdView.Part in view._parts.values():
 		triangles += part.count * part.view.multimesh.mesh.get_faces().size() / 3
 	gut.p("triangles of 64 agents and 20 people: %d" % triangles)
-	assert_lt(triangles, 17000)
-	assert_lte(view.draw_calls(), 9)
+	assert_lt(triangles, 16200)
+	assert_lte(view.draw_calls(), 8)
 
 
 func test_the_nearest_have_their_full_shape_and_do_not_take_turns() -> void:
@@ -121,7 +121,7 @@ func test_a_far_agent_is_a_disc_as_large_as_the_ball_with_its_frame_whole() -> v
 	view._process(0.0)
 	assert_eq(_part("FarCores").count, 1)
 	assert_almost_eq(_part("FarCores").ats[0].basis.x.length(), CrowdView.CORE_RADIUS * 2.0 * far.body_scale() * far.core.scale.x, 0.0001)
-	assert_eq(_part("Frames").count, 10 * AgentRole.struts(AgentRole.role_keys()[0]).size() + AgentRole.struts(far.role()).size())
+	assert_eq(_part("Frames").count, 10 * AgentRole.struts(AgentRole.role_keys()[0]).size() + AgentRole.struts(far.role()).size() + 11, "and a pointer each")
 	assert_eq(_part("Frames").marks[_part("Frames").count - 1].r, 10.0)
 	far.position.z = -0.3
 	view._process(1.0)
@@ -149,7 +149,7 @@ func test_somebody_too_close_is_drawn_faded_and_then_not_at_all() -> void:
 	assert_between(_part("PeopleFaded").inks[0].a, 0.1, 0.9)
 	var frames: CrowdView.Part = _part("Frames")
 	assert_eq(frames.count, AgentRole.RING_SEGMENTS, "a ring on the floor")
-	assert_eq(frames.marks[0].g, 1.0, "round")
+	assert_eq(frames.marks[0].g, float(CrowdView.Kind.ROUND_HOOP))
 	var mat: ShaderMaterial = view.get_node("Frames").material_override
 	var at: Vector3 = near.near_ring.global_position
 	assert_almost_eq(mat.get_shader_parameter("places")[0], Vector4(at.x, at.y, at.z, 1.0), Vector4.ONE * 0.001)
@@ -182,9 +182,9 @@ func test_each_agent_keeps_its_place_colour_frame_and_size() -> void:
 	b.set_display_state(1)
 	b.set_viewer_distance(1.0)
 	view._process(0.0)
-	var struts: int = AgentRole.struts("architect").size()
+	var struts: int = AgentRole.struts("architect").size() + 1   # and the pointer
 	var frames: CrowdView.Part = _part("Frames")
-	assert_eq(frames.count, struts + AgentRole.struts("coder").size())
+	assert_eq(frames.count, struts + AgentRole.struts("coder").size() + 1)
 	assert_eq([frames.marks[0].r, frames.marks[struts].r], [0.0, 1.0], "whose strut it is")
 	var mat: ShaderMaterial = view.get_node("Frames").material_override
 	var place: Vector4 = mat.get_shader_parameter("places")[1]
@@ -195,11 +195,36 @@ func test_each_agent_keeps_its_place_colour_frame_and_size() -> void:
 	assert_true(view.get_node("Frames").custom_aabb.has_point(b.position))
 
 
+# One entry of the frames' shader turns the pointer, which is a strut like the others.
+func test_a_pointer_points_where_the_agent_works_and_is_away_when_it_does_not() -> void:
+	var a: Node3D = _agent(1, Vector3(0, 0, -2))
+	var b: Node3D = _agent(2, Vector3(1, 0, -2))
+	view._process(0.0)
+	var frames: CrowdView.Part = _part("Frames")
+	var hoop: int = AgentRole.RING_SEGMENTS
+	assert_eq([frames.marks[0].g, frames.marks[hoop].g, frames.marks[hoop + 1].g],
+			[float(CrowdView.Kind.HOOP), float(CrowdView.Kind.POINTER), float(CrowdView.Kind.BAR)])
+	assert_eq(frames.marks[hoop].r, 0.0, "whose it is")
+	assert_almost_eq(frames.ats[hoop].origin.y, a.pointer.position.length(), 0.0001)
+	assert_almost_eq(frames.ats[hoop].basis.y.length(), a.POINTER_LENGTH, 0.0001)
+	var mat: ShaderMaterial = view.get_node("Frames").material_override
+	assert_almost_eq(mat.get_shader_parameter("aims")[0], Vector4(1, 0, 0, 1), Vector4.ONE * 0.001)
+	var was: Array[Transform3D] = frames.ats.duplicate()
+	a.set_aim(Vector3(0, 0, -3))
+	b.set_aim(Vector3.ZERO)
+	for agent: Node3D in [a, b]:
+		agent._process(0.0)
+	view._process(0.0)
+	assert_almost_eq(mat.get_shader_parameter("aims")[0], Vector4(0, 0, -1, 1), Vector4.ONE * 0.001, "an aim that changes alone is told")
+	assert_eq(mat.get_shader_parameter("aims")[1], Vector4.ZERO)
+	assert_eq(frames.ats, was, "nothing is laid out again for it")
+
+
 func test_a_resting_agent_is_faded_whole_and_one_not_there_yet_is_not_drawn() -> void:
 	var agent: Node3D = _agent(0, Vector3.ZERO)
 	agent.set_alpha(0.3)
 	view._process(0.0)
-	for part: String in ["Cores", "Frames", "Pointers"]:
+	for part: String in ["Cores", "Frames"]:
 		assert_eq(_part(part).count, 0, part)
 		assert_gt(_part(part + "Faded").count, 0, part)
 	agent.set_alpha(0.0)
@@ -245,7 +270,7 @@ func test_the_shader_has_an_entry_for_every_frame() -> void:
 
 
 func test_a_figure_has_no_triangles_without_area() -> void:
-	for part: String in ["Cores", "Pointers", "People", "Hands", "FarPeople", "FarHands", "Frames"]:
+	for part: String in ["Cores", "People", "Hands", "FarPeople", "FarHands", "Frames"]:
 		var f: PackedVector3Array = view.get_node(part).multimesh.mesh.get_faces()
 		assert_gt(f.size(), 0)
 		for i: int in range(0, f.size(), 3):
@@ -260,14 +285,12 @@ func test_those_who_leave_and_come_back_are_where_they_are_now() -> void:
 	agents[0].visible = false
 	agents[11].position.x = 3.5
 	view._process(0.0)
-	assert_eq(_part("Pointers").count, 11)
 	assert_almost_eq(_part("Glows").ats[0].origin, agents[1].position, Vector3.ONE * 0.05, "the rest move up")
 	agents[0].visible = true
 	view._process(0.0)
 	assert_eq(_part("Glows").count, 12)
 	for i: int in 12:
 		assert_almost_eq(_part("Glows").ats[i].origin, agents[i].position, Vector3.ONE * 0.05)
-		assert_eq(_part("Pointers").inks[i], agents[i].accent())
 
 
 func test_faded_agents_come_farthest_first_whoever_moves() -> void:

@@ -2,8 +2,8 @@ extends Node3D
 ## Used via `const CrowdView := preload("res://scripts/crowd_view.gd")`.
 
 ## Draws the bodies of all the people and agents, with one MultiMesh for each part: heads
-## with their bodies, hands and the rings on the floor; agents' cores, glows, frames, pointers
-## and gaze cones. As things of their own a person was four draw calls and an agent as many, so five
+## with their bodies, hands and the rings on the floor; agents' cores, glows, frames with their
+## pointers, and gaze cones. As things of their own a person was four draw calls and an agent as many, so five
 ## people and ten agents took more than the whole frame's fifty (perf/shipping_scene.gd).
 ##
 ## The bodies stay with the code that moves them. avatar.gd and agent_avatar.gd keep a plain
@@ -26,11 +26,13 @@ const NodeLod := preload("res://scripts/node_lod.gd")
 const PEOPLE := &"people_bodies"
 const AGENTS := &"agent_bodies"
 ## Agents whose frames one call can draw (AGENTS in agent_frame_common.gdshaderinc). The farthest beyond
-## that keep the core and lose the frame.
+## that keep the core and lose the frame and the pointer.
 const MAX_FRAMES := 128
 ## Likewise the rings on the floor. More people do not stand within arm's reach.
 const MAX_RINGS := 8
 const RING := "ring"                    # in place of a role
+## What a strut is (agent_frame_common.gdshaderinc).
+enum Kind { BAR, HOOP, ROUND_HOOP, POINTER }
 const RING_RADIUS := 0.255
 const RING_THICK := 0.03
 const DOT_M := 0.06
@@ -42,6 +44,7 @@ const RANK_SEC := 0.25
 const HOLD := 0.85
 const CORE_RADIUS := 0.14
 const GLOW_WIDTH := 0.07
+const POINTER_RADIUS := 0.022
 ## Above this a part is solid.
 const SOLID := 0.99
 ## The widest a headset sees from straight ahead, to the corner of the view: 65 degrees.
@@ -61,7 +64,6 @@ var _far_people: Part = null            # these are never faded: that is for som
 var _far_hands: Part = null
 var _cores: Array[Part] = []
 var _far_cores: Array[Part] = []
-var _pointers: Array[Part] = []
 var _struts: Array[Part] = []
 var _rings: Array[Node3D] = []          # on the floor in this frame, and their colours
 var _ring_inks := PackedColorArray()
@@ -87,6 +89,9 @@ var _low := Vector3.ZERO                # and the box they are all in
 var _high := Vector3.ZERO
 var _places := PackedVector4Array()
 var _tints := PackedColorArray()
+var _aims := PackedVector4Array()       # of the pointers, w 1 for one on show
+var _pointer := Transform3D(Basis.from_scale(Vector3(POINTER_RADIUS, AgentAvatar.POINTER_LENGTH, 1.0)),
+		Vector3(0.0, AgentAvatar.CORE_RADIUS + AgentAvatar.POINTER_GAP + AgentAvatar.POINTER_LENGTH * 0.5, 0.0))
 var _frames: Array[ShaderMaterial] = [] # of the solid frames, and of the faded
 
 
@@ -167,6 +172,7 @@ func _init() -> void:
 	top_level = true
 	_places.resize(MAX_FRAMES + MAX_RINGS)
 	_tints.resize(MAX_FRAMES + MAX_RINGS)
+	_aims.resize(MAX_FRAMES + MAX_RINGS)
 	AgentRole.hoop(_ring_struts, Transform3D.IDENTITY, RING_RADIUS, RING_THICK)
 
 
@@ -185,12 +191,6 @@ func _ready() -> void:
 	core.height = CORE_RADIUS * 2.0
 	core.radial_segments = 12
 	core.rings = 6
-	var pointer := CylinderMesh.new()
-	pointer.top_radius = 0.0
-	pointer.bottom_radius = 0.022
-	pointer.height = 0.09
-	pointer.radial_segments = 8
-	pointer.rings = 0
 	var ball: ArrayMesh = _without_slivers(core)
 	var disc: ArrayMesh = NodeLod.disc_mesh()
 	for faded: int in 2:
@@ -200,7 +200,6 @@ func _ready() -> void:
 		var frame: ShaderMaterial = _shaded("agent_frame_faded" if faded == 1 else "agent_frame")
 		_frames.append(frame)
 		_struts.append(_add("Frames" + suffix, _strip(), frame, true))
-		_pointers.append(_add("Pointers" + suffix, _without_slivers(pointer), _flat(faded == 1), false))
 	# The nodes' halo, in one triangle, and the dot over somebody who speaks.
 	var glow: ShaderMaterial = preload("res://materials/node_halo_quad.tres").duplicate()
 	glow.set_shader_parameter("halo_width", GLOW_WIDTH / (CORE_RADIUS * 2.0))
@@ -216,7 +215,7 @@ func _ready() -> void:
 	cone.cap_bottom = false
 	_gaze_cones = _add("GazeCones", cone, preload("res://materials/gaze_cone.tres"), false)
 	_each_frame = [_glows, _gaze_cones, _far_people, _far_hands]
-	for pair: Array[Part] in [_near_people, _hands, _cores, _far_cores, _pointers]:
+	for pair: Array[Part] in [_near_people, _hands, _cores, _far_cores]:
 		_each_frame.append_array(pair)
 
 
@@ -236,7 +235,7 @@ static func _strip() -> ArrayMesh:
 	return out
 
 
-# `mesh` less its triangles without area, which a sphere has at its poles and a cone at its tip.
+# `mesh` less its triangles without area, which a sphere has at its poles.
 static func _without_slivers(mesh: PrimitiveMesh) -> ArrayMesh:
 	var arrays: Array = mesh.get_mesh_arrays()
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -255,17 +254,6 @@ static func _without_slivers(mesh: PrimitiveMesh) -> ArrayMesh:
 static func _shaded(shader: String) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://materials/%s.gdshader" % shader)
-	return mat
-
-
-# One plain colour, the instance's own.
-static func _flat(faded: bool) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	if faded:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	return mat
 
 
@@ -407,10 +395,6 @@ func _add_agent(agent: AgentAvatar, faded: int) -> void:
 			_far_cores[faded].add(disc, ink, Color(agent.core_glow(), 0.0, 0.0))
 		# The glow of its rim is white, and all of it is there however faded the core.
 		_glows.add(disc, Color.WHITE, Color(0.0, 0.0, 0.0, 1.0))
-	if agent.pointer.visible:
-		var accent: Color = agent.accent()
-		accent.a = alpha
-		_pointers[faded].add(at * agent.pointer.transform, accent)
 	if agent.gaze_cone.visible:
 		_gaze_cones.add(at * agent.gaze_cone.transform, Color(1.0, 1.0, 1.0, alpha))
 
@@ -426,9 +410,11 @@ func _add_frames(agents: Array[AgentAvatar]) -> void:
 	_high = -Vector3.INF
 	for agent: AgentAvatar in agents:
 		if agent.role_frame.visible:
-			_add_frame(agent.role(), agent.global_position, agent.body_scale(), Color(agent.accent(), agent.alpha()))
+			var aim: Vector3 = agent.pointer.basis.y
+			_add_frame(agent.role(), agent.global_position, agent.body_scale(), Color(agent.accent(), agent.alpha()),
+				Vector4(aim.x, aim.y, aim.z, 1.0) if agent.pointer.visible else Vector4.ZERO)
 	for i: int in _rings.size():
-		_add_frame(RING, _rings[i].global_position, 1.0, _ring_inks[i])
+		_add_frame(RING, _rings[i].global_position, 1.0, _ring_inks[i], Vector4.ZERO)
 	if _slot < _roles.size():
 		_roles.resize(_slot)
 		_faded.resize(_slot)
@@ -443,13 +429,15 @@ func _add_frames(agents: Array[AgentAvatar]) -> void:
 		for frame: ShaderMaterial in _frames:
 			frame.set_shader_parameter("places", _places)
 			frame.set_shader_parameter("tints", _tints)
+			frame.set_shader_parameter("aims", _aims)
 
 
-func _add_frame(role: String, at: Vector3, size: float, tint: Color) -> void:
+func _add_frame(role: String, at: Vector3, size: float, tint: Color, aim: Vector4) -> void:
 	var place := Vector4(at.x, at.y, at.z, size)
-	if _places[_slot] != place or _tints[_slot] != tint:
+	if _places[_slot] != place or _tints[_slot] != tint or _aims[_slot] != aim:
 		_places[_slot] = place
 		_tints[_slot] = tint
+		_aims[_slot] = aim
 		_moved = true
 	_low = _low.min(at)
 	_high = _high.max(at)
@@ -468,8 +456,11 @@ func _add_frame(role: String, at: Vector3, size: float, tint: Color) -> void:
 func _lay_struts() -> void:
 	for slot: int in _roles.size():
 		var ring: bool = _roles[slot] == RING
-		var whose := Color(slot, float(ring), 0.0)
+		var part: Part = _struts[_faded[slot]]
+		var kind: Kind = Kind.ROUND_HOOP if ring else (Kind.HOOP if AgentRole.is_hooped(_roles[slot]) else Kind.BAR)
 		for strut: Transform3D in _ring_struts if ring else AgentRole.struts(_roles[slot]):
-			_struts[_faded[slot]].add(strut, Color.WHITE, whose)
+			part.add(strut, Color.WHITE, Color(slot, kind, 0.0))
+		if not ring:
+			part.add(_pointer, Color.WHITE, Color(slot, Kind.POINTER, 0.0))
 	for part: Part in _struts:
 		part.send()
