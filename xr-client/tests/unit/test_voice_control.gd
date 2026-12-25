@@ -801,6 +801,29 @@ func test_talk_held_while_both_grips_move_the_room() -> void:
 	at.call(0.9)
 	frames.call(5)
 	assert_almost_eq(_scene._arrangement.scale.x, 1.0, 0.001, "and grips closed since before it undo nothing")
+	# The other way round: the talk is held first, and the grips close and open during it.
+	for t: XRControllerTracker in wands:
+		t.set_input(&"grip", 0.0)
+	at.call(0.2)
+	frames.call(2)
+	wands[1].set_input(&"primary_click", true)
+	frames.call(10)
+	assert_eq(_voice.state, State.LISTENING)
+	for t: XRControllerTracker in wands:
+		t.set_input(&"grip", 1.0)
+	frames.call(2)
+	at.call(0.4)
+	frames.call(5)
+	assert_almost_eq(_scene._arrangement.scale.x, 2.0, 0.01, "the grips take the room during a talk")
+	assert_eq(_voice.state, State.LISTENING, "which goes on")
+	for t: XRControllerTracker in wands:
+		t.set_input(&"grip", 0.0)
+	frames.call(5)
+	assert_eq(_voice.state, State.LISTENING, "also when they let go")
+	assert_true(_mic.running)
+	wands[1].set_input(&"primary_click", false)
+	frames.call(2)
+	assert_eq(_voice.state, State.RECOGNISING)
 	for t: XRControllerTracker in wands:
 		XRServer.remove_tracker(t)
 

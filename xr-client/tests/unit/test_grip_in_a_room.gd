@@ -243,8 +243,10 @@ func test_taking_the_headset_off_or_losing_its_focus_ends_the_gesture_without_a_
 					scene._on_worn(false)
 			assert_false(scene._two_hand_active, "%s: at once, since no more frames may come" % how)
 			_step(scene, 2)
+			_close_again(scene)
 			_both(scene, 1.0, 1.0)
 			_step(scene, 2)
+			assert_eq(scene._arrangement.transform, there, "%s: grips worked meanwhile move nothing" % how)
 			match how:
 				"focus":
 					scene._set_hands_focus(true)
