@@ -3490,6 +3490,24 @@ mod tests {
         }
     }
 
+    /// A wait keeps an approval in force, and brings none back.
+    #[tokio::test]
+    async fn an_application_whose_approval_left_force_ends_instead_of_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let (id, approval) = ("vc-elev-w", format!("{:0>64}", 1));
+        let row = case(id, CaseState::Applying);
+        repo.create_or_update(&row).await.unwrap();
+        seed_approval(&repo, id, &approval, true).await;
+        let refusal = sup(id, &approval, &format!("s{:0>63}", 1), "reject", 2);
+        repo.record_supersession(&refusal).await.unwrap();
+        assert!(repo.hold_application(id, "why").await.unwrap());
+        assert_eq!(repo.get(id).await.unwrap().unwrap().status, "superseded");
+        assert!(!repo.hold_application(id, "why").await.unwrap());
+        let log = repo.transitions_for(id).await.unwrap();
+        assert!(log.iter().all(|t| t.cause != "waiting"), "{log:?}");
+    }
+
     /// The plain API refuses the transitions that only a recorded decision,
     /// supersession or claim may make, and the ones that lack their reason or
     /// URL.
