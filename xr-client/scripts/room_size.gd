@@ -24,6 +24,8 @@ const HAND_MIN_WIDTH_M := 0.3
 const HAND_MAX_WIDTH_M := 300.0
 ## How far a ray reaches at least (== interaction.rs MAX_RAY_DISTANCE_M).
 const RAY_M := 30.0
+## Half the side of the room frame that poses are sent for (== pose_pacer.rs ROOM_HALF_EXTENT_M).
+const SHARED_HALF_M := 49.5
 ## How far off a held node may stay at least.
 const HOLD_M := 6.0
 
@@ -66,6 +68,11 @@ static func stepped(width: float, dir: int) -> float:
 	var n := (width - lo) / step
 	n = floorf(n + 1.0 + 1.0e-6) if dir > 0 else ceilf(n - 1.0 - 1.0e-6)
 	return clampf(lo + n * step, lo, float(field()["max"]))
+
+
+## Whether the others in the room get to see somebody whose head is at `head` in the room frame.
+static func is_shared(head: Vector3) -> bool:
+	return head.abs()[head.abs().max_axis_index()] <= SHARED_HALF_M
 
 
 static func words(width: float) -> String:

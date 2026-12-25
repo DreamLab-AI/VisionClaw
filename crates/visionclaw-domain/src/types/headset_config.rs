@@ -23,15 +23,16 @@ pub struct HeadsetField {
 
 /// How wide the space is that one stands in after Enter, in metres; it is half as high.
 ///
-/// At the largest value a person at the wall is still inside what the presence protocol carries
-/// (`ROOM_HALF_EXTENT_M`, 49.5 m from the middle).
+/// A room is entered facing any way, so its corners count: at the largest value they are 46.7 m
+/// from where it was entered, inside the 49.5 m that the presence protocol carries
+/// (`ROOM_HALF_EXTENT_M`).
 pub const ROOM_WIDTH_M: HeadsetField = HeadsetField {
     key: "roomWidthM",
     label: "Room Size (m)",
     description: "How wide the graph is around somebody who has entered it in the headset, in metres; it is half as high. Everybody gets this size who has not chosen one in the headset",
     unit: "m",
     min: 6,
-    max: 96,
+    max: 66,
     step: 6,
     default: 60,
 };
@@ -133,12 +134,12 @@ mod tests {
     #[test]
     fn a_room_outside_the_range_is_refused_and_both_ends_are_taken() {
         let patch = |v: Value| json!({"headset": {"roomWidthM": v}, "glow": {"intensity": 900}});
-        for good in [json!(6), json!(60), json!(96), json!(7.5)] {
+        for good in [json!(6), json!(60), json!(66), json!(7.5)] {
             assert_eq!(check_visual_patch(&patch(good.clone())), Ok(()), "{good}");
         }
         for bad in [
             json!(5.9),
-            json!(96.1),
+            json!(66.1),
             json!(-60),
             json!("60"),
             json!(null),

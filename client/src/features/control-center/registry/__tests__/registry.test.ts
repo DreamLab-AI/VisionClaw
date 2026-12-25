@@ -555,7 +555,7 @@ describe('control-center settings registry', () => {
     const group = SOURCE_GROUPS.find((g) => g.id === 'headset')!;
     expect(group.fields).toHaveLength(doc.fields.length);
     const room = REGISTRY.find((g) => g.id === 'look')!.fields.find((f) => f.path === 'visualisation.headset.roomWidthM')!;
-    expect(room).toMatchObject({ type: 'slider', min: 6, max: 96, step: 6, subgroup: 'Headset' });
+    expect(room).toMatchObject({ type: 'slider', min: 6, max: 66, step: 6, subgroup: 'Headset' });
     expect(DEFAULT_HEADSET.roomWidthM).toBe(60);
     expect(serverBucketFor(room.path)).toBe('visual');
   });

@@ -77,9 +77,9 @@ func _size(scene: Node3D) -> Vector3:
 
 func test_the_setting_takes_both_ends_and_nothing_past_them() -> void:
 	assert_eq(RoomSize.default_width(), 60.0)
-	for good: Variant in [6, 6.0, 60, 96.0]:
+	for good: Variant in [6, 6.0, 60, 66.0]:
 		assert_eq(RoomSize.usable(good), float(good))
-	for bad: Variant in [5.9, 96.1, 0, -60, INF, NAN, "60", null, true, {}]:
+	for bad: Variant in [5.9, 66.1, 0, -60, INF, NAN, "60", null, true, {}]:
 		assert_eq(RoomSize.usable(bad), 0.0, str(bad))
 	assert_eq(RoomSize.in_visual({"headset": {"roomWidthM": 12}}), 12.0)
 	for body: Variant in [null, [], {}, {"headset": 60}, {"headset": {}}, {"headset": {"roomWidthM": 600}}]:
@@ -89,14 +89,14 @@ func test_the_setting_takes_both_ends_and_nothing_past_them() -> void:
 func test_the_steps_end_at_the_ends() -> void:
 	assert_eq(RoomSize.stepped(60.0, 1), 66.0)
 	assert_eq(RoomSize.stepped(60.0, -1), 54.0)
-	assert_eq(RoomSize.stepped(96.0, 1), 96.0)
+	assert_eq(RoomSize.stepped(66.0, 1), 66.0)
 	assert_eq(RoomSize.stepped(6.0, -1), 6.0)
 	assert_eq(RoomSize.stepped(50.0, 1), 54.0, "a value between two steps goes to the next one")
 	assert_eq(RoomSize.stepped(50.0, -1), 48.0)
 
 
 func test_a_room_has_the_size_set() -> void:
-	for width: float in [6.0, 60.0, 96.0]:
+	for width: float in [6.0, 60.0, 66.0]:
 		var scene: Node3D = await _at(width)
 		assert_true(_size(scene).is_equal_approx(Vector3(width, width * 0.5, width)), "%.0f m" % width)
 		var v: Node3D = scene._volumes[&"knowledge"]
@@ -133,7 +133,7 @@ func test_a_size_of_ones_own_stays_when_the_shared_one_changes() -> void:
 	scene._on_hud_control("room_size_minus")
 	assert_eq(scene._portals.room_width, 24.0)
 	assert_eq(scene.hud.show_pages.room_value.text, "24 m")
-	scene.set_server_room_width(90.0)
+	scene.set_server_room_width(48.0)
 	assert_eq(scene._portals.room_width, 24.0, "one's own")
 	var again: Node3D = await _in_scene()
 	assert_eq(again._portals.room_width, 24.0, "and after a restart, before the server answers")
@@ -146,8 +146,8 @@ func test_back_at_the_shared_size_one_follows_it_again() -> void:
 	scene.set_server_room_width(30.0)
 	scene._on_hud_control("room_size_plus")
 	scene._on_hud_control("room_size_minus")
-	scene.set_server_room_width(90.0)
-	assert_eq(scene._portals.room_width, 90.0)
+	scene.set_server_room_width(48.0)
+	assert_eq(scene._portals.room_width, 48.0)
 	await _free(scene)
 
 
@@ -169,6 +169,48 @@ func test_the_shared_size_is_read_and_read_again_when_somebody_changes_it() -> v
 	await _free(scene)
 
 
+func test_another_server_is_asked_for_its_size() -> void:
+	var scene: Node3D = await _in_scene()
+	var parity: Node = scene._parity
+	parity._on_visual_get_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+			'{"headset":{"roomWidthM":42}}'.to_utf8_buffer())
+	parity._visual_wanted = false
+	parity._visual_inflight = true  # the old server's answer is still under way
+	parity._visual_retry_in = 5.0
+	scene.use_server()
+	assert_true(parity._visual_wanted)
+	assert_false(parity._visual_inflight)
+	assert_eq(parity._visual_retry_in, 0.0)
+	await _free(scene)
+
+
+# --- how far out the others can see one ------------------------------------------------
+
+func test_every_corner_of_a_room_is_one_the_others_can_see() -> void:
+	var widest: float = RoomSize.field()["max"]
+	for turn: int in 8:
+		assert_true(RoomSize.is_shared(Basis(Vector3.UP, turn * PI / 8.0) * Vector3(widest * 0.5, 1.6, widest * 0.5)))
+	assert_false(RoomSize.is_shared(Vector3(0.0, 1.6, -49.6)))
+
+
+func test_out_of_the_others_sight_one_is_told_once() -> void:
+	var scene: Node3D = await _in_scene()
+	var cue := func() -> String: return scene._hud_cue.text if scene._hud_cue != null and scene._hud_cue.visible else ""
+	scene._tell_when_out_of_sight(Vector3(60.0, 1.6, 0.0))
+	assert_false("too far out" in cue.call(), "nobody is there to see")
+	scene._tell_when_out_of_sight(Vector3.ZERO)
+	var other := Node3D.new()
+	scene._avatars["x"] = other
+	scene._tell_when_out_of_sight(Vector3(60.0, 1.6, 0.0))
+	assert_string_contains(cue.call(), "too far out")
+	scene._hud_cue.visible = false
+	scene._tell_when_out_of_sight(Vector3(61.0, 1.6, 0.0))
+	assert_eq(cue.call(), "", "once")
+	scene._avatars.erase("x")
+	other.free()
+	await _free(scene)
+
+
 # --- while one is inside --------------------------------------------------------------
 
 func test_a_change_inside_a_room_lands_in_the_dark() -> void:
@@ -187,6 +229,29 @@ func test_a_change_inside_a_room_lands_in_the_dark() -> void:
 	await _free(scene)
 
 
+func test_a_new_size_makes_the_hands_let_go() -> void:
+	var scene: Node3D = await _at(60.0)
+	_hands(scene, Vector3(0.0, 1.2, -0.3), 0.4)
+	_step(scene)
+	for h: int in 2:
+		_grip(h, 1.0)
+	_step(scene, 2)
+	assert_true(scene._two_hand_active, "precondition")
+	scene.set_server_room_width(30.0)
+	assert_false(scene._two_hand_active, "both grips")
+	for h: int in 2:
+		_grip(h, 0.0)
+	_step(scene, 60)
+	assert_almost_eq(_size(scene).x, 30.0, 0.001)
+	var at: Vector3 = scene._content_xf(&"knowledge") * scene._vc_conn.client.node_position(5)
+	assert_true(scene._begin_grab(1, &"knowledge", 5, HEAD, Basis.looking_at(at - HEAD)), "precondition")
+	scene.set_server_room_width(30.0)
+	assert_ne(scene._any_grab_id(), -1, "the size it has already changes nothing")
+	scene.set_server_room_width(60.0)
+	assert_eq(scene._any_grab_id(), -1, "a node in hand")
+	await _free(scene)
+
+
 func test_a_new_size_replaces_what_the_hands_did() -> void:
 	var scene: Node3D = await _at(60.0)
 	_pull(scene, 0.4, 0.2)
@@ -198,7 +263,7 @@ func test_a_new_size_replaces_what_the_hands_did() -> void:
 
 
 func test_fit_view_gives_back_the_size_set() -> void:
-	for width: float in [6.0, 60.0, 96.0]:
+	for width: float in [6.0, 60.0, 66.0]:
 		var scene: Node3D = await _at(width)
 		_pull(scene, 0.4, 0.2)
 		assert_almost_eq(_size(scene).x, width * 0.5, width * 0.01, "precondition")
@@ -235,7 +300,7 @@ func test_a_size_chosen_while_back_is_still_in_the_dark_is_the_size_seen() -> vo
 # --- both grips ------------------------------------------------------------------------
 
 func test_every_room_can_be_made_a_model_on_a_table_within_reach() -> void:
-	for width: float in [6.0, 60.0, 96.0]:
+	for width: float in [6.0, 60.0, 66.0]:
 		var scene: Node3D = await _at(width)
 		for i: int in 6:
 			_pull(scene, 1.2, 0.1)
@@ -285,7 +350,7 @@ func test_the_default_looks_as_the_smallest_pulled_to_ten_times() -> void:
 # --- what has to keep up with the room ----------------------------------------------------
 
 func test_portals_stand_outside_the_room_and_apart_at_every_size() -> void:
-	for width: float in [6.0, 60.0, 96.0]:
+	for width: float in [6.0, 60.0, 66.0]:
 		var scene: Node3D = await _at(width)
 		var P: Script = scene._portals.get_script()
 		var room: Node3D = scene._volumes[&"knowledge"]
@@ -318,7 +383,7 @@ func test_leaving_puts_the_boxes_back_to_their_own_size() -> void:
 
 
 func test_a_portal_can_be_pointed_at_from_the_middle_of_every_room() -> void:
-	for width: float in [6.0, 60.0, 96.0]:
+	for width: float in [6.0, 60.0, 66.0]:
 		var scene: Node3D = await _at(width)
 		for id: StringName in scene._portals.portal_ids():
 			var at: Vector3 = scene._volumes[id].global_position
@@ -350,7 +415,7 @@ func test_a_large_room_opens_in_the_dark_whatever_the_motion_setting() -> void:
 
 
 func test_a_node_at_the_far_wall_is_picked_and_held_where_it_is() -> void:
-	var scene: Node3D = await _at(96.0)
+	var scene: Node3D = await _at(66.0)
 	_step(scene, 60)
 	var client: RefCounted = scene._vc_conn.client
 	var far: int = -1

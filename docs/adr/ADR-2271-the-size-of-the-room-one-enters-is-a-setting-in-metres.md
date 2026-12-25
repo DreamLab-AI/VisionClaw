@@ -29,7 +29,7 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 
 ## Decision
 
-1. **One setting, in metres.** `headset.roomWidthM` in the `visual` settings document is the width of an entered room; the room is half as high, as before. It goes from 6 to 96 m in steps of 6 and is 60 m unless changed. At 96 m somebody at the wall is still inside what the presence protocol carries (49.5 m from the middle).
+1. **One setting, in metres.** `headset.roomWidthM` in the `visual` settings document is the width of an entered room; the room is half as high, as before. It goes from 6 to 66 m in steps of 6 and is 60 m unless changed. The presence protocol carries poses up to 49.5 m from the origin along each axis. A room is entered facing any way, so its corners decide: at 66 m they are 46.7 m from where it was entered, at 72 m they would be past the limit, and somebody there would stand still for everybody else. Both grips can still pull a room further than that. A wearer who goes past the limit while others are there is told so in the view.
 2. **One definition.** `headset_config::ROOM_WIDTH_M` in Rust holds range, step, default and words. Both panels load the JSON emitted from it, a test pins the copies, and the server refuses a write outside the range with 400. A stored value nobody can use counts as none.
 3. **Whose it is.** The desktop (Look › Headset) sets the size for everybody, under the same rule as every shared setting. The headset (Show › In view) sets one's own, kept on that headset, because how large a space is comfortable differs between people, and the size of one's view moves nothing for anybody else. A wearer whose size equals the shared one has none of their own and follows it.
 4. **A change shows at once.** Somebody inside a room gets the new size in the dark, as with Fit view. What the grips had done to it is dropped: the size asked for is the size seen. Fit view gives back the size set.
@@ -47,6 +47,7 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 - Everybody who has set nothing finds a 60 m room after this. Today's room is the setting's smallest value.
 - The portals of a large room stand about 50 m away. They are entered by pointing or from the panel; walking into one takes a flight.
 - A change of the shared size also takes away what a wearer's grips did to a room, unless that wearer has a size of their own.
+- **Known limit:** two wearers whose rooms differ in size do not point at the same place: a pointing ray is sent as it lies in the room frame, and the graph behind it lies elsewhere for the other. A selection and a held node do land, because they are sent as nodes.
 - A headset older than this ignores the setting and keeps its 6 m room. A server older than this stores the value unchecked, and the headset checks it.
 
 ## Verification

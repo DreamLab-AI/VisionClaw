@@ -1178,6 +1178,7 @@ var _last_known_nodes: int = -1
 var _physics_state_text: String = ""
 # Runtime visual factors (client-side only, no HTTP).
 var _node_size_factor: float = 1.0
+var _out_of_sight: bool = false     # further out than poses are sent for
 # The room size stored on the server for everybody, 0 until it is known or when there is none.
 var _server_room_width: float = 0.0
 # Hierarchy / view physics state (server-routed via _physics_http, same one-in-flight
@@ -2920,6 +2921,8 @@ func use_server() -> void:
 	_clear_graph_mirror()
 	if _voice != null:
 		_voice.server_changed()
+	if _parity != null:
+		_parity.on_backend_switched()  # its shared settings, the room's size among them
 	_start.start_over()
 	_sync_hud_backend()
 	_connect_from_env()
@@ -6096,6 +6099,7 @@ func _send_own_pose() -> void:
 		return
 	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
 	var head: Transform3D = to_room * cam.global_transform
+	_tell_when_out_of_sight(head.origin)
 	var left: Transform3D = to_room * _presence_pose(0)
 	var right: Transform3D = to_room * _presence_pose(1)
 	_presence_client.send_pose(
@@ -6103,6 +6107,14 @@ func _send_own_pose() -> void:
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
 			_hand_tracked(left_controller), _hand_tracked(right_controller))
+
+
+# Poses this far out are not sent (pose_pacer.rs), so the others still see the last one that was.
+func _tell_when_out_of_sight(head: Vector3) -> void:
+	var out: bool = not RoomSize.is_shared(head)
+	if out and not _out_of_sight and not _avatars.is_empty():
+		_say_in_view("You are too far out for the others to see you move.\nCome back towards the middle.")
+	_out_of_sight = out
 
 
 # --- people at desks, and what everybody points at (ADR-2260) ---

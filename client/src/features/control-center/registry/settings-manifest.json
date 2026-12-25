@@ -3008,7 +3008,7 @@
       "clientOnly": false,
       "server": "visual",
       "min": 6,
-      "max": 96,
+      "max": 66,
       "step": 6
     },
     {

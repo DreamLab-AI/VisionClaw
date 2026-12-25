@@ -2227,11 +2227,11 @@ mod tests {
         let mut stored = serde_json::json!({"headset": {"roomWidthM": 60}, "glow": {"enabled": true}});
         let before = stored.clone();
         let patch = |m: f64| serde_json::json!({"headset": {"roomWidthM": m}, "glow": {"enabled": false}});
-        for bad in [5.0, 97.0, 600.0] {
+        for bad in [5.0, 67.0, 600.0] {
             assert!(merge_visual_patch(&mut stored, patch(bad)).is_err(), "{bad}");
             assert_eq!(stored, before);
         }
-        for good in [6.0, 96.0] {
+        for good in [6.0, 66.0] {
             assert_eq!(merge_visual_patch(&mut stored, patch(good)), Ok(()));
             assert_eq!(stored["headset"]["roomWidthM"], good);
         }
