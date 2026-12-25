@@ -3964,14 +3964,14 @@ func _update_hand_travel(delta: float) -> void:
 				_hands.travel_begin(hand)
 			continue
 		if not free or not _press[hand].down or _trigger_claim[hand] != "none":
-			var to: Vector3 = _hands.travel_end(hand, free and not _press[hand].down and _hand_tracked(controller))
+			var to: Vector3 = _landing(_hands.travel_end(hand, free and not _press[hand].down and _hand_tracked(controller)))
 			if to.is_finite():
 				_travel_to(to)
 			continue
 		var turns: int = _hands.travel_hold(hand, _find_xr_camera().transform, delta)
 		if turns != 0:
 			_snap_turn(turns)
-		var target: Vector3 = _hands.travel_target(hand)
+		var target: Vector3 = _landing(_hands.travel_target(hand))
 		if target.is_finite():
 			at = target
 	_show_travel_marker(at)
@@ -3991,6 +3991,15 @@ func _meant_for_a_panel(controller: XRController3D) -> bool:
 # Whether a press along this ray could select an agent (the arbiter's wider reach).
 func _agent_in_ray(controller: XRController3D) -> bool:
 	return not _agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS).is_empty()
+
+
+# `at`, or nowhere (not finite) when it lies beyond the walls of the room the wearer stands in: one
+# flies out of a room, and does not find oneself outside after aiming a little too high.
+func _landing(at: Vector3) -> Vector3:
+	if at.is_finite() and _portals != null and _portals.within_walls(_find_xr_camera().global_position) \
+			and not _portals.within_walls(at):
+		return Vector3.INF
+	return at
 
 
 # Puts the user's feet at a floor point, in the dark. Refused during a room transition.
@@ -4075,6 +4084,7 @@ func _update_stick() -> void:
 		return
 	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
 			right_controller.global_transform, $XROrigin3D.global_position.y, RoomSize.hop_reach(_room_width_now()))
+	_stick.target = _landing(_stick.target)
 	if done.has("turn"):
 		_snap_turn(done["turn"])
 	elif done.has("go"):

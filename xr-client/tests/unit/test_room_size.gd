@@ -159,7 +159,7 @@ func test_the_shared_size_is_read_and_read_again_when_somebody_changes_it() -> v
 	read.call(200, '{"glow":{},"headset":{"roomWidthM":42}}')
 	assert_eq(scene._portals.room_width, 42.0)
 	read.call(500, "{}")
-	assert_eq(scene._portals.room_width, 42.0, "a server that fails leaves it")
+	assert_eq(scene._portals.room_width, 42.0, "a server that fails after it was read leaves it")
 	assert_true(parity._visual_wanted, "and is asked again")
 	read.call(200, '{"headset":{"roomWidthM":6000}}')
 	assert_eq(scene._portals.room_width, 60.0, "a value nobody can use counts as none")
@@ -459,6 +459,59 @@ func test_a_teleport_and_the_veil_reach_as_far_as_the_room_asks() -> void:
 	assert_true(scene._stick._floor_point(aim, 0.0, RoomSize.hop_reach(scene._room_width_now())).is_finite(), "14 m off")
 	assert_eq(scene._room._reach_m, RoomSize.veil(scene._room_corner()))
 	assert_gt(scene._room._reach_m, scene._room_corner())
+	await _free(scene)
+
+
+func test_a_new_server_that_cannot_be_read_does_not_leave_the_old_ones_size() -> void:
+	var scene: Node3D = await _in_scene()
+	var parity: Node = scene._parity
+	var read := func(result: int, code: int, text: String) -> void:
+		parity._on_visual_get_completed(result, code, PackedStringArray(), text.to_utf8_buffer())
+	var ok: int = HTTPRequest.RESULT_SUCCESS
+	for failed: Array in [[HTTPRequest.RESULT_CANT_CONNECT, 0, ""], [ok, 401, "Authentication required"], [ok, 200, "{not json"]]:
+		read.call(ok, 200, '{"headset":{"roomWidthM":42}}')
+		assert_eq(scene._portals.room_width, 42.0)
+		parity.on_backend_switched()
+		read.callv(failed)
+		assert_eq(scene._portals.room_width, RoomSize.default_width(), str(failed))
+		assert_true(parity._visual_wanted, "and it is asked again")
+	XrPrefs.set_number(XrPrefs.KEY_ROOM_WIDTH, 12.0)
+	parity.on_backend_switched()
+	read.call(ok, 500, "")
+	assert_eq(scene._portals.room_width, 12.0, "one's own size is one's own on every server")
+	await _free(scene)
+
+
+# The stick forward with the wand at `from`, aimed at the floor `ahead` metres before the head;
+# then let go. Where the wearer has gone, along the floor.
+func _hop(scene: Node3D, ahead: float) -> Vector3:
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	var head: Vector3 = scene._find_xr_camera().global_position
+	var from := Vector3(head.x, 1.2, head.z)
+	(_trackers[RIGHT] as XRControllerTracker).profile = "/interaction_profiles/oculus/touch_controller"
+	_aim(scene, RIGHT, from, Vector3(head.x, 0.0, head.z - ahead))
+	(_trackers[RIGHT] as XRControllerTracker).set_input(&"primary", Vector2(0.0, 1.0))
+	scene._update_stick()
+	(_trackers[RIGHT] as XRControllerTracker).set_input(&"primary", Vector2.ZERO)
+	scene._update_stick()
+	_step(scene, 60)  # through the dark
+	assert_false(scene._portals.is_transitioning())
+	assert_eq(origin.global_position.y, 0.0, "the height never changes")
+	return scene._find_xr_camera().global_position - head
+
+
+func test_a_teleport_goes_from_wall_to_wall_and_not_through_one() -> void:
+	var scene: Node3D = await _at(60.0)
+	assert_almost_eq(_hop(scene, 29.0).z, -29.0, 0.1, "to the wall ahead, beyond what 3 degrees would reach")
+	assert_almost_eq(_hop(scene, 2.0).z, 0.0, 0.001, "but not through it")
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	origin.global_position.z += 58.0
+	assert_almost_eq(_hop(scene, 58.0).z, -58.0, 0.2, "from one wall to the other")
+	assert_almost_eq(_hop(scene, 1000.0).z, 0.0, 0.001)
+	origin.global_position.z -= 10.0
+	assert_false(scene._portals.within_walls(scene._find_xr_camera().global_position), "precondition: flown out")
+	origin.rotation.y = 0.0
+	assert_almost_eq(_hop(scene, 5.0).z, -5.0, 0.1, "outside, no wall keeps one from going about")
 	await _free(scene)
 
 

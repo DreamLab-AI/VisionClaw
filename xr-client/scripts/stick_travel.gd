@@ -60,9 +60,10 @@ func hold(stick: Vector2) -> void:
 		_use = "none"
 
 
+# The reach alone says how flat a ray may be. A level one, or one from below the floor, meets none.
 static func _floor_point(aim: Transform3D, floor_y: float, reach: float) -> Vector3:
 	var dir: Vector3 = -aim.basis.z.normalized()
-	if dir.y > -0.05 or aim.origin.y <= floor_y:
+	if dir.y >= 0.0 or aim.origin.y <= floor_y:
 		return Vector3.INF
 	var at: Vector3 = aim.origin + dir * ((floor_y - aim.origin.y) / dir.y)
 	return at if Vector2(at.x - aim.origin.x, at.z - aim.origin.z).length() <= reach else Vector3.INF
