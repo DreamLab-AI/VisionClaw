@@ -802,7 +802,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (gemSettings.transmission !== undefined) currentMat.transmission = gemSettings.transmission;
       if (gemSettings.clearcoat !== undefined) currentMat.clearcoat = gemSettings.clearcoat;
       if (gemSettings.clearcoatRoughness !== undefined) currentMat.clearcoatRoughness = gemSettings.clearcoatRoughness;
-      if (gemSettings.emissiveIntensity !== undefined) currentMat.emissiveIntensity = gemSettings.emissiveIntensity;
       if (gemSettings.iridescence !== undefined) currentMat.iridescence = gemSettings.iridescence;
       currentMat.needsUpdate = true;
     }
