@@ -111,41 +111,6 @@ pub struct TaskListResponse {
     pub count: usize,
 }
 
-/// The reply of `GET /v1/status`. agentbox sends only the fields its response schema names, so most of
-/// this can be missing: `None`, or an empty object, is unknown.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SystemStatus {
-    pub timestamp: Option<String>,
-    pub api: ApiStatus,
-    pub tasks: TasksStatus,
-    pub gpu: GpuStatus,
-    pub providers: serde_json::Value,
-    pub system: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ApiStatus {
-    /// Seconds, with a fraction.
-    pub uptime: Option<f64>,
-    pub version: Option<String>,
-    pub pid: Option<u32>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TasksStatus {
-    pub active: Option<u32>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GpuStatus {
-    pub available: Option<bool>,
-    pub gpus: Option<Vec<serde_json::Value>>,
-}
-
 #[derive(Debug)]
 pub enum ManagementApiError {
     NetworkError(String),
@@ -491,36 +456,6 @@ impl ManagementApiClient {
         }
     }
 
-    pub async fn get_system_status(&self) -> Result<SystemStatus, ManagementApiError> {
-        let url = format!("{}/v1/status", self.base()?);
-
-        debug!("[ManagementApiClient] Getting system status");
-
-        let response = self
-            .client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .send()
-            .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
-
-        let status = response.status();
-
-        if status == StatusCode::OK {
-            let system_status: SystemStatus = response
-                .json()
-                .await
-                .map_err(|e| ManagementApiError::DeserializationError(e.to_string()))?;
-            Ok(system_status)
-        } else {
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            Err(ManagementApiError::ApiError(error_text, status))
-        }
-    }
-
     pub async fn health_check(&self) -> Result<bool, ManagementApiError> {
         let url = format!("{}/health", self.base()?);
 
@@ -538,43 +473,6 @@ impl ManagementApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What agentbox's own route (`management-api/routes/status.js` at `62a4d46f2`) sends through its
-    /// response schema: the uptime has a fraction, and the pid and all of `gpu`, `providers` and
-    /// `system` are gone.
-    const STATUS_REPLY: &str = r#"{"timestamp":"2026-12-25T00:00:00.000Z","api":{"uptime":0.203099642,"version":"1.0.0"},"tasks":{"active":2},"gpu":{},"providers":{},"system":{}}"#;
-
-    #[actix_rt::test]
-    async fn the_status_reply_of_agentbox_is_read() {
-        let server = actix_web::HttpServer::new(|| {
-            let reply = || async {
-                let mut ok = actix_web::HttpResponse::Ok();
-                ok.content_type("application/json").body(STATUS_REPLY)
-            };
-            actix_web::App::new().route("/v1/status", actix_web::web::get().to(reply))
-        })
-        .workers(1)
-        .bind(("127.0.0.1", 0))
-        .unwrap();
-        let port = server.addrs()[0].port();
-        let running = server.run();
-        let handle = running.handle();
-        actix_rt::spawn(running);
-
-        let client = ManagementApiClient::new("127.0.0.1".into(), port, "test-key".into());
-        let status = client.get_system_status().await;
-        handle.stop(false).await;
-        let status = status.expect("the reply is read");
-        assert_eq!(status.tasks.active, Some(2));
-        assert_eq!(status.api.uptime, Some(0.203099642));
-        assert_eq!((status.api.pid, status.gpu.available), (None, None));
-    }
-
-    #[test]
-    fn a_status_that_tells_nothing_is_unknown() {
-        let status: SystemStatus = serde_json::from_str("{}").unwrap();
-        assert_eq!((status.tasks.active, status.api.uptime), (None, None));
-    }
 
     #[test]
     fn test_client_creation() {
@@ -597,10 +495,6 @@ mod tests {
         assert!(!client.is_configured());
         assert!(matches!(
             client.list_tasks().await,
-            Err(ManagementApiError::NotConfigured)
-        ));
-        assert!(matches!(
-            client.get_system_status().await,
             Err(ManagementApiError::NotConfigured)
         ));
         assert!(matches!(

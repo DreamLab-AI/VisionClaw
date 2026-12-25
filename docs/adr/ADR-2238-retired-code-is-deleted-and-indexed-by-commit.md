@@ -273,13 +273,14 @@ history and must not be reused.
 | Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
 | Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
 
-### Swarm route that started nothing, 2026-12-25
+### Agent doors that led nowhere, 2026-12-25
 
-`git show 0554853f3:<path>` has it: the last commit on main that does.
+`git show 0554853f3:<path>` has both: the last commit on main that does.
 
 | Feature | Where | Now |
 |---|---|---|
 | `POST /api/visualization/swarm/initialize`, which answered "Swarm initialization started" and did nothing; nothing in this repository or agentbox called it | `initialize_swarm_visualization` in `src/handlers/bots_visualization_handler.rs` | `POST /api/bots/initialize-swarm`, which creates the task |
+| The Management API's status (`GET /v1/status`), a message that nobody sent. Its reader could not parse agentbox's real reply, whose uptime is a fraction and which has no pid | `GetSystemStatus`, `SystemStatusInfo` in `src/actors/task_orchestrator_actor.rs`; `get_system_status`, `SystemStatus` in `src/services/management_api_client.rs` | nothing |
 
 ## Verification
 
