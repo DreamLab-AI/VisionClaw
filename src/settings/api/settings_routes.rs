@@ -2203,6 +2203,35 @@ mod tests {
         assert!(write(&unusable, serde_json::json!({"restLength": -5.0})).is_err());
     }
 
+    /// Numbers as one server holds them, some past the sliders of its day: another setting's
+    /// write leaves each as it was, sent alone or with the whole document as it was served.
+    #[test]
+    fn numbers_past_the_old_sliders_survive_a_neighbours_write() {
+        let numbers = serde_json::json!({
+            "restLength": 221.57, "maxForce": 841.0, "maxVelocity": 419.0,
+            "repelK": 135.26, "boundsSize": 1600.0, "dagLevelDistance": 80.0
+        });
+        let stored = patched_physics(PhysicsSettings::default(), numbers).unwrap();
+        assert!(
+            validate_physics_change(&stored, None).is_ok(),
+            "all accepted afresh"
+        );
+        let (served, repaired) =
+            crate::actors::gpu::physics_restore::usable_physics(stored.clone());
+        assert!(repaired.is_empty());
+
+        let mut expected = serde_json::to_value(&stored).unwrap();
+        expected["springK"] = 13.0.into();
+        let mut whole = serde_json::to_value(&served).unwrap();
+        whole["springK"] = 13.0.into();
+        for patch in [serde_json::json!({"springK": 13.0}), whole] {
+            let new = patched_physics(stored.clone(), patch).unwrap();
+            assert!(validate_physics_change(&new, Some(&stored)).is_ok());
+            assert!(validate_for_gpu(&new).is_ok());
+            assert_eq!(serde_json::to_value(&new).unwrap(), expected);
+        }
+    }
+
     #[test]
     fn defaults_pass_gpu_validation() {
         assert!(validate_for_gpu(&PhysicsSettings::default()).is_ok());

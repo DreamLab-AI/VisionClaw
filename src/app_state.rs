@@ -748,6 +748,7 @@ impl AppState {
             let mut archive_gates: Option<serde_json::Value> = None;
             let resolved = match sqlite_settings_repository.get_setting("physics").await {
                 Ok(Some(SettingValue::Json(mut json))) => {
+                    let row = json.clone();
                     // ADR-2140: a document stored before `layoutMode` existed takes the mode
                     // from the legacy quality-gate string.
                     let gates = crate::actors::gpu::physics_restore::load_quality_gates_json(
@@ -771,18 +772,20 @@ impl AppState {
                     match serde_json::from_value::<crate::config::PhysicsSettings>(json) {
                         Ok(persisted) => {
                             info!("[AppState::new] Loaded persisted physics from SQLite (axis_compression_z={}, enable_dual_disc_layout={}, adaptive_speed={})", persisted.axis_compression_z, persisted.enable_dual_disc_layout, persisted.adaptive_speed);
-                            // Numbers the simulation refuses would keep it from starting on
-                            // the rest of the document (ADR-2272).
+                            // One number the simulation refuses keeps it on its defaults:
+                            // the store then says so, and the row is archived (ADR-2272).
                             let (persisted, repaired) =
-                                crate::actors::gpu::physics_restore::usable_physics(persisted);
-                            if !repaired.is_empty() {
-                                warn!("[AppState::new] Stored physics values the simulation cannot run, now at their defaults: {}", repaired.join(", "));
-                            }
+                                crate::actors::gpu::physics_restore::repair_at_start(
+                                    sqlite_settings_repository.as_ref(),
+                                    row,
+                                    persisted,
+                                )
+                                .await;
                             // A changed document is written back once, so every reader of
                             // the stored row sees what the device runs.
                             (
                                 persisted,
-                                migrated.is_some() || strength_migrated || !repaired.is_empty(),
+                                migrated.is_some() || strength_migrated || repaired,
                             )
                         }
                         Err(e) => (
@@ -830,7 +833,9 @@ impl AppState {
                             .set_setting(
                                 "physics",
                                 SettingValue::Json(physics_json),
-                                Some("Physics simulation settings (boot seed, migration or repair)"),
+                                Some(
+                                    "Physics simulation settings (boot seed, migration or repair)",
+                                ),
                             )
                             .await
                         {

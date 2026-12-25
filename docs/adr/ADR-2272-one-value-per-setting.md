@@ -36,8 +36,17 @@ This amends ADR-2140 and extends its first decision to all settings.
    be typed over and reaches the second, as does a number asked for in the chat. The server is never made
    narrower than what an existing document may hold, and has no bound where it never had one. A number
    already stored outside its range does not block the write of another setting, not even from a client
-   that sends the whole document back. One the simulation cannot run at all (a rest length of 0) kept it
-   on its built-in defaults; at the start such a number is set to its default, with a warning in the log.
+   that sends the whole document back. One the simulation cannot run at all (a rest length of 0) is
+   another matter: the force actor takes all of its parameters or none, so it ran on its built-in defaults
+   whatever else was stored. At the start the store is made to say that: every setting the force actor
+   reads becomes its default, and the others (physics on or off, auto-pause, the detector, the ontology
+   constraints, the position stream) stay. Mending the one number alone would let the rest begin to act and
+   change the picture. The row as it was is kept under `physics.archive.adr-2272`, and the old numbers are
+   in the log; if it cannot be archived it is not replaced. Two limits. A process that was already running
+   when such a number got in went on with the last set it had taken; that set is stored nowhere, and any
+   restart ended it, so the defaults are what the store can say. And the damping the orchestrator lends the
+   layout while it settles was refused with the rest and is now taken: the way to rest differs, the
+   settings do not.
 3. **A log track places the thumb only.** The scaling ratio, whose useful values span four decades, is
    spread by ratio. The number shown is the number stored.
 4. **No scale between a stored value and what is drawn.** Where code multiplied or bent the number, the
