@@ -42,4 +42,20 @@ describe('the ontology browser asks for the ontology', () => {
     expect(get).toHaveBeenCalledTimes(2 * ONCE);
     expect(screen.queryByText('graph_loading')).toBeNull();
   });
+
+  it.each(['empty', 'failed'])('once more when opened again after it was %s, and not when it has classes', async (first) => {
+    if (first === 'empty') get.mockResolvedValue({ data: { success: true, data: [] } });
+    else get.mockRejectedValue(new Error('graph_loading'));
+    await show();
+    cleanup();
+
+    get.mockResolvedValue({ data: { success: true, data: [{ iri: 'urn:t:A', label: 'A' }] } });
+    await show();
+    expect(get).toHaveBeenCalledTimes(2 * ONCE);
+    expect(useOntologyContributionStore.getState()).toMatchObject({ error: null, classes: [{ iri: 'urn:t:A' }] });
+    cleanup();
+
+    await show();
+    expect(get).toHaveBeenCalledTimes(2 * ONCE);
+  });
 });

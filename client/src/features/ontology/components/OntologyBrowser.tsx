@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/features/design-system/components/Card';
 import { Input } from '@/features/design-system/components/Input';
 import { Button } from '@/features/design-system/components/Button';
@@ -300,14 +300,18 @@ export function OntologyBrowser({ className, onNodeSelect }: OntologyBrowserProp
     return unsubscribe;
   }, [subscribeToUpdates]);
 
-  // Fetch the ontology if nobody has. An answer can be empty, and after an error the person decides:
-  // asking for either again at once would never end.
+  // Fetch the ontology if nobody has. After an empty answer or an error ask again once per opening:
+  // to do so whenever it is empty would never end.
+  const opened = useRef(false);
   const unread = lastUpdate === null && error === null;
+  const nothing = error !== null || (classes.length === 0 && properties.length === 0);
   useEffect(() => {
-    if (unread && !loading) {
+    const opening = !opened.current;
+    opened.current = true;
+    if (!loading && (unread || (opening && nothing))) {
       fetchOntology().catch(() => {}); // Shown as `error`.
     }
-  }, [unread, loading, fetchOntology]);
+  }, [unread, nothing, loading, fetchOntology]);
 
   const handleSearch = useCallback((query: string) => {
     setSearchQuery(query);

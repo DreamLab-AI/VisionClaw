@@ -364,6 +364,12 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {stats}");
         }
 
+        let engine = ask("/api/analytics/gpu-metrics", who).await;
+        for unmeasured in ["gpu_utilization", "memory_usage_mb", "temperature_c"] {
+            let told = engine["metrics"].get(unmeasured);
+            assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {engine}");
+        }
+
         let status = ask("/api/analytics/gpu-status", who).await;
         let told = status["performance"].get("temperature");
         assert_eq!(told, Some(&Value::Null), "{name}: {status}");
@@ -425,6 +431,10 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
                 );
             }
         }
+        let inferences = ask("/api/ontology/inferences?ontology_id=job", who).await;
+        assert_eq!(inferences["report_id"], "job", "{name}: {inferences}");
+        let depth = inferences.get("inference_depth");
+        assert_eq!(depth, Some(&Value::Null), "{name}: {inferences}");
         let trust = ask("/api/ontology-physics/trust-status", who).await;
         assert!(trust["shacl"]["shapesLoaded"].is_u64(), "{name}: {trust}");
         assert_eq!(

@@ -948,7 +948,7 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/pathfinding/sssp` \| `/apsp` \| `/path` \| `/connected-components` | Yes | Pathfinding computations (see below) |
 | GET | `/api/analytics/pathfinding/stats/sssp` \| `/stats/components` | No | Pathfinding stats |
 | GET | `/api/analytics/params` \| `/constraints` \| `/stats` | No | Read back current params/constraints/performance stats |
-| GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | GPU telemetry |
+| GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | Engine state, which algorithms ran on the GPU or the CPU, features |
 | GET | `/api/analytics/clustering/status` | No | Clustering status |
 | GET | `/api/analytics/community/statistics` | No | Community detection statistics |
 | GET | `/api/analytics/anomaly/current` \| `/anomaly/config` | No | Current anomalies / anomaly config |
@@ -962,6 +962,9 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 Where `/stats`, `/gpu-status` or the socket tells the number of nodes or edges, a caller from whom a page is hidden gets that
 of the nodes and edges they see, not that of the layout. The socket's `clustersFound` is then `null`. Without a readable graph
 `/stats` and `/gpu-status` answer 503.
+
+Nobody measures the GPU's use, memory, temperature or power, the frame time or the network. Those fields of `/stats`,
+`/gpu-status`, `/gpu-metrics` and the socket are `null`.
 
 ### POST /api/analytics/pathfinding/path
 
