@@ -18,6 +18,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::models::graph::GraphData;
 use crate::models::metadata::Metadata;
@@ -461,23 +462,36 @@ impl HiddenLinks {
     /// caller sees can have given it. Without a complete record every slug is that no visible page
     /// has.
     ///
-    /// A store can hold IRIs of links to a part of a page, `note-heading` for `[[Note#Heading]]`,
-    /// and any words can be a heading. So the longest beginning that is a page's name decides: of
-    /// `public-page-heading` that is `Public Page`, also if there is a hidden `Public`.
+    /// A store can hold IRIs of links as they were written: `note-heading` for `[[Note#Heading]]`,
+    /// `folder-note` for a path. Any words can be a heading or a folder, so the slug is searched
+    /// for the names of hidden pages. A name counts unless it is part of a longer one of a visible
+    /// page: `public-page-heading` is of `Public Page`, also if there is a hidden `Public`. Behind
+    /// other words it needs two of its own, as one is too common.
     pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
         if !names.withheld.is_complete() {
             return !names.visible.has_slug(slug);
         }
-        let hidden = [&names.hidden, &names.withheld.names];
-        std::iter::successors(Some(slug), |slug| {
-            slug.rsplit_once('-').map(|(page, _)| page)
+        let mut words: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0;
+        for word in slug.split('-') {
+            words.push((start, start + word.len()));
+            start += word.len() + 1;
+        }
+        let count = words.len();
+        let part = |first: usize, last: usize| &slug[words[first].0..words[last].1];
+        let hidden = |first, last| {
+            let part = part(first, last);
+            names.hidden.has_slug(part) || names.withheld.names.has_slug(part)
+        };
+        let visible = |first, last| {
+            let mut around = (0..=first).flat_map(|a| (last..count).map(move |b| (a, b)));
+            around.any(|(a, b)| names.visible.has_slug(part(a, b)))
+        };
+        (0..count).any(|first| {
+            let shortest = if first == 0 { 0 } else { first + 1 };
+            (shortest..count).any(|last| hidden(first, last) && !visible(first, last))
         })
-        .find_map(|page| {
-            let visible = names.visible.has_slug(page).then_some(false);
-            visible.or_else(|| hidden.iter().any(|of| of.has_slug(page)).then_some(true))
-        })
-        .unwrap_or(false)
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
@@ -501,14 +515,55 @@ pub const ALIASES_KEY: &str = "aliases";
 
 /// A page's name without what may stand around it: the old `___` for `/`, a leading `/`, `./` or
 /// `../`, `.md`; in one case.
-fn page_key(name: &str) -> String {
-    let key = page_links::same_letters(&name.replace("___", "/"));
-    let mut key = key.trim();
+pub fn page_key(name: &str) -> String {
+    bare(&page_links::same_letters(&name.replace("___", "/"))).to_string()
+}
+
+/// The [`page_key`] of a link target, however it is encoded.
+pub fn name_key(target: &str) -> String {
+    page_key(&page_links::decode(target).unwrap_or_else(|| target.to_string()))
+}
+
+/// [`page_key`] with the letters as they are.
+fn bare(name: &str) -> &str {
+    let mut key = name.trim();
     while let Some(rest) = ["../", "./", "/"].iter().find_map(|p| key.strip_prefix(p)) {
         key = rest;
     }
     let key = key.trim_end_matches('/').trim_end_matches(".md");
-    key.trim().to_string()
+    key.trim()
+}
+
+/// The slugs that links to `name` got which were not decoded first: a slug knows neither the forms
+/// of a letter nor an encoding. Only those that differ from the slug of the name itself.
+fn slugs_as_linked(name: &str) -> HashSet<String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.~/".contains(c);
+    if name.chars().all(plain) {
+        return HashSet::new();
+    }
+    // Most names: there is one code, that of a blank.
+    if name.chars().all(|c| plain(c) || c == ' ') {
+        return HashSet::from([vault_core::slug::slugify(&name.replace(' ', "%20"))]);
+    }
+    let mut forms = vec![name.to_string()];
+    if !name.is_ascii() {
+        // The code of a letter depends on its case.
+        forms = [name.to_string(), name.to_lowercase()]
+            .iter()
+            .flat_map(|name| [name.nfc().collect(), name.nfd().collect()])
+            .collect();
+    }
+    let encoded = |form: &String| {
+        let parts: Vec<_> = form.split('/').map(urlencoding::encode).collect();
+        parts.join("/")
+    };
+    let spelt: HashSet<String> = forms
+        .iter()
+        .flat_map(|form| [form.replace(' ', "%20"), encoded(form)])
+        .chain(forms.iter().filter(|form| !form.is_ascii()).cloned())
+        .collect();
+    let slugs = spelt.iter().map(|name| vault_core::slug::slugify(name));
+    slugs.filter(|slug| !slug.is_empty()).collect()
 }
 
 /// Whether a name was written as a link to another page.
@@ -606,8 +661,9 @@ pub(super) struct Names {
     full: HashSet<String>,
     /// What several pages can easily share: file name without its folder, slug, alias.
     short: HashSet<String>,
-    /// The slugs of names with letters outside ASCII, which lose those letters ([`slug_of`] does
-    /// not count them). A class IRI is made of one.
+    /// Slugs that only count for class IRIs, which are made of them: those of names with letters
+    /// outside ASCII, which lose these letters ([`slug_of`] does not count them), and
+    /// [`slugs_as_linked`].
     lossy: HashSet<String>,
 }
 
@@ -623,6 +679,12 @@ impl Names {
             let slug = vault_core::slug::slugify(key);
             self.lossy
                 .extend(Some(slug).filter(|slug| !slug.is_empty()));
+        }
+    }
+
+    fn insert_slugs_as_linked(&mut self, name: &str) {
+        if !holds_link(name) {
+            self.lossy.extend(slugs_as_linked(bare(name)));
         }
     }
 
@@ -643,12 +705,14 @@ impl Names {
     pub(super) fn add(&mut self, name: &str) {
         let key = page_key(name);
         self.insert_slug(&key);
+        self.insert_slugs_as_linked(&name.replace("___", "/"));
         Self::insert(&mut self.full, key);
     }
 
     pub(super) fn add_short(&mut self, name: &str) {
         let key = page_key(name);
         self.insert_slug(&key);
+        self.insert_slugs_as_linked(&name.replace("___", "/"));
         Self::insert(&mut self.short, key);
     }
 
@@ -656,6 +720,10 @@ impl Names {
         self.add(path);
         for end in path_ends(&page_key(path)).skip(1) {
             self.add_short(end);
+        }
+        // The key has lost the case, which an encoded letter has.
+        for end in path_ends(bare(&path.replace("___", "/"))).skip(1) {
+            self.insert_slugs_as_linked(end);
         }
     }
 
@@ -2050,6 +2118,72 @@ mod withheld_tests {
         }
     }
 
+    /// What stands before or behind the name in the slug, and which name decides.
+    #[test]
+    fn a_slug_is_hidden_by_the_name_of_a_hidden_page_in_it() {
+        let titled = |id, title: &str, public: bool| {
+            let mut node = Node::new_with_id(format!("p{id}"), Some(id));
+            node.label = title.into();
+            if public {
+                node.metadata.insert("public".into(), "true".into());
+            }
+            node
+        };
+        let graph = GraphData {
+            nodes: vec![
+                titled(1, "Secret Plan", false),
+                titled(2, "Gull", false),
+                titled(3, "Caf\u{e9} Noir", false),
+                titled(4, "Open Secret Plan", true),
+                titled(5, "Gull Watching", true),
+                titled(6, "Caf\u{e9} Rouge", true),
+                titled(7, "Diary", false),
+            ],
+            ..GraphData::new()
+        };
+        let mut graph = graph;
+        graph.nodes[6].metadata_id = "Mine/\u{dc}ber Alles".into();
+        let names = Arc::new(WithheldNames::complete([]));
+        let links = HiddenLinks::for_caller_without(&graph, None, true, names).unwrap();
+        for slug in [
+            "secret-plan",
+            "secret-plan-heading",
+            "folder-secret-plan",
+            "folder-secret-plan-heading",
+            "secret-20plan",
+            "folder-secret-20plan",
+            "gull",
+            "gull-heading",
+            "caf-noir",
+            "cafe-noir",
+            "caf-c3-a9-20noir",
+            "cafe-cc-81-20noir",
+            "caf-20noir",
+            // By its file name alone, in either case.
+            "c3-9cber-20alles",
+            "c3-bcber-20alles",
+        ] {
+            assert!(links.hides_slug(slug), "{slug}");
+        }
+        for slug in [
+            "open-secret-plan",
+            "open-secret-plan-heading",
+            "folder-open-secret-plan",
+            "gull-watching",
+            "gull-watching-heading",
+            "caf-c3-a9-20rouge",
+            "cafe-rouge",
+            // One word behind others is too common.
+            "folder-gull",
+            "secret",
+            "plan",
+            "secret-planning",
+            "tcp-ip",
+        ] {
+            assert!(!links.hides_slug(slug), "{slug}");
+        }
+    }
+
     #[test]
     fn a_page_nobody_wrote_stays_named_and_a_visible_one_wins() {
         let text = "[[Not written yet]], [x](files/a.pdf), [[Stays]]";
@@ -2103,6 +2237,31 @@ mod withheld_tests {
             &g,
             &view_with(&g, None, true, WithheldNames::unknown())
         ));
+    }
+
+    /// What it costs to judge the class IRIs of a store. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn cost_of_judging_class_iris() {
+        let pages: Vec<WithheldPage> = (0..30_000)
+            .map(|i| WithheldPage {
+                path: format!("working/Diary/Private note number {i}.md"),
+                ..WithheldPage::default()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let names = Arc::new(WithheldNames::complete(&pages));
+        println!("names of 30,000 notes: {:?}", start.elapsed());
+        let links = HiddenLinks::for_caller_without(&GraphData::new(), None, true, names).unwrap();
+        for words in ["", "-of-a-page-with-a-long-name-of-twelve-words"] {
+            let slugs: Vec<String> = (0..36_000).map(|i| format!("class-{i}{words}")).collect();
+            let start = std::time::Instant::now();
+            let hidden = slugs.iter().filter(|slug| links.hides_slug(slug)).count();
+            println!(
+                "36,000 slugs{words}: {:?}, {hidden} hidden",
+                start.elapsed()
+            );
+        }
     }
 
     /// What a view costs with many private notes. Run with `--ignored --nocapture`.

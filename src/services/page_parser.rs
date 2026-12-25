@@ -12,11 +12,13 @@
 //! `ontology/vocabulary.yaml` declares. Neither `key:: value` lines nor
 //! `json-ld` fences carry meaning.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_domain::models::canonical_entity::{CanonicalEntity, EntityKind, OutboundLink};
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OwlAxiom, OwlClass};
+use visionclaw_domain::utils::visibility_filter::{name_key, page_key};
+use visionclaw_domain::vault::PageMeta;
 
 pub use vault_core::page::Page;
 
@@ -175,16 +177,49 @@ fn page_of(target: &str) -> &str {
     }
 }
 
+/// The names of the private pages: file name, title and aliases, in one spelling.
+#[derive(Debug, Clone, Default)]
+pub struct PrivateNames(HashSet<String>);
+
+impl PrivateNames {
+    /// The page at `path`. `meta` is `None` for one that cannot be read.
+    pub fn add(&mut self, path: &str, meta: Option<&PageMeta>) {
+        let written = meta.map(|meta| meta.title.iter().chain(&meta.aliases));
+        let names = written.into_iter().flatten().map(|name| name_key(name));
+        let key = page_key(path);
+        self.0.extend(names.chain([last_part(&key).to_string()]));
+    }
+
+    /// The name of a private page in `target`, which may be encoded or have folders before it.
+    fn named_by(&self, target: &str) -> Option<String> {
+        let key = name_key(target);
+        let mut names = [key.as_str(), last_part(&key)].into_iter();
+        names
+            .find(|name| self.0.contains(*name))
+            .map(str::to_string)
+    }
+}
+
+fn last_part(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 /// Project ontology pages to OWL classes and axioms through the vocabulary.
 ///
 /// A relation target resolves to the `resource` of the page it names — by
 /// page id, title or slug, case-insensitively, with or without a heading, a
 /// block or `.md` — and otherwise to
 /// `namespace + slug(target)`, the long-tail concept IRI `vault build` mints
-/// too. The taxonomy relation (the key whose property is `rdfs:subClassOf`)
+/// too. If the target is a private page, the slug is that of its name alone, whatever stands
+/// around it, so that the reads know whose it is. The taxonomy relation (the key whose property is `rdfs:subClassOf`)
 /// fills `parent_classes` and yields the `SubClassOf` axioms; the others fill
 /// the class's relationship lists.
-pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyProjection {
+pub fn project_ontology(
+    pages: &[ParsedPage],
+    vocab: &Vocabulary,
+    private: &PrivateNames,
+) -> OntologyProjection {
+    let mut by_key: HashMap<String, String> = HashMap::new();
     let mut by_name: HashMap<String, String> = HashMap::new();
     for parsed in pages {
         let Some(iri) = parsed.entity.class_iri.clone() else {
@@ -195,6 +230,7 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
             parsed.entity.title.clone(),
             parsed.entity.slug.clone(),
         ] {
+            by_key.entry(page_key(&name)).or_insert_with(|| iri.clone());
             by_name
                 .entry(name.to_lowercase())
                 .or_insert_with(|| iri.clone());
@@ -205,7 +241,12 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
         let page = page_of(target);
         known(target)
             .or_else(|| known(page))
-            .unwrap_or_else(|| format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(page)))
+            .or_else(|| by_key.get(&name_key(page)).cloned())
+            .unwrap_or_else(|| {
+                let private = private.named_by(page);
+                let slug = vault_core::slug::slugify(private.as_deref().unwrap_or(page));
+                format!("{CLASS_NAMESPACE}{slug}")
+            })
     };
     let taxonomy = vocab.taxonomy_key();
 
@@ -343,6 +384,7 @@ A fixture class. See [[Body Only]].
         let out = project_ontology(
             &[page("Written", ""), page("Child", &links)],
             &test_vocabulary(),
+            &PrivateNames::default(),
         );
         let slugs: Vec<&str> = out.classes[1]
             .parent_classes
@@ -357,6 +399,45 @@ A fixture class. See [[Body Only]].
         ]
         .concat();
         assert_eq!(slugs, expected);
+    }
+
+    /// However a link spells a page it is that page; a private one gives its own name and nothing of
+    /// what stood around it. What names no page stays as it was written.
+    #[test]
+    fn a_relation_names_the_page_however_it_is_spelt() {
+        let page = |name: &str, front: &str| {
+            let text = format!("---\ntype: Class\ntitle: {name}\n{front}\n---\n");
+            parse_page(&text, &format!("knowledge/{name}.md"), &bases())
+                .unwrap()
+                .unwrap()
+        };
+        let links = [
+            ("Caf%C3%A9%20Rouge", "red"),
+            ("Cafe\u{301} Rouge", "red"),
+            ("Folder/Mine%20Alone", "mine-alone"),
+            ("Mine Alone.md#Part", "mine-alone"),
+            ("Folder/Unread", "unread"),
+            ("TCP/IP", "tcp-ip"),
+            ("Folder/Nobody", "folder-nobody"),
+        ];
+        let written = links.map(|(link, _)| format!("'[[{link}]]'")).join(", ");
+        let mut private = PrivateNames::default();
+        let meta = PageMeta {
+            title: Some("Mine Alone".into()),
+            ..PageMeta::default()
+        };
+        private.add("working/Diary.md", Some(&meta));
+        private.add("working/Notes/Unread.md", None);
+        let out = project_ontology(
+            &[
+                page("Caf\u{e9} Rouge", "resource: urn:ngm:class:red"),
+                page("Child", &format!("is-a: [{written}]")),
+            ],
+            &test_vocabulary(),
+            &private,
+        );
+        let expected = links.map(|(_, slug)| format!("{CLASS_NAMESPACE}{slug}"));
+        assert_eq!(out.classes[1].parent_classes, expected);
     }
 
     #[test]
@@ -462,7 +543,7 @@ relations:
         .map(|(text, path)| parse_page(text, path, &bases()).unwrap().unwrap())
         .collect();
 
-        let projection = project_ontology(&pages, &test_vocabulary());
+        let projection = project_ontology(&pages, &test_vocabulary(), &PrivateNames::default());
         assert_eq!(projection.classes.len(), 2);
         let camera = projection
             .classes

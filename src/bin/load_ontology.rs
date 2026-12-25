@@ -29,7 +29,7 @@ use visionclaw_server::ports::ontology_repository::{
 };
 use visionclaw_server::services::corpus_source::{CorpusSource, LocalDirectorySource};
 use visionclaw_server::services::owl_extractor_service::OwlExtractorService;
-use visionclaw_server::services::page_parser::{parse_page, project_ontology};
+use visionclaw_server::services::page_parser::{parse_page, project_ontology, PrivateNames};
 
 #[derive(Default)]
 struct IngestStats {
@@ -81,27 +81,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     let mut ontology_pages = Vec::new();
+    let mut private = PrivateNames::default();
     for page in &files {
         let content = match source.fetch_page(page).await {
             Ok(c) => c,
             Err(e) => {
                 warn!("{}", e);
                 stats.parse_errors += 1;
+                private.add(&page.path, None);
                 continue;
             }
         };
+        let rules = visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary));
+        let meta = visionclaw_domain::vault::parse(&content, rules);
+        if !meta.public {
+            private.add(&page.path, Some(&meta));
+        }
         match parse_page(&content, &page.path, source.base_paths()) {
             // The same §V4 gate the sync applies, and the same public boundary
             // `vault build` projects the ontology through.
-            Ok(Some(parsed))
-                if visionclaw_domain::vault::parse(
-                    &content,
-                    visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary)),
-                )
-                .is_kg_included() =>
-            {
-                ontology_pages.push(parsed)
-            }
+            Ok(Some(parsed)) if meta.is_kg_included() => ontology_pages.push(parsed),
             Ok(Some(_)) => stats.private_skipped += 1,
             Ok(None) => {}
             Err(e) => {
@@ -111,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     stats.ontology_files_parsed = ontology_pages.len();
-    let projection = project_ontology(&ontology_pages, &vocabulary);
+    let projection = project_ontology(&ontology_pages, &vocabulary, &private);
     info!(
         "Projected {} ontology pages: {} classes, {} axioms",
         ontology_pages.len(),
