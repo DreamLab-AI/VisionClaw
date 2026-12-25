@@ -27,6 +27,7 @@ const ConnectionGuide := preload("res://scripts/connection_guide.gd")
 const VoiceControl := preload("res://scripts/voice_control.gd")
 const Passthrough := preload("res://scripts/passthrough.gd")
 const StickTravel := preload("res://scripts/stick_travel.gd")
+const TravelTunnel := preload("res://scripts/travel_tunnel.gd")
 
 const AVATAR_TEMPLATE_PATH := "res://scenes/Avatar.tscn"
 const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
@@ -95,7 +96,6 @@ const GRAB_RELEASE: float = 0.4
 
 # Controller locomotion: trackpad/stick slides the XR rig through the graph
 # volume in the head-facing horizontal plane.
-const LOCOMOTION_SPEED: float = 1.5   # metres/second at full deflection
 const LOCOMOTION_DEADZONE: float = 0.15
 # One turn of a bare hand's sideways pull (== hand_gesture.rs TURN_DEG).
 const HAND_TURN_DEG: float = 30.0
@@ -462,6 +462,11 @@ func _reach_across_the_room() -> void:
 # Corner to corner of the room one stands in, metres; 0 outside.
 func _room_corner() -> float:
 	return _portals.room_corner() if _portals != null else 0.0
+
+
+# How wide the room is that one stands in, as the hands have it, metres; 0 outside.
+func _room_width_now() -> float:
+	return _portals.room_width_now() if _portals != null else 0.0
 
 
 # Whether `controller` is tracking (split out so tests can script it). `get_is_active`
@@ -1109,6 +1114,7 @@ var _guide: Node = null          # connection_guide.gd
 var _voice: Node = null          # voice_control.gd, hold to talk (ADR-2262)
 var _room: Node = null           # passthrough.gd
 var _stick := StickTravel.new()
+var _tunnel := TravelTunnel.new()
 # The room's socket waits for the wearer's answer about a certificate.
 var _room_waits: bool = false
 # The room's upgrade was answered 401 or 403, which only the server's owner can change.
@@ -2372,12 +2378,14 @@ func _update_proximity_labels() -> void:
 		var mvol: StringName = _volume_of_node(mid)
 		if vols.has(mvol):
 			marked.append_array([vols.find(mvol), mid])
+	var grown: float = RoomSize.grown(_room_width_now())
 	var shown: int = _title_picker.pick(clients, xfs, masks, radii,
 		Vector2(ConnectionVolumeSource.SIZE_LO, ConnectionVolumeSource.SIZE_HI), pinned, marked,
-		_focused_volume == vols[0], _label_budget, LabelBudget.LABEL_REACH_M, cam_xf, _label_text_scale, _other_texts())
+		_focused_volume == vols[0], _label_budget, LabelBudget.LABEL_REACH_M * grown, cam_xf, _label_text_scale, grown, _other_texts())
 	var at_vol: PackedInt32Array = _title_picker.volumes()
 	var ids: PackedInt32Array = _title_picker.ids()
 	var places: PackedVector3Array = _title_picker.places()
+	var scales: PackedFloat32Array = _title_picker.scales()
 	var near_ids: Dictionary = {}   # connection id -> labelled nodes near the eye
 	_pinned_anchors.clear()
 	for i: int in range(_label_pool.size()):
@@ -2385,7 +2393,7 @@ func _update_proximity_labels() -> void:
 		anchor.visible = i < shown
 		if anchor.visible:
 			var is_pinned: bool = i < _title_picker.pinned_count()
-			_place_label(anchor, vols[at_vol[i]], ids[i], places[i], is_pinned, cam_xf, near_ids)
+			_place_label(anchor, vols[at_vol[i]], ids[i], places[i], scales[i], is_pinned, cam_xf, near_ids, grown)
 			if is_pinned:
 				_pinned_anchors.append(anchor)
 	for cid: StringName in _conns:
@@ -2422,9 +2430,10 @@ func _badge_labels() -> Array[Label3D]:
 	return out
 
 
-# Fills one pooled anchor for node `node_id` of volume `vid`, whose title stands at `at`. Adds
+# Fills one pooled anchor for node `node_id` of volume `vid`, whose title stands at `at`, `scale`
+# times its own size. Adds
 # the node to `near_ids` when its sphere should turn see-through.
-func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary) -> void:
+func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, scale: float, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary, grown: float) -> void:
 	var src = _sources[vid]
 	var client: RefCounted = src.conn.client
 	var cid: StringName = VOLUME_BINDINGS[vid]["conn"]
@@ -2455,11 +2464,14 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is
 	detail.visible = d != ""
 	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
 	# A detail line goes under the title, so the title moves up by as much.
-	var up: float = LABEL_DETAIL_OFFSET_M * _label_text_scale if detail.visible else 0.0
+	var up: float = LABEL_DETAIL_OFFSET_M * scale if detail.visible else 0.0
+	title.pixel_size = LABEL_TITLE_PX * scale
+	detail.pixel_size = LABEL_TITLE_PX * scale
+	detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M * scale, 0.0)
 	anchor.global_position = at + cam_xf.basis.y.normalized() * up
 	# Fade with distance; pinned labels and query variables are always fully shown.
 	var dist: float = cam_xf.origin.distance_to(node_pos)
-	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist)
+	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist, grown)
 	title.modulate = Color(1.0, 1.0, 1.0, a)
 	detail.modulate = Color(0.8, 0.85, 0.95, a)
 	# A sphere this close can cover labels behind it, so it turns to glass; further out
@@ -2487,7 +2499,6 @@ func _handle_view_pref(action: String) -> bool:
 		"label_text_plus", "label_text_minus":
 			_label_text_scale = LabelBudget.step_text_scale(_label_text_scale, action.ends_with("plus"))
 			XrPrefs.set_number(XrPrefs.KEY_LABEL_TEXT_SCALE, _label_text_scale)
-			_apply_label_text_scale()
 		"room_size_plus", "room_size_minus":
 			_choose_room_width(RoomSize.stepped(_room_width(), 1 if action.ends_with("plus") else -1))
 		"dwell_plus", "dwell_minus":
@@ -2623,22 +2634,12 @@ func _set_dwell(ms: int) -> void:
 		_dwell_ms = int(_selection.set_dwell_ms(_dwell_ms))
 
 
-func _apply_label_text_scale() -> void:
-	for anchor: Node3D in _label_pool:
-		var title: Label3D = anchor.get_node("Title")
-		var detail: Label3D = anchor.get_node("Detail")
-		title.pixel_size = LABEL_TITLE_PX * _label_text_scale
-		detail.pixel_size = LABEL_TITLE_PX * _label_text_scale
-		detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M * _label_text_scale, 0.0)
-
-
 ## Read the stored ADR-2189 view preferences and apply them (boot).
 func _apply_view_prefs() -> void:
 	_label_budget = _stored_label_budget()
 	_label_text_scale = LabelBudget.snap_text_scale(XrPrefs.get_number(XrPrefs.KEY_LABEL_TEXT_SCALE, 1.0))
 	_set_dwell(int(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600)))
 	_haptics_on = XrPrefs.get_flag(XrPrefs.KEY_HAPTICS, true)
-	_apply_label_text_scale()
 	_apply_room_width()
 
 
@@ -3744,6 +3745,7 @@ func _physics_process(delta: float) -> void:
 	_share_state(delta)
 	_update_lod()
 	_update_presses()
+	_keep_up_with_the_room()
 	_update_locomotion(delta)
 	_update_hud_grab()
 	# A one-hand grip on a box frame moves it, on a corner handle resizes it;
@@ -4052,7 +4054,7 @@ func _update_stick() -> void:
 		_stick.hold(right_controller.get_vector2("primary"))
 		return
 	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
-			right_controller.global_transform, $XROrigin3D.global_position.y)
+			right_controller.global_transform, $XROrigin3D.global_position.y, RoomSize.hop_reach(_room_width_now()))
 	if done.has("turn"):
 		_snap_turn(done["turn"])
 	elif done.has("go"):
@@ -4063,10 +4065,26 @@ func _update_stick() -> void:
 # primary axis, except a thumbstick on the right (_update_stick), drives movement in the camera's horizontal facing plane (push
 # up = move the way you look, sideways = strafe). Height never changes.
 func _update_locomotion(delta: float) -> void:
+	var speed: float = _fly(delta)
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam != null:
+		_tunnel.step(cam, speed, RoomSize.FLIGHT_MPS, RoomSize.FLIGHT_MAX_MPS, delta)
+
+
+# What travel and the veil take from the size of the room, before either is used in this step.
+func _keep_up_with_the_room() -> void:
+	if _hands != null:
+		_hands.set_travel_reach(RoomSize.hop_reach(_room_width_now()))
+	if _room != null:
+		_room.reach(RoomSize.veil(_room_corner()))
+
+
+# How fast it goes, metres a second.
+func _fly(delta: float) -> float:
 	var origin: XROrigin3D = get_node_or_null("XROrigin3D")
 	var camera: XRCamera3D = _find_xr_camera()
 	if origin == null or camera == null:
-		return
+		return 0.0
 	var move := Vector2.ZERO
 	var stick: bool = right_controller != null and StickTravel.has_stick(right_controller)
 	if stick:
@@ -4080,15 +4098,17 @@ func _update_locomotion(delta: float) -> void:
 		if v.length() > move.length():
 			move = v
 	if move.length() < LOCOMOTION_DEADZONE:
-		return
+		return 0.0
 	var fwd: Vector3 = -camera.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	var right: Vector3 = camera.global_transform.basis.x
 	right.y = 0.0
 	right = right.normalized()
-	var step: Vector3 = (fwd * move.y + right * move.x) * LOCOMOTION_SPEED * delta
-	origin.global_position += step
+	var push: float = minf(move.length(), 1.0)
+	var speed: float = RoomSize.flight(_room_width_now(), push)
+	origin.global_position += (fwd * move.y + right * move.x) * speed * delta
+	return speed * push
 
 
 # Move the HUD out of the camera (gaze-locked) and anchor it in the play space

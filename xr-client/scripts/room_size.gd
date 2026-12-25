@@ -15,9 +15,18 @@ const HEIGHT_OF_WIDTH := 0.5
 ## The middle of a room is never higher than this above the floor, so that a room higher than
 ## twice this has the wearer's head near its middle and part of the graph below the floor.
 const MIDDLE_MAX_M := 1.5
-## A box that has become a portal has its own size round a room this wide, and grows with a wider
-## one: at the far side of a large room it would otherwise be a speck.
-const PORTAL_ROOM_WIDTH_M := 6.0
+## In a room this wide portals, names, flight and teleports are as the rest of the client has
+## them. They grow with a wider one (`grown`): the portals would be specks on its far side, no
+## name would be near enough to be read, and crossing it would take most of a minute.
+const PLAIN_WIDTH_M := 6.0
+## Flight at full push in a room of the plain width, metres a second.
+const FLIGHT_MPS := 1.5
+## Never faster than the others can be shown it (pose_pacer.rs sends nothing above 18 m/s).
+const FLIGHT_MAX_MPS := 16.5
+## How far a teleport goes in a room of the plain width.
+const HOP_M := 6.0
+## Radius of the veil that dims a real room behind the graph, at least.
+const VEIL_M := 90.0
 ## How small and how large both grips can make a room, as metres of width: a model on a table,
 ## and past the far side of anything.
 const HAND_MIN_WIDTH_M := 0.3
@@ -89,9 +98,32 @@ static func middle(room: Vector3) -> float:
 	return minf(room.y * 0.5, MIDDLE_MAX_M)
 
 
+## How many times wider than the plain one a room of `width` metres is, never less than 1. Names
+## (LabelBudget, title_pick.rs) go by this too.
+static func grown(width: float) -> float:
+	return maxf(1.0, width / PLAIN_WIDTH_M)
+
+
 ## How much larger than its own size a box is drawn as a portal of `room`.
 static func portal_scale(room: Vector3) -> float:
-	return maxf(1.0, room.x / PORTAL_ROOM_WIDTH_M)
+	return grown(room.x)
+
+
+## Flight in a room `width` metres wide with the stick pushed `push` of the way (0 to 1). A
+## light push is as slow as ever, to go about among the nodes; a full one takes as long from
+## wall to wall as in the plain room.
+static func flight(width: float, push: float) -> float:
+	return minf(FLIGHT_MPS * (1.0 + (grown(width) - 1.0) * push * push), FLIGHT_MAX_MPS)
+
+
+## How far a teleport may go.
+static func hop_reach(width: float) -> float:
+	return HOP_M * grown(width)
+
+
+## Radius of the veil, beyond everything in a room with its far corner `corner` metres off.
+static func veil(corner: float) -> float:
+	return maxf(VEIL_M, corner * 1.5)
 
 
 ## (smallest, largest) scale both grips can give `room`.

@@ -133,27 +133,27 @@ func test_losing_the_headset_while_aiming_goes_nowhere() -> void:
 func test_a_stick_must_be_pushed_well_over_and_rest_near_the_middle() -> void:
 	var stick := StickTravel.new()
 	var aim := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-45.0)), Vector3(0.0, 1.2, 0.0))
-	assert_eq(stick.step(Vector2(0.5, 0.0), aim, 0.0), {}, "half way is not a push")
-	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0), {"turn": 1})
-	stick.step(Vector2(0.25, 0.0), aim, 0.0)
-	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0), {"turn": 1}, "0.25 is rest")
+	assert_eq(stick.step(Vector2(0.5, 0.0), aim, 0.0, 6.0), {}, "half way is not a push")
+	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0, 6.0), {"turn": 1})
+	stick.step(Vector2(0.25, 0.0), aim, 0.0, 6.0)
+	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0, 6.0), {"turn": 1}, "0.25 is rest")
 	stick.stop()
-	stick.step(Vector2(0.6, 0.8), aim, 0.0)
+	stick.step(Vector2(0.6, 0.8), aim, 0.0, 6.0)
 	assert_true(stick.target.is_finite(), "more forward than sideways aims")
 	stick.stop()
-	stick.step(Vector2(0.0, -0.9), aim, 0.0)
+	stick.step(Vector2(0.0, -0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "backwards aims at nothing")
-	stick.step(Vector2(0.0, 0.9), aim, 0.0)
+	stick.step(Vector2(0.0, 0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "nor does rolling on from there")
 	stick.stop()
-	stick.step(Vector2(0.9, 0.0), aim, 0.0)
-	stick.step(Vector2(0.0, 0.9), aim, 0.0)
+	stick.step(Vector2(0.9, 0.0), aim, 0.0, 6.0)
+	stick.step(Vector2(0.0, 0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "a turn does not become an aim")
 
 
 func test_how_far_a_teleport_reaches() -> void:
 	var at := func(height: float, pitch: float) -> Vector3:
-		return StickTravel._floor_point(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(pitch)), Vector3(0.0, height, 0.0)), 0.0)
+		return StickTravel._floor_point(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(pitch)), Vector3(0.0, height, 0.0)), 0.0, 6.0)
 	assert_true((at.call(1.0, -11.0) as Vector3).is_finite(), "about five metres")
 	assert_false((at.call(1.0, -8.0) as Vector3).is_finite(), "about seven")
 	assert_false((at.call(0.1, -2.0) as Vector3).is_finite(), "too flat to aim with, however near")
@@ -175,6 +175,6 @@ func test_the_list_is_the_controllers_whose_main_input_is_a_stick() -> void:
 
 func test_a_ray_at_the_ceiling_or_far_away_is_no_place_to_go() -> void:
 	var up := Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(0.0, 1.0, 0.0))
-	assert_false(StickTravel._floor_point(up, 0.0).is_finite())
+	assert_false(StickTravel._floor_point(up, 0.0, 6.0).is_finite())
 	var far := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Vector3(0.0, 1.2, 0.0))
-	assert_false(StickTravel._floor_point(far, 0.0).is_finite())
+	assert_false(StickTravel._floor_point(far, 0.0, 6.0).is_finite())

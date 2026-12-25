@@ -313,6 +313,105 @@ func test_every_room_can_be_made_a_model_on_a_table_within_reach() -> void:
 		await _free(scene)
 
 
+# --- names, and getting about -------------------------------------------------------------
+
+# With the wearer `metres` from a named node and facing it: [size of its letters to the eye,
+# opacity], or [] if it has no title.
+func _name_ahead(scene: Node3D, metres: float) -> Array:
+	scene._vc_conn.client.ingest_text(JSON.stringify(
+			{"type": "initialGraphLoad", "nodes": [{"id": 5, "label": "Named"}], "edges": []}))
+	var node: Vector3 = scene._content_xf(&"knowledge") * scene._sources[&"knowledge"].position_of(5)
+	scene._find_xr_camera().global_position = node + Vector3(0.0, 0.0, metres)
+	scene._update_proximity_labels()
+	for anchor: Node3D in scene._label_pool:
+		var title: Label3D = anchor.get_node("Title")
+		if anchor.visible and title.text == "Named":
+			return [title.font_size * title.pixel_size / metres, title.modulate.a]
+	return []
+
+
+func test_a_name_in_a_large_room_is_as_large_to_the_eye_as_in_the_smallest() -> void:
+	var small: Node3D = await _at(6.0)
+	var near: Array = _name_ahead(small, 1.0)
+	assert_almost_eq(near[0], 0.0192, 1.0e-4)
+	assert_eq(near[1], 1.0)
+	assert_eq(_name_ahead(small, 1.6), [], "the smallest room is as it was")
+	await _free(small)
+	var large: Node3D = await _at(60.0)
+	for metres: float in [2.0, 5.0, 10.0]:
+		var far: Array = _name_ahead(large, metres)
+		assert_almost_eq(far[0], near[0], 1.0e-4, "%.0f m" % metres)
+		assert_eq(far[1], 1.0)
+	assert_lt(_name_ahead(large, 14.0)[1], 0.3, "it fades as it did at 1.4 m")
+	assert_eq(_name_ahead(large, 15.5), [])
+	assert_almost_eq(float(_name_ahead(large, 0.8)[0]) * 0.8, 0.0192, 1.0e-4, "a near one is no larger")
+	await _free(large)
+
+
+func test_a_room_pulled_large_by_hand_has_its_names_too() -> void:
+	var scene: Node3D = await _at(6.0)
+	for i: int in 2:
+		_pull(scene, 0.2, 0.2 * sqrt(10.0))
+	assert_almost_eq(_size(scene).x, 60.0, 1.0, "precondition")
+	assert_almost_eq(_name_ahead(scene, 9.0)[0], 0.0192, 1.0e-4)
+	await _free(scene)
+
+
+func test_outside_a_room_names_flight_and_teleports_are_as_ever() -> void:
+	var scene: Node3D = await _in_scene()
+	assert_eq(scene._room_width_now(), 0.0)
+	assert_eq(RoomSize.grown(0.0), 1.0)
+	assert_eq(RoomSize.flight(0.0, 1.0), 1.5)
+	assert_eq(RoomSize.hop_reach(0.0), 6.0)
+	assert_eq(RoomSize.veil(0.0), 90.0)
+	await _free(scene)
+
+
+func test_a_full_push_crosses_every_room_in_the_same_time_and_a_light_one_stays_slow() -> void:
+	for width: float in [6.0, 30.0, 60.0, 66.0]:
+		assert_almost_eq(width / RoomSize.flight(width, 1.0), 4.0, 1.0e-4, "%.0f m" % width)
+	assert_lt(RoomSize.flight(60.0, 0.2), 2.1)
+	assert_eq(RoomSize.flight(300.0, 1.0), 16.5, "the others can still be shown it")
+	for spec: Array in [[6.0, 1.5], [60.0, 15.0]]:
+		var scene: Node3D = await _at(spec[0])
+		var origin: Node3D = scene.get_node("XROrigin3D")
+		var from: Vector3 = origin.global_position
+		(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2(0.0, 1.0))
+		_aim(scene, LEFT, Vector3(0.0, 1.2, 0.0), Vector3(0.0, 9.0, 0.5))
+		scene._fly(0.1)
+		assert_almost_eq(origin.global_position.distance_to(from), float(spec[1]) * 0.1, 0.001, "%.0f m" % spec[0])
+		(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2.ZERO)
+		await _free(scene)
+
+
+func test_the_edge_of_the_view_darkens_only_in_fast_flight() -> void:
+	for spec: Array in [[6.0, false], [60.0, true]]:
+		var scene: Node3D = await _at(spec[0])
+		var dark := func() -> bool: return scene._tunnel.quad != null and scene._tunnel.quad.visible
+		_aim(scene, LEFT, Vector3(0.0, 1.2, 0.0), Vector3(0.0, 9.0, 0.5))
+		(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2(0.0, 1.0))
+		scene._update_locomotion(0.016)
+		assert_lt(scene._tunnel.strength, 0.1, "never at once")
+		for i: int in 20:
+			scene._update_locomotion(0.016)
+		assert_eq(dark.call(), spec[1], "%.0f m" % spec[0])
+		(_trackers[LEFT] as XRControllerTracker).set_input(&"primary", Vector2.ZERO)
+		for i: int in 20:
+			scene._update_locomotion(0.016)
+		assert_false(dark.call(), "gone when one stands")
+		await _free(scene)
+
+
+func test_a_teleport_and_the_veil_reach_as_far_as_the_room_asks() -> void:
+	var scene: Node3D = await _at(60.0)
+	assert_almost_eq(RoomSize.hop_reach(scene._room_width_now()), 60.0, 0.01)
+	var aim := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Vector3(0.0, 1.2, 0.0))
+	assert_true(scene._stick._floor_point(aim, 0.0, RoomSize.hop_reach(scene._room_width_now())).is_finite(), "14 m off")
+	assert_eq(scene._room._reach_m, RoomSize.veil(scene._room_corner()))
+	assert_gt(scene._room._reach_m, scene._room_corner())
+	await _free(scene)
+
+
 # --- as after pulling the smallest room to ten times by hand ----------------------------
 
 # What the eye gets from a room: how large its things are, in metres of the world.

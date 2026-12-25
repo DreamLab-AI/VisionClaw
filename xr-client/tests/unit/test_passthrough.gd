@@ -45,7 +45,7 @@ func test_the_room_replaces_sky_and_floor_and_they_come_back() -> void:
 	assert_eq(env.background_mode, Environment.BG_COLOR)
 	var veil: MeshInstance3D = scene.get_node("XROrigin3D/XRCamera3D/RoomVeil")
 	assert_true(veil.visible)
-	assert_lt(veil.get_aabb().size.z * 0.5, (veil.get_parent() as Camera3D).far, "it is not clipped away")
+	assert_lt(veil.get_aabb().size.z * 0.5 * veil.scale.z, (veil.get_parent() as Camera3D).far, "it is not clipped away")
 	assert_true(get_viewport().transparent_bg)
 	assert_false(drawn_floor.visible)
 	space.set_visual_comfort(true, false)

@@ -11,7 +11,7 @@ amends: [ADR-2166]
 verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
-review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); a wish to teleport or fly faster in it
+review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
 repo: visionclaw
 domain: XR-client
 relates: [ADR-2158, ADR-2166, ADR-2170, ADR-2178, ADR-2189, ADR-2263, ADR-2270]
@@ -39,13 +39,18 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
    - **Rays** reach from corner to corner and never less than 30 m; a node in hand stays as far off as it was caught, where it used to leap to 6 m.
    - **Both grips** go from 0.3 m to 300 m of width in every room, as they did in the 6 m one. They work about a point that comes towards the wearer as the portals move away; about the middle of all boxes, a 60 m room made small would end some 11 m ahead.
    - A room wider than 6 m opens in the dark even with motion allowed, as the merged space does.
-6. **What stays.** Nodes, links, names and levels of detail are measured in metres of the world and already come out the same. People are life-size. Teleport (6 m) and flight (1.5 m/s) stay as they are in a room pulled large by hand. The scanned scene keeps its 6 m as a room of its own, because at life size it is walked in the merged space (ADR-2178). The ring outside keeps its boxes: larger ones would run into each other.
+   - **Names** go by the angle they take: in a room ten times as wide as the 6 m one they are read ten times as far off (whole to 10 m, gone at 15) and written larger with the distance, so that a name at 10 m is as large to the eye as one at 1 m was. No name nearer than 1 m is larger than before, and as many are shown as before.
+   - **Flight:** a full push crosses every room in 4 s, so 15 m/s in 60 m; a light push stays as slow as ever, for going about among the nodes. It never passes 16.5 m/s, because no pose faster than 18 m/s is sent to the others. The graph passes the eye as it did in the 6 m room, but the floor and people pass faster. So the edge of the view darkens by as much as the flight is faster than 1.5 m/s, and clears when it ends.
+   - **A teleport** goes ten times as far too, up to where a hand can still aim at the floor, about 25 m from standing height. It is made in the dark, as before.
+   - **The veil** that dims a real room lies beyond the far corner.
+   - All of this goes by the room as it stands, hands' scale included. A room pulled large by hand has it too.
+6. **What stays.** Nodes, links and levels of detail are measured in metres of the world and already come out the same. People are life-size. Outside a room names, flight and teleports are as they were. The scanned scene keeps its 6 m as a room of its own, because at life size it is walked in the merged space (ADR-2178). The ring outside keeps its boxes: larger ones would run into each other.
 7. **`xr.room_scale` stays readable and unused.** It was a factor and this is metres, so it is not given a new meaning. Removing it would break stored settings; it goes with the next change of that format.
 
 ## Consequences
 
 - Everybody who has set nothing finds a 60 m room after this. Today's room is the setting's smallest value.
-- The portals of a large room stand about 50 m away. They are entered by pointing or from the panel; walking into one takes a flight.
+- The portals of a large room stand about 50 m away. They are entered by pointing, from the panel, or by flying into one.
 - A change of the shared size also takes away what a wearer's grips did to a room, unless that wearer has a size of their own.
 - **Known limit:** two wearers whose rooms differ in size do not point at the same place: a pointing ray is sent as it lies in the room frame, and the graph behind it lies elsewhere for the other. A selection and a held node do land, because they are sent as nodes.
 - A headset older than this ignores the setting and keeps its 6 m room. A server older than this stores the value unchecked, and the headset checks it.

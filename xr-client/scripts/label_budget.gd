@@ -14,7 +14,9 @@ extends RefCounted
 const DEFAULT_BUDGET: int = 8
 const PINNED_MAX: int = 4
 const POOL_SIZE: int = DEFAULT_BUDGET + PINNED_MAX
-## Reach of the label candidates in world metres, and where their fade starts.
+## Reach of the label candidates in world metres, and where their fade starts, in a room of the
+## plain width. In a wider one both are as many times further, and a title is written larger with
+## the distance, so that it is as large to the eye (`RoomSize.grown`, title_pick.rs).
 const LABEL_REACH_M: float = 1.5
 const LABEL_FULL_M: float = 1.0
 ## Labelled nodes within this distance turn see-through so labels behind them read
@@ -50,6 +52,7 @@ static func _nearest_scale(scale: float) -> int:
 	return i
 
 
-## Label opacity by distance: full within LABEL_FULL_M, 0 at LABEL_REACH_M.
-static func fade(distance_m: float) -> float:
-	return clampf(1.0 - (distance_m - LABEL_FULL_M) / maxf(LABEL_REACH_M - LABEL_FULL_M, 0.001), 0.0, 1.0)
+## Label opacity by distance: full within LABEL_FULL_M, 0 at LABEL_REACH_M, in a room `grown`
+## times as wide as the plain one.
+static func fade(distance_m: float, grown: float = 1.0) -> float:
+	return clampf(1.0 - (distance_m / grown - LABEL_FULL_M) / maxf(LABEL_REACH_M - LABEL_FULL_M, 0.001), 0.0, 1.0)

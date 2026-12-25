@@ -621,6 +621,11 @@ func room_corner() -> float:
 	return _open_room().length() * (arrangement.global_transform.basis.get_scale().x if is_entered() else 1.0)
 
 
+## Width of the entered room as it now stands, hands' scale included; 0 as for `room_corner`.
+func room_width_now() -> float:
+	return _open_room().x * (arrangement.global_transform.basis.get_scale().x if is_entered() else 1.0)
+
+
 ## What both grips turn and scale the arrangement about, in its own frame, when `middle` is the
 ## middle of its boxes. The portals pull that middle ahead of the wearer, in a large room by many
 ## metres, and a room made small about it would end up out of reach: it comes back towards
