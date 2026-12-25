@@ -26,7 +26,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nostr_sdk::prelude::*;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::{
     client::IntoClientRequest,
     http::{HeaderName, HeaderValue},
@@ -215,6 +215,7 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
     let kind = match input.as_str() {
         "a web page" => "text/html; charset=utf-8",
         "an error in JSON" => "application/json",
+        "big endian samples" => "audio/L16; rate=24000",
         _ => "audio/pcm",
     };
     HttpResponse::Ok()
@@ -3458,12 +3459,56 @@ async fn what_is_not_sound_is_not_played() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
     let mut ws = w.speech_as(&w.editor).await;
-    for (id, text) in [(1, "a web page"), (2, "an error in JSON")] {
+    let not_sound = ["a web page", "an error in JSON", "big endian samples"];
+    for (id, text) in (1..).zip(not_sound) {
         ws.send(speak(id, text)).await.unwrap();
         let (sound, end) = spoken(&mut ws, id).await;
         assert_eq!(sound, "", "{text}");
         assert_eq!(end["code"], "unusable", "{text}");
     }
+    // The older way, whose sound is a binary frame and whose failure is a sentence.
+    for text in not_sound {
+        ws.send(M::Text(json!({"type": "tts", "text": text}).to_string()))
+            .await
+            .unwrap();
+        let end = tokio::time::Instant::now() + PATIENT;
+        loop {
+            let m = next_frame(&mut ws, end)
+                .await
+                .expect("nothing is said of it");
+            assert!(!matches!(m, M::Binary(_)), "{text} is played");
+            if m.to_string().contains("could not be spoken") {
+                break;
+            }
+        }
+    }
+}
+
+/// The older way cannot wait, so it leaves out what has no room. The stream is read below the
+/// WebSocket, where nothing answers the server's pings.
+#[actix_web::test]
+async fn older_speech_stops_at_a_client_that_answers_no_ping() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut came = 0;
+    let mut some = vec![0; 64 * 1024];
+    // One after another: the next would end the one before.
+    for _ in 0..4 {
+        ws.send(M::Text(
+            json!({"type": "tts", "text": "at length"}).to_string(),
+        ))
+        .await
+        .unwrap();
+        while let Ok(n) = tokio::time::timeout(QUIET, ws.get_mut().read(&mut some)).await {
+            let n = n.unwrap();
+            assert_ne!(n, 0, "closed after {came} bytes");
+            came += n;
+        }
+    }
+    // Two replies whole and most of a third.
+    let most = 4 * 1024 * 1024;
+    assert!((most - 200_000..=most).contains(&came), "{came} bytes");
 }
 
 /// A client that asks and asks and never reads costs the server a few seconds of sound, and

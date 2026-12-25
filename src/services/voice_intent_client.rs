@@ -186,6 +186,7 @@ impl VoiceIntentClient {
             .timeout(Duration::from_secs(10))
             // The spoken words go to the configured address and to no other.
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
             .expect("the TLS library is there");
         Self {

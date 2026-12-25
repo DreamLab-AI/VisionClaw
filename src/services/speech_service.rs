@@ -108,12 +108,14 @@ pub struct SpeechService {
 
 /// The client for the speech services. None may hold a request for ever: a stream may be
 /// long, but not silent for half a minute. What people say or have said to them goes only to
-/// the address the operator set, so a redirect is an answer that cannot be used.
+/// the address the operator set, so a redirect is an answer that cannot be used, and a proxy
+/// named in the environment is not asked.
 fn speech_client() -> Client {
     Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .build()
         // The default client would follow redirects, and fails for the same reason.
         .expect("the TLS library is there")
@@ -1064,6 +1066,50 @@ impl SpeechService {
 mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// The environment is the whole process's, so this runs once more in one of its own, where
+    /// the proxy is an address at which nobody listens.
+    #[tokio::test]
+    async fn no_proxy_of_the_environment_is_given_the_words() {
+        use crate::services::voice_intent_client::VoiceIntentClient;
+        const INSIDE: &str = "VISIONCLAW_TEST_BEHIND_A_PROXY";
+        if std::env::var_os(INSIDE).is_none() {
+            let mut again = tokio::process::Command::new(std::env::current_exe().unwrap());
+            again.args([
+                "no_proxy_of_the_environment_is_given_the_words",
+                "--nocapture",
+            ]);
+            for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
+                again.env_remove(name);
+            }
+            for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+                again.env(name, "http://127.0.0.1:1");
+            }
+            let ran = again.env(INSIDE, "1").output().await.unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+            assert!(ran.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        let service = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", service.local_addr().unwrap());
+        assert!(Client::new().get(&url).send().await.is_err(), "no proxy");
+        let voice = SpeechVoice {
+            url: Some(url.clone()),
+            voice: "v".into(),
+        };
+        let client = speech_client();
+        tokio::select! {
+            r = spoken_reply::speak(&client, &voice, "Hello.", async |_| true) => panic!("{r:?}"),
+            asked = service.accept() => drop(asked.unwrap()),
+        }
+        let intents = VoiceIntentClient::new(url, nostr_sdk::Keys::generate(), None);
+        let did = format!("did:nostr:{}", "1".repeat(64));
+        tokio::select! {
+            r = intents.dispatch("find it", &did, &did, 1000) => panic!("{:?}", r.is_ok()),
+            asked = service.accept() => drop(asked.unwrap()),
+        }
+    }
 
     #[tokio::test]
     async fn no_speech_service_can_send_the_words_on_to_another_address() {
