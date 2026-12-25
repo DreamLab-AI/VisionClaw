@@ -28,6 +28,9 @@ const HOLD_MIN_SEC := 0.3
 const ANSWER_MAX_SEC := 14.0
 ## So long it may take to answer that a request is given up, before the connection is.
 const CANCEL_MAX_SEC := 5.0
+const MicTally := preload("res://scripts/mic_tally.gd")
+const LOSING := "The microphone is losing sound."
+const LOSING_CABLE := " Check its USB connection."
 ## A microphone that gives nothing for so long does not work.
 const MIC_MAX_SEC := 2.0
 const RETRY_MIN_SEC := 2.0
@@ -56,6 +59,7 @@ var _held_sec: float = 0.0
 var _waited: float = 0.0
 var _utterance: int = 0        # 0 until the microphone has given its first samples
 var _hearing: bool = false     # the microphone gives sound in this press
+var _tally := MicTally.new()   # how much of it, in this press or the last
 # The first moments of a press, not sent yet: a mere touch of the control is not one.
 var _early := PackedVector2Array()
 var _earlier: int = 0          # what was still being recognised when this press began
@@ -183,6 +187,7 @@ func _begin_connecting() -> void:
 		return
 	state = State.CONNECTING
 	_retry = RETRY_MIN_SEC
+	_tally.reset()
 	_dial_in = 0.0
 	_dialled = false
 	_show_state("Connecting…")
@@ -297,6 +302,7 @@ func _press() -> void:
 			return
 	_earlier = _utterance if state == State.RECOGNISING else 0
 	_late = {}
+	_tally.reset()
 	_early.clear()
 	_hearing = false
 	_yield_beat(true)
@@ -326,6 +332,7 @@ func _listen(delta: float) -> void:
 
 func _take_samples() -> void:
 	var frames: PackedVector2Array = mic.read()
+	_tally.add(frames.size(), mic.now_usec(), mic.rate(), mic.room())
 	if not frames.is_empty() and not _hearing:
 		# Only now is anything heard, so only now is the wearer told to speak.
 		_hearing = true
@@ -420,6 +427,8 @@ func _drop() -> void:
 
 func _stop_mic() -> void:
 	mic.stop()
+	if _tally.is_losing(mic.rate()):
+		print("[Voice] the microphone gave %d frames a second of %d" % [_tally.pace(), mic.rate()])
 	_yield_beat(false)
 	_show_live(false)
 
@@ -719,6 +728,9 @@ func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC)
 	# Muted, every card says so: the panel, which shows it on each page, may be out of sight.
 	if _muted and not (title + body).contains(MUTED_TITLE):
 		body += ("\n" if body != "" else "") + MUTED_TITLE
+	# Also when words came back: they are what was left of what was said.
+	if state != State.LISTENING and _tally.is_losing(mic.rate()):
+		body += ("\n" if body != "" else "") + LOSING + (LOSING_CABLE if mic.on_a_cable() else "")
 	card.show_text(title, body, colour, seconds)
 	_place_card()
 

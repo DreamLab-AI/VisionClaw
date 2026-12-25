@@ -47,6 +47,21 @@ func rate() -> float:
 	return AudioServer.get_input_mix_rate()
 
 
+## How many frames the device's buffer holds. One that is read later than that has lost some.
+func room() -> int:
+	return AudioServer.get_input_buffer_length_frames()
+
+
+## The time by a real clock: the time of a physics step is even, whatever the picture does.
+func now_usec() -> int:
+	return Time.get_ticks_usec()
+
+
+## Whether it may hang on a cable the wearer can look at. A headset of its own has it built in.
+func on_a_cable() -> bool:
+	return OS.get_name() != "Android"
+
+
 func read() -> PackedVector2Array:
 	# The device has one switch, and the beat's player turns it off a moment after it is
 	# stopped, which would be in the middle of this press. Nothing happens if it is on.

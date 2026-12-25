@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.63
+version: 0.1.64
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262, decision 10). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
   - "0.1.63 (2026-12-25): every signed write of the headset names the hash of its body, which the server compares (ADR-2002, amended)."
   - "0.1.62 (2026-12-25): the size of the room one enters is a setting in metres, 6 to 66, 60 by default, set for everybody at the desk and for oneself in the headset (ADR-2271, proposed). Portals, rays, a held node, the grips' ends, names, flight and teleports follow it, and the edge of the view darkens in fast flight. Rust, headless GUT and software GL only; no headset run."
   - "0.1.61 (2026-12-25): the Agents page says when a source of agents has fallen silent, the Physics line says when the layout stands still for want of a graphics engine or after its errors, choosing the server already in use forgets nothing, and a sensor that never says worn again no longer keeps both grips off. No invariant changed. Headless GUT and software-GL evidence only, no headset; the server fields are on branches not yet merged."
@@ -485,6 +486,7 @@ lets go. A card in front of them says that it is listening, then what was heard 
 - **A touch is not a press.** Nothing is sent of the first 0.3 s until the control has been held that long. A shorter touch leaves the sentence before it alone, and the card says that it is still being worked out; a real press takes its place, and the card says that the last one was dropped.
 - **Stopping.** Release has the audio recognised. The time limit, focus lost, headset taken off, a lost controller, a change between hands and controllers, connection lost, another server, Voice switched off or an approval case opening drop it. While a case is open no press is taken and no card is drawn (the panel line says why); the case ends only when decided. The card says what happened: a move, volume change, page or reset the scene refuses is reported as refused.
 - **The card** stands above the panel's upper edge, in its plane, while the panel is in view. Otherwise it is low in the view, and moves up for as long as it is read when a hand points at what is there.
+- **A microphone that loses sound** is named on the card, also when words came back: "The microphone is losing sound. Check its USB connection." `mic_tally.gd` counts the frames of a press against a real clock and speaks up below 85 % over at least a second. A read that comes later than the device's buffer lasts (85 ms on Linux) is left out, so that a slow picture is not blamed on the microphone. Tracking on the same USB line can crowd out the sound; another USB controller or a separate microphone helps. Only the two numbers are printed.
 - **Mute** (on every page) covers both uses of the microphone, voice and beat. While it is on, a press opens nothing and
   the card says "× Muted" and where to turn it off; so do every page's header and the button itself, which otherwise says what the microphone does (below). Every card shown while muted says so too, also one that was up when Mute was pressed. Turned on while the wearer speaks, it
   stops the recording and has the server throw away what it was sent. It turns the beat's Mic off, and unmuting does not turn that on again.

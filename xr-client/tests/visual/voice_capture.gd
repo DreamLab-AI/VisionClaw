@@ -10,10 +10,15 @@ class Mic:
 	func granted() -> bool: return true
 	func start() -> bool: return true
 	func stop() -> void: pass
+	var clock := 0
+	var gives := 533
 	func rate() -> float: return 48000.0
+	func room() -> int: return 4096
+	func now_usec() -> int: return clock
 	func read() -> PackedVector2Array:
+		clock += 11104
 		var out := PackedVector2Array()
-		out.resize(533)
+		out.resize(gives)
 		return out
 
 
@@ -108,6 +113,11 @@ func capture() -> void:
 	await _shot("3-unknown")
 	await _hear("Help.")
 	await _shot("4-help")
+	voice.mic.gives = 304
+	await _step(120, true)
+	await _hear("Go to violent gale.")
+	await _shot("4b-microphone-losing-sound")
+	voice.mic.gives = 533
 	await _hear("Go to violet gate.")
 	await _step(150)
 	await _shot("5-gone-to")
