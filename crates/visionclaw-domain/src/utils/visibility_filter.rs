@@ -480,17 +480,26 @@ impl HiddenLinks {
         }
         let count = words.len();
         let part = |first: usize, last: usize| &slug[words[first].0..words[last].1];
+        let length = |first: usize, last: usize| words[last].1 - words[first].0;
         let hidden = |first, last| {
             let part = part(first, last);
             names.hidden.has_slug(part) || names.withheld.names.has_slug(part)
         };
         let visible = |first, last| {
-            let mut around = (0..=first).flat_map(|a| (last..count).map(move |b| (a, b)));
-            around.any(|(a, b)| names.visible.has_slug(part(a, b)))
+            // No part that is longer than every name has to be looked at.
+            let starts = (0..=first).rev();
+            let mut starts = starts.take_while(|a| length(*a, last) <= names.longest_visible);
+            starts.any(|a| {
+                let ends = (last..count).take_while(|b| length(a, *b) <= names.longest_visible);
+                ends.map(|b| part(a, b))
+                    .any(|part| names.visible.has_slug(part))
+            })
         };
         (0..count).any(|first| {
             let shortest = if first == 0 { 0 } else { first + 1 };
-            (shortest..count).any(|last| hidden(first, last) && !visible(first, last))
+            let mut ends =
+                (shortest..count).take_while(|last| length(first, *last) <= names.longest_hidden);
+            ends.any(|last| hidden(first, last) && !visible(first, last))
         })
     }
 
@@ -688,6 +697,12 @@ impl Names {
         }
     }
 
+    /// The length of the longest one that [`Self::has_slug`] knows, in bytes.
+    fn longest(&self) -> usize {
+        let all = self.full.iter().chain(&self.short).chain(&self.lossy);
+        all.map(String::len).max().unwrap_or(0)
+    }
+
     fn has_slug(&self, slug: &str) -> bool {
         self.full.contains(slug) || self.short.contains(slug) || self.lossy.contains(slug)
     }
@@ -758,6 +773,10 @@ struct PageNames {
     hidden: Names,
     /// Of the pages that are not in the graph at all.
     withheld: Arc<WithheldNames>,
+    /// [`Names::longest`] of `visible`.
+    longest_visible: usize,
+    /// [`Names::longest`] of `hidden` and `withheld`.
+    longest_hidden: usize,
 }
 
 impl PageNames {
@@ -785,6 +804,8 @@ impl PageNames {
             }
         }
         Self {
+            longest_visible: visible.longest(),
+            longest_hidden: hidden.longest().max(withheld.names.longest()),
             visible,
             hidden,
             withheld,
@@ -2182,6 +2203,133 @@ mod withheld_tests {
         ] {
             assert!(!links.hides_slug(slug), "{slug}");
         }
+    }
+
+    /// Folders in the Windows way, and blanks in code.
+    #[test]
+    fn a_folder_before_a_backslash_does_not_hide_the_name_behind_it() {
+        let note = WithheldPage {
+            path: "working/Gull.md".into(),
+            title: Some("Operation Gull".into()),
+            ..WithheldPage::default()
+        };
+        for target in [
+            r"Folder\Operation Gull",
+            r"Folder\Operation%20Gull.md",
+            r"Folder\operation%20gull.md",
+            r"Folder\\Operation%20Gull.md",
+            r"Folder\Sub\Operation%20Gull.md",
+            r".\Operation%20Gull.md",
+            r"..\Folder\Operation%20Gull.md#Part",
+            "Folder%5COperation%20Gull.md",
+        ] {
+            for link in [
+                format!("[[{target}]]"),
+                format!("[x]({target})"),
+                format!("[x](<{target}>)"),
+                format!("![x]({target} \"it\")"),
+            ] {
+                let names = WithheldNames::complete([&note]);
+                assert_eq!(read(&format!("See {link}."), names), "See .", "{link}");
+            }
+        }
+    }
+
+    /// [`HiddenLinks::hides_slug`] looking at every part of the slug, however long.
+    fn hides_slug_by_every_part(links: &HiddenLinks, slug: &str) -> bool {
+        let names = &links.0;
+        let words: Vec<&str> = slug.split('-').collect();
+        let count = words.len();
+        let part = |first: usize, last: usize| words[first..=last].join("-");
+        let hidden = |first, last| {
+            let part = part(first, last);
+            names.hidden.has_slug(&part) || names.withheld.names.has_slug(&part)
+        };
+        let visible = |first, last| {
+            let mut around = (0..=first).flat_map(|a| (last..count).map(move |b| (a, b)));
+            around.any(|(a, b)| names.visible.has_slug(&part(a, b)))
+        };
+        (0..count).any(|first| {
+            let shortest = if first == 0 { 0 } else { first + 1 };
+            (shortest..count).any(|last| hidden(first, last) && !visible(first, last))
+        })
+    }
+
+    fn links_with(visible: &[&str], hidden: &[&str], withheld: &[&str]) -> HiddenLinks {
+        let titled = |(at, title): (usize, &&str), public: bool| {
+            let id = at as u32 + if public { 1 } else { 1000 };
+            let mut node = Node::new_with_id(format!("p{id}"), Some(id));
+            node.label = title.to_string();
+            if public {
+                node.metadata.insert("public".into(), "true".into());
+            }
+            node
+        };
+        let seen = visible.iter().enumerate().map(|one| titled(one, true));
+        let unseen = hidden.iter().enumerate().map(|one| titled(one, false));
+        let graph = GraphData {
+            nodes: seen.chain(unseen).collect(),
+            ..GraphData::new()
+        };
+        let pages: Vec<WithheldPage> = withheld
+            .iter()
+            .map(|title| WithheldPage {
+                path: "working/x.md".into(),
+                title: Some(title.to_string()),
+                ..WithheldPage::default()
+            })
+            .collect();
+        let names = Arc::new(WithheldNames::complete(&pages));
+        HiddenLinks::for_caller_without(&graph, None, true, names).unwrap()
+    }
+
+    /// Every slug of up to six of these words, with the longest name on either side.
+    #[test]
+    fn the_length_of_the_names_limits_the_search_and_not_the_answer() {
+        let names: [(&[&str], &[&str], &[&str]); 4] = [
+            (&["a b"], &["a"], &["b a c b"]),
+            (&["c a b a"], &["a b"], &["c"]),
+            (&["b"], &["b c a b"], &["a c"]),
+            (&["a b c a b"], &["b c"], &["\u{e9}a b"]),
+        ];
+        let mut slugs = vec![String::new()];
+        let mut from = 0;
+        for _ in 0..6 {
+            let to = slugs.len();
+            for at in from..to {
+                for word in ["a", "b", "c", ""] {
+                    let before = &slugs[at];
+                    slugs.push(match at {
+                        0 => word.to_string(),
+                        _ => format!("{before}-{word}"),
+                    });
+                }
+            }
+            from = to;
+        }
+        let mut hidden = 0;
+        for (visible, unseen, withheld) in names {
+            let links = links_with(visible, unseen, withheld);
+            for slug in &slugs {
+                let expected = hides_slug_by_every_part(&links, slug);
+                assert_eq!(links.hides_slug(slug), expected, "{slug:?} {visible:?}");
+                hidden += usize::from(expected);
+            }
+        }
+        assert!(hidden > 1000 && hidden < 4 * slugs.len() - 1000, "{hidden}");
+    }
+
+    /// Without a limit the first and the last take seconds.
+    #[test]
+    fn a_very_long_slug_is_judged_at_once() {
+        let links = links_with(&["Open Secret Plan"], &["Secret Plan"], &[]);
+        let start = std::time::Instant::now();
+        let words = vec!["word"; 1500].join("-");
+        assert!(!links.hides_slug(&words));
+        assert!(!links.hides_slug(&vec!["open-secret-plan"; 150].join("-")));
+        assert!(links.hides_slug(&format!("{words}-secret-plan-{words}")));
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     #[test]

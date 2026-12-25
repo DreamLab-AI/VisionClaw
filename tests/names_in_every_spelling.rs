@@ -38,13 +38,15 @@ fn write(vault: &Path, rel: &str, text: &str) {
 /// A public class page with a link to `target` in each field that can have one, and links to pages
 /// that are not private: one spelt like `target`, and one nobody has written.
 fn page(target: &str, public: &str) -> String {
+    // Between double quotes in the front matter.
+    let quoted = target.replace('\\', "\\\\");
     format!(
-        "---\ntype: Class\ntitle: \"Company [[{target}]]\"\nstatus: \"[[{target}]]\"\npublic: true\n\
-         resource: urn:ngm:class:company\ndomain: data\nmaturity: \"[[{target}]]\"\nquality: 0.5\n\
-         tags: [robots, \"[[{target}]]\"]\naliases: [\"[[{target}]]\"]\nis-a:\n- '[[{target}]]'\n\
+        "---\ntype: Class\ntitle: \"Company [[{quoted}]]\"\nstatus: \"[[{quoted}]]\"\npublic: true\n\
+         resource: urn:ngm:class:company\ndomain: data\nmaturity: \"[[{quoted}]]\"\nquality: 0.5\n\
+         tags: [robots, \"[[{quoted}]]\"]\naliases: [\"[[{quoted}]]\"]\nis-a:\n- '[[{target}]]'\n\
          - '[[{public}]]'\n- '[[TCP/IP]]'\nrelated-to:\n- '[[{target}|it]]'\n\
          - '[[{target}#Part]]'\nlinks:\n- '[[{target}]]'\n---\n\n\
-         Robots, see [[{target}]], [[{target}#Part]], [it](<{target}.md>) and [[{public}]].\n"
+         Robots, see [[{target}]], [[{target}#Part]], [it](<{target}.md>), [it]({target}.md) and [[{public}]].\n"
     )
 }
 
@@ -66,6 +68,7 @@ fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
     let blanks: Spelling = |name| name.replace(' ', "%20");
     let folder: Spelling = |name| format!("Elsewhere/{name}");
     let both: Spelling = |name| format!("Else where/{name}").replace(' ', "%20");
+    let windows: Spelling = |name| format!(r"Elsewhere\{name}").replace(' ', "%20");
     let same: Spelling = |name| name.to_string();
     let decomposed: Spelling = |name| name.replace('\u{dc}', "U\u{308}");
     let composed: Spelling = |name| name.replace("U\u{308}", "\u{dc}");
@@ -93,6 +96,7 @@ fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
         ("folder and umlaut", COMPOSED, folder, false),
         ("folder, all encoded", "Zyx Secret Plan", both, false),
         ("folder before one word", "Zyxplan", folder, true),
+        ("folder and backslash", "Zyx Secret Plan", windows, false),
     ]
 }
 

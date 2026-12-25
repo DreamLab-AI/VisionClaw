@@ -191,16 +191,17 @@ impl<'a> Today<'a> {
     /// name of its page, or its number.
     fn cut_title(&self, id: &str, title: &str, pages: Option<&Pages>) -> Option<String> {
         let left = self.hidden_links.as_ref()?.cut_value(title)?;
-        let name = || {
-            let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
-            let leaf = identity.and_then(|identity| identity.rsplit('/').next());
-            leaf.unwrap_or(id).to_string()
-        };
-        Some(
-            Some(left)
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(name),
-        )
+        let left = Some(left).filter(|t| !t.trim().is_empty());
+        Some(left.unwrap_or_else(|| page_name(id, pages)))
+    }
+
+    /// Whether the title `written` in a DOT file means one thing with quoting and another without
+    /// it, and names a page the maker does not see in either. Nobody can say then what to cut.
+    fn dot_title_is_undecidable(&self, written: &str) -> bool {
+        let unquoted = dot_unquoted(written);
+        let hidden = self.hidden_links.as_ref().filter(|_| unquoted != written);
+        let names_one = |title| hidden.is_some_and(|links| links.cut_value(title).is_some());
+        names_one(written) || names_one(&unquoted)
     }
 
     /// Whether the slug of `node`, as it is stored, may have been made of a title that has been cut
@@ -511,6 +512,13 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
     Ok(Some((text, held - nodes.len())))
 }
 
+/// What stands for the title of the node `id` of a file: the name of its page, or its number.
+fn page_name(id: &str, pages: Option<&Pages>) -> String {
+    let identity = pages.and_then(|pages| pages.get(id)).map(|page| &page.0);
+    let leaf = identity.and_then(|identity| identity.rsplit('/').next());
+    leaf.unwrap_or(id).to_string()
+}
+
 /// The titles of `nodes` that lose a link, by node id, as they are without it.
 fn cut_titles<'t>(
     nodes: &'t [(&'t str, String)],
@@ -625,6 +633,7 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
     let mut nodes = Vec::new();
     let mut links = Vec::new();
     let mut statements = Vec::new();
+    let mut undecidable = Vec::new();
     let unknown = || anyhow!("an unknown line in the stored graph");
     let mut rest = text.strip_prefix("graph G {\n").with_context(unknown)?;
     while rest != "}\n" {
@@ -635,6 +644,9 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         let (length, ends) = if let Some(titled) = after.strip_prefix("[label=\"") {
             let end = titled.find(NODE_END).with_context(unknown)?;
             nodes.push((id, today.dot_title(&titled[..end])));
+            if today.dot_title_is_undecidable(&titled[..end]) {
+                undecidable.push(id);
+            }
             let start = rest.len() - titled.len();
             (start + end + NODE_END.len(), (id, None))
         } else {
@@ -659,7 +671,8 @@ fn dot_as_of(text: &str, pages: Option<&Pages>, today: &Today) -> Result<Reduced
         rest = next;
     }
     let unseen = today.unseen(&nodes, &links, pages);
-    let titles = cut_titles(&nodes, pages, today);
+    let mut titles = cut_titles(&nodes, pages, today);
+    titles.extend(undecidable.iter().map(|id| (*id, page_name(id, pages))));
     if unseen.is_empty() && titles.is_empty() {
         return Ok(None);
     }
