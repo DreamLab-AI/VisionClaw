@@ -130,7 +130,7 @@ pub const META_SIZE_CAP_FACTOR: f32 = 2.0;
 /// Wire node id occupies bits 0-25; bits 26-31 are node-type flag bits (mirrors
 /// `binary_protocol::NODE_ID_MASK`). Used to strip the `AGENT_NODE_FLAG` high bit
 /// off agent/target ids so the registry keys in plain node-id space.
-const NODE_ID_MASK: u32 = 0x03FF_FFFF;
+pub(crate) const NODE_ID_MASK: u32 = 0x03FF_FFFF;
 
 /// Node class code for the type show/hide filter (Wave 2, Feature 3).
 pub const KIND_KNOWLEDGE: u8 = 0;
@@ -418,6 +418,12 @@ pub struct AgentRec {
     pub expired: bool,
     /// Current task line from the JSON `state` channel (empty until it arrives).
     pub task: String,
+    /// The node the agent was at when it said that (0: not known). Words belong to their page: they
+    /// may not be shown at another, however long ago they were said (ADR-2266).
+    pub task_page: u32,
+    /// Whether the agent waits for its user. Unlike `status` it outlives
+    /// [`RenderStore::expire_stale_agents`]: a long gap answers no question.
+    pub waits: bool,
     /// With `AGENT_NO_WORD`: the store clock at the agent's last action. Kept as a moment, so
     /// the minutes run on between frames.
     pub silent_since_ms: f64,
@@ -607,6 +613,9 @@ pub struct RenderStore {
     // change an instance's look or the drawn set; plans are reused only while
     // it is unchanged.
     visual_epoch: u64,
+    /// Bumped when a node joins or leaves the faded pass. The plan follows that in place: the
+    /// titles near the wearer change all the time, and packing everything anew for each is a hitch.
+    fade_epoch: u64,
     node_plan: pack::NodePlan,
     edge_plan: pack::EdgePlan,
     scratch: pack::PackScratch,
@@ -905,7 +914,6 @@ impl RenderStore {
         timestamp: u32,
         task: &str,
     ) -> bool {
-        self.touch();
         let key = source_agent_id & NODE_ID_MASK;
         let rec = self.agent_registry.entry(key).or_default();
         rec.heard_ms = self.clock_ms;
@@ -921,10 +929,12 @@ impl RenderStore {
         rec.target_node_id = target_node_id & NODE_ID_MASK;
         rec.action_type = action_type;
         rec.status = AGENT_WORKING;
+        rec.waits = false;
         rec.last_action_ts = timestamp;
         rec.expired = false;
         if !task.is_empty() {
             rec.task = task.to_owned();
+            rec.task_page = rec.target_node_id;
         }
         let now = self.clock_ms;
         self.heat.touch(target_node_id, now);
@@ -990,7 +1000,6 @@ impl RenderStore {
         task: &str,
         timestamp: u32,
     ) -> bool {
-        self.touch();
         let key = agent_id & NODE_ID_MASK;
         let rec = self.agent_registry.entry(key).or_default();
         rec.heard_ms = self.clock_ms;
@@ -1000,10 +1009,12 @@ impl RenderStore {
             return false;
         }
         rec.status = agent_status_code(status);
+        rec.waits = rec.status == AGENT_BLOCKED;
         rec.last_state_ts = timestamp;
         rec.expired = false;
         if !task.is_empty() {
             rec.task = task.to_owned();
+            rec.task_page = rec.target_node_id;
         }
         true
     }
@@ -1034,9 +1045,6 @@ impl RenderStore {
             }
         }
         self.agent_expiries_total = self.agent_expiries_total.saturating_add(demoted as u64);
-        if demoted > 0 {
-            self.touch();
-        }
         demoted
     }
 
@@ -1180,6 +1188,9 @@ impl RenderStore {
             .or_default();
         if target_node_id != 0 {
             rec.target_node_id = target_node_id & NODE_ID_MASK;
+            if !task.is_empty() {
+                rec.task_page = rec.target_node_id;
+            }
         }
         if !name.is_empty() {
             rec.name = name.to_owned();
@@ -1207,12 +1218,20 @@ impl RenderStore {
         }
     }
 
+    /// Drops what an agent last said.
+    pub fn forget_agent_task(&mut self, agent_id: u32) {
+        if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
+            rec.task.clear();
+        }
+    }
+
     /// After an applied `working` state frame that says the agent is blocked. Any later action or
     /// state frame without that word ends it.
     pub fn set_agent_blocked(&mut self, agent_id: u32) {
         if let Some(rec) = self.agent_registry.get_mut(&(agent_id & NODE_ID_MASK)) {
             if rec.status == AGENT_WORKING {
                 rec.status = AGENT_BLOCKED;
+                rec.waits = true;
             }
         }
     }
@@ -1228,8 +1247,13 @@ impl RenderStore {
                 }
                 format!("no word for {} min", minutes.max(1.0))
             }
-            // This headset joined after the agent said what it needs.
-            Some(rec) if rec.status == AGENT_BLOCKED && rec.task.is_empty() => "blocked".to_owned(),
+            // Nobody has told this headset what the agent needs: it joined later, or the agent's
+            // roster said it. A keep-alive's name is no answer.
+            Some(rec)
+                if rec.status == AGENT_BLOCKED && (rec.task.is_empty() || rec.task == rec.name) =>
+            {
+                "blocked".to_owned()
+            }
             Some(rec) => rec.task.clone(),
             None => String::new(),
         }
@@ -1241,7 +1265,6 @@ impl RenderStore {
     /// [`expire_stale_agents`](Self::expire_stale_agents) only demotes a live status.
     /// Returns how many records were actually removed.
     pub fn retire_agents(&mut self, ids: &[u32]) -> usize {
-        self.touch();
         let mut removed = 0usize;
         for &id in ids {
             let key = id & NODE_ID_MASK;
@@ -1369,11 +1392,14 @@ impl RenderStore {
     /// next build; a node dropped from the set fades back and rejoins the opaque
     /// buffer once it reaches 1.0. Pass empty to fade everything back.
     pub fn set_labelled(&mut self, ids: &[u32]) {
-        self.touch();
         self.labelled.clear();
         self.labelled.extend(ids.iter().copied());
+        let before = self.label_alpha.len();
         for &id in ids {
             self.label_alpha.entry(id).or_insert(1.0);
+        }
+        if self.label_alpha.len() != before {
+            self.fade_epoch = self.fade_epoch.wrapping_add(1);
         }
     }
 
@@ -1394,7 +1420,7 @@ impl RenderStore {
         let before = self.label_alpha.len();
         self.step_label_fades_inner();
         if self.label_alpha.len() != before {
-            self.touch(); // a node joined or left the faded pass
+            self.fade_epoch = self.fade_epoch.wrapping_add(1);
         }
     }
 
@@ -1665,6 +1691,14 @@ impl RenderStore {
             .get(&node_id)
             .map(|m| m.meta_id.clone())
             .unwrap_or_default()
+    }
+
+    /// The node that stands for the page `meta_id`, if the graph has it.
+    pub fn node_of_page(&self, meta_id: &str) -> Option<u32> {
+        (!meta_id.is_empty())
+            .then(|| self.meta.iter().find(|(_, m)| m.meta_id == meta_id))
+            .flatten()
+            .map(|(&id, _)| id)
     }
 
     /// Secondary detail line: node type and one metadata value, joined by " · ".
@@ -3972,6 +4006,112 @@ mod tests {
         );
         assert!(s.faded_node_buffer().is_empty());
         assert!(approx(s.label_alpha_of(1), 1.0));
+    }
+
+    /// Eight nodes, two of them agents.
+    fn store_with_agents() -> RenderStore {
+        let mut s = RenderStore::new();
+        for i in 1..=8u32 {
+            s.upsert(i, [i as f32, 0.0, 0.0], i, 0.2, 0.0);
+        }
+        s.set_agent_state_at(7, "working", "", 10);
+        s.set_agent_state_at(8, "working", "", 10);
+        s
+    }
+
+    const EIGHT: [i32; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+    const PAIRS: [i32; 6] = [1, 2, 3, 4, 7, 8];
+
+    /// Both tiers and the faded pass, then the edges.
+    fn packed(s: &mut RenderStore) -> [Vec<f32>; 4] {
+        let cam = [0.0, 0.0, 5.0];
+        let near = s
+            .build_node_buffer_lod(&EIGHT, 1.0, 0.7, 1.9, cam, 4, 100.0)
+            .to_vec();
+        [
+            near,
+            s.impostor_node_buffer().to_vec(),
+            s.faded_node_buffer().to_vec(),
+            s.build_edge_buffer(&PAIRS, 1.0),
+        ]
+    }
+
+    // A title that comes or goes near the wearer must not cost a full pack, and what the kept
+    // plan draws must be what a full pack would have drawn.
+    #[test]
+    fn a_fade_is_followed_without_packing_anew_and_draws_the_same() {
+        let (mut kept, mut anew) = (store_with_agents(), store_with_agents());
+        packed(&mut kept);
+        packed(&mut anew);
+        let epoch = kept.visual_epoch;
+        for labelled in [&[2u32, 7][..], &[2, 5], &[2, 5], &[]] {
+            for _ in 0..12 {
+                kept.set_labelled(labelled);
+                anew.set_labelled(labelled);
+                anew.touch();
+                assert_eq!(
+                    packed(&mut kept),
+                    packed(&mut anew),
+                    "labelled {labelled:?}"
+                );
+            }
+        }
+        assert_eq!(kept.visual_epoch, epoch, "no full pack was asked for");
+        assert!(kept.faded_node_buffer().is_empty(), "all are solid again");
+    }
+
+    #[test]
+    fn a_fade_reaches_the_plan_of_every_pack_slot() {
+        let mut s = store_with_agents();
+        for slot in [0, 1] {
+            s.select_pack_slot(slot);
+            packed(&mut s);
+        }
+        s.set_labelled(&[3]);
+        for slot in [0, 1] {
+            s.select_pack_slot(slot);
+            assert_eq!(packed(&mut s)[2].len(), NODE_STRIDE, "slot {slot}");
+        }
+    }
+
+    // State frames repeat every few seconds; only one that changes how an agent is doing may
+    // cost a full pack, and that one must.
+    #[test]
+    fn an_agents_state_frame_packs_anew_only_when_its_look_changes() {
+        let mut s = store_with_agents();
+        packed(&mut s);
+        let made = s.node_plan_generation();
+        s.set_agent_state_at(7, "working", "another task", 11);
+        s.record_agent_action(8, 3, 1, 12, "");
+        packed(&mut s);
+        assert_eq!(s.node_plan_generation(), made, "nothing to see is new");
+        let mut before = packed(&mut s);
+        let change: [fn(&mut RenderStore); 5] = [
+            |s| {
+                s.set_agent_state_at(7, "done", "", 13);
+            },
+            |s| s.set_agent_blocked(8),
+            |s| {
+                s.set_agent_state_at(8, "working", "", 14);
+                s.set_agent_silent(8, 60);
+            },
+            |s| {
+                s.set_agent_state_at(5, "working", "", 14);
+            },
+            |s| {
+                s.retire_agents(&[7]);
+            },
+        ];
+        for (i, c) in change.iter().enumerate() {
+            c(&mut s);
+            let now = packed(&mut s);
+            assert_ne!(now[0..2], before[0..2], "change {i} shows");
+            let made = s.node_plan_generation();
+            s.touch();
+            assert_eq!(packed(&mut s)[0..2], now[0..2], "change {i} is whole");
+            assert_ne!(s.node_plan_generation(), made);
+            before = now;
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 52907d530f4598634238a992466d38251423f0eb
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -32,7 +32,7 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 4. **No graph, no share.** If the graph or the file cannot be read, the answer is an error, and no access is counted.
 5. **Only the maker is told how many nodes were left out** (`X-Nodes-Left-Out`). It is not a secret: the nodes that stay keep their numbers, and gaps in these show any reader that nodes are missing, as in every partial view of the graph. The edges of a GEXF file are numbered anew.
 6. **The 24-hour exports follow the same rule**, by the same code.
-7. **What a format can tell.** JSON holds whole nodes and is judged by page identity. GEXF and DOT hold only a title. With a new file of these formats the server therefore records which page each node was, beside the file and never given out (`<file>.pages.json`), and judges by identity too. For an older file every node goes whose title the maker does not see today, and every link unless the maker sees one today between two nodes of these titles. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
+7. **What a format can tell.** JSON holds whole nodes and is judged by page identity, and by the token of the page's file (`file_token`). If today's page has another token, or one of the two has none, the page is shown only if it says nothing that today's page does not say, and its links only if they are there today. That is so when another file has the identity, when the file was renamed, for shares from before the tokens, and after the settings database was lost or restored from an older copy. GEXF and DOT hold only a title, and so only that is compared. With a new file of these formats the server therefore records which page each node was, beside the file and never given out (`<file>.pages.json`), and judges by identity too. A record from before the tokens is read as one without them. For an older file every node goes whose title the maker does not see today, and every link unless the maker sees one today between two nodes of these titles. GraphML and CSV hold node numbers and weights, no name or text, and are given as stored.
 
 ## Consequences
 - From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
@@ -40,18 +40,60 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 - The same function serves the graph views, and since 2026-12-25 the ontology reads, the page mirror and the excerpts of the broker inbox (ADR-2040). SPARQL answers do not pass through it, as before. A link to a page that was never published goes too, also from a share made before the page was deleted.
 - A page's aliases are recorded on its node since this change. The first sync after the update reads every page again by itself, because the recorded rule has a new name (`PUBLICATION_RULE`); until that sync has run, a link by an alias stays.
 - A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, the record would have to be made for these formats too.
-- A page that is still public but was edited keeps the text of the day it was shared. So does one whose `knowledge/` page was withdrawn while a public `working/` page of the same name took its node over: both have one identity.
+- A page that is still public but was edited keeps the text of the day it was shared. After a rename or a loss of the settings database an edited page is missing from older shares, since nobody can tell any more that it is the same.
+- The token belongs to the path of a file, not to its text. Another text put at the same path counts as an edit of the page: a JSON share then goes on showing the text and the tags of the day it was made. To take them back, delete the share.
+- Of a link, only its ends, its type and its property are compared, not its weight or its other metadata. If a link of a page with another token is there today too, the share shows what it said then; that can include hashed ids of link targets that no longer exist.
 - The text remains in the file under `data/shared/`, and the names in its record, until the share expires or is deleted. Erasing it still means deleting the share.
 - Opening a share waits for the graph after a restart, and reads the whole file once.
 - `PUBKEY_VISIBILITY_FILTER=0` hides nothing from a maker, so then only pages that are gone are left out.
 
 ## Verification
-Unit tests in `src/services/share_contents.rs` (each format, with and without a record, private pages, nodes that are no pages, one title twice, a title that differs from the file name, unreadable files), `crates/visionclaw-domain/src/utils/visibility_filter.rs` (every form of a name) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
+Unit tests in `src/services/share_contents.rs` (each format, with and without a record, private pages, nodes that are no pages, one title twice, a title that differs from the file name, unreadable files, another file with the page's identity, with and without a token), `crates/visionclaw-domain/src/utils/visibility_filter.rs` (every form of a name) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
 
 **Partial**: no running server has opened a share for this record.
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+## Re-verified 2026-12-24 (`e0a99537f`, One file has the node of a shared name)
+
+Share records from before the tokens are read; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`0b2378ce1`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7b9298cea`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
+
+The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
 
 **The decision holds.** Checked by reading the diff.

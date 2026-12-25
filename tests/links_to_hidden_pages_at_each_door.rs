@@ -6,13 +6,15 @@ use std::sync::Arc;
 
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
+use visionclaw_domain::ports::inference_engine::InferenceEngine;
 use visionclaw_domain::ports::ontology_repository::{
     AxiomType, OntologyRepository, OwlAxiom, OwlClass,
 };
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
+use visionclaw_ontology::types::ontology_tools::Entailment;
 use visionclaw_server::adapters::oxigraph_ontology_repository::{
-    OxigraphOntologyRepository, GRAPH_PROVENANCE,
+    OxigraphOntologyRepository, GRAPH_ONTOLOGY, GRAPH_PROVENANCE,
 };
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::handlers::graph_access::hidden_classes;
@@ -209,4 +211,218 @@ async fn an_iri_made_of_a_hidden_pages_name_is_hidden() {
         &axioms,
     );
     assert_eq!(kept, ["note"].map(iri));
+}
+
+/// A relation to a part of a page was stored with the part in the IRI. That of a hidden page goes;
+/// a longer name of a visible page, of a class or of a page nobody wrote is not one.
+#[tokio::test]
+async fn an_iri_made_of_a_link_to_a_part_of_a_hidden_page_is_hidden() {
+    let repo =
+        OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()));
+    let iri = |slug: &str| format!("urn:ngm:class:{slug}");
+    let parts = [
+        "note-part",
+        "note-block",
+        "note-md",
+        "note-md-a-long-part",
+        "second-name-part",
+    ];
+    // `Note Book` is a public page, `note-taking` a class without one, `Notes` nobody's.
+    let others = [
+        "note-book",
+        "note-book-part",
+        "note-taking",
+        "notes-part",
+        "not-written",
+    ];
+    let all: Vec<String> = parts.iter().chain(&others).map(|slug| iri(slug)).collect();
+    let company = OwlClass {
+        iri: "mv:Company".into(),
+        parent_classes: all.clone(),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&company).await.unwrap();
+    let taking = OwlClass {
+        iri: iri("note-taking"),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&taking).await.unwrap();
+    let mut graph = (*graph()).clone();
+    let mut book = Node::new_with_id("Note Book".into(), Some(3));
+    book.label = "Note Book".into();
+    book.metadata.insert("public".into(), "true".into());
+    graph.nodes.push(book);
+
+    let hidden = hidden_classes(&Arc::new(graph), None)
+        .with_only_named(&repo)
+        .await;
+    let left = hidden.unwrap().class(Some(company)).unwrap().parent_classes;
+    assert_eq!(left, others.map(iri));
+}
+
+/// Nothing the store said is kept: a class made at run time, one deleted and a new relation all
+/// count for the next reader, and so does a new record of the private notes.
+#[tokio::test]
+async fn the_named_classes_are_those_of_now() {
+    let store = Arc::new(oxigraph::store::Store::new().unwrap());
+    let repo = &OxigraphOntologyRepository::from_store(store.clone());
+    let graph = graph();
+    let iri = "urn:ngm:class:note-alias";
+    let class = |iri: &str, parent: &str| OwlClass {
+        iri: iri.into(),
+        parent_classes: vec![parent.into()],
+        ..OwlClass::default()
+    };
+    let hidden = || async {
+        hidden_classes(&graph, None)
+            .with_only_named(repo)
+            .await
+            .unwrap()
+    };
+    // The graph has `mv:Plan`, whose page is private.
+    let axioms_name = |hidden: HiddenClasses| async move {
+        let settled = hidden.settled(repo).await.unwrap();
+        assert!(hidden.contains(iri));
+        settled.as_set().contains(iri)
+    };
+
+    // Not in the ontology, but the history may know it.
+    let before = hidden().await;
+    assert!(!before.contains("urn:ngm:class:not-written"));
+    assert!(!axioms_name(before).await);
+
+    repo.add_owl_class(&class("mv:Company", iri)).await.unwrap();
+    assert!(axioms_name(hidden().await).await);
+
+    // Somebody writes to the store and not through the repository.
+    let a_class = format!(
+        "GRAPH <{GRAPH_ONTOLOGY}> {{ <{iri}> a <https://narrativegoldmine.com/ns/v1#OntologyClass> }}"
+    );
+    store
+        .update(&format!("INSERT DATA {{ {a_class} }}"))
+        .unwrap();
+    assert!(!hidden().await.contains(iri));
+    store
+        .update(&format!("DELETE DATA {{ {a_class} }}"))
+        .unwrap();
+    assert!(axioms_name(hidden().await).await);
+
+    let after = |names: WithheldNames| {
+        let links = HiddenLinks::for_caller_without(&graph, None, true, Arc::new(names));
+        HiddenClasses::none().with_links(links)
+    };
+    let known = after(WithheldNames::complete([]))
+        .with_only_named(repo)
+        .await;
+    assert!(!known.unwrap().contains(iri));
+    let unknown = after(WithheldNames::unknown()).with_only_named(repo).await;
+    assert!(axioms_name(unknown.unwrap()).await);
+}
+
+/// What follows only through a hidden page's IRI is not inferred for a reader, though no class is
+/// hidden from them.
+#[tokio::test]
+async fn nothing_is_inferred_through_an_iri_that_is_hidden() {
+    let repo = Arc::new(OxigraphOntologyRepository::from_store(Arc::new(
+        oxigraph::store::Store::new().unwrap(),
+    )));
+    let through = ["urn:ngm:class:note-alias", "urn:ngm:class:not-written"];
+    for (name, via) in ["mv:A", "mv:B"].into_iter().zip(through) {
+        for iri in [name, &format!("{name}Top")] {
+            let class = OwlClass {
+                iri: iri.into(),
+                ..OwlClass::default()
+            };
+            repo.add_owl_class(&class).await.unwrap();
+        }
+        for (subject, object) in [(name, via), (via, &*format!("{name}Top"))] {
+            repo.add_axiom(&OwlAxiom {
+                id: None,
+                axiom_type: AxiomType::SubClassOf,
+                subject: subject.into(),
+                object: object.into(),
+                annotations: Default::default(),
+            })
+            .await
+            .unwrap();
+        }
+    }
+    let mut whelk = WhelkInferenceEngine::new();
+    let classes = repo.list_owl_classes().await.unwrap();
+    let axioms = repo.get_axioms().await.unwrap();
+    whelk.load_ontology(classes, axioms).await.unwrap();
+    whelk.infer().await.unwrap();
+    let whelk = Arc::new(tokio::sync::RwLock::new(whelk));
+    let service = OntologyQueryService::new(repo.clone(), whelk, Arc::new(SchemaService::new()));
+    // Only the note is withheld: no class of the graph is hidden.
+    let mut open = (*graph()).clone();
+    open.nodes.truncate(1);
+    let hidden = hidden_classes(&Arc::new(open), None);
+    let hidden = hidden.with_only_named(repo.as_ref()).await.unwrap();
+    assert!(hidden.is_empty());
+    let nothing = HiddenClasses::none();
+    let entailed = |name: &'static str, hidden| {
+        let service = &service;
+        async move {
+            let answer = service
+                .check_membership(name, &format!("{name}Top"), hidden)
+                .await;
+            answer.unwrap().verdict == Entailment::Entailed
+        }
+    };
+    assert!(entailed("mv:A", &nothing).await);
+    assert!(!entailed("mv:A", &hidden).await);
+    assert!(entailed("mv:B", &hidden).await);
+    // Nobody is told that by the whole closure either.
+    let found = service.discover("ATop", 10, None, &hidden).await.unwrap();
+    assert!(!found.iter().any(|r| r.iri == "mv:A"), "{found:?}");
+}
+
+/// What a class route waits for before it reads. Run with `--ignored --nocapture`.
+#[tokio::test]
+#[ignore = "a measurement"]
+async fn cost_of_the_named_classes() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = OxigraphOntologyRepository::open(dir.path()).await.unwrap();
+    let iri = |i: usize| format!("urn:ngm:class:page-{i}");
+    let classes: Vec<OwlClass> = (0..9_000)
+        .map(|i| OwlClass {
+            iri: iri(i),
+            label: Some(format!("Page {i}")),
+            markdown_content: Some(format!("Text of page {i}. ").repeat(100)),
+            parent_classes: vec![iri(i / 2), format!("urn:ngm:class:nobody-{i}")],
+            relates_to: vec![iri(i / 3), format!("urn:ngm:class:private-note-{i}")],
+            ..OwlClass::default()
+        })
+        .collect();
+    repo.save_ontology(&classes, &[], &[]).await.unwrap();
+    for notes in [500, 30_000, 100_000] {
+        let pages: Vec<WithheldPage> = (0..notes)
+            .map(|i| WithheldPage {
+                path: format!("working/Diary/Private note {i}.md"),
+                ..WithheldPage::default()
+            })
+            .collect();
+        for names in [
+            WithheldNames::complete(&pages),
+            WithheldNames::incomplete(&pages),
+        ] {
+            let names = Arc::new(names);
+            let whole = names.is_complete();
+            for _ in 0..3 {
+                let links =
+                    HiddenLinks::for_caller_without(&GraphData::new(), None, true, names.clone());
+                let start = std::time::Instant::now();
+                let hidden = HiddenClasses::none()
+                    .with_links(links)
+                    .with_only_named(&repo)
+                    .await;
+                println!(
+                    "{notes} notes, complete {whole}: {:?}, hides one: {}",
+                    start.elapsed(),
+                    hidden.unwrap().contains("urn:ngm:class:private-note-1")
+                );
+            }
+        }
+    }
 }

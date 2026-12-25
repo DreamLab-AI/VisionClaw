@@ -1,8 +1,9 @@
 extends "res://addons/gut/test.gd"
+const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
 
-const CFG := "user://headset.test.cfg"
-const KEY := "user://device.test.key"
+var CFG: String = XrPrefs.of_this_run("headset.test.cfg")
+var KEY: String = XrPrefs.of_this_run("device.test.key")
 
 
 func after_each() -> void:

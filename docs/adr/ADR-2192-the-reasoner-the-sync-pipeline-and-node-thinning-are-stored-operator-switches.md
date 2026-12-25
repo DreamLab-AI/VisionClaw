@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -445,6 +445,8 @@ The cited code holds.
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
 The cited code holds.
 
 **The decision holds.**
@@ -467,6 +469,23 @@ The merge joins two sides that were each verified above. In the files this recor
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
+
+The cited code holds.
+
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
@@ -478,6 +497,30 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
+
+Reports are refused while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
 

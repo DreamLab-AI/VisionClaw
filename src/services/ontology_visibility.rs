@@ -28,16 +28,22 @@ use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 /// The class IRIs hidden from one caller
 /// ([`crate::handlers::graph_access::hidden_class_iris`]), and the links their text loses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HiddenClasses(
-    HashSet<String>,
-    Option<HiddenLinks>,
+pub struct HiddenClasses {
+    iris: HashSet<String>,
+    links: Option<HiddenLinks>,
+    /// The classes of the store that are called like a hidden page and are not hidden for that.
+    /// With this, an IRI made of a hidden page's name is hidden wherever it turns up.
+    namesakes: Option<HashSet<String>>,
     /// Classes that came back, and since when their history may be shown.
-    HashMap<String, DateTime<Utc>>,
-);
+    starts: HashMap<String, DateTime<Utc>>,
+}
 
 impl From<HashSet<String>> for HiddenClasses {
     fn from(iris: HashSet<String>) -> Self {
-        Self(iris, None, HashMap::new())
+        Self {
+            iris,
+            ..Self::default()
+        }
     }
 }
 
@@ -48,27 +54,26 @@ impl HiddenClasses {
     }
 
     /// These classes, and `links` for the text of the others.
-    pub fn with_links(mut self, links: Option<HiddenLinks>) -> Self {
-        self.1 = links;
-        self
+    pub fn with_links(self, links: Option<HiddenLinks>) -> Self {
+        Self { links, ..self }
     }
 
     /// These classes and `iris`: classes that were there once and are not any more.
     pub fn with_withdrawn(mut self, iris: HashSet<String>) -> Self {
-        self.0.extend(iris);
+        self.iris.extend(iris);
         self
     }
 
     /// These classes, and of the classes in `starts` what the history recorded earlier than that:
     /// another page had them then.
     pub fn with_history_starts(mut self, starts: HashMap<String, DateTime<Utc>>) -> Self {
-        self.2 = starts;
+        self.starts = starts;
         self
     }
 
     /// Whether the history recorded `at` of `iri` is hidden. An instant that cannot be read is.
     fn is_before_start(&self, iri: &str, at: Option<&str>) -> bool {
-        self.2.get(iri).is_some_and(|start| {
+        self.starts.get(iri).is_some_and(|start| {
             at.and_then(|at| DateTime::parse_from_rfc3339(at).ok())
                 .is_none_or(|at| at < *start)
         })
@@ -77,29 +82,47 @@ impl HiddenClasses {
     /// These classes and those the store only names, by the name of a page hidden from the caller:
     /// a page that says `is-a: "[[Private note]]"` makes an IRI of the note's name. One that a page
     /// they see could have given stays, and so does one with a class of its own in the store.
+    ///
+    /// Such an IRI is judged where it turns up ([`Self::contains`]); there can be far more hidden
+    /// pages than the store names. Its classes are read every time, as anyone can write to it.
     pub async fn with_only_named(
         mut self,
         ontology: &dyn OntologyRepository,
     ) -> Result<Self, String> {
-        let Some(links) = &self.1 else {
+        let Some(links) = &self.links else {
             return Ok(self);
         };
-        let slugs = links.hidden_slugs();
-        let slugs = slugs.map(|slugs| slugs.into_iter().map(str::to_string).collect());
-        let mut named = ontology
-            .classes_only_named(slugs)
-            .await
-            .map_err(|e| format!("reading the named classes: {e}"))?;
-        named.retain(|iri| {
-            ngm::parse_class_iri(iri).is_none_or(|slug| !links.is_a_visible_slug(slug))
-        });
-        self.0.extend(named);
+        let classes = ontology.class_iris().await;
+        let classes = classes.map_err(|e| format!("reading the classes: {e}"))?;
+        let namesakes = classes.into_iter();
+        let namesakes = namesakes.filter(|iri| named_as_hidden(links, iri));
+        self.namesakes = Some(namesakes.collect());
         Ok(self)
+    }
+
+    /// These classes, and by name those of [`Self::with_only_named`] that the axioms of `ontology`
+    /// name: for a read that has to know beforehand what it leaves out.
+    pub async fn settled(&self, ontology: &dyn OntologyRepository) -> Result<Self, String> {
+        if self.namesakes.is_none() {
+            return Ok(self.clone());
+        }
+        let axioms = ontology.get_axioms().await;
+        let axioms = axioms.map_err(|e| format!("reading the axioms: {e}"))?;
+        Ok(self.settled_for(&axioms))
+    }
+
+    /// [`Self::settled`] for axioms that were read already.
+    pub fn settled_for(&self, axioms: &[OwlAxiom]) -> Self {
+        let mut settled = self.clone();
+        let named = axioms.iter().flat_map(|a| [&a.subject, &a.object]);
+        let named = named.filter(|iri| self.contains(iri));
+        settled.iris.extend(named.cloned());
+        settled
     }
 
     /// `text` without the links to pages hidden from the caller.
     pub fn text(&self, text: String) -> String {
-        match &self.1 {
+        match &self.links {
             Some(links) => links.cut(&text),
             None => text,
         }
@@ -114,27 +137,34 @@ impl HiddenClasses {
 
     /// What is left of `value` if it loses a link.
     fn cut(&self, value: &str) -> Option<String> {
-        self.1.as_ref()?.cut_value(value)
+        self.links.as_ref()?.cut_value(value)
     }
 
     /// Whether nothing at all is hidden from the caller, neither a class nor a link.
     pub fn sees_all(&self) -> bool {
-        self.is_empty() && self.1.is_none()
+        self.is_empty() && self.links.is_none()
     }
 
-    /// Whether no class is hidden. Links in text can still have to go ([`Self::text`]).
+    /// Whether no class is known to be hidden. One that is only named can still be
+    /// ([`Self::settled`]), and links in text can still have to go ([`Self::text`]).
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.iris.is_empty()
     }
 
     /// Whether `iri` is hidden.
     pub fn contains(&self, iri: &str) -> bool {
-        self.0.contains(iri)
+        let by_name = || match (&self.links, &self.namesakes) {
+            (Some(links), Some(namesakes)) => {
+                named_as_hidden(links, iri) && !namesakes.contains(iri)
+            }
+            _ => false,
+        };
+        self.iris.contains(iri) || by_name()
     }
 
-    /// The hidden IRIs.
+    /// The IRIs known to be hidden, as in [`Self::is_empty`].
     pub fn as_set(&self) -> &HashSet<String> {
-        &self.0
+        &self.iris
     }
 
     /// Whether `axiom` names a hidden class as its subject or object.
@@ -332,27 +362,20 @@ impl HiddenClasses {
         if self.sees_all() {
             return graph.clone();
         }
-        let mut removed: HashSet<String> = self.0.clone();
-        removed.extend(
-            axioms
-                .iter()
-                .filter(|a| self.mentions(a))
-                .map(axiom_record_iri),
-        );
-        let is_removed = |n: &visionclaw_domain::models::node::Node| {
-            removed.contains(&n.metadata_id)
-                || n.owl_class_iri
-                    .as_deref()
-                    .is_some_and(|i| removed.contains(i))
+        let named = axioms.iter().filter(|a| self.mentions(a));
+        let records: HashSet<String> = named.map(axiom_record_iri).collect();
+        let is_removed = |iri: &str| self.contains(iri) || records.contains(iri);
+        let is_node_removed = |n: &visionclaw_domain::models::node::Node| {
+            is_removed(&n.metadata_id) || n.owl_class_iri.as_deref().is_some_and(is_removed)
         };
         let mut renumbered: HashMap<u32, u32> = HashMap::new();
         let mut nodes = Vec::with_capacity(graph.nodes.len());
-        for node in graph.nodes.iter().filter(|n| !is_removed(n)) {
+        for node in graph.nodes.iter().filter(|n| !is_node_removed(n)) {
             let mut node = node.clone();
             let id = u32::try_from(nodes.len() + 1).expect("node count fits the wire id");
             renumbered.insert(node.id, id);
             node.id = id;
-            if let Some(links) = &self.1 {
+            if let Some(links) = &self.links {
                 links.scrub_node(&mut node);
             }
             nodes.push(node);
@@ -369,12 +392,12 @@ impl HiddenClasses {
             })
             .collect();
         let mut metadata = graph.metadata.clone();
-        metadata.retain(|key, _| !removed.contains(key));
-        if let Some(links) = &self.1 {
+        metadata.retain(|key, _| !is_removed(key));
+        if let Some(links) = &self.links {
             metadata.values_mut().for_each(|row| links.scrub_row(row));
         }
         let mut id_to_metadata = graph.id_to_metadata.clone();
-        id_to_metadata.retain(|_, key| !removed.contains(key));
+        id_to_metadata.retain(|_, key| !is_removed(key));
         GraphData {
             nodes,
             edges,
@@ -386,7 +409,7 @@ impl HiddenClasses {
 
     /// SPARQL 1.1 JSON results without any row in which a binding's value is a hidden IRI.
     pub fn sparql_json(&self, mut results: serde_json::Value) -> serde_json::Value {
-        if self.is_empty() && self.2.is_empty() {
+        if self.sees_all() && self.starts.is_empty() {
             return results;
         }
         if let Some(rows) = results
@@ -445,17 +468,16 @@ impl HiddenClasses {
             .filter(|t| term(t, "p") == RDF_TYPE && term(t, "o") == VC_AXIOM)
             .map(|t| term(t, "s"))
             .collect();
-        let mut removed: HashSet<String> = self.0.clone();
-        removed.extend(
-            triples
-                .iter()
-                .filter(|t| records.contains(&term(t, "s")) && self.contains(&term(t, "o")))
-                .map(|t| term(t, "s")),
-        );
+        let removed: HashSet<String> = triples
+            .iter()
+            .filter(|t| records.contains(&term(t, "s")) && self.contains(&term(t, "o")))
+            .map(|t| term(t, "s"))
+            .collect();
         triples.retain(|t| {
-            ["s", "p", "o"]
-                .iter()
-                .all(|k| !removed.contains(&term(t, k)))
+            ["s", "p", "o"].iter().all(|k| {
+                let iri = term(t, k);
+                !self.contains(&iri) && !removed.contains(&iri)
+            })
         });
         for triple in triples {
             if let Some(serde_json::Value::String(value)) = triple.get_mut("o") {
@@ -466,10 +488,10 @@ impl HiddenClasses {
     }
 
     /// A validation report without the violations and inferred triples that name a hidden
-    /// class. Its whole-graph totals (`total_triples`, `statistics`) are the validator's own and
-    /// are left as computed.
+    /// class. Its totals over the whole ontology stay in it: what goes to a caller is
+    /// [`Self::told_report`].
     pub fn validation_report(&self, mut report: ValidationReport) -> ValidationReport {
-        if self.is_empty() {
+        if self.sees_all() {
             return report;
         }
         let names = |v: &Option<String>| v.as_deref().is_some_and(|i| self.contains(i));
@@ -482,11 +504,24 @@ impl HiddenClasses {
         report
     }
 
+    /// [`Self::validation_report`] as a reply. The totals count hidden classes too, and cannot be
+    /// taken over the rest without validating again, so they are `null` for somebody who does not
+    /// see everything (`sees_all`).
+    pub fn told_report(&self, report: ValidationReport, sees_all: bool) -> serde_json::Value {
+        let mut told = serde_json::json!(self.validation_report(report));
+        if !(sees_all && self.is_empty()) {
+            for total in ["total_triples", "statistics", "constraint_summary"] {
+                told[total] = serde_json::Value::Null;
+            }
+        }
+        told
+    }
+
     /// A provenance chain as for an entity never stored when its root is hidden (no nodes),
     /// otherwise without the nodes for or about a hidden class and without derivation links to
     /// one.
     pub fn provenance_chain(&self, mut chain: ProvenanceChain) -> ProvenanceChain {
-        if self.is_empty() && self.2.is_empty() {
+        if self.sees_all() && self.starts.is_empty() {
             return chain;
         }
         if self.contains(&chain.root) {
@@ -504,6 +539,11 @@ impl HiddenClasses {
         }
         chain
     }
+}
+
+/// Whether `iri` is the IRI of a corpus class that is called like a page hidden by `links`.
+fn named_as_hidden(links: &HiddenLinks, iri: &str) -> bool {
+    ngm::parse_class_iri(iri).is_some_and(|slug| links.hides_slug(slug))
 }
 
 /// Helpers the route tests share: read a response and normalise it for comparison.

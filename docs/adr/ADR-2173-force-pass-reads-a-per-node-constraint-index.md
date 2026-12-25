@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 85ab3f5621a2c392ea28f07cb58d9205c494f35d
+verified_commit: 4237fed0b5ba6c0ed79d85c97c8a37aeb2f54361
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -314,6 +314,14 @@ The cited code holds.
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
 
 **The decision holds.**

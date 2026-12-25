@@ -75,13 +75,6 @@ impl Default for MockOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for MockOntologyRepository {
-    async fn classes_only_named(
-        &self,
-        _: Option<Vec<String>>,
-    ) -> OntResult<std::collections::HashSet<String>> {
-        Ok(Default::default())
-    }
-
     async fn load_ontology_graph(&self) -> OntResult<Arc<GraphData>> {
         let g = self.graph.read().await;
         match &*g {

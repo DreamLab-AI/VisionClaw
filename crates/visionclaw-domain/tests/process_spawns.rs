@@ -56,6 +56,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         "the test binary itself without a visible card, to see a GPU test fail when one is asked for",
     ),
     (
+        "src/config/security_profile.rs",
+        1,
+        "the test binary itself, with a value that is not UTF-8 in its environment",
+    ),
+    (
         "src/services/github_pr_service.rs",
         2,
         "git hash-object, to check our blob hash in a unit test",

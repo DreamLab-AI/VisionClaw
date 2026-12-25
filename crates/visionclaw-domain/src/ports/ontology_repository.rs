@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::models::graph::GraphData;
@@ -106,11 +106,6 @@ pub trait OntologyRepository: Send + Sync {
         iris.sort();
         Ok(iris)
     }
-
-    /// The corpus class IRIs (`urn:ngm:class:<slug>`) that the store names, as a parent or in
-    /// another relation, and has no class for: nobody wrote the page, or it is not published. With
-    /// `slugs`, only those of them.
-    async fn classes_only_named(&self, slugs: Option<Vec<String>>) -> Result<HashSet<String>>;
 
     async fn add_owl_property(&self, property: &OwlProperty) -> Result<String>;
 

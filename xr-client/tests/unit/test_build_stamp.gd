@@ -2,9 +2,10 @@ extends "res://addons/gut/test.gd"
 ## The HUD build stamp (what is deployed): the exported commit, the export and
 ## library build times, and the backend in use. tools/export.sh writes the file.
 
+const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const BuildStamp := preload("res://scripts/build_stamp.gd")
 
-var _tmp := "user://build_stamp_test.json"
+var _tmp := XrPrefs.of_this_run("build_stamp_test.json")
 
 
 func after_each() -> void:

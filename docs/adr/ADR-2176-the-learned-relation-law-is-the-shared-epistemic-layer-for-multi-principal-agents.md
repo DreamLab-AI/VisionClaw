@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 52907d530f4598634238a992466d38251423f0eb
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -262,5 +262,17 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `crates/visionclaw-domain/src/utils/visibility_filter.rs` also goes by the names of unpublished pages; who sees which node is as before. `docs/DATA-authority-erasure.md` says what is kept of them. The filter now goes through every text of a node, and keeps what it worked out while nothing changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
+
+`visibility_filter.rs` keeps more views and judges the slug of a class IRI. The requirements and conditions of this record are untouched.
 
 **The decision holds.** Checked by reading the diff.

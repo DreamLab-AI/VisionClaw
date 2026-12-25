@@ -34,6 +34,7 @@ pub mod node_sight;
 pub mod one_shot;
 pub mod owl_extractor_service;
 pub mod owl_validator;
+pub mod page_claims;
 pub mod page_parser;
 pub mod parsers;
 pub mod perplexity_service;

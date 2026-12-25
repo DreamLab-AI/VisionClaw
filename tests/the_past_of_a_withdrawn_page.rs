@@ -7,9 +7,11 @@ use serde_json::Value;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
 use visionclaw_domain::ports::ontology_repository::OntologyRepository;
+use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::handlers::api_handler::ontology::{get_provenance, state_at};
+use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::corpus_history::{verify_and_record, CorpusAgent};
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::settings::auth_extractor::AuthenticatedUser;
@@ -56,6 +58,15 @@ async fn it_is_not_in_state_at_and_has_no_provenance() {
             let at = format!("2026-12-{day:02}T00:00:00Z").parse().unwrap();
             let report = verify_and_record(ontology.store(), &graph, &agent, at);
             assert!(report.recorded, "{report:?}");
+            graph
+        }
+    };
+    let load = |pages: GraphData| {
+        let state = state.clone();
+        async move {
+            state.graph_adapter.save_graph(&pages).await.unwrap();
+            let loaded = state.graph_service_addr.send(ReloadGraphFromDatabase);
+            loaded.await.unwrap().unwrap();
         }
     };
     let caller = || AuthenticatedUser {
@@ -72,13 +83,20 @@ async fn it_is_not_in_state_at_and_has_no_provenance() {
         get_provenance(caller(), state.clone(), params)
     };
 
-    sync(&[STAYS, GONE], 1).await;
+    let pages = sync(&[STAYS, GONE], 1).await;
+    // No page is loaded yet, so nobody can say what this caller may not see.
+    for refused in [past("").await, provenance(GONE).await] {
+        let refused = refused.expect_err("an answer without the pages");
+        assert_eq!(refused.as_response_error().status_code(), 503);
+    }
+    load(pages).await;
     // Both are on record, and both pages are there.
     let before = text(past("").await).await.to_string();
     assert!(before.contains(STAYS) && before.contains(GONE), "{before}");
     assert_ne!(text(provenance(GONE).await).await["data"]["count"], 0);
 
-    sync(&[STAYS], 3).await;
+    let pages = sync(&[STAYS], 3).await;
+    load(pages).await;
     for view in ["", "&view=subjects"] {
         let after = text(past(view).await).await.to_string();
         assert!(after.contains(STAYS), "{after}");

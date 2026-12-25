@@ -57,7 +57,7 @@ export function OntologyForcesPanel() {
   const inferredCount = useInferredEdgesStore(s => s.report.count);
   const refreshInferred = useInferredEdgesStore(s => s.refresh);
 
-  const hasForces = stats.activeConstraints > 0;
+  const hasForces = (stats.activeConstraints ?? 0) > 0;
   // ADR-2192: one stored definition. Writes go through the settings store's physics PUT,
   // which the server applies to the constraint actor; there is no local copy to drift.
   const [storedEnabled, setStoredEnabled] = useSettingField<boolean>(`${PHYSICS}ontologyConstraintsEnabled`);
@@ -122,9 +122,11 @@ export function OntologyForcesPanel() {
               </p>
             </div>
           </div>
-          <Badge variant={hasForces ? 'default' : 'secondary'}>
-            {stats.activeConstraints.toLocaleString()} live
-          </Badge>
+          {stats.activeConstraints !== null && (
+            <Badge variant={hasForces ? 'default' : 'secondary'}>
+              {stats.activeConstraints.toLocaleString()} live
+            </Badge>
+          )}
         </div>
 
         {enabled && (
@@ -211,13 +213,18 @@ export function OntologyForcesPanel() {
   );
 }
 
-const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: number; accent: string }> = ({
+const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: number | null; accent: string }> = ({
   icon, label, value, accent,
 }) => (
   <Card className="p-3">
     <div className="flex items-center gap-2" style={{ color: accent }}>
       {icon}
-      <span className="text-lg font-bold tabular-nums">{value.toLocaleString()}</span>
+      <span
+        className="text-lg font-bold tabular-nums"
+        title={value === null ? 'Not shown: it counts pages hidden from you too' : undefined}
+      >
+        {value === null ? '–' : value.toLocaleString()}
+      </span>
     </div>
     <p className="text-xs text-gray-400 mt-0.5">{label}</p>
   </Card>

@@ -263,12 +263,49 @@ impl SocketFlowServer {
                     .send(crate::actors::messages::GetSettings)
                     .await
                 {
-                    // ADR-060: counts of this session's view, not the whole graph.
-                    let counts = crate::handlers::graph_access::visible_counts(
-                        &graph_data,
-                        caller_pubkey.as_deref(),
-                        visibility_filter_on,
+                    // Initial-load node cap, now settings-driven (ungated via the
+                    // /api/settings interface). `initialNodeLimit` lives on the
+                    // knowledge graph's physics settings; 0/absent = the built-in
+                    // default (3000), and any value is clamped to a sanity ceiling
+                    // (100_000) so a client can raise it up to the full graph.
+                    let initial_node_limit = resolve_initial_node_limit(
+                        settings
+                            .visualisation
+                            .graphs
+                            .knowledge
+                            .physics
+                            .initial_node_limit,
                     );
+                    // ADR-060: the counts and the pages of this session's view, not of the whole
+                    // graph. The view cleans the text of every page, so it is built away from the
+                    // thread that serves the other sockets.
+                    let total = graph_data.nodes.len();
+                    let caller = caller_pubkey.clone();
+                    let computed = tokio::task::spawn_blocking(move || {
+                        let caller = caller.as_deref();
+                        let counts = crate::handlers::graph_access::visible_counts(
+                            &graph_data,
+                            caller,
+                            visibility_filter_on,
+                        );
+                        let load = (!graph_data.nodes.is_empty() || !graph_data.edges.is_empty())
+                            .then(|| {
+                                initial_graph_load_projection(
+                                    &graph_data,
+                                    caller,
+                                    visibility_filter_on,
+                                    initial_node_limit,
+                                )
+                            });
+                        (counts, load)
+                    });
+                    let (counts, load) = match computed.await {
+                        Ok(computed) => computed,
+                        Err(e) => {
+                            error!("Initial graph load: the view could not be computed: {e}");
+                            return;
+                        }
+                    };
                     let state_sync = serde_json::json!({
                         "type": "state_sync",
                         "data": {
@@ -288,7 +325,7 @@ impl SocketFlowServer {
                     });
 
                     // Discard if a newer sync superseded this one during the
-                    // GetGraphData/GetSettings awaits above. Guards the state_sync
+                    // awaits above. Guards the state_sync
                     // and the InitialGraphLoad below (no await between them); the
                     // binary broadcast past the next await is re-checked.
                     if !is_current() {
@@ -309,37 +346,15 @@ impl SocketFlowServer {
                         );
                     }
 
-                    // Initial-load node cap, now settings-driven (ungated via the
-                    // /api/settings interface). `initialNodeLimit` lives on the
-                    // knowledge graph's physics settings; 0/absent = the built-in
-                    // default (3000), and any value is clamped to a sanity ceiling
-                    // (100_000) so a client can raise it up to the full graph.
-                    let initial_node_limit = resolve_initial_node_limit(
-                        settings
-                            .visualisation
-                            .graphs
-                            .knowledge
-                            .physics
-                            .initial_node_limit,
-                    );
-
                     // Send new InitialGraphLoad message with LIMITED node set for fast initial render
-                    if !graph_data.nodes.is_empty() || !graph_data.edges.is_empty() {
-                        let (nodes, edges) = initial_graph_load_projection(
-                            &graph_data,
-                            caller_pubkey.as_deref(),
-                            visibility_filter_on,
-                            initial_node_limit,
-                        );
-
+                    if let Some((nodes, edges)) = load {
+                        info!("Sending InitialGraphLoad: {} nodes (sparse from {} total), {} edges [limit: {}]",
+                              nodes.len(), total, edges.len(), initial_node_limit);
                         addr.do_send(super::actor_messages::GenGatedInitialGraphLoad {
-                            nodes: nodes.clone(),
-                            edges: edges.clone(),
+                            nodes,
+                            edges,
                             generation: my_generation,
                         });
-                        info!("Sent InitialGraphLoad: {} nodes (sparse from {} total), {} edges [limit: {}]",
-                              nodes.len(), graph_data.nodes.len(),
-                              edges.len(), initial_node_limit);
                     }
                 }
             }

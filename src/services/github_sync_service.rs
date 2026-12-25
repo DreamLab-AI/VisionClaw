@@ -25,6 +25,7 @@ use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
 use crate::services::markdown_mirror::{MirrorPaths, SyncOutcome, SyncedPages};
+use crate::services::page_claims::{self, Claim, SharedNode, Standing, FILE_TOKEN_KEY};
 use crate::services::page_parser::{parse_page, ParsedPage, ONTOLOGY_VAULT_PREFIX};
 use crate::services::parsers::KnowledgeGraphParser;
 use crate::services::withheld_pages::{self, Reach, Withheld};
@@ -40,6 +41,7 @@ use visionclaw_domain::models::edge::{Edge, DOMAIN_MEMBER_EDGE_TYPE};
 use visionclaw_domain::ports::inference_engine::InferenceEngine;
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom};
 use visionclaw_domain::relations::{PredicateClass, Producer, Quarantine, RelationSchema};
+use visionclaw_domain::utils::withheld_names::WithheldPage;
 
 /// Outcome of ADR-2071 inferred-edge selection on the post-sync Whelk path.
 ///
@@ -77,7 +79,7 @@ const HISTORY_INSTANT_KEY: &str = "corpus_history_instant";
 
 /// Names the current publication rule. Change it with any change to which
 /// pages are public or to what a node keeps of its page (since 2026-12-24 its
-/// aliases), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
+/// aliases and the token of its file), or stored nodes keep the old answer until their page is edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
 const PUBLICATION_RULE: &str = "2026-12-24.2";
 
 // Predicate → relation routing, weights, the co-citation value and the
@@ -112,8 +114,10 @@ pub struct SyncStatistics {
     /// (ADR-2204 D1): quarantined, with no edge. The raw predicates are in
     /// `Quarantine::global()`.
     pub quarantined_relation_targets: u64,
-    /// Different pages of the corpus that have one node id, a group for each such node. Only one
-    /// page of a group can be in the graph; renaming the others brings them in.
+    /// The public files that come out at one node, a group of paths for each such node; a
+    /// `knowledge/` page and its `working/` twin are not named. Only one of a group is in the graph
+    /// ([`crate::services::page_claims`]); renaming the others brings them in. Files that are held
+    /// back are named in the server's log only.
     pub pages_sharing_a_node: Vec<Vec<String>>,
     /// Pages on the record of unpublished pages that no sync could ever read.
     pub unread_pages: usize,
@@ -472,7 +476,7 @@ impl GitHubSyncService {
         // already declines to walk those folders; this is the one rule both
         // sources are held to, so a GitHub listing cannot smuggle a template in.
         let base_paths = self.source.base_paths().to_vec();
-        let (files, no_pages): (Vec<CorpusPage>, Vec<CorpusPage>) =
+        let (mut files, no_pages): (Vec<CorpusPage>, Vec<CorpusPage>) =
             listed.into_iter().partition(|f| {
                 let is_page =
                     visionclaw_domain::vault::page_name_from_repo_path(&f.path, &base_paths)
@@ -488,14 +492,13 @@ impl GitHubSyncService {
             base_paths
         );
 
-        stats.total_files = files.len();
-
         let recorded = match self.get_existing_file_metadata().await {
             Ok(recorded) => recorded,
             Err(e) => {
+                // Without them every file looks new: nodes would change hands, and a page that left
+                // the corpus would not be missed.
                 error!("Reading the recorded page markers failed: {}", e);
-                stats.errors.push(format!("recorded markers: {}", e));
-                std::collections::HashMap::new()
+                return Err(format!("Corpus sync failed: recorded markers: {}", e));
             }
         };
 
@@ -530,13 +533,6 @@ impl GitHubSyncService {
             files.len()
         );
         let vault_ctx = visionclaw_domain::vault::VaultContext::new(&vault_index, &base_paths);
-        stats.pages_sharing_a_node =
-            visionclaw_ontology::services::canonical_iri::identities_sharing_a_node(
-                files.iter().filter_map(|f| vault_ctx.identity_of(&f.path)),
-            );
-        for pages in &stats.pages_sharing_a_node {
-            warn!("These pages have one node id, so only one of them can be in the graph; rename the others: {pages:?}");
-        }
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
@@ -565,14 +561,46 @@ impl GitHubSyncService {
                 return Err(format!("Corpus sync failed: vocabulary: {}", e));
             }
         };
-        // Node ids with a `knowledge/` page behind them, from the FULL listing:
-        // a `working/` twin yields to its knowledge page whichever batch
-        // either lands in.
-        let knowledge_ids: std::collections::HashSet<u32> = known_paths()
-            .filter(|path| is_knowledge_path(path))
-            .filter_map(|path| vault_ctx.identity_of(path))
-            .map(|identity| self.kg_parser.page_name_to_id(&identity))
-            .collect();
+        let node_id = |path: &str| {
+            let identity = vault_ctx.identity_of(path)?;
+            Some(self.kg_parser.page_name_to_id(&identity))
+        };
+        let shared = page_claims::shared_nodes(known_paths().filter_map(|path| {
+            Some(Claim {
+                path: path.clone(),
+                identity: vault_ctx.identity_of(path)?,
+                node: node_id(path)?,
+                stored: !base_path_changed && recorded.contains_key(path),
+            })
+        }));
+        // The tokens stand for the paths in what readers get. A file listed for the first time gets
+        // its own here.
+        let paths: std::collections::BTreeSet<&String> =
+            known_paths().chain(recorded.keys()).collect();
+        let mut contested = std::collections::HashSet::new();
+        let mut claimed = std::collections::HashSet::new();
+        for id in paths.iter().filter_map(|path| node_id(path)) {
+            if !claimed.insert(id) {
+                contested.insert(id);
+            }
+        }
+        let file_tokens = self
+            .sync_db
+            .file_tokens(paths.into_iter().cloned().collect())
+            .await
+            .map_err(|e| format!("Corpus sync failed: file tokens: {}", e))?;
+        let gate = Gate {
+            base_paths: &base_paths,
+            vocabulary: vocabulary.as_ref(),
+        };
+        // From here on a file that gives way is not in the corpus: one that an earlier sync stored
+        // is withdrawn like a deleted one, and it is read as a new one once it may have the node.
+        let (gives_way, judged) = self
+            .settle_shared_nodes(&shared, &files, listing_complete, gate, &mut stats)
+            .await;
+        let listed_pages = files.clone();
+        files.retain(|f| !gives_way.contains(&f.path));
+        stats.total_files = files.len();
         let jev_suggester = visionclaw_jev::ingest::Suggester::from_env();
 
         let force_full_sync = force_full_override
@@ -656,6 +684,38 @@ impl GitHubSyncService {
             }
         }
 
+        // Node ids with a `knowledge/` page behind them, from the FULL listing:
+        // a `working/` twin yields to its knowledge page whichever batch
+        // either lands in.
+        let mut knowledge: std::collections::HashMap<u32, &String> = files
+            .iter()
+            .map(|f| &f.path)
+            .chain(&unlisted)
+            .filter(|path| is_knowledge_path(path))
+            .filter_map(|path| Some((node_id(path)?, path)))
+            .collect();
+        // But not to one that is held back: the twin has the node then, and its changes count. A
+        // knowledge page read in this sync is judged there.
+        let reading: std::collections::HashSet<&str> =
+            files_to_process.iter().map(|f| f.path.as_str()).collect();
+        for twin in files_to_process
+            .iter()
+            .filter(|f| !is_knowledge_path(&f.path))
+        {
+            let Some(id) = node_id(&twin.path) else {
+                continue;
+            };
+            let Some(path) = knowledge.get(&id) else {
+                continue;
+            };
+            if !reading.contains(path.as_str())
+                && self.is_admitted(path, &files, gate).await == Some(false)
+            {
+                knowledge.remove(&id);
+            }
+        }
+        let knowledge_ids: std::collections::HashSet<u32> = knowledge.into_keys().collect();
+
         // One history read per sync, for the pages this sync builds (none when nothing changed).
         let history = if files_to_process.is_empty() {
             crate::services::corpus_source::HistoryMap::new()
@@ -663,8 +723,28 @@ impl GitHubSyncService {
             self.source.page_history(&files_to_process).await
         };
         let read = std::sync::Mutex::default();
-        let judged = std::sync::Mutex::default();
+        // The nodes as they are before this sync writes: whose they were decides about their class.
+        let before = if replace_store {
+            Default::default()
+        } else {
+            self.kg_repo
+                .load_graph()
+                .await
+                .map_err(|e| format!("Corpus sync failed: load_graph: {}", e))?
+        };
+        let known_tokens: std::collections::HashSet<&str> =
+            file_tokens.values().map(String::as_str).collect();
+        let judged = std::sync::Mutex::new(judged);
         let scope = SyncScope {
+            file_tokens: &file_tokens,
+            known_tokens: &known_tokens,
+            before: &before
+                .nodes
+                .iter()
+                .filter(|node| node.owl_class_iri.is_some())
+                .map(|node| (node.id, node))
+                .collect(),
+            contested: &contested,
             vault: vault_ctx,
             knowledge_ids: &knowledge_ids,
             vocabulary: vocabulary.as_ref(),
@@ -737,28 +817,56 @@ impl GitHubSyncService {
         } else {
             Vec::new()
         };
+        let every_page_read = files_to_process
+            .iter()
+            .all(|f| verdicts.contains_key(&f.path));
+        let forgotten = match Forgotten::among(&before.nodes, &known_tokens, &claimed) {
+            found if found.gone.is_empty() => Vec::new(),
+            found if !(listing_complete && every_page_read) => {
+                found.left(&mut stats, "not every page was listed and read")
+            }
+            found if !every_base_lists(&files, &base_paths) => {
+                found.left(&mut stats, "a base path lists no page")
+            }
+            found if found.gone.len() > found.claimed => {
+                found.left(&mut stats, "they are more than the pages that are there")
+            }
+            found => {
+                info!(
+                    "{} node(s) of deleted pages were not on record",
+                    found.gone.len()
+                );
+                found.gone
+            }
+        };
         // The names go on record first: a page taken out of the graph without them would be named
         // by every link to it.
         let left_out = self.source.files_left_out().await.map(|mut paths| {
             paths.extend(no_pages.into_iter().map(|f| f.path));
             paths
         });
+        let aside = listed_pages.iter().filter(|f| gives_way.contains(&f.path));
         let on_record = self
             .record_withheld(
-                &files_to_process,
+                files_to_process.iter().chain(aside),
                 left_out.as_deref().unwrap_or(&[]),
-                |path| reach.is_some() && recorded.contains_key(path),
+                // The graph has no name of a file that gives way, whatever it had before.
+                |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
                 record_is_current,
                 scope,
             )
             .await;
+        if on_record.is_err() && self.serves_views {
+            // A name may be missing that nobody can see is missing.
+            visionclaw_domain::utils::withheld_names::forget_withheld_names();
+        }
         let withdrawal = match &on_record {
             Ok(_) => {
                 self.withdraw_held_back(
                     &files,
                     &unlisted,
                     &mut read_again,
-                    &vanished,
+                    (&vanished, &forgotten),
                     &verdicts,
                     &mut stats,
                     &mut deferred_edges,
@@ -1019,7 +1127,9 @@ impl GitHubSyncService {
                 self.update_mirror(&recorded, listing_complete, &verdicts, &read)
                     .await;
                 let listed = match &left_out {
-                    Ok(paths) if listing_complete => Some((files.as_slice(), paths.as_slice())),
+                    Ok(paths) if listing_complete => {
+                        Some((listed_pages.as_slice(), paths.as_slice()))
+                    }
                     Ok(_) => None,
                     Err(e) => {
                         warn!("The record of unpublished pages stays incomplete: {}", e);
@@ -2143,6 +2253,91 @@ impl GitHubSyncService {
         ]
     }
 
+    /// Whether the gate lets the page at `path` into the graph; `None` if it cannot be read.
+    async fn is_admitted(&self, path: &str, files: &[CorpusPage], gate: Gate<'_>) -> Option<bool> {
+        let listed = files.iter().find(|f| f.path == path).cloned();
+        let page = listed.or_else(|| self.source.page_at(path))?;
+        match self.source.fetch_page(&page).await {
+            Ok(content) => Some(gate.admits(&content, path)),
+            Err(e) => {
+                warn!("Error fetching {}: {}", path, e);
+                None
+            }
+        }
+    }
+
+    /// What the file at `path` is as a claimant of a node, and the names it has in the record of
+    /// unpublished pages, if it could be fetched.
+    async fn standing(
+        &self,
+        path: &str,
+        files: &[CorpusPage],
+        gate: Gate<'_>,
+    ) -> (Standing, Option<Option<WithheldPage>>) {
+        let listed = files.iter().find(|f| f.path == path).cloned();
+        let Some(page) = listed.or_else(|| self.source.page_at(path)) else {
+            return (Standing::Unreadable, None);
+        };
+        match self.source.fetch_page(&page).await {
+            Ok(content) => {
+                let rules = visionclaw_domain::vault::Rules::for_path(path, gate.vocabulary);
+                let admitted = gate.admits(&content, path);
+                let names = withheld_pages::judge(path, &content, rules, gate.base_paths, admitted);
+                (gate.standing(&content, path), Some(names))
+            }
+            Err(e) => {
+                warn!("A file that shares its node could not be fetched: {}", e);
+                (Standing::Unreadable, None)
+            }
+        }
+    }
+
+    /// Settle which file has each shared node, and tell the operator. Returns the paths of the
+    /// files that give way, and what was found out about those that could be read: a private one
+    /// stays on the record of unpublished pages.
+    async fn settle_shared_nodes(
+        &self,
+        shared: &[SharedNode],
+        files: &[CorpusPage],
+        listing_complete: bool,
+        gate: Gate<'_>,
+        stats: &mut SyncStatistics,
+    ) -> (std::collections::HashSet<String>, withheld_pages::Judged) {
+        let mut give_way = std::collections::HashSet::new();
+        let mut judged = withheld_pages::Judged::new();
+        let mut told = Vec::new();
+        for node in shared.iter().filter(|node| !node.is_page_and_twin()) {
+            let mut standing = std::collections::HashMap::new();
+            for claim in node.claims() {
+                let (is, names) = self.standing(&claim.path, files, gate).await;
+                standing.insert(claim.path.as_str(), is);
+                judged.extend(names.map(|names| (claim.path.clone(), names)));
+            }
+            give_way.extend(node.giving_way(&standing, listing_complete));
+            let paths = node.claims().map(|claim| claim.path.clone());
+            told.push(paths.collect::<Vec<_>>());
+            let public = node.claims().map(|claim| claim.path.clone());
+            let public: Vec<String> = public
+                .filter(|path| standing[path.as_str()] == Standing::Public)
+                .collect();
+            if public.len() > 1 {
+                stats.pages_sharing_a_node.push(public);
+            }
+        }
+        if !told.is_empty() {
+            warn!(
+                "{} node(s) have several files each, of which one can be in the graph; {} file(s) \
+                 are left out. The answer of the sync names the public ones to rename",
+                told.len(),
+                give_way.len()
+            );
+            // Private files are among them.
+            debug!("Files with one node: {told:?}");
+        }
+        judged.retain(|path, _| give_way.contains(path));
+        (give_way, judged)
+    }
+
     /// Process a batch of files incrementally — adds nodes/edges to an
     /// already-cleared store without wiping previous batches. Bridge edges
     /// (cross-graph, e.g. agent↔knowledge) are collected into `deferred_edges`
@@ -2225,7 +2420,11 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
-                            let admitted = page_is_admitted(&content, &file, scope);
+                            let gate = Gate {
+                                base_paths: scope.vault.base_paths(),
+                                vocabulary: scope.vocabulary,
+                            };
+                            let admitted = gate.admits(&content, &file.path);
                             if admitted {
                                 published.push(file.name.clone());
                             }
@@ -2287,6 +2486,17 @@ impl GitHubSyncService {
                 .into_iter()
                 .partition(|n| !batch_stub_ids.contains(&n.id));
 
+            // First, so that a class never stands beside a node of another page: the routes would
+            // show it as that page's.
+            for node in &real_nodes {
+                if let Some(iri) = scope.class_left_behind(node) {
+                    self.onto_repo
+                        .withdraw_corpus_class(iri)
+                        .await
+                        .map_err(|e| format!("withdraw_corpus_class: {}", e))?;
+                }
+            }
+
             match self.kg_repo.batch_add_nodes(real_nodes).await {
                 Ok(ids) => {
                     stats.total_nodes += ids.len();
@@ -2347,7 +2557,8 @@ impl GitHubSyncService {
 
     /// Take out of the stores every page an earlier sync put there that the
     /// gate refused in this one (`verdicts`), or that left the corpus
-    /// (`vanished`). Returns the number of nodes removed.
+    /// (`vanished`), also after the record of it was lost (`forgotten`, by node). Returns the number
+    /// of nodes removed.
     ///
     /// A `knowledge/` and a `working/` page of one name share a node. When the
     /// other page is public it takes the node over, with its own content;
@@ -2365,7 +2576,7 @@ impl GitHubSyncService {
         files: &[CorpusPage],
         unlisted: &[String],
         read_again: &mut Vec<String>,
-        vanished: &[String],
+        (vanished, forgotten): (&[String], &[u32]),
         verdicts: &PageVerdicts,
         stats: &mut SyncStatistics,
         deferred_edges: &mut Vec<Edge>,
@@ -2382,6 +2593,7 @@ impl GitHubSyncService {
             .map(|(path, _)| path)
             .chain(vanished)
             .filter_map(|path| node_id(path))
+            .chain(forgotten.iter().copied())
             .collect();
         if refused.is_empty() {
             return Ok(0);
@@ -2461,20 +2673,14 @@ impl GitHubSyncService {
         let mut seen = HashSet::new();
         deferred_edges.retain(|e| seen.insert(e.id.clone()));
 
-        let kept_classes: HashSet<&str> = graph
-            .nodes
-            .iter()
-            .filter(|n| !remove.contains(&n.id))
-            .filter_map(|n| n.owl_class_iri.as_deref())
-            .collect();
+        // Also a class that another page gives as well: the store may have the words of this one.
+        // Later in this sync it comes back with those of the other.
         for node in graph.nodes.iter().filter(|n| remove.contains(&n.id)) {
             if let Some(iri) = node.owl_class_iri.as_deref() {
-                if !kept_classes.contains(iri) {
-                    self.onto_repo
-                        .withdraw_corpus_class(iri)
-                        .await
-                        .map_err(|e| format!("withdraw_corpus_class: {}", e))?;
-                }
+                self.onto_repo
+                    .withdraw_corpus_class(iri)
+                    .await
+                    .map_err(|e| format!("withdraw_corpus_class: {}", e))?;
             }
         }
         let edges: Vec<String> = graph
@@ -2574,6 +2780,7 @@ impl GitHubSyncService {
         if let Some(h) = scope.history.get(&file.path) {
             h.temporal_keys().write(&mut page_node.metadata);
         }
+        scope.sign(&mut page_node, &file.path);
         // WS-0: guarantee a non-NULL source_domain for this node.
         ensure_source_domain(&mut page_node, &file.path);
         // Total outbound wikilink degree (resolved + dangling). Dangling links
@@ -2801,6 +3008,7 @@ impl GitHubSyncService {
             // quad, so without this they were the bulk of the ~100%-NULL
             // MetadataStore. Derive a deterministic domain from path + label.
             ensure_source_domain(&mut node, &file.path);
+            scope.sign(&mut node, &file.path);
             node.metadata
                 .insert("wikilink_count".to_string(), wikilink_count.to_string());
             if let Some(h) = scope.history.get(&file.path) {
@@ -2921,7 +3129,7 @@ impl GitHubSyncService {
     /// record was public, and the graph has its names. Returns the record as it was before.
     async fn record_withheld(
         &self,
-        read: &[CorpusPage],
+        read: impl Iterator<Item = &CorpusPage>,
         left_out: &[String],
         read_before: impl Fn(&str) -> bool,
         record_is_current: bool,
@@ -2974,6 +3182,9 @@ impl GitHubSyncService {
             .map_err(|e| format!("closing the history of withdrawn classes: {e}"))?;
         rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
         if !rows.is_empty() {
+            // Also a sync that reads no page can find some: a file that gives way, one it leaves out.
+            // Should they not get on record, it must not pass for complete after a restart either.
+            self.sync_db.open_withheld().await.map_err(failed)?;
             self.sync_db.put_withheld(rows).await.map_err(failed)?;
             self.load_withheld_names().await?;
         }
@@ -3163,10 +3374,37 @@ impl GitHubSyncService {
 /// read and stored. A page that failed on the way is absent.
 type PageVerdicts = std::collections::HashMap<String, bool>;
 
-/// Whether `process_fetched_file` puts this page in the graph.
-fn page_is_admitted(content: &str, file: &CorpusPage, scope: SyncScope<'_>) -> bool {
-    parse_page(content, &file.path, scope.vault.base_paths()).is_ok()
-        && page_is_kg_included(content, scope.rules_for(&file.path))
+/// What decides whether a page is public.
+#[derive(Clone, Copy)]
+struct Gate<'a> {
+    base_paths: &'a [String],
+    vocabulary: Option<&'a Vocabulary>,
+}
+
+impl Gate<'_> {
+    /// Whether `process_fetched_file` puts the page at `path` in the graph.
+    fn admits(self, content: &str, path: &str) -> bool {
+        let rules = visionclaw_domain::vault::Rules::for_path(path, self.vocabulary);
+        parse_page(content, path, self.base_paths).is_ok() && page_is_kg_included(content, rules)
+    }
+
+    /// What the page at `path` is as a claimant of a node. Frontmatter that is opened and never
+    /// closed is a typing error too: the parsers take it for body text.
+    fn standing(self, content: &str, path: &str) -> Standing {
+        let rules = visionclaw_domain::vault::Rules::for_path(path, self.vocabulary);
+        let first = content.trim_start_matches('\u{feff}').lines().next();
+        let never_closed =
+            first == Some("---") && vault_core::frontmatter::split(content).yaml.is_none();
+        if never_closed || parse_page(content, path, self.base_paths).is_err() {
+            return Standing::Unreadable;
+        }
+        let page = visionclaw_domain::vault::parse(content, rules);
+        match (page.public, page.is_kg_included()) {
+            (true, _) => Standing::Public,
+            (false, true) => Standing::HiddenClass,
+            (false, false) => Standing::Private,
+        }
+    }
 }
 
 /// The pages whose change marker is not the recorded one.
@@ -3183,6 +3421,59 @@ fn changed_files(
         .filter(|f| recorded.get(&f.path) != Some(&f.change_marker) || f.change_marker.is_empty())
         .cloned()
         .collect()
+}
+
+/// Nodes of files that neither the listing nor the records know. The records were lost or restored
+/// from an older copy, and the file has been deleted since: no sync would miss it.
+#[derive(Debug, Default, PartialEq)]
+struct Forgotten {
+    gone: Vec<u32>,
+    /// How many nodes with a token still have a file.
+    claimed: usize,
+}
+
+impl Forgotten {
+    /// Only a node with a token is known to be a file's. `claimed` are the nodes of the files that
+    /// are listed or recorded.
+    fn among(
+        nodes: &[visionclaw_domain::models::node::Node],
+        known_tokens: &std::collections::HashSet<&str>,
+        claimed: &std::collections::HashSet<u32>,
+    ) -> Self {
+        let mut found = Self::default();
+        for node in nodes {
+            match node.metadata.get(FILE_TOKEN_KEY) {
+                None => {}
+                Some(_) if claimed.contains(&node.id) => found.claimed += 1,
+                Some(token) if known_tokens.contains(token.as_str()) => {}
+                Some(_) => found.gone.push(node.id),
+            }
+        }
+        found
+    }
+
+    /// Leave them in the graph and say why.
+    fn left(self, stats: &mut SyncStatistics, why: &str) -> Vec<u32> {
+        let note = format!(
+            "{} node(s) of files that are not known any more stay in the graph: {why}. A full sync \
+             replaces the graph",
+            self.gone.len()
+        );
+        warn!("Corpus sync: {note}");
+        stats.errors.push(note);
+        Vec::new()
+    }
+}
+
+/// Whether each base path has a page. One without may just not be mounted.
+fn every_base_lists(files: &[CorpusPage], base_paths: &[String]) -> bool {
+    base_paths.iter().all(|base| {
+        let base = base.trim_matches('/');
+        files.iter().any(|f| {
+            let path = f.path.trim_start_matches("./").trim_start_matches('/');
+            base.is_empty() || path.strip_prefix(base).is_some_and(|p| p.starts_with('/'))
+        })
+    })
 }
 
 /// Recorded pages that `files` does not name, whatever the reason.
@@ -3297,6 +3588,13 @@ struct SyncScope<'a> {
     /// Commit history per page path, when the source can read it (ADR-2184/2185 temporal
     /// keys). A page absent from it gets no temporal keys.
     history: &'a crate::services::corpus_source::HistoryMap,
+    /// The token of each file, by path.
+    file_tokens: &'a std::collections::HashMap<String, String>,
+    known_tokens: &'a std::collections::HashSet<&'a str>,
+    /// The nodes with a class as they were before this sync.
+    before: &'a std::collections::HashMap<u32, &'a visionclaw_domain::models::node::Node>,
+    /// The nodes that more than one file, listed or recorded, comes out at.
+    contested: &'a std::collections::HashSet<u32>,
     /// The published texts this sync read that the markdown mirror does not have, by path.
     read: &'a std::sync::Mutex<std::collections::HashMap<String, String>>,
     /// The names of the pages this sync read, by path; none for a public page.
@@ -3304,6 +3602,31 @@ struct SyncScope<'a> {
 }
 
 impl SyncScope<'_> {
+    /// Note on `node` which file it is from.
+    fn sign(&self, node: &mut visionclaw_domain::models::node::Node, repo_path: &str) {
+        if let Some(token) = self.file_tokens.get(repo_path) {
+            node.metadata
+                .insert(FILE_TOKEN_KEY.to_string(), token.clone());
+        }
+    }
+
+    /// The class that has to go before `node` is written over the stored one: another file gave it,
+    /// or the page has another class now. A stored node without a known token is from before there
+    /// were any, or the record of them was lost. Then only a node that several files come out at is
+    /// in doubt.
+    fn class_left_behind(&self, node: &visionclaw_domain::models::node::Node) -> Option<&str> {
+        let old = self.before.get(&node.id)?;
+        let token_then = old.metadata.get(FILE_TOKEN_KEY);
+        let other_file = match token_then {
+            Some(token) if self.known_tokens.contains(token.as_str()) => {
+                token_then != node.metadata.get(FILE_TOKEN_KEY)
+            }
+            _ => self.contested.contains(&node.id),
+        };
+        let iri = old.owl_class_iri.as_deref()?;
+        (other_file || node.owl_class_iri.as_deref() != Some(iri)).then_some(iri)
+    }
+
     /// The publication rules for the page at `repo_path`: `visibility` for a
     /// `working/` page, `public: true` for every other page and for a source
     /// that supplies no vocabulary (ontomark's `is_public_in`). A vocabulary
@@ -3795,7 +4118,7 @@ mod domain_root_plan_tests {
     /// the whole-graph GPU analytics writer is chosen for them (ADR-060).
     #[test]
     fn domain_roots_are_public_and_do_not_gate_a_caller_who_sees_all_content() {
-        use crate::handlers::graph_access::node_gate_for_graph_with;
+        use crate::handlers::graph_access::gate_for_graph_with;
         use std::sync::Arc;
         let public_page = |id| {
             let mut n = page(id);
@@ -3812,7 +4135,7 @@ mod domain_root_plan_tests {
             Some("true")
         );
         assert!(
-            node_gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
+            gate_for_graph_with(&Arc::new(g.clone()), Some("someone"), true).is_none(),
             "roots alone must not hide a node from anyone"
         );
 
@@ -3823,8 +4146,8 @@ mod domain_root_plan_tests {
             .metadata
             .insert("owner_pubkey".to_string(), "owner".to_string());
         let g = Arc::new(g);
-        assert!(node_gate_for_graph_with(&g, Some("someone"), true).is_some());
-        assert!(node_gate_for_graph_with(&g, Some("owner"), true).is_none());
+        assert!(gate_for_graph_with(&g, Some("someone"), true).is_some());
+        assert!(gate_for_graph_with(&g, Some("owner"), true).is_none());
     }
 
     /// A root stored before roots were public is rewritten in place.
@@ -4441,6 +4764,33 @@ mod sovereign_corpus_scope_tests {
     }
 
     #[test]
+    fn only_a_node_with_a_token_nobody_knows_is_forgotten() {
+        let node = |id: u32, token: Option<&str>| {
+            let mut node = visionclaw_domain::models::node::Node {
+                id,
+                ..Default::default()
+            };
+            let token = token.map(|t| (FILE_TOKEN_KEY.to_string(), t.to_string()));
+            node.metadata.extend(token);
+            node
+        };
+        let nodes = [
+            node(1, None),
+            node(2, Some("known")),
+            node(3, Some("lost")),
+            node(4, Some("lost too")),
+            node(5, Some("known")),
+        ];
+        let known = ["known"].into();
+        let found = Forgotten::among(&nodes, &known, &[1, 2, 4].into());
+        assert_eq!((found.gone, found.claimed), (vec![3], 2));
+        // An empty database over a graph from before the tokens.
+        let old = [node(1, None), node(2, None)];
+        let found = Forgotten::among(&old, &Default::default(), &Default::default());
+        assert_eq!(found, Forgotten::default());
+    }
+
+    #[test]
     fn only_knowledge_paths_are_knowledge() {
         assert!(is_knowledge_path("knowledge/A.md"));
         assert!(is_knowledge_path("./knowledge/A.md"));
@@ -4457,6 +4807,10 @@ mod sovereign_corpus_scope_tests {
         let camera = parser.page_name_to_id("Camera");
         let knowledge_ids: std::collections::HashSet<u32> = [camera].into_iter().collect();
         let scope = SyncScope {
+            file_tokens: &Default::default(),
+            known_tokens: &Default::default(),
+            before: &Default::default(),
+            contested: &Default::default(),
             vault: visionclaw_domain::vault::VaultContext::new(&index, &bases),
             knowledge_ids: &knowledge_ids,
             vocabulary: None,

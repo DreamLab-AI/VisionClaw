@@ -992,6 +992,9 @@ impl Handler<ReloadGraphFromDatabase> for GraphStateActor {
                                 });
                             }
                         } else {
+                            if act.graph_data.nodes.is_empty() {
+                                warn!("GraphStateActor: the store is loaded and has no page. Ontology routes answer 503 until a sync brings one");
+                            }
                             act.readiness.mark_ready();
                         }
                         Ok(())

@@ -16,7 +16,7 @@
 //!   reusing the existing named-graph and content-addressed-axiom discipline.
 //! - **Deterministic node IDs** (`NodeIdHasher`): a seeded SHA-256 derivation
 //!   (replaces the non-deterministic `DefaultHasher`). Different pages
-//!   that share an ID are reported by each sync (`identities_sharing_a_node`).
+//!   that share an ID are reported by each sync (`services::page_claims` of the server).
 //!
 //! ## Why SHA-256, not `DefaultHasher`
 //!
@@ -26,8 +26,6 @@
 //! IDs MUST be stable across runs, machines, and toolchains, so we derive from
 //! SHA-256 over a fixed seed + the canonical slug. This is the same content-
 //! addressing discipline already used for axiom IRIs (`sha256-12`).
-
-use std::collections::{BTreeMap, BTreeSet};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -137,22 +135,6 @@ impl NodeIdHasher {
     }
 }
 
-/// The page identities that end up on one node although they differ, a group for each such node:
-/// their slugs are the same (`C` and `C++`), or the 31-bit hashes of their slugs are. Only one
-/// page of a group gets into the graph.
-pub fn identities_sharing_a_node(identities: impl IntoIterator<Item = String>) -> Vec<Vec<String>> {
-    let mut by_id: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
-    for identity in identities {
-        let id = NodeIdHasher::derive_id(&slugify(&identity));
-        by_id.entry(id).or_default().insert(identity);
-    }
-    by_id
-        .into_values()
-        .filter(|identities| identities.len() > 1)
-        .map(|identities| identities.into_iter().collect())
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,19 +227,11 @@ mod tests {
         assert_eq!(id("Camera"), id("camera"));
     }
 
+    /// Two slugs can have one hash, and two names one slug.
     #[test]
-    fn different_pages_on_one_node_are_found() {
-        let shared =
-            |names: &[&str]| identities_sharing_a_node(names.iter().map(|n| n.to_string()));
-        // Two different slugs with the same hash.
+    fn different_pages_can_get_one_id() {
         let id = |name| NodeIdHasher::derive_id(&slugify(name));
         assert_eq!(id("Page 16092"), id("Page 44560"));
-        assert_eq!(
-            shared(&["Page 44560", "Camera", "Page 16092", "Lens"]),
-            [["Page 16092", "Page 44560"]]
-        );
-        assert_eq!(shared(&["C++", "D", "C"]), [["C", "C++"]]);
-        // One page listed twice, as a working twin of a knowledge page is.
-        assert!(shared(&["Camera", "Lens", "Camera"]).is_empty());
+        assert_eq!(id("C++"), id("C"));
     }
 }

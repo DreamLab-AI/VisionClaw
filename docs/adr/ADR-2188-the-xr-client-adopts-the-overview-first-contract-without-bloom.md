@@ -45,6 +45,7 @@ All satisfied (2026-11-06):
 - **D1–D2:** `xr-client/tests/unit/test_overview_lod.gd` — edge-limit sizing, the dropped counter and HUD badge, LOD thresholds, pixel floor and fade.
 - **D4:** `xr-client/tests/unit/test_xr_filter_behaviour.gd` — a received filter greys a node out rather than removing it, with precedence.
 - **D5:** `xr-client/tests/unit/test_label_budget.gd` — ranking, pinning, collisions.
+- **D5 since 2026-12-24:** the choice is made in `xr-client/rust/src/title_pick.rs`, with its own tests. From 400 random places in the scene it gave the same 3,255 titles, places and strengths as the script it replaced.
 - **Headset:** the receipt in the status paragraph below (HP, 88–90 fps, three volumes, zero errors over 15 min; `docs/XR-client.md` 0.1.35).
 
 ## Status at integration (2026-11-06)
