@@ -866,7 +866,7 @@ impl ForceComputeActor {
     /// amended 2026-10-02).
     ///
     /// [`Edge::asserts_subsumption`]: visionclaw_domain::models::edge::Edge::asserts_subsumption
-    fn hierarchy_pairs(
+    pub(crate) fn hierarchy_pairs(
         edges: &[visionclaw_domain::models::edge::Edge],
         node_indices: &std::collections::HashMap<u32, usize>,
     ) -> Vec<(usize, usize)> {
@@ -885,7 +885,10 @@ impl ForceComputeActor {
             .collect()
     }
 
-    fn compute_dag_ranks(num_nodes: usize, hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
+    pub(crate) fn compute_dag_ranks(
+        num_nodes: usize,
+        hierarchy_edges: &[(usize, usize)],
+    ) -> Vec<f32> {
         let mut ranks = vec![-1.0f32; num_nodes];
         if num_nodes == 0 || hierarchy_edges.is_empty() {
             return ranks;

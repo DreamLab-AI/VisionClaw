@@ -11,6 +11,8 @@ use crate::services::semantic_type_registry::SemanticTypeRegistry;
 use log::{debug, info};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+use crate::actors::gpu::force_compute_actor::ForceComputeActor;
 use visionclaw_domain::models::graph::GraphData;
 
 // The force configuration is the central settings store's `physics.semantic` group; see
@@ -91,13 +93,15 @@ impl SemanticForcesEngine {
             .iter()
             .map(|node| self.extract_maturity(node))
             .collect();
-        self.node_cross_domain_count = self.calculate_cross_domain_counts(graph);
         self.edge_types = graph
             .edges
             .iter()
             .map(|edge| self.edge_type_to_int(&edge.edge_type))
             .collect();
-        self.calculate_hierarchy_levels(graph)?;
+        let index_of = graph.nodes.iter().enumerate();
+        let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
+        self.node_cross_domain_count = self.calculate_cross_domain_counts(graph);
+        self.node_hierarchy_levels = Self::levels(graph, &index_of);
 
         self.initialized = true;
         info!("Semantic metadata derived");
@@ -204,12 +208,12 @@ impl SemanticForcesEngine {
 
     /// Extract maturity stage from node metadata
     fn extract_maturity(&self, node: &visionclaw_domain::models::node::Node) -> i32 {
-        // Check maturity metadata
+        // The levels of the vocabulary, on the three stages the kernel has
         if let Some(maturity) = node.metadata.get("maturity") {
             return match maturity.as_str() {
-                "emerging" => 1,
-                "mature" => 2,
-                "declining" => 3,
+                "stub" | "draft" | "emerging" => 1,
+                "established" | "mature" => 2,
+                "deprecated" | "declining" => 3,
                 _ => 0,
             };
         }
@@ -251,84 +255,12 @@ impl SemanticForcesEngine {
         counts
     }
 
-    fn calculate_hierarchy_levels(&mut self, graph: &GraphData) -> Result<(), String> {
-        debug!(
-            "Calculating hierarchy levels for {} nodes",
-            graph.nodes.len()
-        );
-
-        // Initialize all levels to -1 (not in DAG)
-        self.node_hierarchy_levels = vec![-1; graph.nodes.len()];
-
-        // Build adjacency list for hierarchy edges
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-        let mut has_parent: HashMap<u32, bool> = HashMap::new();
-
-        for edge in &graph.edges {
-            if edge.edge_type.as_deref() == Some("hierarchy") {
-                children.entry(edge.source).or_default().push(edge.target);
-                has_parent.insert(edge.target, true);
-            }
-        }
-
-        // id -> index, once (a per-edge scan of every node made this quadratic).
-        let index_of: HashMap<u32, usize> = graph
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.id, i))
-            .collect();
-
-        // Find root nodes (nodes without parents)
-        let mut roots = Vec::new();
-        for (i, node) in graph.nodes.iter().enumerate() {
-            if !has_parent.contains_key(&node.id) {
-                // Check if this node has any hierarchy children
-                if children.contains_key(&node.id) {
-                    roots.push(i);
-                    self.node_hierarchy_levels[i] = 0;
-                }
-            }
-        }
-
-        debug!("Found {} root nodes for DAG layout", roots.len());
-
-        // BFS to assign levels
-        let mut queue = roots.clone();
-        let mut processed = 0;
-
-        while !queue.is_empty() && processed < graph.nodes.len() * 2 {
-            let mut next_queue = Vec::new();
-
-            for node_idx in &queue {
-                let node_id = graph.nodes[*node_idx].id;
-                let current_level = self.node_hierarchy_levels[*node_idx];
-
-                if let Some(child_ids) = children.get(&node_id) {
-                    for child_id in child_ids {
-                        if let Some(&child_idx) = index_of.get(child_id) {
-                            let new_level = current_level + 1;
-                            if self.node_hierarchy_levels[child_idx] < new_level {
-                                self.node_hierarchy_levels[child_idx] = new_level;
-                                next_queue.push(child_idx);
-                            }
-                        }
-                    }
-                }
-            }
-
-            queue = next_queue;
-            processed += 1;
-        }
-
-        let nodes_in_dag = self
-            .node_hierarchy_levels
-            .iter()
-            .filter(|&&l| l >= 0)
-            .count();
-        info!("Hierarchy levels calculated: {} nodes in DAG", nodes_in_dag);
-
-        Ok(())
+    /// The level of each node in the class hierarchy, 0 at the top and -1 outside it: the ranks the
+    /// radial layout uses, read from the subclass links.
+    fn levels(graph: &GraphData, index_of: &HashMap<u32, usize>) -> Vec<i32> {
+        let pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, index_of);
+        let ranks = ForceComputeActor::compute_dag_ranks(graph.nodes.len(), &pairs);
+        ranks.into_iter().map(|rank| rank as i32).collect()
     }
 }
 
@@ -376,52 +308,55 @@ mod tests {
         assert_eq!(engine.node_types()[0], 1, "person -> 1");
     }
 
-    #[test]
-    fn test_hierarchy_calculation() {
-        let mut engine = SemanticForcesEngine::new();
-
+    fn graph(maturity: &[&str], edges: Vec<Edge>) -> GraphData {
         let mut graph = GraphData::new();
-        let parent = Node::new("parent".to_string()).with_label("Parent".to_string());
-        let parent_id = parent.id;
-        graph.nodes.push(parent);
-        let child = Node::new("child".to_string()).with_label("Child".to_string());
-        let child_id = child.id;
-        graph.nodes.push(child);
+        for (id, level) in (1..).zip(maturity) {
+            let mut node = Node::new_with_id(format!("n{id}"), Some(id));
+            node.metadata.insert("maturity".into(), level.to_string());
+            graph.nodes.push(node);
+        }
+        graph.edges = edges;
+        graph
+    }
 
-        let mut edge = Edge::new(parent_id, child_id, 1.0);
-        edge.edge_type = Some("hierarchy".to_string());
-        graph.edges.push(edge);
+    fn derived(graph: &GraphData) -> SemanticForcesEngine {
+        let mut engine = SemanticForcesEngine::new();
+        engine.initialize(graph).unwrap();
+        engine
+    }
 
-        engine.initialize(&graph).unwrap();
-
-        let levels = engine.hierarchy_levels();
-        assert_eq!(levels, &[0, 1], "parent at level 0, child at level 1");
+    /// The links a sync writes for `is-a` carry the force category and the relation they came from.
+    #[test]
+    fn levels_come_from_the_subclass_links_a_sync_writes() {
+        use visionclaw_domain::models::edge::RDFS_SUBCLASS_OF_IRI;
+        let link = |from, to, iri: &str| {
+            Edge::new(from, to, 1.0)
+                .with_edge_type("hierarchical".to_string())
+                .with_owl_property_iri(iri.to_string())
+        };
+        let graph = graph(
+            &[""; 5],
+            vec![
+                link(2, 1, RDFS_SUBCLASS_OF_IRI),
+                link(3, 2, RDFS_SUBCLASS_OF_IRI),
+                link(4, 1, "http://www.w3.org/2002/07/owl#equivalentClass"),
+            ],
+        );
+        assert_eq!(derived(&graph).hierarchy_levels(), &[0, 1, 2, -1, -1]);
     }
 
     #[test]
-    fn hierarchy_levels_scale_to_a_wide_tree_without_a_per_edge_node_scan() {
-        // 5,000 children under one root: the old lookup scanned every node per edge (25M steps).
-        let mut graph = GraphData::new();
-        let root = Node::new("root".to_string());
-        let root_id = root.id;
-        graph.nodes.push(root);
-        for i in 0..5000 {
-            let c = Node::new(format!("c{i}"));
-            let cid = c.id;
-            graph.nodes.push(c);
-            let mut e = Edge::new(root_id, cid, 1.0);
-            e.edge_type = Some("hierarchy".to_string());
-            graph.edges.push(e);
-        }
-        let mut engine = SemanticForcesEngine::new();
-        let started = std::time::Instant::now();
-        engine.initialize(&graph).unwrap();
-        assert_eq!(engine.hierarchy_levels()[0], 0);
-        assert!(engine.hierarchy_levels()[1..].iter().all(|&l| l == 1));
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "took {:?}",
-            started.elapsed()
-        );
+    fn every_maturity_of_the_vocabulary_has_a_stage() {
+        let levels = [
+            "stub",
+            "draft",
+            "emerging",
+            "established",
+            "mature",
+            "deprecated",
+            "other",
+        ];
+        let stages = [1, 1, 1, 2, 2, 3, 0];
+        assert_eq!(derived(&graph(&levels, vec![])).node_maturity(), &stages);
     }
 }
