@@ -15,6 +15,12 @@ export interface GroupName {
   x: number; y: number; z: number;
 }
 
+/**
+ * A community's name as it is drawn. By the same rule for every reader, not by the browser's language: Turkish would
+ * dot each I. The micro sign and \u0149 have no capital the glyph atlas could draw.
+ */
+export const areaName = (name: string): string => name.replace(/[^\u00b5\u0149]+/g, (s) => s.toUpperCase());
+
 /** Names drawn at most; the largest groups come first. */
 export const GROUP_NAME_MAX = 32;
 

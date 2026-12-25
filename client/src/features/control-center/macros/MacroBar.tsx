@@ -14,7 +14,8 @@
  * menu (useDockCompact), so no control is ever positioned off-screen.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Maximize2, ChevronDown, Map as MapIcon, Search, RotateCcw, Gauge, Users } from 'lucide-react';
 import type { MacroDef, RegistryField } from '../registry/types';
@@ -95,33 +96,46 @@ const Dials: React.FC = () => (
   </>
 );
 
-/** Compact dock: the five dials behind one button. */
-const DialsMenu: React.FC = () => (
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger asChild>
-      <button type="button" data-testid="dock-dials-menu" aria-label="Dials: Spread, Motion, Glow, Labels, Atmosphere" className={dockButton}>
-        <Gauge size={15} aria-hidden="true" />
-        <span className="text-[11px]">Dials</span>
-        <ChevronDown size={12} aria-hidden="true" />
-      </button>
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content
-        side="top"
-        sideOffset={8}
-        className={`${menuContent} flex items-center gap-2 px-3 py-2`}
-        style={{ zIndex: 'var(--cc-z-popover, 45)' as unknown as number }}
-      >
-        <Dials />
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
-);
+/**
+ * Compact dock: the five dials behind one button. A dialog, not a menu: a menu keeps Tab and the
+ * arrow keys to itself, and the sliders in it could not be reached by keyboard.
+ */
+const DialsMenu: React.FC = () => {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState({ left: 0, bottom: 0 });
+  const place = (open: boolean) => {
+    const r = trigger.current?.getBoundingClientRect();
+    if (open && r) setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
+  };
+  return (
+    <Dialog.Root modal={false} onOpenChange={place}>
+      <Dialog.Trigger asChild>
+        <button ref={trigger} type="button" data-testid="dock-dials-menu" aria-label="Dials: Spread, Motion, Glow, Labels, Atmosphere" className={dockButton}>
+          <Gauge size={15} aria-hidden="true" />
+          <span className="text-[11px]">Dials</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Content
+          data-testid="dock-dials"
+          aria-describedby={undefined}
+          className={`${menuContent} fixed flex items-center gap-2 px-3 py-2`}
+          style={{ ...at, zIndex: 'var(--cc-z-popover, 45)' as unknown as number }}
+        >
+          <Dialog.Title className="sr-only">Dials</Dialog.Title>
+          <Dials />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
 
-const PhysicsToggle: React.FC<{ compact: boolean }> = ({ compact }) => {
+/** `flat`: its word beside the switch, for a low window with room to the side. */
+const PhysicsToggle: React.FC<{ flat: boolean }> = ({ flat }) => {
   const [enabled, setEnabled] = useSettingField<boolean>(PHYSICS_ENABLED_PATH);
   return (
-    <div className={`flex items-center ${compact ? 'gap-2' : 'flex-col gap-1'}`} title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
+    <div className={`flex items-center ${flat ? 'gap-2' : 'flex-col gap-1'}`} title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
       <SettingToggle
         field={PHYSICS_FIELD}
         testId="macro-physics"
@@ -194,7 +208,7 @@ const ResetLayoutButton: React.FC = () => {
  * picks the scope, saves it and fits to it. Fit used to be a canvas button that
  * the Status chip covered (audit finding 1).
  */
-const FitButton: React.FC = () => {
+const FitButton: React.FC<{ short: boolean }> = ({ short }) => {
   const [stored, setTarget] = useSettingField<FitTarget>(FIT_TARGET_PATH);
   const target: FitTarget = stored ?? 'knowledge';
 
@@ -202,12 +216,13 @@ const FitButton: React.FC = () => {
     <button
       type="button"
       data-testid="dock-fit"
+      aria-label={FIT_TARGET_LABELS[target]}
       title={target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
       onClick={() => requestFit()}
       className={dockButton}
     >
       <Maximize2 size={15} aria-hidden="true" />
-      <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>
+      {!short && <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>}
     </button>
   );
 
@@ -290,7 +305,7 @@ const Divider: React.FC = () => <span aria-hidden="true" className="self-stretch
 export const MacroBar: React.FC = () => {
   useEnsureMacroPathsLoaded();
   const openGroup = useControlCenterUI((s) => s.openGroup);
-  const { ref, compact } = useDockCompact<HTMLDivElement>();
+  const { ref, compact, narrow } = useDockCompact<HTMLDivElement>();
 
   return (
     <div
@@ -305,13 +320,13 @@ export const MacroBar: React.FC = () => {
 
       <Divider />
 
-      <PhysicsToggle compact={compact} />
+      <PhysicsToggle flat={compact && !narrow} />
       <ResetLayoutButton />
 
       <Divider />
 
       <div role="group" aria-label="View" className="flex items-center gap-0.5">
-        <FitButton />
+        <FitButton short={narrow} />
         <LegendToggle />
         <ExploreButton compact={compact} />
       </div>

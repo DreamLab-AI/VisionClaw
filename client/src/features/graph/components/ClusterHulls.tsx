@@ -16,7 +16,7 @@ import { useCommunityLabels } from '../utils/useCommunityLabels';
 import { hullCentre, keepHullPoints, type Point3 } from '../utils/hullOutliers';
 import { hullEdges, type HullEdges } from '../utils/hullOutline';
 import { createHullOutlineGeometry, createHullOutlineUniforms, createTslHullOutlineMaterial, OUTLINE_ATTRIBUTES } from '../../../rendering/materials/HullOutlineMaterial';
-import { groupNames, type GroupName } from '../overview/groupNames';
+import { areaName, groupNames, type GroupName } from '../overview/groupNames';
 import { useOverviewMaterial } from '../overview/useOverviewMaterial';
 
 // ============================================================================
@@ -538,7 +538,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   const domainsInLegend = legendShowsCommunities(settings?.visualisation);
   useEffect(() => {
     groupNames.set(labelAnchors.map(({ id, text, domain, at }): GroupName => ({
-      id, text: text.toLocaleUpperCase(), detail: domainsInLegend ? undefined : domain || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
+      id, text: areaName(text), detail: domainsInLegend ? undefined : domain || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
     })));
   }, [labelAnchors, domainsInLegend, colourVersion]);
   useEffect(() => () => { groupNames.set([]); }, []);

@@ -109,7 +109,8 @@ The frame, the endpoint and 0 for "none" are as they were. After a restart the n
 
 A community's name (D6) was its colour with a fixed 40 % of white, which made nearly every name white and like a page's
 title. It is now set in capitals, as maps set the names of areas, and its colour is lightened only up to a relative luminance of
-0.45, about 9:1 on the backdrop (`nameCss`). The legend and the panels keep the name as the server writes it. A count under the
+0.45, 9.5:1 on the backdrop (`nameCss`). Capitals are wider, so where names crowd, some page titles and a few names of
+small communities give way (`areaName`). The legend and the panels keep the name as the server writes it. A count under the
 name was tried and dropped: it repeated the legend and crowded the page titles. In the same step the second line of any label
 stands under the first by its own height, as callers reserve it; under a large name it used to land on its neighbours
 (`textLayout.test.ts`).

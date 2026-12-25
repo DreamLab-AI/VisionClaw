@@ -4,7 +4,7 @@
  * that height is the graph's.
  *
  * The dock body is capped at the viewport width (control-center.css
- * `.cc-dock-body`). When its content overflows that cap, `compact` turns on and
+ * `.cc-dock-body`). When its content overflows that cap, `narrow` turns on and
  * MacroBar renders the five dials behind a single "Dials" button. It turns off
  * again only when the viewport is clearly wider than the width at which the
  * overflow happened (hysteresis), so the dock does not flicker at the boundary.
@@ -16,7 +16,7 @@ import { observeResize } from '../primitives/observeResize';
 
 const HYSTERESIS_PX = 48;
 
-/** A browser window on a laptop of 768 or 900 lines; one on 1080 lines keeps the dials. */
+/** A browser window on a laptop of 768 or 900 lines, or of 1080 at 125 %. */
 const LOW_WINDOW = '(max-height: 800px)';
 
 const lowQuery = (): MediaQueryList | null =>
@@ -28,9 +28,14 @@ const watchLow = (changed: () => void): (() => void) => {
 };
 const isLow = (): boolean => lowQuery()?.matches ?? false;
 
-export function useDockCompact<T extends HTMLElement>(): { ref: React.RefObject<T | null>; compact: boolean } {
+export function useDockCompact<T extends HTMLElement>(): {
+  ref: React.RefObject<T | null>;
+  compact: boolean;
+  /** The window is too narrow, not just low: words are left out or set below their controls. */
+  narrow: boolean;
+} {
   const ref = useRef<T>(null);
-  const [compact, setCompact] = useState(false);
+  const [narrow, setNarrow] = useState(false);
   const overflowAtRef = useRef<number | null>(null);
   const low = useSyncExternalStore(watchLow, isLow, () => false);
 
@@ -42,18 +47,18 @@ export function useDockCompact<T extends HTMLElement>(): { ref: React.RefObject<
 
     const check = () => {
       const overflowing = box.scrollWidth > box.clientWidth + 1;
-      if (!compact && overflowing) {
+      if (!narrow && overflowing) {
         overflowAtRef.current = window.innerWidth;
-        setCompact(true);
-      } else if (compact && overflowAtRef.current !== null && window.innerWidth > overflowAtRef.current + HYSTERESIS_PX) {
+        setNarrow(true);
+      } else if (narrow && overflowAtRef.current !== null && window.innerWidth > overflowAtRef.current + HYSTERESIS_PX) {
         overflowAtRef.current = null;
-        setCompact(false);
+        setNarrow(false);
       }
     };
 
     check();
     return observeResize(box, check);
-  }, [compact]);
+  }, [narrow, low]);
 
-  return { ref, compact: compact || low };
+  return { ref, compact: narrow || low, narrow };
 }

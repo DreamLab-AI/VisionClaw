@@ -486,7 +486,7 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**
 
-**Note 2026-12-25: the dock is flat in a low window.** In a window of at most 800 px height the five dials fold into the "Dials" menu, as they do in a narrow one (`useDockCompact`), and the Physics switch has its word beside it. On a laptop of 1366x768 the two bottom rows took 138 px; they now take about 100.
+**Note 2026-12-25: the dock is flat in a low window.** In a window of at most 800 px height the five dials fold into the "Dials" menu, as they do in a narrow one (`useDockCompact`), and the Physics switch has its word beside it if the window is wide enough. In a narrow one the Fit button has only its sign, which leaves room for the last buttons. The dials open in a dialog and no longer in a menu, narrow windows included: a menu keeps Tab and the arrow keys to itself, so no dial could be reached by keyboard. On a laptop of 1366x768 the two bottom rows took 138 px; they now take about 100.
 
 ## Re-verified 2026-12-25 (`7426466f4`, feat(client): the dock is flat in a low window)
 

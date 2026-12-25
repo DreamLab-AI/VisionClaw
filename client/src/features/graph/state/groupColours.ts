@@ -34,7 +34,7 @@ const OTHER_RGB = new THREE.Color(GROUP_OTHER);
 const NONE_RGB = new THREE.Color(GROUP_NONE);
 const WHITE = new THREE.Color('#ffffff');
 const _name = new THREE.Color();
-/** Relative luminance a name has at least: about 9:1 on the backdrop, as it also lies on its own hull. */
+/** Relative luminance a name has at least: 9.5:1 on the backdrop. On its own nodes the black outline sets it apart. */
 const NAME_LUMINANCE = 0.45;
 
 /**
