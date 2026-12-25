@@ -109,6 +109,9 @@ static func secure_request(req: HTTPRequest, base: String) -> void:
 	req.max_redirects = 0
 
 
+const EXPOSED := "Not encrypted: others on the network could listen, and somebody who alters the traffic could act as you."
+
+
 ## True for plain ws or http to another machine: what is sent can be read on the way.
 static func is_exposed(base: String) -> bool:
 	var a: Dictionary = ServerTrust.read_address(base)

@@ -174,7 +174,7 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 	var room: String = _cannot_see(_room_problem)
 	if exposed() and not _warned:
 		_warned = true
-		var warning: String = "Not encrypted: others on the network can read and change what is sent. Use https if the server offers it."
+		var warning: String = NetTrust.EXPOSED + " Use https if the server offers it."
 		_hud.flash_notice((warning + " " + room).strip_edges(), 12.0)
 	elif _waiting:
 		if room == "":
@@ -395,7 +395,7 @@ func _typing() -> bool:
 
 func _line(text: String) -> void:
 	if _hud != null and _hud.has_method("set_server_line"):
-		_hud.set_server_line(text if text != "" else ("not encrypted" if exposed() else ""))
+		_hud.set_server_line(text if text != "" else (NetTrust.EXPOSED if exposed() else ""))
 
 
 func _opened(cue: String = "") -> void:

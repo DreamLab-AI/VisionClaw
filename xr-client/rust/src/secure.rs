@@ -186,27 +186,38 @@ impl Address {
     pub fn is_loopback(&self) -> bool {
         self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
     }
+
+    /// Whether it is a number that is not on a home network. Of a name only the connection
+    /// can tell.
+    pub fn is_outside(&self) -> bool {
+        self.host
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| !is_home_network(ip))
+    }
 }
 
 /// Whether an address belongs to a home or office network, a link or this device: the only
 /// places where a self-signed certificate is offered for confirmation. Includes the shared
 /// range that Tailscale uses.
 pub fn is_local_network(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || (a == 100 && (64..128).contains(&b))
+    let shared = match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]),
+        IpAddr::V6(_) => false,
+    };
+    shared || is_home_network(ip)
+}
+
+/// [`is_local_network`] without the shared range 100.64.0.0/10: where unencrypted sound may
+/// go. That range is Tailscale's, which encrypts by itself, but also that of providers who put
+/// many customers behind one address (RFC 6598), and the number does not tell which. A
+/// certificate from there is only asked about; sound that has gone out cannot be taken back.
+pub fn is_home_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            let head = v6.segments()[0];
+            v6.is_loopback() || head & 0xfe00 == 0xfc00 || head & 0xffc0 == 0xfe80
         }
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => is_local_network(IpAddr::V4(v4)),
-            None => {
-                let head = v6.segments()[0];
-                v6.is_loopback() || head & 0xfe00 == 0xfc00 || head & 0xffc0 == 0xfe80
-            }
-        },
     }
 }
 
@@ -360,6 +371,9 @@ pub enum ProblemKind {
     /// Any other fault in the certificate.
     BadCertificate,
     TlsFailed,
+    /// Not encrypted, and the address reached is not on a home network
+    /// ([`Dialler::plain_at_home_only`]).
+    Exposed,
     /// The server answered the upgrade with an HTTP status.
     Http,
     /// The server is there and does not speak as expected.
@@ -682,10 +696,11 @@ pub struct Dialler {
     provider: Arc<CryptoProvider>,
     public: Arc<WebPkiServerVerifier>,
     trust: Arc<TrustStore>,
+    plain_at_home_only: bool,
     /// What the socket is taken to have reached, `None` for an address that cannot be read:
     /// tests have only this machine to dial.
     #[cfg(test)]
-    peer_as: Option<Option<std::net::SocketAddr>>,
+    pub(crate) peer_as: Option<Option<std::net::SocketAddr>>,
 }
 
 impl Dialler {
@@ -698,6 +713,7 @@ impl Dialler {
             provider,
             public,
             trust,
+            plain_at_home_only: false,
             #[cfg(test)]
             peer_as: None,
         })
@@ -712,6 +728,15 @@ impl Dialler {
             };
             Self::new(roots, Arc::default()).expect("the built-in authorities are not empty")
         })
+    }
+
+    /// The same, but an unencrypted connection is given up, before a byte goes out, unless the
+    /// address it has reached is on a [home network](is_home_network), and is this device if
+    /// `localhost` was dialled. The name that was dialled
+    /// does not count, nor what it stood for a moment ago.
+    pub fn plain_at_home_only(mut self) -> Self {
+        self.plain_at_home_only = true;
+        self
     }
 
     pub fn trust(&self) -> &TrustStore {
@@ -743,12 +768,21 @@ impl Dialler {
                 };
                 fail(kind, e.to_string())
             })?;
-        if !address.secure {
-            return Ok(Box::new(wrap(tcp)));
-        }
         let peer = tcp.peer_addr().ok();
         #[cfg(test)]
         let peer = self.peer_as.unwrap_or(peer);
+        if !address.secure {
+            // A name for this device lets the caller sign as nobody can listen, so it must be so.
+            let expected = |ip: IpAddr| match address.is_loopback() {
+                true => ip.to_canonical().is_loopback(),
+                false => is_home_network(ip),
+            };
+            if self.plain_at_home_only && !peer.is_some_and(|a| expected(a.ip())) {
+                let at = peer.map_or("an unknown address".into(), |a| a.ip().to_string());
+                return Err(fail(ProblemKind::Exposed, at));
+            }
+            return Ok(Box::new(wrap(tcp)));
+        }
         let local = peer.is_some_and(|a| is_local_network(a.ip()));
         let verdict = Arc::new(Mutex::new(None));
         let judge = Judge {
@@ -826,7 +860,7 @@ mod node {
 
     #[godot_api]
     impl ServerTrust {
-        /// `{base, authority, secure, loopback}`, or `{error}` in words.
+        /// `{base, authority, secure, loopback, outside}`, or `{error}` in words.
         #[func]
         fn read_address(text: GString) -> Dictionary {
             let mut out = Dictionary::new();
@@ -836,6 +870,7 @@ mod node {
                     out.set("authority", a.authority());
                     out.set("secure", a.secure);
                     out.set("loopback", a.is_loopback());
+                    out.set("outside", a.is_outside());
                 }
                 Err(e) => out.set("error", e.to_string()),
             }
@@ -987,6 +1022,60 @@ mod tests {
             "::ffff:8.8.8.8",
         ] {
             assert!(!is_local_network(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn unencrypted_sound_stays_on_the_home_network() {
+        for (ip, home) in [
+            ("127.0.0.1", true),
+            ("10.1.2.3", true),
+            ("172.16.0.1", true),
+            ("172.31.255.255", true),
+            ("192.168.0.2", true),
+            ("169.254.1.1", true),
+            ("::1", true),
+            ("fc00::1", true),
+            ("fdff::1", true),
+            ("fe80::1", true),
+            ("febf::1", true),
+            ("::ffff:192.168.0.2", true),
+            ("::ffff:127.0.0.1", true),
+            // Shared by the customers of a provider, whoever else uses it.
+            ("100.64.0.1", false),
+            ("100.127.255.255", false),
+            ("::ffff:100.64.0.1", false),
+            ("8.8.8.8", false),
+            ("172.15.0.1", false),
+            ("172.32.0.1", false),
+            ("192.169.0.1", false),
+            ("169.253.1.1", false),
+            ("203.0.113.7", false),
+            ("0.0.0.0", false),
+            ("224.0.0.251", false),
+            ("255.255.255.255", false),
+            ("::", false),
+            ("fbff::1", false),
+            ("fe00::1", false),
+            ("fec0::1", false),
+            ("ff02::1", false),
+            ("2606:4700::1111", false),
+            ("::ffff:8.8.8.8", false),
+            // Old and translated ways to write an IPv4 address lead through somebody's gateway.
+            ("::192.168.0.2", false),
+            ("64:ff9b::c0a8:2", false),
+            ("2002:c0a8:2::1", false),
+        ] {
+            assert_eq!(is_home_network(ip.parse().unwrap()), home, "{ip}");
+            let typed = if ip.contains(':') {
+                format!("ws://[{ip}]:3001")
+            } else {
+                format!("ws://{ip}:3001")
+            };
+            assert_eq!(Address::parse(&typed).unwrap().is_outside(), !home, "{ip}");
+        }
+        for name in ["localhost", "server.local", "example.org"] {
+            assert!(!Address::parse(name).unwrap().is_outside(), "{name}");
         }
     }
 

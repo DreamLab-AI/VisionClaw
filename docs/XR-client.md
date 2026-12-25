@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.64
+version: 0.1.65
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.65 (2026-12-25, allowed by the owner): hold to talk also works unencrypted with a server on a home network, judged by the address the connection reached, and says while Voice is on that others on the network could listen (ADR-2246 rule 5, ADR-2262 decision 3). There it signs only an answer to a challenge of that one connection (ADR-2075), which needs a server from the same day. No invariant changed. Local sockets, headless GUT and software-GL evidence only, no headset."
   - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
   - "0.1.63 (2026-12-25): every signed write of the headset names the hash of its body, which the server compares (ADR-2002, amended)."
   - "0.1.62 (2026-12-25): the size of the room one enters is a setting in metres, 6 to 66, 60 by default, set for everybody at the desk and for oneself in the headset (ADR-2271, proposed). Portals, rays, a held node, the grips' ends, names, flight and teleports follow it, and the edge of the view darkens in fast flight. Rust, headless GUT and software GL only; no headset run."
@@ -382,7 +383,15 @@ the check. `connection_guide.gd` runs the panel (Settings › Server › Choose 
 server in use, however it is written, forgets nothing and dials only what is down.
 A dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Hold to talk opens
-`/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
+`/ws/speech` the same way (`voice_link.rs`), but unencrypted only
+to this device or a private or link-local address, judged by what the connection reached and before the
+sign-in is written. While Voice is on there, the Voice line and every voice card say "Not encrypted: others on
+this network could listen." 100.64/10 does not count as home. There the headset signs a challenge the
+open socket sets (ADR-2075), so a listener cannot reuse that; somebody who can change the traffic can
+hold such a socket, which the server lets do held speech only (ADR-2262). `localhost` that leads to another machine is given up.
+This holds for voice alone. The graph's socket and the signed HTTP requests on the same unencrypted link are signed as ever: a
+signature that the server did not take in works for a listener for up to a minute, on `/wss` as the wearer. The connection
+page and Settings › Server say: "Not encrypted: others on the network could listen, and somebody who alters the traffic could act as you."
 
 **Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
 event that names the address it dialled, the room it wants and the server's challenge

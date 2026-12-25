@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: cdfb4abcdefaa7823cb62ff4a1953ebf11a598d5
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -671,3 +671,9 @@ The merge joins two sides that were each verified above. In `docs/PROTOCOL-regis
 The registry gains the approval state (ADR-2267). Nothing about Codescape changed.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
+
+`PROTOCOL-registry.md` gains the `challenge` frame of `/ws/speech`. Nothing of Codescape changes. `PROTOCOL-registry.md` says that a socket signed in with one takes held speech only.
+
+**The decision holds.** Checked by reading the diff.

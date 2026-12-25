@@ -507,4 +507,8 @@ Every signed POST and PUT of the headset names the SHA-256 of the body it is sen
 
 The amendment of 2026-12-25 above; the replay cache and the freshness window are untouched. `docs/SECURITY-profiles.md` says who signs a body.
 
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
+
+An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. Single use, the cache and its limits are untouched. `SECURITY-profiles.md` says what such an answer is good for.
+
 **The decision holds.** Checked by reading the diff.

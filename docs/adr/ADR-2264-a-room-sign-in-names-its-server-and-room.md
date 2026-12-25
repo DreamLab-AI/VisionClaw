@@ -71,4 +71,8 @@ Only the test changes. `cargo test --test presence_relay -- --ignored` now build
 
 `signer.rs` adds the hash of the body to signed writes. The room sign-in and the socket upgrades are `GET` events without it, as before.
 
+## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
+
+An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. The room verifier uses this check in place of its own and still insists on one tag each. A refusal for another challenge no longer uses the event up; an answer that was taken and is sent again on a new connection is now refused as one for another challenge, no longer as used.
+
 **The decision holds.** Checked by reading the diff.

@@ -2,8 +2,11 @@
 //!
 //! It is `/ws/speech` of the server the graph comes from, opened as the graph's
 //! socket is: the same [`Dialler`] judges the certificate, and the same key signs the
-//! upgrade. Its audio is 24 kHz mono, signed 16-bit, made here from what the
-//! microphone gives.
+//! upgrade. Without encryption it is used only on a home network, judged by the address
+//! that was reached and before the upgrade is written. There the upgrade is not signed:
+//! the headset asks the open socket for a challenge and signs that, so that whoever sees the
+//! answer can use it on no other connection. Its audio is 24 kHz mono, signed 16-bit, made
+//! here from what the microphone gives.
 //!
 //! Audio belongs to one utterance. Once that is cancelled or over, what of it has not
 //! been written to the socket is dropped. Nothing said or heard is logged.
@@ -24,8 +27,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::liveness::ReadProgress;
 use crate::runtime::runtime;
-use crate::secure::{Dialler, Problem};
-use crate::transport::{connect_ws, signed_upgrade_request};
+use crate::secure::{Address, Dialler, Problem, ProblemKind};
+use crate::transport::{connect_ws, signed_answer, signed_upgrade_request, WsConn};
 
 /// Samples a second on the wire.
 pub const WIRE_RATE: u32 = 24_000;
@@ -34,6 +37,8 @@ pub const WIRE_RATE: u32 = 24_000;
 const CHUNK_BYTES: usize = WIRE_RATE as usize / 5 * 2;
 /// The server pings every 5 s; a socket silent this long is gone.
 const SILENT_FOR: Duration = Duration::from_secs(20);
+/// The server closes a socket that has not signed in for this long.
+const SIGN_IN_WITHIN: Duration = Duration::from_secs(10);
 /// Longer than the server ever answers with.
 const MAX_TEXT: usize = 4096;
 /// No utterance: ids begin at 1.
@@ -207,17 +212,42 @@ async fn pump(
             .unwrap_or_else(|e| e.into_inner())
             .push_back(event);
     };
-    let Ok(request) = signed_upgrade_request(&url, &secret_hex) else {
+    let Ok(address) = Address::parse(&url) else {
         tell(LinkEvent::Closed);
         return;
     };
-    let ws = match connect_ws(&dialler, request, ReadProgress::new(Instant::now())).await {
+    let seen_by_others = !address.secure && !address.is_loopback();
+    let signed_with = if seen_by_others { "" } else { &secret_hex };
+    let Ok(request) = signed_upgrade_request(&url, signed_with) else {
+        tell(LinkEvent::Closed);
+        return;
+    };
+    let dialler = dialler.plain_at_home_only();
+    let mut ws = match connect_ws(&dialler, request, ReadProgress::new(Instant::now())).await {
         Ok((ws, _)) => ws,
         Err(problem) => {
             tell(LinkEvent::Failed(problem));
             return;
         }
     };
+    if seen_by_others {
+        let signing_in = sign_in(&mut ws, &url, &secret_hex);
+        let said = match tokio::time::timeout(SIGN_IN_WITHIN, signing_in).await {
+            Ok(Ok(())) => None,
+            Ok(Err(event)) => Some(event),
+            Err(_) => Some(LinkEvent::Closed),
+        };
+        if let Some(event) = said {
+            tell(match event {
+                LinkEvent::Failed(p) => LinkEvent::Failed(Problem {
+                    authority: address.authority(),
+                    ..p
+                }),
+                other => other,
+            });
+            return;
+        }
+    }
     let (mut sink, mut stream) = ws.split();
     let write = async {
         let status = json!({"type": "utterance_status"}).to_string();
@@ -245,6 +275,48 @@ async fn pump(
     };
     tokio::select! { () = write => {}, () = read => {} }
     tell(LinkEvent::Closed);
+}
+
+/// Sign in on the open socket with an answer to its own challenge, or say why not.
+async fn sign_in(ws: &mut WsConn, url: &str, secret_hex: &str) -> Result<(), LinkEvent> {
+    let lost = |_| LinkEvent::Closed;
+    let ask = json!({"type": "challenge"}).to_string();
+    ws.send(Message::Text(ask)).await.map_err(lost)?;
+    let mut answered = false;
+    while let Some(Ok(message)) = ws.next().await {
+        let Message::Text(text) = message else {
+            continue;
+        };
+        let v: Value = serde_json::from_str(&text).unwrap_or_default();
+        match v["type"].as_str() {
+            Some("challenge") if !answered => {
+                let mut challenge = [0; 32];
+                let given = v["challenge"].as_str().unwrap_or_default();
+                hex::decode_to_slice(given, &mut challenge).map_err(|_| LinkEvent::Closed)?;
+                let answer =
+                    signed_answer(url, secret_hex, &challenge).map_err(|_| LinkEvent::Closed)?;
+                ws.send(Message::Text(answer)).await.map_err(lost)?;
+                answered = true;
+            }
+            Some("authenticate_success") if answered => return Ok(()),
+            Some("authenticate_error") => {
+                let mut problem = Problem::new(ProblemKind::SignInRefused, "", "");
+                problem.status = Some(403);
+                return Err(LinkEvent::Failed(problem));
+            }
+            // A server from before this wants a signature first, which would be good for more
+            // than this connection.
+            Some("error") if !answered => {
+                return Err(LinkEvent::Failed(Problem::new(
+                    ProblemKind::OldServer,
+                    "",
+                    "",
+                )));
+            }
+            _ => {}
+        }
+    }
+    Err(LinkEvent::Closed)
 }
 
 /// What goes on the wire for `say` while `live` is the utterance that still counts.
@@ -474,6 +546,86 @@ mod glue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a plain server on loopback is sent by a link that takes it to be at `peer`, and
+    /// how the link ends.
+    fn sent_to(host: &str, peer: Option<&str>) -> (usize, Option<LinkEvent>) {
+        use tokio::io::AsyncReadExt;
+        let listener = runtime()
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut dialler = Dialler::shared().clone();
+        dialler.peer_as = Some(peer.map(|p| p.parse().unwrap()));
+        let url = format!("ws://{host}:{port}/ws/speech");
+        let mut link = Link::open(dialler, url, "01".repeat(32));
+        link.start(48_000);
+        link.push(&tone(440.0, 48_000, 1.0));
+        link.finish();
+        let mut got = [0; 4096];
+        let sent = runtime().block_on(async {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), tcp.read(&mut got))
+                .await
+                .unwrap()
+                .unwrap_or(0)
+        });
+        let begun = Instant::now();
+        let mut said = link.events().pop();
+        while said.is_none() && begun.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+            said = link.events().pop();
+        }
+        (sent, said)
+    }
+
+    #[test]
+    fn nothing_goes_unencrypted_to_an_address_outside() {
+        for peer in [
+            Some("203.0.113.7:80"),
+            Some("100.64.0.1:80"),
+            Some("[2606:4700::1111]:80"),
+            Some("[::ffff:8.8.8.8]:80"),
+            None,
+        ] {
+            let (sent, said) = sent_to("localhost", peer);
+            assert_eq!(sent, 0, "{peer:?}: neither the sign-in nor sound");
+            let Some(LinkEvent::Failed(p)) = said else {
+                panic!("{peer:?}: {said:?}");
+            };
+            assert_eq!(p.kind, crate::secure::ProblemKind::Exposed);
+        }
+        for peer in [
+            "127.0.0.1:80",
+            "172.17.0.2:80",
+            "[fe80::1]:80",
+            "[::ffff:10.0.0.7]:80",
+        ] {
+            let (sent, _) = sent_to("[::ffff:127.0.0.1]", Some(peer));
+            assert!(sent > 0, "{peer}");
+        }
+    }
+
+    /// Each connection is judged by what that one reached.
+    #[test]
+    fn a_name_that_moves_outside_is_refused_from_then_on() {
+        let name = "[::ffff:127.0.0.1]";
+        assert!(sent_to(name, Some("192.168.0.2:80")).0 > 0);
+        assert_eq!(sent_to(name, Some("203.0.113.7:80")).0, 0);
+        assert!(sent_to(name, Some("192.168.0.2:80")).0 > 0);
+    }
+
+    /// To this device the headset signs its upgrade and warns of nobody, so `localhost` must be
+    /// this device by the address it reached and not by its name.
+    #[test]
+    fn localhost_that_leads_to_another_machine_is_sent_nothing() {
+        for peer in ["192.168.0.2:80", "[fe80::1]:80", "203.0.113.7:80"] {
+            assert_eq!(sent_to("localhost", Some(peer)).0, 0, "{peer}");
+        }
+        for peer in ["127.0.0.1:80", "[::1]:80", "[::ffff:127.0.0.1]:80"] {
+            assert!(sent_to("localhost", Some(peer)).0 > 0, "{peer}");
+        }
+    }
 
     fn samples(pcm: &[u8]) -> Vec<f32> {
         pcm.chunks_exact(2)

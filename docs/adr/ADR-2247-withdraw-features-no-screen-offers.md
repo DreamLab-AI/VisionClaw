@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: c80f147ae0fc581b02fbf026a63e74589510bb5b
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -129,3 +129,9 @@ The cited code holds.
 Its parts together; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
+
+`speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
+
+**The decision holds.** Checked by reading the diff.

@@ -82,6 +82,20 @@ pub(crate) fn signed_upgrade_request(
     Ok(request)
 }
 
+/// What signs in on the open socket `url` by answering the server's `challenge`: the
+/// `authenticate` frame, for this address and this connection alone.
+pub(crate) fn signed_answer(
+    url: &str,
+    secret: &str,
+    challenge: &[u8; 32],
+) -> Result<String, String> {
+    let dialled: Uri = url.parse().map_err(|_| "invalid address")?;
+    let origin = http_origin(&dialled).ok_or("ws or wss and a host are needed")?;
+    let signer = build_signer(secret).map_err(|e| e.to_string())?;
+    let event = signer.nip98_answer(&signed_url(&origin, &dialled), challenge);
+    Ok(serde_json::json!({"type": "authenticate", "event": event}).to_string())
+}
+
 /// The `http(s)` origin of a socket as it is dialled. Taken from the parts the connection is made
 /// from, without a user name, so that a signature cannot name another host than was dialled.
 fn http_origin(dialled: &Uri) -> Option<String> {

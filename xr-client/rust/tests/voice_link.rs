@@ -141,6 +141,146 @@ fn dial(url: &str) -> Link {
     link
 }
 
+/// What the server sees of a sign-in without encryption: the subprotocol of the upgrade, then
+/// the frames, each answered with the next of `answers`.
+fn sign_in_seen(answers: &'static [&'static str]) -> (Vec<String>, Vec<LinkEvent>) {
+    let listener = runtime()
+        .block_on(TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    // Reaches this machine, but by an address that is not taken for loopback, as a container's.
+    let port = listener.local_addr().unwrap().port();
+    let url = format!("ws://[::ffff:127.0.0.1]:{port}/ws/speech");
+    let seen = Arc::new(Mutex::new(Got::default()));
+    let note = seen.clone();
+    let server = runtime().spawn(async move {
+        let (sock, _) = listener.accept().await.unwrap();
+        let mut ws = greet(sock, note.clone()).await;
+        let greeting = r#"{"type":"connected"}"#;
+        ws.send(Message::Text(greeting.into())).await.unwrap();
+        for answer in answers {
+            let Some(Ok(Message::Text(t))) = ws.next().await else {
+                return;
+            };
+            note.lock().unwrap().said.push(t);
+            ws.send(Message::Text(answer.to_string())).await.unwrap();
+        }
+        while let Some(Ok(Message::Text(t))) = ws.next().await {
+            note.lock().unwrap().said.push(t);
+        }
+    });
+    let mut link = Link::open(Dialler::shared().clone(), url, KEY.into());
+    // Said before it is signed in: it must wait.
+    link.start(48_000);
+    let events = until(&mut link, |e| {
+        matches!(
+            e,
+            LinkEvent::Ready { .. } | LinkEvent::Failed(_) | LinkEvent::Closed
+        )
+    });
+    drop(link);
+    runtime().block_on(server).unwrap();
+    let got = seen.lock().unwrap();
+    let mut all = vec![got.protocol.clone()];
+    all.extend(got.said.clone());
+    (all, events)
+}
+
+const CHALLENGE: &str = r#"{"type":"challenge","challenge":"abababababababababababababababababababababababababababababababab"}"#;
+
+#[test]
+fn without_encryption_only_this_connections_challenge_is_signed() {
+    use base64::Engine as _;
+    let (seen, events) = sign_in_seen(&[
+        CHALLENGE,
+        r#"{"type":"authenticate_success"}"#,
+        r#"{"type":"utterance_status","configured":true}"#,
+    ]);
+    assert_eq!(events, [LinkEvent::Ready { configured: true }]);
+    assert_eq!(seen[0], "visionclaw", "the upgrade is not signed");
+    assert_eq!(seen[1], r#"{"type":"challenge"}"#);
+    let frame: serde_json::Value = serde_json::from_str(&seen[2]).unwrap();
+    assert_eq!(frame["type"], "authenticate");
+    let event = base64::engine::general_purpose::STANDARD
+        .decode(frame["event"].as_str().unwrap())
+        .unwrap();
+    let event: serde_json::Value = serde_json::from_slice(&event).unwrap();
+    let tags = event["tags"].as_array().unwrap();
+    assert!(tags.contains(&serde_json::json!(["challenge", "ab".repeat(32)])));
+    assert!(tags.contains(&serde_json::json!(["method", "GET"])));
+    let u = tags.iter().find(|t| t[0] == "u").unwrap()[1]
+        .as_str()
+        .unwrap();
+    assert!(u.starts_with("http://[::ffff:127.0.0.1]:") && u.ends_with("/ws/speech"));
+    assert!(
+        seen[3].contains("utterance_status"),
+        "and only then the rest"
+    );
+}
+
+#[test]
+fn a_server_that_sets_no_challenge_is_given_no_signature() {
+    const REFUSAL: &str = r#"{"type":"error","message":"authentication required"}"#;
+    let (seen, events) = sign_in_seen(&[REFUSAL]);
+    assert_eq!(seen, ["visionclaw", r#"{"type":"challenge"}"#]);
+    let [LinkEvent::Failed(p)] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(p.kind, visionclaw_xr_gdext::secure::ProblemKind::OldServer);
+    // Nor for one that sets something else, or says yes to nothing.
+    for answers in [
+        &[r#"{"type":"challenge","challenge":"abab"}"#][..],
+        &[r#"{"type":"challenge"}"#],
+    ] {
+        let (seen, events) = sign_in_seen(answers);
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert_eq!(events, [LinkEvent::Closed]);
+    }
+}
+
+#[test]
+fn a_refused_answer_is_told_as_a_refused_account() {
+    let (_, events) = sign_in_seen(&[
+        CHALLENGE,
+        r#"{"type":"authenticate_error","error":"Speech is not permitted for your account."}"#,
+    ]);
+    let [LinkEvent::Failed(p)] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(p.status, Some(403));
+}
+
+#[test]
+fn a_redirect_is_not_followed() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let bind = || {
+        runtime()
+            .block_on(TcpListener::bind("127.0.0.1:0"))
+            .unwrap()
+    };
+    let (first, second) = (bind(), bind());
+    let url = format!("ws://{}/ws/speech", first.local_addr().unwrap());
+    let onward = second.local_addr().unwrap();
+    runtime().spawn(async move {
+        let (mut tcp, _) = first.accept().await.unwrap();
+        let _ = tcp.read(&mut [0; 4096]).await.unwrap();
+        let answer = format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: ws://{onward}/ws/speech\r\nContent-Length: 0\r\n\r\n"
+        );
+        tcp.write_all(answer.as_bytes()).await.unwrap();
+        let _ = tcp.read(&mut [0; 16]).await;
+    });
+    let mut link = Link::open(Dialler::shared().clone(), url, KEY.into());
+    let seen = until(&mut link, |e| matches!(e, LinkEvent::Failed(_)));
+    let Some(LinkEvent::Failed(p)) = seen.last() else {
+        unreachable!()
+    };
+    assert_eq!(p.status, Some(307));
+    let called = runtime().block_on(async {
+        tokio::time::timeout(Duration::from_millis(300), second.accept()).await
+    });
+    assert!(called.is_err(), "nobody calls at the other address");
+}
+
 #[test]
 fn an_utterance_goes_out_signed_whole_and_in_order() {
     let (url, got) = server("");

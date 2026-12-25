@@ -20,6 +20,7 @@ const VoiceCard := preload("res://scripts/voice_card.gd")
 enum State { OFF, ASKING, CONNECTING, READY, LISTENING, RECOGNISING }
 
 const SPEECH_PATH := "/ws/speech"
+const NetTrust := preload("res://scripts/net_trust.gd")
 ## The longest the control may be held. The server's own limit is a little longer.
 const HOLD_MAX_SEC := 10.0
 ## Let go sooner than this, it was a touch and not a word.
@@ -40,9 +41,25 @@ const READ_SEC := 6.0
 const HELP_SEC := 20.0
 const WORKING_TITLE := "Working it out…"
 const XRTheme := preload("res://scripts/xr_theme.gd")
+
+## What words may do that came over a connection without encryption, where somebody on the network
+## could have changed them: move the wearer, and change what is shown on this headset. Nothing
+## belongs here that approves, sets a task, changes the graph or a setting others share, or changes
+## the server. A command that is not named is refused there.
+const WITHOUT_ENCRYPTION: Array[String] = [
+	"find", "choose", "dismiss", "open_document", "clear_selection", "fit_view", "back", "mute",
+	"show", "place", "labels", "next_volume", "volume", "help",
+]
+## Of what "show" can show, what this headset already holds. Memory is fetched when it is shown,
+## with a signed request that whoever changed the words could read the answer to, or use again.
+## Hiding asks for nothing.
+const SHOWN_WITHOUT_ENCRYPTION: Array[String] = ["knowledge", "ontology", "agent"]
+const NEEDS_ENCRYPTION := "Nothing done: that needs an encrypted connection to the server."
 const SENDING_TITLE := XRTheme.MIC_SENDING
 const MUTED_TITLE := XRTheme.MIC_MUTED
 const MUTED_HELP := "Press Unmute on the panel to be heard."
+const EXPOSED := "Not encrypted: others on this network could listen."
+const OUTSIDE := "Off: this connection is not encrypted, and the server is not on your local network."
 const CHOICE_DISTANCE_M := 1.0
 const CHOICE_RAISE_M := 0.1
 
@@ -117,8 +134,8 @@ func set_on(on: bool) -> void:
 		return
 	if not _scene._nostr_secret_present:
 		_show_state("This headset has no key of its own, so the server cannot know who speaks.")
-	elif not _is_private():
-		_show_state("Not on this connection: it is not encrypted, so others could listen.")
+	elif not _may_speak():
+		_show_state(OUTSIDE)
 	elif not mic.granted():
 		state = State.ASKING
 		_show_state("Allow the microphone in the headset's own question.")
@@ -174,16 +191,25 @@ func server_changed() -> void:
 	_begin_connecting()
 
 
-# Encrypted, or to this device. An address that cannot be read is neither.
-func _is_private() -> bool:
+# Encrypted, or not to a number outside the local network. Only so that the wearer is told before
+# anything is dialled: VoiceLink judges the address it has reached, whatever the name.
+func _may_speak() -> bool:
 	var address: Dictionary = ServerTrust.read_address(_scene._vc_conn.ws_base)
-	return address.has("base") and (bool(address["secure"]) or bool(address["loopback"]))
+	return address.has("base") and (bool(address["secure"]) or not bool(address["outside"]))
+
+
+func _others_could_listen() -> bool:
+	return is_on() and _exposed()
+
+
+func _exposed() -> bool:
+	return NetTrust.is_exposed(_scene._vc_conn.ws_base)
 
 
 # Every way on leads through here, a permission answered after the server changed included.
 func _begin_connecting() -> void:
-	if not _is_private():
-		turn_off("Off: this connection is not encrypted, so others could listen.")
+	if not _may_speak():
+		turn_off(OUTSIDE)
 		return
 	state = State.CONNECTING
 	_retry = RETRY_MIN_SEC
@@ -191,6 +217,8 @@ func _begin_connecting() -> void:
 	_dial_in = 0.0
 	_dialled = false
 	_show_state("Connecting…")
+	if _others_could_listen():
+		_say("Voice is on", "", VoiceCard.AMBER)
 
 
 func _dial() -> void:
@@ -471,7 +499,12 @@ func _on_event(e: Dictionary) -> void:
 		"failed":
 			var problem: Variant = JSON.parse_string(str(e["problem"]))
 			var status: int = int(problem.get("status", 0)) if problem is Dictionary else 0
-			if status == 401 or status == 403:
+			if problem is Dictionary and str(problem.get("kind", "")) == "exposed":
+				turn_off(OUTSIDE)
+				_say("Voice is off", OUTSIDE.replace("Off: t", "T"), VoiceCard.AMBER)
+			elif problem is Dictionary and str(problem.get("kind", "")) == "old_server":
+				turn_off("Off: this connection is not encrypted, and the server is too old to use voice on it safely. Update the server.")
+			elif status == 401 or status == 403:
 				turn_off("Your account may not use voice on this server. An administrator can change that.")
 			elif status == 404:
 				turn_off("This server does not offer voice.")
@@ -489,10 +522,16 @@ func _heard(text: String) -> void:
 	var vids: Array[StringName] = _visible_volumes()
 	for vid: StringName in vids:
 		names.append(str(_scene.VOLUME_BINDINGS[vid]["name"]))
-	var command: Dictionary = VoiceGrammar.parse(text, names, not _choices.is_empty())
+	_carry_out(VoiceGrammar.parse(text, names, not _choices.is_empty()), text, vids)
+
+
+func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> void:
 	var said: String = "“%s”" % (text if text.length() <= 80 else text.left(79) + "…")
 	var kind: String = str(command.get("kind", ""))
 	var does: Array = ["Nothing done: that is not something I know. Say “help” for what is.", false]
+	if kind != "" and _exposed() and not _may_do_exposed(command):
+		_say(said, NEEDS_ENCRYPTION, VoiceCard.AMBER, READ_SEC)
+		return
 	match kind:
 		"find":
 			does = _find(str(command["name"]))
@@ -537,6 +576,12 @@ func _heard(text: String) -> void:
 	# Names on offer stay to be read for as long as they are.
 	var seconds: float = 0.0 if kind == "find" and not _choices.is_empty() else READ_SEC
 	_say(said, does[0], VoiceCard.BLUE if does[1] else VoiceCard.AMBER, seconds)
+
+
+static func _may_do_exposed(command: Dictionary) -> bool:
+	if command["kind"] == "show" and command["on"]:
+		return command["what"] in SHOWN_WITHOUT_ENCRYPTION
+	return command["kind"] in WITHOUT_ENCRYPTION
 
 
 static func help_text() -> String:
@@ -725,6 +770,8 @@ func _say(title: String, body: String, colour: Color, seconds: float = READ_SEC)
 	if card == null:
 		card = VoiceCard.new()
 		cam.add_child(card)
+	if _others_could_listen():
+		body += ("\n" if body != "" else "") + EXPOSED
 	# Muted, every card says so: the panel, which shows it on each page, may be out of sight.
 	if _muted and not (title + body).contains(MUTED_TITLE):
 		body += ("\n" if body != "" else "") + MUTED_TITLE
@@ -768,6 +815,8 @@ func _show_state(line: String = _line) -> void:
 	if _hud != null and _hud.has_method("set_voice_state"):
 		var ready_to_hear: bool = state >= State.READY
 		var shown: String = "%s. %s" % [MUTED_TITLE, MUTED_HELP] if _muted and ready_to_hear else line
+		if _others_could_listen():
+			shown = EXPOSED + "\n" + shown
 		_hud.set_voice_state(is_on(), ready_to_hear, shown)
 
 

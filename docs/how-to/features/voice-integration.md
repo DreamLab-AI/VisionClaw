@@ -16,7 +16,7 @@ The headset uses this socket for *hold to talk* ([ADR-2262](../../adr/ADR-2262-h
 
 Open `/ws/speech` from an allowed origin with a signed request in the WebSocket subprotocol, or send an
 `authenticate` message within ten seconds of connecting. An unsigned socket is closed with code 1008. A frame
-may hold up to 1 MB.
+may hold up to 1 MB. A socket signed in by the answer to a `challenge` takes the `utterance_*` messages only.
 
 ## Messages to the server
 

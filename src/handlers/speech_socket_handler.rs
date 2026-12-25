@@ -13,6 +13,8 @@ use actix::prelude::*;
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
 use log::{debug, error, info, warn};
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -43,6 +45,21 @@ const FRAME_WINDOW: Duration = Duration::from_secs(10);
 const UTTERANCE_DEADLINE: Duration = Duration::from_secs(MAX_UTTERANCE.as_secs() + 3);
 /// The one form of audio an utterance is taken in.
 const UTTERANCE_FORMAT: &str = "pcm_s16le";
+/// All that a socket signed in by the answer to a challenge may send, besides `challenge`,
+/// `authenticate` and the sound of an utterance (ADR-2075). Whoever sits between a client without
+/// encryption and this server can pass the challenge on and hold such a socket as its user, so
+/// nothing that acts for the user belongs here. `speak` and `speak_stop` are for spoken replies,
+/// which go to the asking socket alone.
+const BY_ANSWER: &[&str] = &[
+    "utterance_status",
+    "utterance_start",
+    "utterance_end",
+    "utterance_cancel",
+    "speak",
+    "speak_stop",
+];
+const NOT_BY_ANSWER: &str =
+    "This connection signed in for held speech only. Use an encrypted connection for anything else.";
 
 // Define message types
 #[derive(Debug, Serialize, Deserialize)]
@@ -128,9 +145,16 @@ struct SocketUser {
     /// Set for the development identities, which hold no role in the store and
     /// are admins, as on `/wss`. Always `false` in a release build.
     dev_admin: bool,
+    /// Signed in by the answer to a challenge: may send [`BY_ANSWER`] only, and is sent
+    /// nothing from the user's other sockets.
+    by_answer: bool,
 }
 
 impl SocketUser {
+    fn may_send(&self, msg_type: Option<&str>) -> bool {
+        !self.by_answer || msg_type.is_some_and(|kind| BY_ANSWER.contains(&kind))
+    }
+
     /// This user with the access level their role gives them now, so a role
     /// change reaches the next utterance on an open socket.
     async fn caller(self, nostr: Option<web::Data<NostrService>>) -> SpeechCaller {
@@ -193,6 +217,8 @@ pub struct SpeechSocket {
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
+    /// What the next `authenticate` frame must answer, if the client asked for it.
+    challenge: Option<String>,
     /// Where a sign-in by frame is recorded, so that the socket ends with it.
     standing: Standing,
     /// True only when `DEV_AUTH_LOOPBACK=1` and the peer is loopback. Gates the
@@ -218,6 +244,7 @@ impl SpeechSocket {
             user: pubkey.map(|pubkey| SocketUser {
                 pubkey,
                 dev_admin: false,
+                by_answer: false,
             }),
             listening: false,
             budget: FrameBudget::new(Instant::now()),
@@ -225,6 +252,7 @@ impl SpeechSocket {
             utterance: None,
             recognising: None,
             connection_url,
+            challenge: None,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok,
@@ -307,8 +335,11 @@ impl SpeechSocket {
         );
     }
 
+    /// Whether what the service sends to all sockets of `pubkey` goes to this one.
     fn is_for_our_user(&self, pubkey: &str) -> bool {
-        self.user.as_ref().is_some_and(|u| u.pubkey == pubkey)
+        self.user
+            .as_ref()
+            .is_some_and(|u| u.pubkey == pubkey && !u.by_answer)
     }
 
     /// Hold further frames until the role `user` has now is known, then handle
@@ -753,6 +784,16 @@ impl SpeechSocket {
         }
     }
 
+    /// Set a challenge for this connection. A client without encryption asks for one, so that
+    /// whoever sees its answer can use it nowhere else, whatever becomes of this connection.
+    fn set_challenge(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        let mut bytes = [0u8; 32];
+        OsRng.fill_bytes(&mut bytes);
+        let challenge = hex::encode(bytes);
+        ctx.text(json!({"type": "challenge", "challenge": challenge}).to_string());
+        self.challenge = Some(challenge);
+    }
+
     /// Handle the `authenticate` frame: the graph socket's frame, checked by the
     /// graph socket's own rules ([`ws_auth`]).
     fn handle_authenticate(
@@ -773,6 +814,7 @@ impl SpeechSocket {
                     SocketUser {
                         pubkey,
                         dev_admin: true,
+                        by_answer: false,
                     },
                     ctx,
                 );
@@ -805,6 +847,7 @@ impl SpeechSocket {
                     SocketUser {
                         pubkey,
                         dev_admin: true,
+                        by_answer: false,
                     },
                     ctx,
                 );
@@ -812,7 +855,7 @@ impl SpeechSocket {
             }
         }
 
-        let Some((carrier, credential)) = ws_auth::frame_credential(msg) else {
+        let Some((carrier, mut credential)) = ws_auth::frame_credential(msg) else {
             ctx.text(
                 json!({
                     "type": "authenticate_error",
@@ -822,6 +865,15 @@ impl SpeechSocket {
             );
             return;
         };
+
+        // Good for one try.
+        if let Some(challenge) = self.challenge.take() {
+            if let ws_auth::WsCredential::Nip98(signed) = credential {
+                credential = ws_auth::WsCredential::Answer { signed, challenge };
+            }
+        }
+
+        let by_answer = matches!(credential, ws_auth::WsCredential::Answer { .. });
 
         let nostr = self.app_state.nostr_service.clone();
         let url = self.connection_url.clone();
@@ -845,6 +897,7 @@ impl SpeechSocket {
                     let user = SocketUser {
                         pubkey: identity.pubkey,
                         dev_admin: false,
+                        by_answer,
                     };
                     act.sign_in(user, ctx);
                 }
@@ -1201,8 +1254,12 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 match serde_json::from_str::<serde_json::Value>(&text) {
                     Ok(msg) => {
                         let msg_type = msg.get("type").and_then(|t| t.as_str());
-                        // `authenticate` is the only frame accepted before this
-                        // socket has a verified identity.
+                        // `authenticate`, and asking what to sign, are the only frames
+                        // accepted before this socket has a verified identity.
+                        if msg_type == Some("challenge") {
+                            self.set_challenge(ctx);
+                            return;
+                        }
                         if msg_type == Some("authenticate") {
                             self.handle_authenticate(&msg, ctx);
                             return;
@@ -1211,6 +1268,13 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                         else {
                             return;
                         };
+                        if !user.may_send(msg_type) {
+                            warn!("[SpeechSocket] {} may only send held speech", self.id);
+                            ctx.text(
+                                json!({"type": "error", "message": NOT_BY_ANSWER}).to_string(),
+                            );
+                            return;
+                        }
                         // Said before anything can turn the frame down: what follows
                         // it was meant for held speech, and must never be taken for
                         // a recording, which may command an agent.
@@ -1241,7 +1305,7 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 };
                 // The role is read when an utterance starts and again when it ends,
                 // before any of it is used.
-                if self.holds_to_talk {
+                if self.holds_to_talk || user.by_answer {
                     self.utterance_audio(&bin, ctx);
                     return;
                 }
