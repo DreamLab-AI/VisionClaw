@@ -217,6 +217,67 @@ async fn close_older(
     Ok(closed)
 }
 
+/// The store part of boot reconciliation. True when it succeeded: only then
+/// does the relay intake start, and may anything be applied.
+async fn reconcile_store(
+    repo: &SqliteEnrichmentRepository,
+    acsp: Option<&AcspClient>,
+    look: &dyn Look,
+    now_s: i64,
+) -> bool {
+    let rows = match repo.cases_with_prefix(CASE_PREFIX).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            warn!("[Elevation] boot reconciliation read failed: {e}");
+            return false;
+        }
+    };
+    let open = rows
+        .iter()
+        .filter(|p| p.status == CaseState::Pending.as_str())
+        .count();
+    // The same expiry rule every cycle runs.
+    let expired = match acsp {
+        Some(acsp) => match maintain_pending(repo, acsp, now_s, None).await {
+            Ok((n, _)) => n,
+            Err(e) => {
+                warn!("[Elevation] boot expiry failed: {e}");
+                0
+            }
+        },
+        None => 0,
+    };
+    let boot = match case_application::reconcile_at_boot(repo, CASE_PREFIX).await {
+        Ok(b) => b,
+        Err(e) => {
+            warn!("[Elevation] boot reconciliation failed: {e}");
+            return false;
+        }
+    };
+    let Some(acsp) = acsp else {
+        warn!("[Elevation] boot: no relay client (the panel key could not be loaded), so no case can be confirmed or recorded");
+        return false;
+    };
+    // Before the relay intake starts and anything is applied.
+    match close_older(repo, acsp, look).await {
+        Ok(0) => {}
+        Ok(n) => info!("[Elevation] boot: {n} older open case(s) closed, to be proposed anew"),
+        Err(e) => {
+            warn!("[Elevation] boot: {e}");
+            return false;
+        }
+    }
+    acsp.prune_request_journal(repo).await;
+    info!(
+        "[Elevation] boot reconciliation: {open} case(s) pending, {expired} timed out, \
+         {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
+        boot.legacy.len(),
+        boot.interrupted,
+        boot.unbound.len()
+    );
+    true
+}
+
 /// Open cases: pending and bound to a request, confirmed by the relay or
 /// not. They count against [`MAX_OPEN_CASES`], so the budget bounds the
 /// cases the forum can see (an earlier version had
@@ -1679,55 +1740,7 @@ impl Handler<Reconcile> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                let rows = match repo.cases_with_prefix(CASE_PREFIX).await {
-                    Ok(rows) => rows,
-                    Err(e) => {
-                        warn!("[Elevation] boot reconciliation read failed: {e}");
-                        return false;
-                    }
-                };
-                let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
-                // The same expiry rule every cycle runs.
-                let expired = match acsp.as_ref() {
-                    Some(acsp) => match maintain_pending(&repo, acsp, now_s, None).await {
-                        Ok((n, _)) => n,
-                        Err(e) => {
-                            warn!("[Elevation] boot expiry failed: {e}");
-                            0
-                        }
-                    },
-                    None => 0,
-                };
-                let boot = match case_application::reconcile_at_boot(&repo, CASE_PREFIX).await {
-                    Ok(b) => b,
-                    Err(e) => {
-                        warn!("[Elevation] boot reconciliation failed: {e}");
-                        return false;
-                    }
-                };
-                let Some(acsp) = acsp else {
-                    warn!("[Elevation] boot: no relay client (the panel key could not be loaded), so no case can be confirmed or recorded");
-                    return false;
-                };
-                // Before the relay intake starts and anything is applied.
-                match close_older(&repo, &acsp, &StoredGraph(kg)).await {
-                    Ok(0) => {}
-                    Ok(n) => info!("[Elevation] boot: {n} older open case(s) closed, to be proposed anew"),
-                    Err(e) => {
-                        warn!("[Elevation] boot: {e}");
-                        return false;
-                    }
-                }
-                acsp.prune_request_journal(&repo).await;
-                info!(
-                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
-                    open,
-                    expired,
-                    boot.legacy.len(),
-                    boot.interrupted,
-                    boot.unbound.len()
-                );
-                true
+                reconcile_store(&repo, acsp.as_deref(), &StoredGraph(kg), now_s).await
             })
             .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
                 // Only now may a drive claim anything, and
@@ -2708,15 +2721,15 @@ mod tests {
                 let request_id = request.id.to_hex();
                 assert!(world.repo.stamp_request(id, &request_id).await.unwrap());
                 let look = Views::of([None::<Everybody>]);
-                let closed = close_older(&world.repo, &world.acsp, &look).await.unwrap();
-                assert_eq!(closed, usize::from(old));
+                let now_s = now_ms() / 1000;
+                assert!(reconcile_store(&world.repo, Some(&world.acsp), &look, now_s).await);
                 let told = world.relay.lock().unwrap().events.len();
                 assert_eq!(told, usize::from(old));
                 assert_eq!(world.sign(id, &request).await, !old);
                 let status = if old { "expired" } else { "approved" };
                 assert_eq!(world.case(id).await.status, status);
                 let stored = world.repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
-                assert_eq!(labels_anew(&stored, &view(&[])).len(), closed);
+                assert_eq!(labels_anew(&stored, &view(&[])).len(), usize::from(old));
                 assert_eq!(proposed_bases(&stored).is_empty(), old);
                 assert_eq!(close_older(&world.repo, &world.acsp, &look).await, Ok(0));
             }
