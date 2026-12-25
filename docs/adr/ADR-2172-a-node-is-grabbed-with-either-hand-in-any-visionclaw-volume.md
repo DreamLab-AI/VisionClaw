@@ -401,3 +401,9 @@ The two merges leave what these records decide unchanged.
 Checked by reading the diff.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Grabbing a node is untouched.
+
+**The decision holds.** Checked by reading the diff.

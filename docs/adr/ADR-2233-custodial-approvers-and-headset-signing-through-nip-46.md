@@ -875,3 +875,9 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 All seven reviewed branches are in.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Approvals and signing are untouched.
+
+**The decision holds.** Checked by reading the diff.

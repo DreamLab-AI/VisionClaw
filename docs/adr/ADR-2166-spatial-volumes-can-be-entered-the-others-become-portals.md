@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
+verified_commit: d65fb03f08f152c6c37c1f23496c8a3d0650ad23
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -387,5 +387,11 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: what was done to each space is cleared for another server (`forget_by_hand`), and the dim a leave uses is shared with it. Item 5 says so.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That squeeze itself takes nothing. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Entering, leaving and the portals are untouched.
 
 **The decision holds.** Checked by reading the diff.

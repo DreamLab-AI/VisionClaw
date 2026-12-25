@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: d65fb03f08f152c6c37c1f23496c8a3d0650ad23
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -393,5 +393,11 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. Cycles are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Cycles are untouched.
 
 **The decision holds.** Checked by reading the diff.

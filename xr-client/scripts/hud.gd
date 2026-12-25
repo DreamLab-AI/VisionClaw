@@ -826,6 +826,16 @@ func set_swarm_roster(rows: Array) -> void:
 	_refresh_agents_tab()
 
 
+## Said beside the agents, "" for nothing: they may not be those of now.
+func set_agents_notice(text: String) -> void:
+	agents_pages.set_notice(text)
+
+
+## Whether the wearer has the list of agents open.
+func lists_agents() -> bool:
+	return is_visible_in_tree() and _active_page == "agents"
+
+
 func set_agent_offsets_state(on: bool) -> void:
 	agents_pages.glide.show_on(on)
 

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.60
+version: 0.1.61
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.61 (2026-12-25): the Agents page says when a source of agents has fallen silent, the Physics line says when the layout stands still for want of a graphics engine or after its errors, choosing the server already in use forgets nothing, and a sensor that never says worn again no longer keeps both grips off. No invariant changed. Headless GUT and software-GL evidence only, no headset; the server fields are on branches not yet merged."
   - "0.1.60 (2026-12-25): both grips turn and scale the view about the middle of its boxes at any size; the pivot left out the scale, which threw a scaled room metres away. Grips held through a change of space, a dark moment, or the headset losing focus or being taken off must open before they take anything again, and another server clears what was done to each room (ADR-2166, item 5). No invariant changed. Headless GUT evidence only, no headset."
   - "0.1.59 (2026-12-25): both grips, or two fists, move, turn and scale the room one is in again, as before 0.1.38. A room stays as it was left for the session, the ring is not touched, and Fit view puts the room back in the dark (ADR-2166, item 5). No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.58 (2026-12-24): the titles of nodes are chosen in Rust, a fade no longer packs every node anew, and slow chores take turns, so the longest physics step is shorter. Only the nearest five people and ten agents have their full shape, and 64 agents with 20 people, one speaking and eight agents faded, stay under 50 calls and 100 000 triangles, also with a query route, gaze cones and a memory's name on show, which the shipping check now measures (ADR-2268, decisions 10 and 14). A blocked agent's question stays until it goes on, and does not come back at another page after a silence (ADR-2266, decision 8), and its badge is never left out without being counted. A refused unpin leaves the pin before it known. Invariants untouched. Rust, headless GUT and software-GL evidence only, no headset."
@@ -244,7 +245,11 @@ treats as any agent action. The scene has no demo branch, and the synthetic agen
 ones: nothing in the frames says demo. The HUD's Start/Stop Agent Demo button only asks
 `POST /api/agents/demo` for the opposite of the server's state, and the button follows the
 server's state (polled every 4 s while the graph is connected, as physics and settlement are), so a demo started from the desktop shows as running here and
-either client can stop it. When the demo stops, `retire_agents` removes exactly the six reserved
+either client can stop it. While the list of agents is open, `GET /api/bots/data` is read every 10 s for its
+`sourceSilent` alone: the frames go on naming the agents of a source that has stopped answering, so an
+amber line under the list says so in the desktop's words (`describe_silence`, `graph_parity.gd`). The Physics line
+names a missing graphics engine (`engineMissing`) and one that stopped after errors (`engineFailed`) where it
+used to say "paused". A server without these fields reads as before. When the demo stops, `retire_agents` removes exactly the six reserved
 ids at once. Reduced motion (comfort default) turns travel into fade/relocate/fade.
 
 ### Memory activity, attention heat and the beat clock (ADR-2134)
@@ -369,8 +374,9 @@ else is refused with its reason, in the
 `connection_failed` signal. `net_trust.gd` keeps the pins in `user://headset.cfg` and
 gives the same certificate to Godot's HTTP requests, which follow no redirect. `ws://` to the same device is as
 before; to another host it works and is marked "not encrypted". There is no way to skip
-the check. `connection_guide.gd` runs the panel (Settings › Server › Choose a server…), and
-a dial waits for the wearer instead of retrying when their answer is needed. A refusal
+the check. `connection_guide.gd` runs the panel (Settings › Server › Choose a server…). Choosing the
+server in use, however it is written, forgets nothing and dials only what is down.
+A dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Hold to talk opens
 `/ws/speech` the same way (`voice_link.rs`), and only over an encrypted connection or to the same device.
 
@@ -1464,7 +1470,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   - **Portals.** A portal is the box's real content seen through a membrane (`materials/portal_membrane.gdshader`: rim and edge glow, near-clear centre, unshaded additive, no depth write). All membranes are one MultiMesh (one draw call) with a per-instance tint and focus highlight. There is no second camera, render-to-texture, stencil, or screen/depth read.
   - **Comfort.** Reduced motion on (the default): one dim over the whole view (0.12 s each way), an instant snap while dark, and the dim back; nothing around the user moves or scales by itself while visible, and the static membrane look does not pulse. The same holds when a portal appears, goes or resizes while entered, and when the room goes offline, hidden or closed: each lands in the dark. Reduced motion off: Enter and a portal re-layout ease the boxes over 0.5 s (smoothstep) and the rim pulses, but Leave and a swap always dim, because they shrink a room's content and E7 forbids an eased shrink. An arrangement that carries a two-hand transform always takes the dim path.
   - **Walk-through.** Off by default (`xr.portal_walkthrough` in `user://xr_prefs.cfg`): the head inside a portal box for 0.25 s enters it; it re-arms after the head has been 0.3 m outside every portal.
-  - **By hand.** Both grips take the room as they take the ring. What they did is kept for each space for the session (`remember_by_hand`, `space_portals.gd`), relative to the floor point and heading of the enter, so a room entered from elsewhere stands to the wearer as it was left. The scanned scene's merged space has its own, and a step of its viewer scale keeps it. Size is limited to 0.05 to 50 times the room's own. Turning and scaling are about the middle of the open boxes as they stand, so they stay where they are at any size. Another server clears what is kept, and a room still stood in goes back in the dark (`forget_by_hand`). The panel, with an approval on it, and an open node menu stay where they are while the room moves; the ring round the menu's node goes with the node. A held talk goes on. The movement ends with the grips: nothing eases, and a portal swept over the head is not walked into. The rig, the panel and other people do not move (`tests/unit/test_grip_in_a_room.gd`).
+  - **By hand.** Both grips take the room as they take the ring. What they did is kept for each space for the session (`remember_by_hand`, `space_portals.gd`), relative to the floor point and heading of the enter, so a room entered from elsewhere stands to the wearer as it was left. The scanned scene's merged space has its own, and a step of its viewer scale keeps it. Size is limited to 0.05 to 50 times the room's own. Turning and scaling are about the middle of the open boxes as they stand, so they stay where they are at any size. Another server clears what is kept, and a room still stood in goes back in the dark (`forget_by_hand`). If the headset says "not worn" and never takes it back, both grips opened and then both closed, in focus and with both hands tracked, count as wearing it; that squeeze itself takes nothing. The panel, with an approval on it, and an open node menu stay where they are while the room moves; the ring round the menu's node goes with the node. A held talk goes on. The movement ends with the grips: nothing eases, and a portal swept over the head is not walked into. The rig, the panel and other people do not move (`tests/unit/test_grip_in_a_room.gd`).
   - **While entered.** Front is ignored, one-hand box grips are ignored (also during the dim back, until the ring is restored), Reset Layout leaves first (the one instant leave), and a room that is hidden, closed or offline ends the space through the dim. Walk-through enters use the same floor as HUD Enter, the XR origin's height. Codescape `nodeDrag` is still refused locally (E9). The frame budget is told to favour the entered volume (`set_volume_weights`, entered 1.0, others 0.15, when that method exists).
 
   A selection is one node in one box. It clears when its connection starts a new generation or drops, or when its box is hidden. There is no non-XR mouse pick path: the flat camera is a diagnostic view, and its only mouse events are those synthesised for the HUD. Desktop mouse picking is therefore not built.

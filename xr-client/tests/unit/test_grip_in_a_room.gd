@@ -265,6 +265,114 @@ func test_taking_the_headset_off_or_losing_its_focus_ends_the_gesture_without_a_
 			await _free(scene)
 
 
+func test_a_wand_that_is_lost_has_not_opened_its_grip() -> void:
+	for reads: float in [0.0, 1.0]:  # what a runtime gives for the grip of a wand it cannot see
+		var scene: Node3D = await _in_scene()
+		_enter(scene, "ontology")
+		_seize_and_hold(scene)
+		scene._end_two_hand()
+		var there: Transform3D = scene._arrangement.transform
+		for hand: int in 2:
+			_lose(hand)
+			_grip(hand, reads)
+			_step(scene, 3)
+			_grip(hand, 1.0)
+			_both(scene, 0.8, -0.5)
+			_step(scene, 3)
+			assert_false(scene._two_hand_active, "found again with its grip closed all along")
+			assert_eq(scene._arrangement.transform, there)
+		_close_again(scene)
+		assert_true(scene._two_hand_active, "opened in sight, it counts")
+		await _free(scene)
+
+
+# Both grips opened, then closed.
+func _squeeze(scene: Node3D) -> void:
+	for v: float in [0.0, 1.0]:
+		for h: int in 2:
+			_grip(h, v)
+		_step(scene, 2)
+
+
+func test_a_sensor_that_never_says_worn_again_does_not_keep_the_gesture_off() -> void:
+	var scene: Node3D = await _in_scene()
+	_enter(scene, "ontology")
+	_seize_and_hold(scene)
+	var there: Transform3D = scene._arrangement.transform
+	scene._on_worn(false)
+	_squeeze(scene)
+	_both(scene, 0.9, 1.0)
+	_step(scene, 3)
+	assert_false(scene._two_hand_active, "the squeeze that shows somebody is there takes nothing")
+	assert_eq(scene._arrangement.transform, there)
+	_squeeze(scene)
+	assert_true(scene._two_hand_active, "the next one does")
+	assert_true(scene._arrangement.transform.is_equal_approx(there), "without a jump")
+	scene._on_worn(false)
+	assert_false(scene._two_hand_active, "and the sensor is still heard")
+	await _free(scene)
+
+
+func test_nothing_less_than_a_seen_squeeze_of_both_hands_counts_as_wearing() -> void:
+	for how: String in ["one hand", "only one closes", "never opened", "one after the other", "no focus", "paused", "lost between", "off again between"]:
+		var scene: Node3D = await _in_scene()
+		_enter(scene, "ontology")
+		_seize_and_hold(scene)
+		var there: Transform3D = scene._arrangement.transform
+		scene._on_worn(false)
+		match how:
+			"one hand":
+				for i: int in 3:
+					_close_again(scene)
+			"only one closes":
+				for closes: int in 2:
+					for h: int in 2:
+						_grip(h, 0.0)
+					_step(scene, 2)
+					_grip(closes, 1.0)
+					_step(scene, 2)
+				assert_false(scene._worn, how)
+				_grip(LEFT, 1.0)
+				scene._on_worn(false)
+			"never opened":
+				_step(scene, 20)
+			"one after the other":
+				for h: int in 2:
+					_grip(h, 0.0)
+					_step(scene, 2)
+					_grip(h, 1.0)
+					_step(scene, 2)
+			"no focus":
+				scene._xr_focused = false
+				_squeeze(scene)
+				scene._xr_focused = true
+			"paused":
+				scene._app_paused = true
+				_squeeze(scene)
+				scene._app_paused = false
+			"lost between", "off again between":
+				for h: int in 2:
+					_grip(h, 0.0)
+				_step(scene, 2)
+				if how == "lost between":
+					_lose(LEFT)
+				else:
+					scene._on_worn(false)
+					for h: int in 2:
+						_grip(h, 1.0)
+				_step(scene, 2)
+				for h: int in 2:
+					_grip(h, 1.0)
+				_both(scene, 0.4, 0.3)
+				_step(scene, 2)
+		assert_false(scene._worn, how)
+		_close_again(scene)
+		_both(scene, 0.9, 1.0)
+		_step(scene, 3)
+		assert_eq(scene._arrangement.transform, there, "%s: nothing moves" % how)
+		await _free(scene)
+
+
 func test_another_server_finds_every_room_at_its_own_size() -> void:
 	var scene: Node3D = await _in_scene()
 	for room: String in ROOMS:
