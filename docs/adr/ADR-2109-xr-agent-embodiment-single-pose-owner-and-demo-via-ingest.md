@@ -497,3 +497,9 @@ One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's paylo
 The two merges leave what these records decide unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
+
+`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. Agents and people are placed as before.
+
+**The decision holds.** Checked by reading the diff.
