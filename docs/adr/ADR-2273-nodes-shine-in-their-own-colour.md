@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 12d882001c5202997a538860b9359bc4c3e47b6e
+verified_commit: 4260f9274ef0251e96b7457d4811b58c4fc3988f
 verified_paths: []
 relates: [ADR-2182, ADR-2272, ADR-2238]
 owner: jjohare
@@ -36,18 +36,19 @@ acceptance_boundary: "Unit tests of the material and pictures of 4,000 made-up n
    one function for both). The strength is the material's `emissiveIntensity`, which GemNodes sets from Gem Glow and Gem Pulse for
    both alike, so one colour looks the same on either. Glow Intensity is the bloom alone.
 2. Nothing but the colour, the selection dimming and the touch of an agent changes how bright one node is against
-   another. The touch multiplies the colour without a cap: capped at a full channel, as it was, it does not show on most
-   community colours, whose fixed-colour glow used to show it. The headset keeps its own, capped rule. Quality and authority are shown by their own encodings and filters.
+   another. The touch multiplies the colour without a cap: capped at a full channel, as it was, it does not show on a
+   third of the community colours, where the old glow used to show it. The headset keeps its own, capped rule. Quality and authority are shown by their own encodings and filters.
 3. Agents keep their green, the red of an error and the pulse of their work: there the colour is the message.
 4. The controls without effect are gone: four of the gems (above); the agents' Bioluminescent Intensity, Nucleus Glow,
    Breathing Speed and Breathing Amplitude, which their material never read; and Pulse Strength, which ontology nodes
-   were to have in place of Gem Pulse. Their stored values are kept and not read. The index of refraction acts on the edges' tubes alone and is called Edge
+   were to have in place of Gem Pulse. Their stored values are kept;
+   only the conversion of an old document still reads two of them, to fill a missing Gem Pulse. The index of refraction acts on the edges' tubes alone and is called Edge
    Reflection there, under its old key.
 
 ## Consequences
 - A Gem Glow or Gem Pulse stored earlier acts for the first time. The defaults (0.375 and 0.1) were kept.
-- Pulse Speed is the speed of the pulse. It was multiplied by the agents' Breathing Speed, 1.5 by default, so the pulse is
-  that much slower.
+- Pulse Speed acts, and is the same for every page and ontology node. It moved nothing: each node pulsed at a pace set by
+  its authority.
 - Edge Reflection now also holds when the edges outgrow their mesh; the new mesh used to start from the default.
 - Pages and ontology nodes need no metadata texture; only agents upload one.
 - To mine: the glow by quality, age and authority is `createTslGemMaterial` and `createTslCrystalOrbMaterial` at

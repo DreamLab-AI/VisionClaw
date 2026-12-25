@@ -166,7 +166,7 @@ describe('what a node glows with', () => {
 
   it.each<Mode>(['knowledge_graph', 'ontology'])('%s: its own colour, as strongly as Gem Glow and Gem Pulse say', async (mode) => {
     const vis = (gemGlow: number, gemPulse: number, pulseEnabled: boolean) => ({
-      graphTypeVisuals: { knowledgeGraph: { gemGlow, gemPulse } }, animations: { pulseEnabled, pulseSpeed: 1 },
+      graphTypeVisuals: { knowledgeGraph: { gemGlow, gemPulse } }, animations: { pulseEnabled, pulseSpeed: 2 },
       // The bloom is no part of it.
       glow: { intensity: 9 },
     });
@@ -175,7 +175,7 @@ describe('what a node glows with', () => {
     const material = mesh().material as THREE.MeshStandardMaterial & { emissiveNode?: unknown };
     await vi.waitFor(() => expect(material.emissiveNode).toBeTruthy());
     expect(material.emissiveIntensity).toBeCloseTo(0.7);
-    frameState.clock.elapsedTime = Math.PI / 2;
+    frameState.clock.elapsedTime = Math.PI / 4;
     update(nodes, vis(0.3, 0.2, true));
     expect(material.emissiveIntensity, 'at the height of the pulse').toBeCloseTo(0.5);
     frameState.clock.elapsedTime = 0;

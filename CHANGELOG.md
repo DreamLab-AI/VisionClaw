@@ -18,8 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gem Transmission, Clearcoat, Clearcoat Rough and Iridescence left the panel, because they moved nothing. So did the
   agents' Bioluminescent Intensity, Nucleus Glow, Breathing Speed and Breathing Amplitude, and Pulse Strength. Gem IOR acts
   on close-up edges only, and is now called Edge Reflection.
-- A node an agent touches brightens in every colour, and the pulse is slower: Pulse Speed is no longer multiplied by
-  Breathing Speed.
+- A node an agent touches brightens in every colour.
+- Pulse Speed acts, and is the same for every page and ontology node.
 
 ### 2026-12-25: a wide room, voice at home without encryption, and one stored number per setting
 

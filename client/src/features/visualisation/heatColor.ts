@@ -1,8 +1,8 @@
 /**
  * heatColor: normalised attention heat (0..1) as a brightening of a node's own colour.
  *
- * Heat brightens, it never recolours: every channel is multiplied by the same gain. The desktop
- * applies `heatGain` as it is, since its tone mapping takes values above 1. The headset draws
+ * Heat brightens and keeps the hue: every channel is multiplied by the same gain. The desktop
+ * applies `heatGain` as it is, since its tone mapping takes values above 1 (a strong colour gets a little paler). The headset draws
  * without that headroom and caps the gain so that the brightest channel reaches 1 at most;
  * `heatBrightenFactor` is that rule, kept here as the source of the headset's parity fixtures.
  */

@@ -35,7 +35,7 @@ import { isOverviewLive } from '../overview/overviewLive';
 import { anomalyRgb, centralityRank, rampColor } from '../state/analyticColours';
 import { clusterColours, communityColours } from '../state/groupColours';
 import {
-  DEFAULT_ANIMATION_SETTINGS, DEFAULT_GLOW_SETTINGS, DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW,
+  DEFAULT_ANIMATION_SETTINGS, DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW,
 } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
@@ -1064,8 +1064,8 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // instanceColor is both what a node reflects and what it glows in, so scaling the
     // cached base RGB by a per-node heat gain brightens a touched node in place. Runs on
     // every heat-bucket advance, plus the one settle tick that writes colours back to
-    // base as heat cools. The gain is not capped at 1: most community colours have a full
-    // channel already and would show no touch; the tone mapping takes the excess. Agents are excluded (heatEnabled is false).
+    // base as heat cools. The gain is not capped at 1: a third of the community colours
+    // have a full channel already and would show no touch; the tone mapping takes the excess. Agents are excluded (heatEnabled is false).
     if (heatEnabled && heatBucketRef.current !== prevHeatColorBucketRef.current) {
       prevHeatColorBucketRef.current = heatBucketRef.current;
       const baseCache = baseColorCacheRef.current;
