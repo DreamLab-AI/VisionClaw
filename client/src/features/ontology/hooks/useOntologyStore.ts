@@ -5,6 +5,7 @@ import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { webSocketService } from '../../../store/websocketStore';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
+import { sessionEpoch } from '../../../services/session';
 
 const logger = createLogger('OntologyContributionStore');
 
@@ -294,6 +295,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
       lastUpdate: null,
 
       fetchOntology: async () => {
+        const epoch = sessionEpoch();
         set({ loading: true, error: null });
 
         try {
@@ -308,6 +310,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
 
           const classes = mapOwlClasses(unwrapData(classesRes.data));
           const properties = mapOwlProperties(unwrapData(propertiesRes.data));
+          if (epoch !== sessionEpoch()) return;
 
           set({
             classes,
@@ -325,6 +328,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
             });
           }
         } catch (error) {
+          if (epoch !== sessionEpoch()) return; // The next person did not ask.
           const message = error instanceof Error ? error.message : 'Unknown error';
           logger.error('Failed to fetch ontology:', createErrorMetadata(error));
           set({ loading: false, error: message });

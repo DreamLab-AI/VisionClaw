@@ -391,4 +391,8 @@ Its parts together; no decision changed.
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
+
 **The decision holds.**

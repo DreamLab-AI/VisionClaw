@@ -187,8 +187,9 @@ async function fetchPage(offset: number): Promise<RawInferredResponse> {
  * Fetch the materialised inferred axioms, page by page, until the server's
  * `total` is reached or INFERRED_MAX_PAGES. `count` is the server's total;
  * `partial` says the page ceiling stopped the fetch short. Returns
- * EMPTY_REASONING_REPORT (not a throw) when the endpoint is absent or returns
- * non-200 — the report simply shows "no inferred axioms yet".
+ * EMPTY_REASONING_REPORT when the server refuses (4xx): then there is nothing for
+ * this person. Throws when it gave no answer or could not (5xx), which says nothing
+ * about the axioms.
  */
 export async function fetchReasoningReport(): Promise<ReasoningReport> {
   try {
@@ -221,9 +222,8 @@ export async function fetchReasoningReport(): Promise<ReasoningReport> {
       partial: triples.length < count,
     };
   } catch (err: any) {
-    // The inferred endpoint may not exist yet (WS-2 Rust work pending). Degrade
-    // to an empty report rather than surfacing a noisy error — see file header.
-    logger.debug('Inferred-axioms endpoint unavailable; returning empty report:', err?.message);
+    if (!(err?.status >= 400 && err.status < 500)) throw err;
+    logger.debug('The inferred axioms were refused; returning empty report:', err?.message);
     return EMPTY_REASONING_REPORT;
   }
 }
