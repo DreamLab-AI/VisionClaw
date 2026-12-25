@@ -145,10 +145,20 @@ pub fn validate_for_gpu(
 }
 
 pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), String> {
+    validate_physics_change(settings, None)
+}
+
+/// The same check for a write on top of `stored`: a number out of its range that is already
+/// stored is no reason to refuse the change of another setting, even when a client sends the whole
+/// document back.
+pub fn validate_physics_change(
+    settings: &PhysicsSettings,
+    stored: Option<&PhysicsSettings>,
+) -> Result<(), String> {
     use crate::actors::gpu::physics_bounds as bounds;
 
     // Every number is checked against the one table both panels are built from.
-    let mut errors = bounds::out_of_range(settings);
+    let mut errors = bounds::out_of_range(settings, stored);
     if bounds::detector(&settings.clustering_algorithm).is_none() {
         errors.push(format!(
             "clustering_algorithm must be one of {} (got \"{}\")",
@@ -489,21 +499,13 @@ async fn apply_ontology_constraint_policy(
     }
 }
 
-/// `patch` on top of the stored settings, not yet validated. Detector settings that were stored
-/// before the route refused bad ones become what the engine runs for them. Otherwise they would
-/// make every later edit of another setting fail validation.
+/// `patch` on top of the stored settings, not yet validated. Stored values that could not be run
+/// become what is run instead; otherwise they would make every later edit of another setting fail.
 fn patched_physics(
-    mut stored: PhysicsSettings,
+    stored: PhysicsSettings,
     patch: serde_json::Value,
 ) -> Result<PhysicsSettings, serde_json::Error> {
-    let (algorithm, resolution, iterations) = crate::actors::gpu::physics_bounds::usable_detector(
-        &stored.clustering_algorithm,
-        stored.clustering_resolution,
-        stored.clustering_iterations,
-    );
-    stored.clustering_algorithm = algorithm.to_string();
-    stored.clustering_resolution = resolution;
-    stored.clustering_iterations = iterations;
+    let (stored, _) = crate::actors::gpu::physics_restore::usable_physics(stored);
     let merged = merge_physics_patch(serde_json::to_value(&stored).unwrap_or_default(), patch)?;
     Ok(merged.unwrap_or(stored))
 }
@@ -546,7 +548,7 @@ pub(crate) async fn apply_physics_patch(
     let stored = full_settings.visualisation.graphs.knowledge.physics.clone();
     let asks_for_policy = patch_touches_ontology_policy(&patch);
 
-    let new_physics = match patched_physics(stored, patch) {
+    let new_physics = match patched_physics(stored.clone(), patch) {
         Ok(merged) => merged,
         Err(e) => {
             warn!("Physics settings merge failed: {}", e);
@@ -558,7 +560,7 @@ pub(crate) async fn apply_physics_patch(
     };
 
     // Validate before applying
-    if let Err(validation_err) = validate_physics_settings(&new_physics) {
+    if let Err(validation_err) = validate_physics_change(&new_physics, Some(&stored)) {
         warn!("Physics settings validation failed: {}", validation_err);
         return Err(PhysicsPatchError::BadRequest(format!(
             "Validation failed: {}",
@@ -2162,6 +2164,43 @@ mod tests {
                 assert!(err.contains(field), "{field}: {err}");
             }
         }
+    }
+
+    /// A server may hold values from before a range was checked. Another setting can still be
+    /// changed, by a patch or by a client that sends the whole document back; a new bad value of
+    /// the same field is refused.
+    #[test]
+    fn a_stored_value_out_of_range_does_not_block_other_writes() {
+        let write = |stored: &PhysicsSettings, patch: serde_json::Value| {
+            let new = patched_physics(stored.clone(), patch).map_err(|e| e.to_string())?;
+            validate_physics_change(&new, Some(stored))?;
+            validate_for_gpu(&new).map(|_| new)
+        };
+        let above = PhysicsSettings {
+            spring_k: 900.0,
+            ..PhysicsSettings::default()
+        };
+        let unusable = PhysicsSettings {
+            rest_length: 0.0,
+            separation_radius: -1.0,
+            center_gravity_k: -1.0,
+            ..PhysicsSettings::default()
+        };
+        for stored in [&above, &unusable] {
+            let new = write(stored, serde_json::json!({"repelK": 77.0})).unwrap();
+            assert_eq!(new.repel_k, 77.0);
+        }
+        // The whole document back, as the server serves it.
+        let mut whole = serde_json::to_value(&above).unwrap();
+        whole["repelK"] = 77.0.into();
+        assert_eq!(write(&above, whole).unwrap().spring_k, 900.0, "kept");
+        let (served, _) = crate::actors::gpu::physics_restore::usable_physics(unusable.clone());
+        let mut whole = serde_json::to_value(&served).unwrap();
+        whole["repelK"] = 77.0.into();
+        assert!(write(&unusable, whole).is_ok());
+
+        assert!(write(&above, serde_json::json!({"springK": 901.0})).is_err());
+        assert!(write(&unusable, serde_json::json!({"restLength": -5.0})).is_err());
     }
 
     #[test]

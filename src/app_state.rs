@@ -771,9 +771,19 @@ impl AppState {
                     match serde_json::from_value::<crate::config::PhysicsSettings>(json) {
                         Ok(persisted) => {
                             info!("[AppState::new] Loaded persisted physics from SQLite (axis_compression_z={}, enable_dual_disc_layout={}, adaptive_speed={})", persisted.axis_compression_z, persisted.enable_dual_disc_layout, persisted.adaptive_speed);
-                            // A migrated document is written back once, so every reader of
-                            // the stored row sees the same layout mode as the device.
-                            (persisted, migrated.is_some() || strength_migrated)
+                            // Numbers the simulation refuses would keep it from starting on
+                            // the rest of the document (ADR-2271).
+                            let (persisted, repaired) =
+                                crate::actors::gpu::physics_restore::usable_physics(persisted);
+                            if !repaired.is_empty() {
+                                warn!("[AppState::new] Stored physics values the simulation cannot run, now at their defaults: {}", repaired.join(", "));
+                            }
+                            // A changed document is written back once, so every reader of
+                            // the stored row sees what the device runs.
+                            (
+                                persisted,
+                                migrated.is_some() || strength_migrated || !repaired.is_empty(),
+                            )
                         }
                         Err(e) => (
                             seed_canonical(&format!(
@@ -820,7 +830,7 @@ impl AppState {
                             .set_setting(
                                 "physics",
                                 SettingValue::Json(physics_json),
-                                Some("Physics simulation settings (boot seed, or layoutMode migration)"),
+                                Some("Physics simulation settings (boot seed, migration or repair)"),
                             )
                             .await
                         {

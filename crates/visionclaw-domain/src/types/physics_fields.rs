@@ -266,10 +266,12 @@ pub const PHYSICS_FIELDS: &[PhysicsField] = &[
     field!("streamAckTimeoutMs", stream_ack_timeout_ms, STREAM_ACK_TIMEOUT_MS, whole(STREAM_ACK_TIMEOUT_MS, 10.0)),
 ];
 
-/// Every stored number that the server does not accept, in words. Empty when all are fine.
-pub fn out_of_range(settings: &PhysicsSettings) -> Vec<String> {
+/// Every number that the server does not accept, in words. Empty when all are fine. One that is the
+/// same in `stored` is passed over: it was not changed.
+pub fn out_of_range(settings: &PhysicsSettings, stored: Option<&PhysicsSettings>) -> Vec<String> {
     PHYSICS_FIELDS
         .iter()
+        .filter(|f| stored.is_none_or(|s| (f.get)(s) != (f.get)(settings)))
         .filter_map(|f| {
             let v = (f.get)(settings);
             let (lo, hi) = f.accepts;
@@ -429,7 +431,7 @@ mod tests {
             );
             for v in [c.min, c.max] {
                 assert!(
-                    out_of_range(&with(f.path, v)).is_empty(),
+                    out_of_range(&with(f.path, v), None).is_empty(),
                     "{} = {v}",
                     f.path
                 );
@@ -458,13 +460,17 @@ mod tests {
     fn a_value_outside_the_range_is_refused_by_name() {
         for f in PHYSICS_FIELDS.iter().filter(|f| f.accepts.1 < f32::MAX) {
             let above = f.accepts.1 * 2.0 + 1.0;
-            let errors = out_of_range(&with(f.path, above));
+            let errors = out_of_range(&with(f.path, above), None);
             assert_eq!(errors.len(), 1, "{}", f.path);
             assert!(errors[0].starts_with(f.name), "{}", errors[0]);
         }
         let mut p = PhysicsSettings::default();
         p.scaling_ratio = f32::NAN;
-        assert_eq!(out_of_range(&p).len(), 1, "NaN must never reach the GPU");
+        assert_eq!(
+            out_of_range(&p, None).len(),
+            1,
+            "NaN must never reach the GPU"
+        );
     }
 
     #[test]
@@ -475,7 +481,10 @@ mod tests {
             ("planeSpacing", 1500.0),
             ("scalingRatio", 250.0),
         ] {
-            assert!(out_of_range(&with(path, v)).is_empty(), "{path} = {v}");
+            assert!(
+                out_of_range(&with(path, v), None).is_empty(),
+                "{path} = {v}"
+            );
         }
     }
 

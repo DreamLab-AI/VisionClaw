@@ -125,6 +125,55 @@ pub async fn load_quality_gates_json(repo: &dyn SettingsRepository) -> Option<se
     }
 }
 
+/// `physics` with every stored number the simulation refuses set to its default, and the
+/// community detector's settings to what the engine runs for them; also the names of what changed.
+///
+/// The force actor takes all of the settings or none, so one such number (a rest length of 0,
+/// say) would leave it on its built-in defaults and make every later write fail. A number that is
+/// merely above its range is run as stored and stays.
+pub fn usable_physics(physics: PhysicsSettings) -> (PhysicsSettings, Vec<&'static str>) {
+    use super::physics_bounds::{usable_detector, within, PHYSICS_FIELDS};
+    use crate::models::simulation_params::SimulationParams;
+
+    let runs = |p: &PhysicsSettings| SimulationParams::from(p).validate().is_ok();
+    let with = |p: &PhysicsSettings, path: &str, from: &PhysicsSettings| {
+        let mut doc = serde_json::to_value(p).ok()?;
+        doc[path] = serde_json::to_value(from).ok()?[path].take();
+        serde_json::from_value::<PhysicsSettings>(doc).ok()
+    };
+
+    let mut repaired = Vec::new();
+    let mut usable = physics.clone();
+    let shipped = PhysicsSettings::default();
+    for f in PHYSICS_FIELDS {
+        let alone_it_runs = || with(&shipped, f.path, &physics).is_some_and(|p| runs(&p));
+        if !within((f.get)(&physics), f.accepts) && !alone_it_runs() {
+            if let Some(p) = with(&usable, f.path, &shipped) {
+                usable = p;
+                repaired.push(f.path);
+            }
+        }
+    }
+    let (algorithm, resolution, iterations) = usable_detector(
+        &physics.clustering_algorithm,
+        physics.clustering_resolution,
+        physics.clustering_iterations,
+    );
+    if !algorithm.eq_ignore_ascii_case(&physics.clustering_algorithm) {
+        repaired.push("clusteringAlgorithm");
+    }
+    if resolution != physics.clustering_resolution {
+        repaired.push("clusteringResolution");
+    }
+    if iterations != physics.clustering_iterations {
+        repaired.push("clusteringIterations");
+    }
+    usable.clustering_algorithm = algorithm.to_string();
+    usable.clustering_resolution = resolution;
+    usable.clustering_iterations = iterations;
+    (usable, repaired)
+}
+
 /// The saved physics settings, or `None` if there is no readable row (the
 /// actor then keeps its defaults, which is what a fresh install has anyway).
 pub async fn load_saved_physics(repo: &dyn SettingsRepository) -> Option<PhysicsSettings> {
@@ -134,7 +183,7 @@ pub async fn load_saved_physics(repo: &dyn SettingsRepository) -> Option<Physics
             migrate_layout_mode(&mut json, gates.as_ref());
             migrate_ontology_strength(&mut json, gates.as_ref());
             match serde_json::from_value(json) {
-                Ok(physics) => Some(physics),
+                Ok(physics) => Some(usable_physics(physics).0),
                 Err(e) => {
                     warn!("saved physics settings are unreadable ({e}); keeping defaults");
                     None
@@ -234,6 +283,54 @@ mod layout_migration_tests {
         assert_eq!(
             migrate_layout_mode(&mut not_object, Some(&json!({"layoutMode": "spectral"}))),
             None
+        );
+    }
+}
+
+#[cfg(test)]
+mod usable_physics_tests {
+    use super::usable_physics;
+    use crate::config::PhysicsSettings;
+    use crate::settings::api::settings_routes::validate_for_gpu;
+
+    #[test]
+    fn only_what_the_simulation_refuses_is_replaced() {
+        let shipped = PhysicsSettings::default();
+        let stored = PhysicsSettings {
+            rest_length: 0.0,
+            separation_radius: -1.0,
+            center_gravity_k: -2.0,
+            damping: 0.0,
+            spring_k: 900.0, // above its range, but the engine runs it
+            repel_k: 77.0,
+            ..shipped.clone()
+        };
+        assert!(validate_for_gpu(&stored).is_err());
+        let (usable, repaired) = usable_physics(stored);
+        assert!(validate_for_gpu(&usable).is_ok(), "the start takes it");
+        assert_eq!(
+            repaired,
+            [
+                "restLength",
+                "centerGravityK",
+                "damping",
+                "separationRadius"
+            ]
+        );
+        assert_eq!(usable.rest_length, shipped.rest_length);
+        assert_eq!(usable.separation_radius, shipped.separation_radius);
+        assert_eq!((usable.spring_k, usable.repel_k), (900.0, 77.0));
+    }
+
+    #[test]
+    fn a_sound_document_is_returned_as_it_is() {
+        let row = include_str!("test_fixtures/live_physics_settings.json");
+        let stored: PhysicsSettings = serde_json::from_str(row).unwrap();
+        let (usable, repaired) = usable_physics(stored.clone());
+        assert!(repaired.is_empty(), "{repaired:?}");
+        assert_eq!(
+            serde_json::to_value(&usable).unwrap(),
+            serde_json::to_value(&stored).unwrap()
         );
     }
 }
