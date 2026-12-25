@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -376,5 +376,18 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
+
+Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
+formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
+now prints its error by name.
+From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
+and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
+weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
+does not put the old ones over them.
+Not run on a card yet: the two card tests of a layout that ran away.
 
 **The decision holds.**

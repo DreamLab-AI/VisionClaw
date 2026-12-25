@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 18d6610f7163a5d295e2d51ab6ba3e5c3656c8cf
+verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -538,5 +538,18 @@ positions. The recovery now stays due until it is done.
 A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
 wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
 A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
+
+Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
+formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
+now prints its error by name.
+From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
+and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
+weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
+does not put the old ones over them.
+Not run on a card yet: the two card tests of a layout that ran away.
 
 **The decision holds.**

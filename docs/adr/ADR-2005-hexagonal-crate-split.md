@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 18d6610f7163a5d295e2d51ab6ba3e5c3656c8cf
+verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1134,5 +1134,18 @@ positions. The recovery now stays due until it is done.
 A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
 wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
 A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
+
+Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
+formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
+now prints its error by name.
+From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
+and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
+weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
+does not put the old ones over them.
+Not run on a card yet: the two card tests of a layout that ran away.
 
 **The decision holds.**
