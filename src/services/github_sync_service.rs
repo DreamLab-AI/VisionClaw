@@ -834,10 +834,15 @@ impl GitHubSyncService {
             .record_withheld(
                 files_to_process.iter().chain(aside),
                 left_out.as_deref().unwrap_or(&[]),
-                |path| reach.is_some() && recorded.contains_key(path),
+                // The graph has no name of a file that gives way, whatever it had before.
+                |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
                 scope,
             )
             .await;
+        if on_record.is_err() && self.serves_views {
+            // A name may be missing that nobody can see is missing.
+            visionclaw_domain::utils::withheld_names::forget_withheld_names();
+        }
         let withdrawal = match &on_record {
             Ok(_) => {
                 self.withdraw_held_back(
@@ -3145,6 +3150,9 @@ impl GitHubSyncService {
         }));
         rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
         if !rows.is_empty() {
+            // Also a sync that reads no page can find some: a file that gives way, one it leaves out.
+            // Should they not get on record, it must not pass for complete after a restart either.
+            self.sync_db.open_withheld().await.map_err(failed)?;
             self.sync_db.put_withheld(rows).await.map_err(failed)?;
             self.load_withheld_names().await?;
         }
