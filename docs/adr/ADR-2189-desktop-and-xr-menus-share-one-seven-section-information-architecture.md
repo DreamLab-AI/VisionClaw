@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7426466f4d1288b5411378884061388334009e43
+verified_commit: 166f7d5b7a7b1fc930c362c225e1651050254634
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -491,5 +491,12 @@ The one write that touches both rules, as cargo fmt wants it.
 ## Re-verified 2026-12-25 (`7426466f4`, feat(client): the dock is flat in a low window)
 
 In a window of at most 800 px height the five dials fold into their menu, as in a narrow one.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`166f7d5b7`, fix(client): the folded dials by keyboard, and every dock control on screen)
+
+From the review of 959e88569: a dialog in place of the menu, which kept Tab from the sliders; in a
+narrow window the words give way; capitals by one rule for every reader; tests for both changes.
 
 **The decision holds.**
