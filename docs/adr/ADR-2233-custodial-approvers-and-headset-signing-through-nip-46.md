@@ -814,6 +814,6 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
-`hud.gd`: a notice's end is timed by a clock that a test can replace, and the changes of the menus (ADR-2270) and main before it. Who approves and how a decision is signed are untouched.
+`hud.gd`: a notice's end is timed by a clock that a test can replace. Who approves and how a decision is signed are untouched.
 
 **The decision holds.** Checked by reading the diff.
