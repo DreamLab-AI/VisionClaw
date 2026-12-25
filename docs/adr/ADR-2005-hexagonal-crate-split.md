@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c3c477cb894c962139684d66d5d613f8c1f54fba
+verified_commit: fdf71aa55e7a9e3b68fd81ca4fa937da7403d894
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1080,5 +1080,11 @@ Merged branches; the decisions are those of their records.
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
 
 The Management API monitor and the roster feed stay in `src/actors/`; they changed what they say of an agent's figures, not where they live.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`fdf71aa55`, agentbox's status reply)
+
+`task_orchestrator_actor.rs` stays in `src/actors/`; only its reading of the Management API's status changed.
 
 **The decision holds.** Checked by reading the diff.
