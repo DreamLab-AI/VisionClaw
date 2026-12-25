@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8325de27e33adc41dc4c5746f41296006d67a899
+verified_commit: 42b26ed65ba71d0c8a140626273e2cb21c2721cf
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -575,5 +575,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
+
+The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
 
 **The decision holds.**
