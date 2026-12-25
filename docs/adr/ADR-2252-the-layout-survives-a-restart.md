@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -420,3 +420,9 @@ The merge joins two sides that were each verified above. In the files this recor
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Positions are kept and restored as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**

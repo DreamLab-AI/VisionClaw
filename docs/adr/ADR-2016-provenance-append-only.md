@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e79776fe9d3aaecabd24dc8500b76287914028fe
+verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -417,3 +417,9 @@ The merge joins two sides that were each verified above. This branch has removed
 In the ontology repository only a comment names another service. No write to the provenance graph changed.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
+
+Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**
