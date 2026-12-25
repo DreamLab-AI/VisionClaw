@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 256,
+  "count": 252,
   "groups": [
     {
       "id": "layers",
@@ -36,7 +36,7 @@
       "label": "Look",
       "testid": "group-look",
       "hotkey": "5",
-      "fieldCount": 54
+      "fieldCount": 50
     },
     {
       "id": "agents",
@@ -2290,70 +2290,6 @@
       "step": 10
     },
     {
-      "key": "gemIor",
-      "path": "visualisation.gemMaterial.ior",
-      "testid": "setting-visualisation.gemMaterial.ior",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Close-up nodes (gems)",
-      "scope": "server",
-      "label": "Gem IOR",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 1,
-      "max": 3,
-      "step": 0.01
-    },
-    {
-      "key": "gemTransmission",
-      "path": "visualisation.gemMaterial.transmission",
-      "testid": "setting-visualisation.gemMaterial.transmission",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Close-up nodes (gems)",
-      "scope": "server",
-      "label": "Gem Transmission",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 1,
-      "step": 0.01
-    },
-    {
-      "key": "gemClearcoat",
-      "path": "visualisation.gemMaterial.clearcoat",
-      "testid": "setting-visualisation.gemMaterial.clearcoat",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Close-up nodes (gems)",
-      "scope": "server",
-      "label": "Gem Clearcoat",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 1,
-      "step": 0.01
-    },
-    {
-      "key": "gemClearcoatRoughness",
-      "path": "visualisation.gemMaterial.clearcoatRoughness",
-      "testid": "setting-visualisation.gemMaterial.clearcoatRoughness",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Close-up nodes (gems)",
-      "scope": "server",
-      "label": "Clearcoat Rough",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 0.5,
-      "step": 0.01
-    },
-    {
       "key": "gemGlow",
       "path": "visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
       "testid": "setting-visualisation.graphTypeVisuals.knowledgeGraph.gemGlow",
@@ -2384,22 +2320,6 @@
       "min": 0,
       "max": 1.2,
       "step": 0.01
-    },
-    {
-      "key": "gemIridescence",
-      "path": "visualisation.gemMaterial.iridescence",
-      "testid": "setting-visualisation.gemMaterial.iridescence",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Close-up nodes (gems)",
-      "scope": "server",
-      "label": "Gem Iridescence",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 1,
-      "step": 0.05
     },
     {
       "key": "edgeWidth",
@@ -2455,6 +2375,22 @@
       "label": "Edge colour: agent mode",
       "clientOnly": false,
       "server": "visual"
+    },
+    {
+      "key": "edgeIor",
+      "path": "visualisation.gemMaterial.ior",
+      "testid": "setting-visualisation.gemMaterial.ior",
+      "control": "slider",
+      "group": "look",
+      "sourceGroup": "look",
+      "subgroup": "Edges",
+      "scope": "server",
+      "label": "Edge Reflection (close-up tubes)",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 1,
+      "max": 3,
+      "step": 0.01
     },
     {
       "key": "overviewEdgesEnabled",

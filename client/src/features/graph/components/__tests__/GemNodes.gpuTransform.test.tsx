@@ -68,7 +68,7 @@ vi.mock('react/jsx-runtime', async (orig) =>
 const transform = vi.hoisted(() => ({ waiting: [] as (() => void)[] }));
 vi.mock('../../../../rendering/materials/GemNodeMaterial', async (orig) => {
   const real = await orig<typeof import('../../../../rendering/materials/GemNodeMaterial')>();
-  return { ...real, createTslGemMaterial: async () => undefined, applyTslInstanceTransform: () => new Promise<boolean>((r) => { transform.waiting.push(() => r(true)); }) };
+  return { ...real, applyTslInstanceTransform: () => new Promise<boolean>((r) => { transform.waiting.push(() => r(true)); }) };
 });
 
 import { GemNodes, type GemNodesHandle } from '../GemNodes';

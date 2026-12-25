@@ -302,3 +302,10 @@ At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none fail
 client's type check, 2,160 tests and production build passed. An import walk from
 `app/main.tsx` on main and on every open revamp branch reached none of the deleted client
 files. Every commit and path above was resolved with `git cat-file -e`.
+
+### Desktop materials, 2026-12-25 (all at `963349ad4`)
+
+| What it was | Where | Now |
+|---|---|---|
+| Glow and opacity by quality, age and authority, in a fixed blue or violet | `createTslGemMaterial`, `createTslCrystalOrbMaterial` in `client/src/rendering/materials/`; `computeRecency` in `GemNodes.tsx` | `nodeGlow.ts` (ADR-2273) |
+| Transmission, clearcoat, clearcoat roughness and iridescence of gems | `client/src/features/control-center/registry/groups/look.ts`, applied in `GemNodes.tsx` | nothing; no node has a physical material |

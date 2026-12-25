@@ -1,18 +1,8 @@
 import * as THREE from 'three';
 import { createLogger } from '../../utils/loggerConfig';
+import type { TSLNodeProperties } from './nodeGlow';
 
 const logger = createLogger('AgentCapsuleMaterial');
-
-// ---------------------------------------------------------------------------
-// TSL node-augmented material interface
-// ---------------------------------------------------------------------------
-
-/** Runtime-augmented material properties added by Three.js TSL (node-based shading). */
-interface TSLNodeProperties {
-  emissiveNode: unknown;
-  opacityNode: unknown;
-  needsUpdate: boolean;
-}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -55,8 +45,7 @@ export function createAgentCapsuleMaterial(): AgentCapsuleMaterialResult {
   // (Fresnel base + per-node metadata emissive) is wired from GemNodes.tsx via
   // createTslAgentCapsuleMaterial() once metadataTexture and instanceCount are
   // available. The basic Fresnel-only upgrade is skipped here to avoid a
-  // double-needsUpdate recompile conflict with the metadata pass (mirrors the
-  // GemNodeMaterial factory). PBR + per-frame emissive modulation in GemNodes
+  // double-needsUpdate recompile conflict with the metadata pass. PBR + per-frame emissive modulation in GemNodes
   // useFrame remains the active fallback path.
   const ready = Promise.resolve();
 
@@ -66,9 +55,11 @@ export function createAgentCapsuleMaterial(): AgentCapsuleMaterialResult {
 // ---------------------------------------------------------------------------
 // TSL metadata-driven material
 //
-// Mirrors createTslGemMaterial in GemNodeMaterial.ts: reads per-instance
-// metadata from the same 2D DataTexture (RGBA float = quality, authority,
-// connectionCount, recency) via instanceIndex (NOT an InstancedBufferAttribute).
+// Reads per-instance metadata from a 2D DataTexture (RGBA float = quality, authority,
+// connectionCount, status activity) via instanceIndex, NOT an InstancedBufferAttribute:
+// that crashes the WebGPU backend with drawIndexed(Infinity). Unlike pages and ontology
+// nodes (nodeGlow.ts), agents keep a fixed green: with the red of an error it says what
+// they are and how they do.
 // Keeps the existing Fresnel bioluminescent look as the base and ADDS a
 // per-node metadata emissive so high-authority / high-degree agent capsules glow
 // brighter individually rather than sharing one breathing value.
@@ -104,12 +95,9 @@ export async function createTslAgentCapsuleMaterial(
     const quality = meta.x;
     const authority = meta.y;
     const connections = meta.z;
-    // meta.w is REINTERPRETED for the agent capsule population: GemNodes packs a
-    // status-derived activity scalar here (idle 0.15 … active/busy 1.0, error ~0.9)
-    // instead of the recency value it carries for the gem/ontology populations.
-    // Safe because GemNodes renders one population per mesh, so this texture is
-    // exclusively agent metadata. NearestFilter float texels preserve the exact
-    // packed value, letting the error band isolate cleanly below.
+    // A status-derived activity scalar (idle 0.15 … active/busy 1.0, error ~0.9).
+    // NearestFilter float texels preserve the exact packed value, letting the error
+    // band isolate cleanly below.
     const activity = meta.w;
 
     // --- Per-instance unique phase ---

@@ -3,11 +3,12 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { GraphVisualMode } from './GraphManager';
 import type { Node as GraphNode } from '../managers/graphDataManager';
-import { createGemNodeMaterial, createTslGemMaterial, createGemGeometry, applyTslInstanceTransform } from '../../../rendering/materials/GemNodeMaterial';
-import { createCrystalOrbMaterial, createTslCrystalOrbMaterial, createCrystalOrbGeometry } from '../../../rendering/materials/CrystalOrbMaterial';
+import { createGemNodeMaterial, createGemGeometry, applyTslInstanceTransform } from '../../../rendering/materials/GemNodeMaterial';
+import { createCrystalOrbMaterial, createCrystalOrbGeometry } from '../../../rendering/materials/CrystalOrbMaterial';
+import { applyOwnColourGlow } from '../../../rendering/materials/nodeGlow';
 import { createAgentCapsuleMaterial, createTslAgentCapsuleMaterial, createAgentCapsuleGeometry } from '../../../rendering/materials/AgentCapsuleMaterial';
 import { useSettingsStore } from '../../../store/settingsStore';
-import type { GemMaterialSettings, GraphTypeVisualsSettings, QualityGatesSettings } from '../../settings/config/settings';
+import type { GraphTypeVisualsSettings, QualityGatesSettings } from '../../settings/config/settings';
 import { useCyclicNodeIds } from '../hooks/useCyclicNodeIds';
 import type { ThreeEvent } from '@react-three/fiber';
 import { createLogger } from '../../../utils/loggerConfig';
@@ -127,7 +128,7 @@ const nextPowerOf2 = (n: number): number => Math.pow(2, Math.ceil(Math.log2(Math
 // texture — and the node bind group that samples it — invalid, so the gems
 // silently fail to render on the WebGPU backend (WebGL's higher cap masked it).
 // Keep the width a power of 2 well under the cap and grow in the height axis.
-const METADATA_TEX_WIDTH = 2048;
+const INSTANCE_TEX_WIDTH = 2048;
 
 // Attention-heat (task V1) re-uploads the metadata texture's w channel at most
 // ~2Hz. The DataTexture upload is the real cost; heat decays continuously but
@@ -193,15 +194,6 @@ function knowledgeBaseColour(node: GraphNode, nodeIndex: number | undefined, ctx
   return _col;
 }
 
-/** Map a lastModified timestamp to 0-1 recency (1 = recent, 0 = stale). */
-const computeRecency = (lastModified: string | number | undefined): number => {
-  if (!lastModified) return 0.3;
-  const ms = typeof lastModified === 'number' ? lastModified : Date.parse(String(lastModified));
-  if (isNaN(ms)) return 0.3;
-  const ageSec = (Date.now() - ms) / 1000;
-  return Math.max(0.01, Math.exp(-ageSec / 3600)); // 0s->1.0, 1h->~0.37, 4h->~0.02
-};
-
 const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProps> = (props, ref) => {
   const {
     nodes, graphMode, perNodeVisualModeMap, nodePositionsRef,
@@ -252,18 +244,15 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   /** Read every frame, so one object is filled again each time. */
   const overviewSourceRef = useRef<GemOverviewSource | null>(null);
   const prevMetaHashRef = useRef('');
-  // Attention-heat re-upload throttle (task V1). The bucket advances at ~2Hz
-  // while heat is live (driving the fade) and once more on settle; folding it
-  // into metaHash makes a decaying-heat frame re-upload meta.w without a full
-  // structural change. Off for the agent population (meta.w is status activity).
+  // Attention heat: the bucket advances at ~2Hz while heat is live (driving the fade)
+  // and once more on settle. Off for the agent population.
   const lastHeatUploadRef = useRef(0);
   const heatBucketRef = useRef(0);
   const heatWasActiveRef = useRef(false);
   // Attention-heat → instanceColor (visible per-instance heat). The base
   // (unheated) RGB is cached on each colour repaint so the 2Hz heat pass can
   // rescale it in place — brightening touched gems and letting them fade — without
-  // re-running computeColor (HSL/hash) every tick. Keyed on the same heat bucket
-  // as the metadata upload so both stay in lock-step.
+  // re-running computeColor (HSL/hash) every tick.
   const baseColorCacheRef = useRef<Float32Array | null>(null);
   const prevHeatColorBucketRef = useRef(-1);
   // Track meshes manually added to the scene so we can remove them synchronously
@@ -279,8 +268,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   nodesRef.current = nodes;
 
   // Read gem material settings from the settings store for live tuning
-  const gemSettings = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial'));
-  const lastGemSettingsRef = useRef<string>('');
 
   // Quality gate toggles for cluster/anomaly/community coloring
   const qualityGates = useSettingsStore(s => s.get<QualityGatesSettings>('qualityGates'));
@@ -395,33 +382,33 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       intersects.sort((a, b) => a.distance - b.distance);
     };
 
-    // Per-instance metadata texture for TSL (RGBA float: quality, authority,
-    // connections, recency). Laid out row-major across a 2D grid so the width
-    // stays within the WebGPU max texture dimension (8192). Instance i maps to
-    // texel (i % W, i / W); the linear buffer offset is still i*4, so the
-    // per-instance write path in useFrame is unchanged.
-    const metaTexW = Math.min(count, METADATA_TEX_WIDTH);
-    const metaTexH = Math.ceil(count / metaTexW);
-    const texData = new Float32Array(metaTexW * metaTexH * 4);
-    const metaTex = new THREE.DataTexture(texData, metaTexW, metaTexH, THREE.RGBAFormat, THREE.FloatType);
-    metaTex.minFilter = THREE.NearestFilter;
-    metaTex.magFilter = THREE.NearestFilter;
-    metaTex.needsUpdate = true;
+    // Per-instance textures are laid out row-major across a 2D grid so the width stays
+    // within the WebGPU max texture dimension (8192): instance i maps to texel
+    // (i % W, i / W), and its place in the linear buffer is still i*4.
+    const texW = Math.min(count, INSTANCE_TEX_WIDTH);
+    const texH = Math.ceil(count / texW);
+    // Agents alone carry metadata (quality, authority, connections, status activity).
+    let metaTex: THREE.DataTexture | null = null;
+    if (dominant === 'agent') {
+      metaTex = new THREE.DataTexture(new Float32Array(texW * texH * 4), texW, texH, THREE.RGBAFormat, THREE.FloatType);
+      metaTex.minFilter = THREE.NearestFilter;
+      metaTex.magFilter = THREE.NearestFilter;
+      metaTex.needsUpdate = true;
+    }
     metaTexRef.current = metaTex;
     // Stash on the mesh for commit-time ref reconciliation (see
     // handleCommittedMesh): ref side effects in this useMemo can leak from
     // renders React discards, so the committed mesh is the source of truth.
     inst.userData.metaTex = metaTex;
 
-    // Per-instance transform texture (same row-major grid as the metadata
-    // texture). Texel i = (x, y, z, scale). Default scale 1 so an instance is
+    // Per-instance transform texture (row-major grid). Texel i = (x, y, z, scale). Default scale 1 so an instance is
     // never invisible before its first physics write. Reset the active flag —
     // the augment is (re)applied per mesh in the effect below. Dispose the
     // texture from a prior mesh generation (mode change / capacity growth).
     xformTexRef.current?.dispose();
-    const xformData = new Float32Array(metaTexW * metaTexH * 4);
+    const xformData = new Float32Array(texW * texH * 4);
     for (let i = 3; i < xformData.length; i += 4) xformData[i] = 1; // scale = 1
-    const xformTex = new THREE.DataTexture(xformData, metaTexW, metaTexH, THREE.RGBAFormat, THREE.FloatType);
+    const xformTex = new THREE.DataTexture(xformData, texW, texH, THREE.RGBAFormat, THREE.FloatType);
     xformTex.minFilter = THREE.NearestFilter;
     xformTex.magFilter = THREE.NearestFilter;
     xformTex.needsUpdate = true;
@@ -444,11 +431,9 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // applying here reaches the live one. The async augments are fire-and-forget
     // and mutate only this material; the mesh itself records that its material
     // now places the gems, whichever render of this component created it.
-    const emissiveAugment = dominant === 'ontology' ? createTslCrystalOrbMaterial
-      : dominant === 'agent' ? createTslAgentCapsuleMaterial
-      : createTslGemMaterial;
-    void emissiveAugment(matResult.material as THREE.MeshStandardMaterial, metaTex, metaTexW, metaTexH);
-    void applyTslInstanceTransform(matResult.material as THREE.MeshStandardMaterial, xformTex, metaTexW, metaTexH)
+    const material = matResult.material as THREE.MeshStandardMaterial;
+    void (metaTex ? createTslAgentCapsuleMaterial(material, metaTex, texW, texH) : applyOwnColourGlow(material));
+    void applyTslInstanceTransform(material, xformTex, texW, texH)
       .then(ok => { inst.userData.gpuTransform = ok; });
 
     meshRef.current = inst;
@@ -503,7 +488,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     },
   }), [mesh]);
 
-  // Per-node metadata-driven emissive + GPU instance transform are applied
+  // The glow and the GPU instance transform are applied
   // synchronously inside the mesh useMemo above, against the freshly-created material. They are NOT wired from
   // post-mount effects: React double-renders this component (dev), so useMemo
   // runs twice and creates two meshes, but an effect binds to only one of them —
@@ -746,9 +731,8 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const pSpeed = (anims?.pulseSpeed as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseSpeed;
     const pStrength = (anims?.pulseStrength as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseStrength;
 
-    // Per-frame emissive modulation (replaces TSL which breaks InstancedMesh on WebGPU).
-    // Gentle breathing pulse on the shared material — all instances share it but
-    // per-instance color variation comes from instanceColor.
+    // How strongly the nodes of this mesh glow, breathing gently together. The colour is each
+    // node's own (nodeGlow.ts).
     const currentMat = inst.material as THREE.MeshPhysicalMaterial;
     if (currentMat.emissiveIntensity !== undefined) {
       const u = uniforms as Record<string, { value: number }>;
@@ -793,19 +777,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       }
     }
 
-    // Apply gem material settings from settings store — only when values actually change
-    // to avoid forcing shader recompilation every frame via needsUpdate.
-    const settingsKey = gemSettings ? JSON.stringify(gemSettings) : '';
-    if (settingsKey !== lastGemSettingsRef.current && gemSettings && currentMat instanceof THREE.MeshPhysicalMaterial) {
-      lastGemSettingsRef.current = settingsKey;
-      if (gemSettings.ior !== undefined) currentMat.ior = gemSettings.ior;
-      if (gemSettings.transmission !== undefined) currentMat.transmission = gemSettings.transmission;
-      if (gemSettings.clearcoat !== undefined) currentMat.clearcoat = gemSettings.clearcoat;
-      if (gemSettings.clearcoatRoughness !== undefined) currentMat.clearcoatRoughness = gemSettings.clearcoatRoughness;
-      if (gemSettings.iridescence !== undefined) currentMat.iridescence = gemSettings.iridescence;
-      currentMat.needsUpdate = true;
-    }
-
     // Progressive reveal: ramp up visible count each frame; clamp when nodes shrink
     if (revealedRef.current > currentNodes.length) {
       revealedRef.current = currentNodes.length;
@@ -815,11 +786,12 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const visCount = revealedRef.current;
     const nodeCount = currentNodes.length;
 
-    // A recreated mesh has grey init colours — force a repaint of both caches.
+    // A recreated mesh has grey init colours and no metadata: write all of it again.
     if (cachedMeshRef.current !== inst) {
       cachedMeshRef.current = inst;
       prevScaleHashRef.current = '';
       prevColorHashRef.current = '';
+      prevMetaHashRef.current = '';
     }
 
     // Other nodes at the same count: the hashes below only see how many there are.
@@ -1089,69 +1061,40 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     }
     }
 
-    // Dirty-flag metadata texture: only upload when inputs structurally change
-    if (texBuf) {
-      // Attention-heat (task V1): knowledge + ontology nodes heat up as agents
-      // touch them (0x23 AGENT_ACTION → attentionHeat accumulator). The heat is
-      // blended into meta.w below so it glows through the EXISTING recency
-      // emissive path — no new shader code. The agent population keeps meta.w =
-      // status activity untouched (do NOT disturb that path). Governed by the
-      // knowledgeGraph.attentionHeat* knobs; both KG and ontology meshes are
-      // non-agent, so both keep the shared accumulator's decay in step.
-      if (!isAgent) {
-        attentionHeat.configure({
-          enabled: (kgVisuals?.attentionHeatEnabled ?? true),
-          halfLifeMs: (kgVisuals?.attentionHeatHalfLife ?? 20) * 1000,
-        });
+    // Attention heat: knowledge and ontology nodes warm up as agents touch them
+    // (0x23 AGENT_ACTION → attentionHeat accumulator). The colours below are re-sampled
+    // at about 2 Hz while heat is live, plus once after the last of it has decayed.
+    if (!isAgent) {
+      attentionHeat.configure({
+        enabled: (kgVisuals?.attentionHeatEnabled ?? true),
+        halfLifeMs: (kgVisuals?.attentionHeatHalfLife ?? 20) * 1000,
+      });
+    }
+    const heatLive = heatEnabled && attentionHeat.hasHeat();
+    if (heatLive || (heatEnabled && heatWasActiveRef.current)) {
+      const tNow = performance.now();
+      if (tNow - lastHeatUploadRef.current >= HEAT_UPLOAD_INTERVAL_MS) {
+        heatBucketRef.current++;
+        lastHeatUploadRef.current = tNow;
+        heatWasActiveRef.current = heatLive; // false once the settle tick runs
       }
-      // Throttle heat-driven re-uploads to ~2Hz: advance the bucket while heat is
-      // live (each tick re-samples the fade) plus ONE settle tick after the last
-      // heat decays away (writes meta.w back to pure recency). Structural changes
-      // still upload immediately via the rest of metaHash.
-      const heatLive = heatEnabled && attentionHeat.hasHeat();
-      if (heatLive || (heatEnabled && heatWasActiveRef.current)) {
-        const tNow = performance.now();
-        if (tNow - lastHeatUploadRef.current >= HEAT_UPLOAD_INTERVAL_MS) {
-          heatBucketRef.current++;
-          lastHeatUploadRef.current = tNow;
-          heatWasActiveRef.current = heatLive; // false once the settle tick runs
-        }
-      }
+    }
 
-      const sampleHash = currentNodes.length > 0
-        ? `${currentNodes[0]?.metadata?.authorityScore ?? 0}-${currentNodes[Math.floor(currentNodes.length / 2)]?.metadata?.quality ?? 0}-${currentNodes[currentNodes.length - 1]?.metadata?.authorityScore ?? 0}`
-        : '';
-      // Agent status feeds meta.w, but never touches authority/quality — fold a
-      // per-agent status signature into the dirty key so a status change re-uploads
-      // (agent populations are small, so the join is cheap).
-      const statusSig = isAgent
-        ? currentNodes.map(n => (n.metadata?.status as string | undefined) ?? '').join('')
-        : '';
-      // Fold the throttled heat bucket in so a decaying-heat frame re-uploads.
-      const heatSig = heatEnabled ? `-h${heatBucketRef.current}` : '';
-      const metaHash = `${currentNodes.length}-${connectionCountMap.size}-${selectedNodeId}-${sampleHash}-${statusSig}${heatSig}`;
+    // The agents' metadata texture: uploaded only when an input changed. The population is
+    // small, so joining every status into the key is cheap.
+    if (texBuf && isAgent) {
+      const agentKey = currentNodes.map(n =>
+        `${n.metadata?.status ?? ''}:${n.metadata?.quality ?? ''}:${n.metadata?.authority ?? ''}:${n.metadata?.authorityScore ?? ''}`).join('|');
+      const metaHash = `${currentNodes.length}-${connectionCountMap.size}-${agentKey}`;
       if (metaHash !== prevMetaHashRef.current) {
         for (let i = 0; i < currentNodes.length; i++) {
           const node = currentNodes[i];
           const i4 = i * 4;
-          const nid = String(node.id);
           texBuf[i4]     = node.metadata?.quality ?? node.metadata?.authorityScore ?? 0.5;
           texBuf[i4 + 1] = node.metadata?.authority ?? node.metadata?.authorityScore ?? 0;
-          const cc = connectionCountMap.get(nid) || 0;
-          texBuf[i4 + 2] = Math.min(cc / 20, 1.0);
-          // meta.w: recency for gem/ontology (heated up by live attention when
-          // enabled); status-derived activity for agents so the capsule shader
-          // rests idle swarms and brightens/pulses
-          // active ones. Reinterpreting the channel is safe here because this
-          // mesh renders a single population.
-          const recency = computeRecency(node.metadata?.lastModified ?? node.metadata?.updatedAt);
-          if (isAgent) {
-            texBuf[i4 + 3] = agentStatusActivity(node.metadata?.status as string | undefined);
-          } else {
-            texBuf[i4 + 3] = heatEnabled
-              ? Math.max(recency, attentionHeat.getHeat(nid))
-              : recency;
-          }
+          texBuf[i4 + 2] = Math.min((connectionCountMap.get(String(node.id)) || 0) / 20, 1.0);
+          // Idle swarms rest, active ones brighten and pulse.
+          texBuf[i4 + 3] = agentStatusActivity(node.metadata?.status as string | undefined);
         }
         if (metaTexRef.current) metaTexRef.current.needsUpdate = true;
         prevMetaHashRef.current = metaHash;
@@ -1159,12 +1102,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     }
 
     // --- Attention-heat → instanceColor (visible per-instance heat) ----------
-    // instanceColor multiplies the built-in diffuse, so scaling the cached base
-    // RGB by a per-node heat gain literally brightens a touched gem in place —
-    // the signal the metadata emissive path is too subtle to surface on its
-    // own. Runs on every 2Hz heat-bucket advance (the SAME throttle the metadata
-    // upload uses), plus the one settle tick that writes colours back to base as
-    // heat cools. Ratio-preserving gain keeps community/sssp hue (a hot red gem
+    // instanceColor is both what a node reflects and what it glows in, so scaling the
+    // cached base RGB by a per-node heat gain brightens a touched node in place. Runs on
+    // every heat-bucket advance, plus the one settle tick that writes colours back to
+    // base as heat cools. Ratio-preserving gain keeps community/sssp hue (a hot red gem
     // brightens red, never white). Agents are excluded (heatEnabled is false).
     if (heatEnabled && heatBucketRef.current !== prevHeatColorBucketRef.current) {
       prevHeatColorBucketRef.current = heatBucketRef.current;

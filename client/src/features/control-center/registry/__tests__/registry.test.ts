@@ -21,7 +21,7 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
-  look: 25, // + knowledge node size, Gem Glow and Gem Pulse; - Gem Emissive, which nothing drawn reads (ADR-2272)
+  look: 21, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 32,
@@ -39,7 +39,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 54, // + Room Size of the headset (ADR-2271)
+  look: 50, // + Room Size of the headset (ADR-2271)
   agents: 30,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
@@ -169,6 +169,11 @@ const RETIRED_PATHS: string[] = [
   // Stored, but read by nothing that computes or draws (ADR-2272)
   'visualisation.graphs.knowledge.physics.iterations',
   'visualisation.gemMaterial.emissiveIntensity',
+  // Set only on a physical material, which no node has (ADR-2273)
+  'visualisation.gemMaterial.transmission',
+  'visualisation.gemMaterial.clearcoat',
+  'visualisation.gemMaterial.clearcoatRoughness',
+  'visualisation.gemMaterial.iridescence',
 ];
 
 /** ADR-2189 deletions from the frozen legacy baseline (the Agents/Decisions deletions are post-baseline). */

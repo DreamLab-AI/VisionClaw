@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-25: nodes in their own colour
+
+- **Close up, page and ontology nodes glow in their own colour** (ADR-2273). They glowed in a fixed blue and violet,
+  which hid the colour scale and the communities, most of all on ontology nodes.
+- **Gem Glow and Gem Pulse act.** They moved nothing, so a value stored earlier shows now for the first time. The
+  defaults are 0.375 and 0.1.
+- A node is no longer dimmed for its quality, age or authority; nothing had said that it was. The filters by quality and
+  authority are as before.
+- Gem Transmission, Clearcoat, Clearcoat Rough and Iridescence left the panel, because they moved nothing. Gem IOR acts on
+  close-up edges only, and is now called Edge Reflection.
+
 ### 2026-12-25: a wide room, voice at home without encryption, and one stored number per setting
 
 **Update server and headsets together.** A headset of this release needs this server for voice on an

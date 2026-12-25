@@ -397,21 +397,12 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
     const glowSettingsRef = useRef(glowSettings);
     glowSettingsRef.current = glowSettings;
 
-    // Apply shared gem material settings (ior, transmission) from settings store
-    const gemSettings = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial'));
+    // The tubes' index of refraction. Their transmission stays 0 (GlassEdgeMaterial): it would
+    // mask the opacity that edges.opacity sets, and whiten the weave.
+    const ior = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial')?.ior);
     useEffect(() => {
-      if (!gemSettings) return;
-      const m = meshRef.current ?? mesh;
-      const mat = m.material as THREE.MeshPhysicalMaterial;
-      if (gemSettings.ior !== undefined) mat.ior = gemSettings.ior;
-      // Edges intentionally keep transmission 0 so the opacity/alpha channel
-      // (driven by edges.opacity via the TSL opacityNode) has full authority
-      // over edge visibility. The shared gemMaterial.transmission applies to
-      // node gems, NOT edges — applying it here re-introduced the white,
-      // opaque-ish weave (transmission masks alpha) that swamped the nodes.
-      mat.transmission = 0;
-      mat.needsUpdate = true;
-    }, [gemSettings, mesh]);
+      if (ior !== undefined) ((meshRef.current ?? mesh).material as THREE.MeshPhysicalMaterial).ior = ior;
+    }, [ior, mesh]);
 
     /** Ensure capacity is sufficient for `edgeCount`. May reallocate. */
     const ensureCapacity = useCallback((edgeCount: number): THREE.InstancedMesh => {
