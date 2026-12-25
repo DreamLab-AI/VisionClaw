@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::sparql_migrations::GRAPH_MIGRATIONS;
-use oxigraph::model::Term;
+use oxigraph::model::{NamedNodeRef, Subject, Term};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
@@ -2599,22 +2599,28 @@ impl OntologyRepository for OxigraphOntologyRepository {
 
     async fn class_iris(&self) -> RepoResult<Vec<String>> {
         // The subject set `list_owl_classes` groups, without its `?s ?p ?o`
-        // fan-out (labels, descriptions, markdown bodies).
-        let q = format!(
-            "{PROLOGUE}\
-             SELECT DISTINCT ?s\n\
-             FROM <{GRAPH_ONTOLOGY}>\n\
-             WHERE {{ ?s a <{T_VC_ONTOLOGY_CLASS}> . FILTER(isIRI(?s)) }}\n\
-             ORDER BY ?s\n"
-        );
-        let (_vars, rows) = self.run_select(q).await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| match &row[0] {
-                Some(Term::NamedNode(s)) => Some(s.as_str().to_string()),
-                _ => None,
-            })
-            .collect())
+        // fan-out (labels, descriptions, markdown bodies). Straight from the
+        // index: it is asked at every read, and as a query it takes far longer.
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || {
+            let class = NamedNodeRef::new_unchecked(T_VC_ONTOLOGY_CLASS);
+            let quads = store.quads_for_pattern(
+                None,
+                Some(NamedNodeRef::new_unchecked(P_TYPE)),
+                Some(class.into()),
+                Some(NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY).into()),
+            );
+            let mut iris = Vec::new();
+            for quad in quads {
+                if let Subject::NamedNode(iri) = quad.map_err(db_err)?.subject {
+                    iris.push(iri.into_string());
+                }
+            }
+            iris.sort_unstable();
+            Ok(iris)
+        })
+        .await
+        .map_err(|e| db_err(format!("join error: {e}")))?
     }
 
     async fn add_owl_property(&self, property: &OwlProperty) -> RepoResult<String> {
