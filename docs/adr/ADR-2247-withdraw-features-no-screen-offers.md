@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
+verified_commit: e735fb4ac4342546351252a76ecbf47187ed4398
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -163,5 +163,11 @@ Decision 5 stands: `/ws/speech` stays, and a command that names no agent, or nam
 ## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
 
 `/ws/speech` answers `task_propose` with what is odd about an agent's name, and `task_cancel` more exactly (ADR-2262). Browser voice stays withdrawn.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `/ws/speech` answers as before. `set_ptt` ignores an `actorDid`, which only they read.
 
 **The decision holds.** Checked by reading the diff.

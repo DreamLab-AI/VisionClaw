@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
+verified_commit: e735fb4ac4342546351252a76ecbf47187ed4398
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -474,5 +474,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
 
 `main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The pull of the ontology is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `env.example` no longer names their Jev item in two comments; no variable changed.
 
 **The decision holds.** Checked by reading the diff.

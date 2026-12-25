@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
+verified_commit: e735fb4ac4342546351252a76ecbf47187ed4398
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -180,5 +180,15 @@ Decisions 3, 11, 13 and 14 are more exact, after a review.
 - Planted and caught at the server: a given-up confirmation is sent after all; too late for what never came; "nothing sent" claimed after a restart; a kept approval sent unchecked; no check after the signature; an approval that cannot go blocks a rejection; a cancel noted as confirmed; the two libraries not quieted; other names or scripts not looked at; the mark not sent.
 - Planted and caught in the headset: another task's answer ignored; arrival not said; a forgotten task told as not sent; no key on the card; Send for an agent without one; the mark not shown; the mark not read out.
 - **Not tried:** a headset, a live relay.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+The corrections of decisions 3, 11, 13 and 14 are merged in, and the modules that decision 15 left without a caller are deleted (ADR-2238).
+
+- `cargo test --test speech_socket_auth`: 83 passed. Its server runs with the variables of the deleted modules still set, and nobody is called.
+- The library tests of voice, speech, the forum, headset signing, configuration and canaries: 295 passed, 2 ignored.
+- `cargo test -p visionclaw-domain`: one fails, the list of process spawns, for a test of spoken replies. The branch that lists it is not merged here yet.
 
 **The decision holds.**

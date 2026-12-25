@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
+verified_commit: e735fb4ac4342546351252a76ecbf47187ed4398
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -541,5 +541,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
 
 `Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. Storage is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `app_state.rs` loses their fields. The canary store keeps the rows and fires of their two canaries; `LivenessHarness` no longer lists them.
 
 **The decision holds.** Checked by reading the diff.
