@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1a1d93ddc731e33d9f15e89b80bbfe27cd443263
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -74,5 +74,11 @@ Only the test changes. `cargo test --test presence_relay -- --ignored` now build
 ## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
 
 An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. The room verifier uses this check in place of its own and still insists on one tag each. A refusal for another challenge no longer uses the event up; an answer that was taken and is sent again on a new connection is now refused as one for another challenge, no longer as used.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.

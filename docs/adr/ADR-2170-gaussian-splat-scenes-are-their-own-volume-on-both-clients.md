@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [crates/visionclaw-splat, src/handlers/splat_handler.rs, client/src/features/splats, xr-client/rust/src/frame_budget.rs, xr-client/rust/src/splat_governor.rs, xr-client/rust/src/splat_sort.rs, xr-client/rust/src/splat_loader.rs, xr-client/materials/splat.gdshader, xr-client/scripts/splat_volume.gd]
 owner: jjohare
 review_trigger: The first splat frame on either client, any three.js bump past 0.183, a Spark release with WebGPURenderer support (sparkjsdev/spark#394), or the first headset session with `XR_SPLATS=1`.
@@ -200,5 +200,11 @@ Governed-path changes since `7bd25427e`: `frame_budget.rs`, `splat_governor.rs` 
 ## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
 
 `splat_volume.gd` states its own room of 6 × 3 × 6 m, which used to be everybody's. How a scene is loaded and drawn is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.

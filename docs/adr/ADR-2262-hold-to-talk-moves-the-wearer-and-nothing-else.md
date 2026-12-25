@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 54dd290d3977e26049fbe4de8aa82a9d948f3d50
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, src/services/spoken_reply.rs, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -129,3 +129,9 @@ Decision 10: a proxy named in the environment is not used, and `audio/L16` is no
 - Planted and caught, one test each: the speech client and the voice loop's client through a proxy, the 4 MB bound taken out (6 MB came), the older way playing a web page, `audio/L16` played.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+The card names a microphone that loses sound, as described under its own heading above. What voice may do, when the microphone runs and what is sent are untouched.
+
+**The decision holds.** Checked by reading the diff.

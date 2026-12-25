@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cdfb4abcdefaa7823cb62ff4a1953ebf11a598d5
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -685,5 +685,11 @@ The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). N
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.
