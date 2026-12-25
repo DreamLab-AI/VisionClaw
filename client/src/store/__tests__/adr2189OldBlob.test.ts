@@ -152,7 +152,7 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     expect(get(settings, 'visualisation.graphTypeVisuals.agent.beamRadius')).toBe(0.35);
     expect(get(settings, 'visualisation.embeddingCloud.enabled')).toBe(false);
     expect(get(settings, 'qualityGates.showAnomalies')).toBe(true);
-    // the unit changed (ADR-2271): the new key is filled from the old value
+    // the unit changed (ADR-2272): the new key is filled from the old value
     expect(get(settings, 'visualisation.graphView.overviewEdges.opacity')).toBe(1);
     expect(get(settings, 'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')).toBe(0.625);
     // merged: the generic knowledge edge colour moved to agent mode's own colour

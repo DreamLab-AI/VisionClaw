@@ -1,5 +1,5 @@
 /**
- * ADR-2271: what is drawn for a stored value before and after its unit changed.
+ * ADR-2272: what is drawn for a stored value before and after its unit changed.
  * The `was` functions are the client's formulas as they stood before.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';

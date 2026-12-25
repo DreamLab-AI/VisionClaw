@@ -21,9 +21,9 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   motion: 86, // + the two stored ontology-constraint keys (ADR-2192)
-  look: 26, // + knowledge node size, Gem Glow and Gem Pulse (ADR-2271)
+  look: 26, // + knowledge node size, Gem Glow and Gem Pulse (ADR-2272)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
-  quality: 36, // + Hull Outline (ADR-2271); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
+  quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 32,
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
@@ -183,7 +183,7 @@ const ADR_2206_PATHS: string[] = [
   'visualisation.clusterHulls.bridgesEnabled',
 ];
 
-/** ADR-2271: settings whose unit changed have a new path in place of the frozen one, */
+/** ADR-2272: settings whose unit changed have a new path in place of the frozen one, */
 const NEW_UNIT_PATHS: string[] = [
   'visualisation.graphs.knowledge.labels.maxWidthEm',
   'visualisation.embeddingCloud.radiusInGraphs',
@@ -198,13 +198,13 @@ const OWN_VALUE_PATHS: string[] = [
   'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow',
   'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse',
 ];
-const ADR_2271_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS];
+const ADR_2272_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS];
 
 const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
   .map((q) => q.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.'));
 
 const TOTAL_FIELDS =
-  168 + ADR_2271_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
+  168 + ADR_2272_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
   + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
@@ -406,7 +406,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2271_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 

@@ -1,5 +1,5 @@
 /**
- * Visual settings whose unit changed (ADR-2271), read from the server's own table
+ * Visual settings whose unit changed (ADR-2272), read from the server's own table
  * (`visual_conversions.rs` emits `visualConversions.json`).
  *
  * The server fills the new keys of the document it stores. The browser needs the same for the

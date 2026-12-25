@@ -1,5 +1,5 @@
 ---
-id: ADR-2271
+id: ADR-2272
 title: A setting is one stored value, applied as stored, with its range stated once
 date: 2026-12-25
 decision_status: proposed
@@ -16,7 +16,7 @@ evidence_class:
 acceptance_boundary:
 ---
 
-# ADR-2271 — A setting is one stored value, applied as stored, with its range stated once
+# ADR-2272 — A setting is one stored value, applied as stored, with its range stated once
 
 ## Context
 ADR-2140 took the scale factors out of the physics forces. The owner asks for the same everywhere

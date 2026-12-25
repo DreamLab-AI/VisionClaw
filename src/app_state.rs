@@ -772,7 +772,7 @@ impl AppState {
                         Ok(persisted) => {
                             info!("[AppState::new] Loaded persisted physics from SQLite (axis_compression_z={}, enable_dual_disc_layout={}, adaptive_speed={})", persisted.axis_compression_z, persisted.enable_dual_disc_layout, persisted.adaptive_speed);
                             // Numbers the simulation refuses would keep it from starting on
-                            // the rest of the document (ADR-2271).
+                            // the rest of the document (ADR-2272).
                             let (persisted, repaired) =
                                 crate::actors::gpu::physics_restore::usable_physics(persisted);
                             if !repaired.is_empty() {

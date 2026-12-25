@@ -1401,7 +1401,7 @@ pub(crate) fn merge_physics_patch(
     serde_json::from_value::<PhysicsSettings>(base).map(Some)
 }
 
-/// The visual document as stored, with the keys whose unit changed (ADR-2271) filled from the old
+/// The visual document as stored, with the keys whose unit changed (ADR-2272) filled from the old
 /// ones where they are missing. An absent or unreadable document is an empty one.
 async fn stored_visual(settings_repo: &SqliteSettingsRepository) -> serde_json::Value {
     let mut visual = match settings_repo.get_setting("visual").await {
@@ -1964,7 +1964,7 @@ mod tests {
 
     use super::*;
 
-    /// ADR-2271: an older browser tab still writes the old keys. They are left out, a key the
+    /// ADR-2272: an older browser tab still writes the old keys. They are left out, a key the
     /// server never heard of is stored, and what is served for the new keys does not move.
     #[test]
     fn a_visual_write_from_an_old_tab_does_not_change_the_new_values() {

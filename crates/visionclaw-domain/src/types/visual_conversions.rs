@@ -1,4 +1,4 @@
-//! Visual settings whose UNIT changed (ADR-2271): the old key, the new key and the curve between.
+//! Visual settings whose UNIT changed (ADR-2272): the old key, the new key and the curve between.
 //!
 //! A scale that code used to apply between the stored number and the screen is taken up by the
 //! stored number itself. Such a number gets a new key, filled from the old one while the new one
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn the_new_numbers_are_what_the_code_used_to_make_of_the_old() {
-        // The formulas as they stood in the client before ADR-2271.
+        // The formulas as they stood in the client before ADR-2272.
         let before: &[(&str, fn(&[f64]) -> f64)] = &[
             ("labels.maxWidthEm", |v| v[0] / 0.4),
             ("graphView.overviewEdges.opacity", |v| {

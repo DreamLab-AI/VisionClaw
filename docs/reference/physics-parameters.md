@@ -17,7 +17,7 @@ starts with whenever the SQLite `physics` key is absent. The [Control Center](..
 Motion & Forces group sliders edit the same fields through `PUT /api/settings/physics`.
 
 Range, step and default of every number are defined once, in
-`crates/visionclaw-domain/src/types/physics_fields.rs` (ADR-2271). The server's check walks that
+`crates/visionclaw-domain/src/types/physics_fields.rs` (ADR-2272). The server's check walks that
 table; [`physics-fields.json`](physics-fields.json) is emitted from it, and the desktop panel, its
 defaults and the headset read copies of that file. The ranges below are what a slider offers; the
 server also keeps accepting a stored value beyond them where the file's `accepts` has no end.

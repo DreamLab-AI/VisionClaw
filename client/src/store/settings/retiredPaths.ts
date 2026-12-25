@@ -120,7 +120,7 @@ export const RENAMED_PATHS: Readonly<Record<string, string>> = {
 /** Every path ADR-2189 removed from the menus and from persisted settings. */
 export const ADR_2189_REMOVED_PATHS: readonly string[] = [...DEAD_PATHS, ...REPLACED_PATHS, ...MERGED_PATHS];
 
-/** Every path a stored document may still carry and nothing reads: those, and the old units of ADR-2271. */
+/** Every path a stored document may still carry and nothing reads: those, and the old units of ADR-2272. */
 export const ALL_REMOVED_PATHS: readonly string[] = [...ADR_2189_REMOVED_PATHS, ...RETIRED_UNIT_PATHS];
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>

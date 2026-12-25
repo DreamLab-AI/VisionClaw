@@ -594,4 +594,4 @@ Unmeasured GPU, frame and network figures and the inference depth are null inste
 **The decision holds.**
 
 ## Amendment (2026-12-25)
-[ADR-2271](ADR-2271-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
+[ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
