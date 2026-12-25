@@ -57,6 +57,11 @@ const SHAPES: &[&str] = &[
     "'![x](Qzplan.md)'",
 ];
 
+/// A name in brackets is no link, and stays as a word does. A page that calls itself so by one of
+/// `NAMES` shares the name with the note, and a name that a visible page has is not hidden.
+const WORD: &str = "'[Qzplan]'";
+const NAMES: &[&str] = &["title", "alias", "aliases", "slug", "page_resource"];
+
 /// Where `MARK` stands in `value`, by path.
 fn found(value: &serde_json::Value, at: &str, out: &mut BTreeSet<String>) {
     use serde_json::Value;
@@ -97,7 +102,8 @@ async fn no_field_of_a_public_page_names_a_private_note() {
     write("working/Diary/Qzplan.md", NOTE);
     let mut pages = 0;
     for key in keys() {
-        for (i, shape) in SHAPES.iter().enumerate() {
+        let word = (!NAMES.contains(&key)).then_some(&WORD);
+        for (i, shape) in SHAPES.iter().chain(word).enumerate() {
             let front = format!("public: true\n{key}: {shape}\n");
             write(
                 &format!("working/P/{key} {i}.md"),
@@ -187,5 +193,11 @@ async fn no_field_of_a_public_page_names_a_private_note() {
         }
     }
 
+    // The word itself: `[Qzplan]`, and `Qzplan` where a list is read from it.
+    let word = |line: &String| {
+        let rest = line.replace("[Qzplan]", "").replace("= Qzplan", "");
+        !line.contains("[[") && !rest.to_lowercase().contains(MARK)
+    };
+    left.retain(|line| !word(line));
     assert!(left.is_empty(), "{left:#?}");
 }
