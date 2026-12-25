@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
+verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -583,3 +583,9 @@ Five reviewed branches together: private names in titles, ontology classes durin
 The sync settles which histories are closed; main's part does stopped full syncs again and rebuilds the ontology graph in one step. What this record decides is untouched by either.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
+
+`src/services/github_sync_service.rs` decides differently which histories a full sync closes. What this record decides is untouched.
+
+**The decision holds.** Checked by reading the diff.

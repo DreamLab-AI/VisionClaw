@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
+verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -649,3 +649,9 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 Main's sync and the closing of histories meet in one function. The amendment above holds with the stores being rebuilt in one step, and with a full sync that was stopped being done again. The gate is as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
+
+The amendment on the history of a class that came back now covers full syncs that find a page private or gone while another page has its class, also after a stopped one. The gate is as before.
+
+**The decision holds.** Checked by reading the diff.

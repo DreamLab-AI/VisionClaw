@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
+verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -512,3 +512,9 @@ The merge joins two sides that were each verified above. In the files this recor
 The sync settles which histories are closed; main's part does stopped full syncs again and rebuilds the ontology graph in one step. What this record decides is untouched by either.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
+
+One more key in the settings database: the public classes of the graph before a full sync empties it, dropped when the sync is done. No new store, and nothing more to back up.
+
+**The decision holds.** Checked by reading the diff.

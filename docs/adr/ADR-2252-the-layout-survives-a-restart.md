@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
+verified_commit: 53208a5b4d973eaa36eed5341530e7d349e83ae0
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -438,3 +438,9 @@ Five reviewed branches together: private names in titles, ontology classes durin
 The sync settles which histories are closed; main's part does stopped full syncs again and rebuilds the ontology graph in one step. What this record decides is untouched by either.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`53208a5b4`, histories closed by full syncs)
+
+`src/services/github_sync_service.rs` decides differently which histories a full sync closes. What this record decides is untouched.
+
+**The decision holds.** Checked by reading the diff.
