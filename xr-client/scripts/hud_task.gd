@@ -16,6 +16,7 @@ signal chosen(what: String)
 
 var _hud: Node = null
 var _title := Label.new()
+var _key := Label.new()
 var _text := Label.new()
 var _where := Label.new()
 var _notice := Label.new()
@@ -38,9 +39,10 @@ func setup(hud: Node) -> void:
 	box.add_theme_constant_override("separation", int(GAP))
 	add_child(box)
 	_title.add_theme_font_size_override("font_size", 28)
+	_key.add_theme_color_override("font_color", XRTheme.MUTED)
 	_where.add_theme_color_override("font_color", XRTheme.MUTED)
 	_notice.add_theme_color_override("font_color", XRTheme.AMBER)
-	for line: Label in [_title, _text, _where, _notice]:
+	for line: Label in [_title, _key, _text, _where, _notice]:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(line)
 	_text.name = "TaskText"
@@ -50,7 +52,7 @@ func setup(hud: Node) -> void:
 	box.add_child(_row)
 
 
-## `task` has agent, text, board and column. `buttons` are [what, label, hint]. The same ones
+## `task` has agent, key, text, board and column. `buttons` are [what, label, hint]. The same ones
 ## again keep their place and their time.
 func show_task(task: Dictionary, notice: String, buttons: Array) -> void:
 	var text: String = _seen(task["text"])
@@ -64,6 +66,8 @@ func show_task(task: Dictionary, notice: String, buttons: Array) -> void:
 			_row.add_child(_button(spec))
 	_task = task.duplicate()
 	_title.text = _title_of(task)
+	_key.text = _key_of(task)
+	_key.visible = _key.text != ""
 	_text.text = text
 	_where.text = _where_of(task)
 	_notice.text = notice
@@ -93,6 +97,13 @@ func _title_of(task: Dictionary) -> String:
 	return "Ask %s to" % _seen(task["agent"])
 
 
+# The short form that the desktop shows too. Under the name and not in its line, so that no name
+# can bring a key of its own.
+func _key_of(task: Dictionary) -> String:
+	var short: String = ServerTrust.short_npub(str(task["key"]))
+	return "Its key: %s" % short if short != "" else ""
+
+
 # A line for each, so that a name cannot pass for the other.
 func _where_of(task: Dictionary) -> String:
 	return "On the forum's board: %s\nIn the column: %s" % [_seen(task["board"]), _seen(task["column"])] if task["board"] != "" else ""
@@ -102,7 +113,7 @@ func _where_of(task: Dictionary) -> String:
 func shown() -> Dictionary:
 	if not visible or _task.is_empty() or not can_be_seen(_task, _notice.text):
 		return {}
-	if _title.text != _title_of(_task) or _text.text != _seen(_task["text"]) or _where.text != _where_of(_task):
+	if _title.text != _title_of(_task) or _key.text != _key_of(_task) or _text.text != _seen(_task["text"]) or _where.text != _where_of(_task):
 		return {}
 	return _task.duplicate()
 
@@ -113,9 +124,11 @@ func can_be_seen(task: Dictionary, notice: String) -> bool:
 	for key: String in ["agent", "text", "board", "column"]:
 		if str(task[key]).strip_edges() == "" or not _legible(str(task[key])):
 			return false
+	if _key_of(task) == "":
+		return false
 	var room: Vector2 = (get_parent_area_size() - Vector2(32.0, 32.0)) - Vector2.ONE * 2.0 * MARGIN
-	var tall: float = BTN.y + 4.0 * GAP
-	for part: Array in [[_title, _title_of(task)], [_text, _seen(task["text"])], [_where, _where_of(task)], [_notice, notice]]:
+	var tall: float = BTN.y + 5.0 * GAP
+	for part: Array in [[_title, _title_of(task)], [_key, _key_of(task)], [_text, _seen(task["text"])], [_where, _where_of(task)], [_notice, notice]]:
 		tall += _height(part[0], part[1], room.x)
 	return tall <= room.y
 
@@ -156,4 +169,4 @@ func put_away() -> void:
 
 
 func text() -> String:
-	return "\n".join([_title.text, _text.text, _where.text, _notice.text]) if visible else ""
+	return "\n".join([_title.text, _key.text, _text.text, _where.text, _notice.text]) if visible else ""

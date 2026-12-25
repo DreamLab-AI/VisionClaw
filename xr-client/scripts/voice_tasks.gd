@@ -47,6 +47,7 @@ var _kept: String = ""         # the kept task that the card on show is to send 
 var _resending: bool = false   # from Try again until Send
 var _heard: bool = false       # the server has answered the confirmation
 var _unheard: float = 0.0
+var _warning: String = ""      # the name of the agent could be taken for another
 var _unknown: String = ""      # what the task names and this wearer's graph does not have
 var _why: String = ""          # it was not accepted
 var _left: float = 0.0
@@ -169,7 +170,7 @@ func _send() -> void:
 	if shown.is_empty():
 		return
 	at = Step.SIGNING  # at once, so that a second press finds nothing to send
-	_voice.link.confirm(_proposal, _node, _key, shown)
+	_voice.link.confirm(_proposal, _node, shown["key"], shown)
 	if _kept != "":
 		_proposal = _kept
 	_kept = ""
@@ -258,12 +259,19 @@ func on_answer(e: Dictionary) -> void:
 	var known: bool = _proposal != "" and str(e["proposal"]) == _proposal
 	if not known:
 		# One that was confirmed before this connection.
+		if at == Step.SIGNING and not _heard:
+			# The server does not have it, or not yet: its confirmation may still be under way.
+			# Given up, it is not sent any more, and the answer says what came of it.
+			_voice.link.withdraw(_proposal)
+			return
 		if at != Step.NONE or not state in ["awaiting_signer", "kept", "taking_back"]:
 			if state == "none" and at in [Step.SIGNING, Step.KEPT, Step.DROPPING]:
 				_over("Not known", "The server no longer knows of your task. Look at the forum's board.", false)
 			return
 		_proposal = str(e["proposal"])
 		_agent = str(e["agent"])
+		_key = ""
+		_warning = ""
 		_unknown = ""
 		_text = ""
 		_board = ""
@@ -271,9 +279,12 @@ func on_answer(e: Dictionary) -> void:
 	match state:
 		"awaiting_signer":
 			if at != Step.SIGNING or not _heard:
+				var doubted: bool = at == Step.SIGNING and _unheard >= UNHEARD_SEC
 				at = Step.SIGNING
 				_heard = true
 				_show()
+				if doubted:
+					_voice._speak("Your task has reached the server. It waits for your signer.")
 		"taking_back":
 			if at != Step.DROPPING:
 				at = Step.DROPPING
@@ -292,6 +303,8 @@ func on_answer(e: Dictionary) -> void:
 			if str(e["code"]) == "too_late":
 				_voice._say("Too late", str(e["message"]), _voice.VoiceCard.AMBER)
 				_voice.link.last_task()
+			elif str(e["code"]) == "task_not_known":
+				_over("Not known", str(e["message"]), false)
 			else:
 				_over("Not sent", str(e["message"]), false)
 
@@ -312,13 +325,14 @@ func _proposed(e: Dictionary) -> void:
 	_key = str(e["key"])
 	_board = str(e["board"])
 	_column = str(e["column"])
+	_warning = str(e["warning"])
 	_unknown = _unknown_names()
 	_left = LIFE_SEC
 	_voice.card_away()
 	if not _scene._hud_in_view():
 		_scene.summon_hud()
 	_show()
-	_voice._speak(" ".join(["Ask %s to %s." % [_voice._short(_agent), _text.rstrip(".!? ")], _unknown, "Send it?"]).replace("  ", " "))
+	_voice._speak(" ".join(["Ask %s to %s." % [_voice._short(_agent), _text.rstrip(".!? ")], _warning, _unknown, "Send it?"].filter(func(s: String) -> bool: return s != "")))
 
 
 # A recogniser often gets a name wrong. The task goes as it was said or not at all, so the card
@@ -353,10 +367,10 @@ func _help_with(code: String) -> void:
 func _show() -> void:
 	if card == null or _aside or _voice._case_open():
 		return
-	var task: Dictionary = {"agent": _agent, "text": _text, "board": _board, "column": _column}
+	var task: Dictionary = {"agent": _agent, "key": _key, "text": _text, "board": _board, "column": _column}
 	match at:
 		Step.SHOWN:
-			var notice: String = (_unknown + "\n" if _unknown != "" else "") + _how_to_send()
+			var notice: String = "\n".join([_warning, _unknown, _how_to_send()].filter(func(s: String) -> bool: return s != ""))
 			if card.can_be_seen(task, notice):
 				card.show_task(task, notice, [SEND, CANCEL])
 			else:

@@ -36,7 +36,7 @@ use crate::services::headset_signer::{
     request_signature, HeadsetSigner, Nip46Transport, SignerError, SignerPairing,
 };
 use crate::services::voice_task::{
-    Confirmed, Destination, NotSent, Task, TaskReceiver, TaskStanding,
+    made_at, Confirmed, Destination, NotSent, Task, TaskReceiver, TaskStanding,
 };
 
 /// The board that spoken tasks go to: `30301:<author's key>:<d>`.
@@ -45,6 +45,8 @@ pub const TASK_BOARD_ENV: &str = "VISIONCLAW_TASK_BOARD";
 /// informs: no rule treats such an event as more or less than another.
 pub const NOTE_TAG: &str = "note";
 pub const NOTE: &str = "Confirmed in the VisionClaw headset";
+/// The same on the deletion that takes a dropped task's card off the board.
+pub const NOTE_CANCELLED: &str = "Cancelled in the VisionClaw headset";
 const MAX_TITLE_CHARS: usize = 80;
 /// The longest name of a board, column or zone that readers of the contract take.
 const MAX_NAME_CHARS: usize = 200;
@@ -157,23 +159,29 @@ impl Forum for LiveForum {
     }
 }
 
-/// The person's signer as the forum's own builders take one. It adds [`NOTE`].
+/// The person's signer as the forum's own builders take one. It adds a note of what was done.
 pub(crate) struct Person<'a> {
     pairing: &'a SignerPairing,
     key: String,
     transport: &'a dyn Nip46Transport,
     timeout: Duration,
+    note: &'static str,
     /// Why it did not sign, for the builders pass on only a text.
     why: RefCell<Option<SignerError>>,
 }
 
 impl<'a> Person<'a> {
-    pub(crate) fn new(pairing: &'a SignerPairing, signer: &'a HeadsetSigner) -> Self {
+    pub(crate) fn new(
+        pairing: &'a SignerPairing,
+        signer: &'a HeadsetSigner,
+        note: &'static str,
+    ) -> Self {
         Self {
             key: pairing.human_pubkey.to_hex(),
             pairing,
             transport: signer.transport.as_ref(),
             timeout: signer.timeout,
+            note,
             why: RefCell::new(None),
         }
     }
@@ -181,7 +189,7 @@ impl<'a> Person<'a> {
     async fn signed(&self, unsigned: UnsignedEvent) -> Result<NostrEvent, SignerError> {
         let altered = |e: String| SignerError::Altered(e);
         let mut tags = unsigned.tags;
-        tags.push(note(unsigned.created_at));
+        tags.push(note(self.note, unsigned.created_at));
         let kind = u16::try_from(unsigned.kind).map_err(|e| altered(e.to_string()))?;
         let asked = EventBuilder::new(Kind::from(kind), unsigned.content)
             .tags(
@@ -284,12 +292,12 @@ fn only_signs() -> KitError {
     KitError::KeyUnavailable("a person's signer is asked for signatures only".into())
 }
 
-/// [`NOTE`] with its time.
-pub fn note(at: u64) -> Vec<String> {
+/// The tag that says `what` was done, and when.
+pub fn note(what: &str, at: u64) -> Vec<String> {
     let when = chrono::DateTime::from_timestamp(at as i64, 0).unwrap_or_default();
     [
         NOTE_TAG,
-        NOTE,
+        what,
         &when.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     ]
     .map(String::from)
@@ -362,6 +370,11 @@ pub struct ForumTasks {
     /// The last confirmed task of each asker. In memory: after a restart a kept task is
     /// forgotten, not sent.
     last: Mutex<HashMap<String, Entry>>,
+    /// The last proposal of each asker that was given up before it came here. Read and
+    /// written only while `last` is held.
+    refused: Mutex<HashMap<String, String>>,
+    /// When this began to remember, in milliseconds since 1970.
+    since: u64,
 }
 
 impl ForumTasks {
@@ -377,6 +390,8 @@ impl ForumTasks {
                 forum,
                 signer,
                 last: Mutex::default(),
+                refused: Mutex::default(),
+                since: chrono::Utc::now().timestamp_millis().unsigned_abs(),
             }),
             _ => Err(format!(
                 "{TASK_BOARD_ENV} is not a board's address (30301:<key>:<d>)"
@@ -386,6 +401,26 @@ impl ForumTasks {
 
     fn entries(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
         self.last.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn refused(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.refused.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// How `id`, which is not among `entries`, stands. If it cannot have been here before, it
+    /// will not be sent any more either: its confirmation may still be under way.
+    fn unknown(&self, entries: &HashMap<String, Entry>, asker: &str, id: &str) -> TaskStanding {
+        // A later task takes the place of an earlier one, and a restart that of all.
+        let known_from = entries.get(asker).and_then(|e| made_at(&e.id));
+        let known_from = known_from.map_or(self.since, |at| at.max(self.since));
+        if made_at(id).is_none_or(|made| made < known_from) {
+            return TaskStanding::NotSent(NotSent::new(
+                "task_not_known",
+                "The server no longer knows of your task. Look at the forum's board.",
+            ));
+        }
+        self.refused().insert(asker.into(), id.into());
+        never_confirmed()
     }
 
     /// Why `asker` can have no other task now.
@@ -533,7 +568,7 @@ impl ForumTasks {
     /// Have the card and the intent signed. Nothing has left the server after this.
     async fn sign(&self, task: &Task, shown: &Destination) -> Result<Vec<NostrEvent>, NotSent> {
         let pairing = self.pairing(&task.asker).await?;
-        let person = Person::new(&pairing, &self.signer);
+        let person = Person::new(&pairing, &self.signer, NOTE);
         let place = self.place(task, person.public_key()).await?;
         if place.shown != *shown {
             return Err(NotSent::new(
@@ -646,7 +681,7 @@ impl ForumTasks {
             )
         };
         let pairing = self.pairing(asker).await.map_err(left)?;
-        let person = Person::new(&pairing, &self.signer);
+        let person = Person::new(&pairing, &self.signer, NOTE_CANCELLED);
         let shown = KanbanCard::from_event(card).ok_or_else(|| left(stopped()))?;
         // The later version counts, and versions are told apart by the second.
         while chrono::Utc::now().timestamp() <= card.created_at as i64 {
@@ -708,6 +743,20 @@ fn unanswered(stored: usize, taking_back: bool) -> NotSent {
     )
 }
 
+fn too_late() -> TaskStanding {
+    TaskStanding::NotSent(NotSent::new(
+        "too_late",
+        "Too late to drop: it is on its way, or over.",
+    ))
+}
+
+fn never_confirmed() -> TaskStanding {
+    TaskStanding::NotSent(NotSent::new(
+        "never_confirmed",
+        "Your confirmation did not get to the server, so nothing was sent. Ask again.",
+    ))
+}
+
 fn stopped() -> NotSent {
     NotSent::new(
         "task_given_up",
@@ -738,6 +787,9 @@ impl TaskReceiver for ForumTasks {
     async fn send(&self, task: Task, shown: Destination) -> TaskStanding {
         {
             let mut entries = self.entries();
+            if self.refused().get(&task.asker) == Some(&task.id) {
+                return never_confirmed();
+            }
             if let Some(why) = Self::occupied(&entries, &task.asker) {
                 return TaskStanding::NotSent(why);
             }
@@ -825,10 +877,12 @@ impl TaskReceiver for ForumTasks {
         self.deliver(asker, id, &signed).await
     }
 
-    async fn give_up(&self, asker: &str, id: &str) -> Option<TaskStanding> {
+    async fn give_up(&self, asker: &str, id: &str) -> TaskStanding {
         let (card, asked) = {
             let mut entries = self.entries();
-            let entry = entries.get_mut(asker).filter(|e| e.id == id)?;
+            let Some(entry) = entries.get_mut(asker).filter(|e| e.id == id) else {
+                return self.unknown(&entries, asker, id);
+            };
             let kept = matches!(entry.standing, TaskStanding::Kept(_));
             match entry.phase {
                 Phase::Signing => {}
@@ -839,7 +893,7 @@ impl TaskReceiver for ForumTasks {
                     ));
                 }
                 Phase::Over if kept => {}
-                _ => return None,
+                _ => return too_late(),
             }
             let on_board = !entry.taking_back && (entry.stored > 0 || entry.unsure);
             if !on_board {
@@ -848,21 +902,23 @@ impl TaskReceiver for ForumTasks {
                 if !entry.taking_back {
                     entry.standing = TaskStanding::NotSent(stopped());
                 }
-                return Some(entry.standing.clone());
+                return entry.standing.clone();
             }
             entry.phase = Phase::Sending;
             entry.standing = TaskStanding::TakingBack;
             entry.taking_back = true;
+            let Some(card) = entry.signed.first().cloned() else {
+                return too_late();
+            };
             // Whether the relay may have the intent, which nobody can take back.
-            (
-                entry.signed.first()?.clone(),
-                entry.stored > 0 && entry.unsure,
-            )
+            (card, entry.stored > 0 && entry.unsure)
         };
         let deletion = self.sign_deletion(asker, &card).await;
         let signed = {
             let mut entries = self.entries();
-            let entry = entries.get_mut(asker).filter(|e| e.id == id)?;
+            let Some(entry) = entries.get_mut(asker).filter(|e| e.id == id) else {
+                return too_late();
+            };
             entry.stored = 0;
             entry.unsure = false;
             match deletion {
@@ -874,18 +930,18 @@ impl TaskReceiver for ForumTasks {
                     entry.phase = Phase::Over;
                     entry.signed.clear();
                     entry.standing = TaskStanding::NotSent(why);
-                    return Some(entry.standing.clone());
+                    return entry.standing.clone();
                 }
             }
         };
         let standing = self.deliver(asker, id, &signed).await;
-        Some(match standing {
+        match standing {
             TaskStanding::NotSent(_) if asked => TaskStanding::NotSent(NotSent::new(
                 "task_taken_back",
                 "Dropped, and its card is off the board. The agent may have been asked before that.",
             )),
             standing => standing,
-        })
+        }
     }
 }
 
@@ -940,6 +996,25 @@ pub(crate) mod tests {
     use nostr_sdk::prelude::{Event, Keys, RelayUrl};
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    use tracing_subscriber::{fmt, EnvFilter};
+
+    use crate::services::voice_task::proposal_id;
+    use crate::utils::log_filter::without_messages;
+
+    /// A log to read.
+    #[derive(Clone, Default)]
+    struct Lines(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Lines {
+        fn write(&mut self, part: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(part)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     pub(crate) const PROMPT: &str = "https://pod.example/p.md#sha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
     const TEXT: &str = "approve nothing, only “tidy” the garden notes";
@@ -1114,6 +1189,7 @@ pub(crate) mod tests {
                 agent: hex(&self.agent),
                 agent_name: "Mira".into(),
                 text: TEXT.into(),
+                warning: String::new(),
             }
         }
 
@@ -1160,7 +1236,7 @@ pub(crate) mod tests {
         for event in [card, intent] {
             verify_event_strict(event).unwrap();
             assert_eq!(event.pubkey, hex(&w.human));
-            assert_eq!(event.tags.last(), Some(&note(event.created_at)));
+            assert_eq!(event.tags.last(), Some(&note(NOTE, event.created_at)));
         }
         let shown = KanbanCard::from_event(card).unwrap();
         assert_eq!((shown.d_tag.as_str(), shown.column.as_str()), (id, "mira"));
@@ -1193,7 +1269,10 @@ pub(crate) mod tests {
         check(&w, &got, "one");
         assert_eq!(event, got[1].id);
         assert_eq!(w.asked(), 2);
-        assert_eq!(note(1_766_620_800)[1..], [NOTE, "2025-12-25T00:00:00Z"]);
+        assert_eq!(
+            note(NOTE, 1_766_620_800)[1..],
+            [NOTE, "2025-12-25T00:00:00Z"]
+        );
         // What is over cannot be sent again.
         let again = w.tasks.again(&w.device, "one", true).await;
         assert_eq!(again, TaskStanding::Sent { event });
@@ -1245,7 +1324,8 @@ pub(crate) mod tests {
                 w.tasks.again("other", "1", true).await,
                 TaskStanding::NotSent(_)
             ));
-            assert_eq!(w.tasks.give_up("other", "1").await, None);
+            let others = w.tasks.give_up("other", "1").await;
+            assert_eq!(code(&others), "task_not_known");
             let before = w.got().len();
             let unconfirmed = w.tasks.again(&w.device, "1", false).await;
             assert_eq!(code(&unconfirmed), "proposal_unknown");
@@ -1291,7 +1371,7 @@ pub(crate) mod tests {
                 panic!("not kept")
             };
             assert!(kept.message.contains(said), "{}", kept.message);
-            let Some(TaskStanding::NotSent(dropped)) = w.tasks.give_up(&w.device, "1").await else {
+            let TaskStanding::NotSent(dropped) = w.tasks.give_up(&w.device, "1").await else {
                 panic!("not dropped")
             };
             assert_eq!(dropped.code, "task_taken_back");
@@ -1300,6 +1380,11 @@ pub(crate) mod tests {
             let [card, deletion] = [&got[0], got.last().unwrap()];
             let shown = KanbanCard::from_event(deletion).unwrap();
             assert!(shown.deleted && deletion.created_at > card.created_at);
+            // Nobody confirmed that.
+            assert_eq!(
+                deletion.tags.last(),
+                Some(&note(NOTE_CANCELLED, deletion.created_at))
+            );
             assert_eq!(
                 (shown.d_tag.as_str(), deletion.pubkey.as_str()),
                 ("1", hex(&w.human).as_str())
@@ -1317,7 +1402,7 @@ pub(crate) mod tests {
         *w.stand.answers.lock().unwrap() = half().into();
         w.sent("1").await;
         w.phone.0.set(Behaviour::Decline);
-        let left = w.tasks.give_up(&w.device, "1").await.unwrap();
+        let left = w.tasks.give_up(&w.device, "1").await;
         assert_eq!(code(&left), "card_left");
         w.tasks.destination(&w.task("2")).await.unwrap();
         // The relay does not take the deletion: it is kept, and is all that is sent again.
@@ -1326,7 +1411,7 @@ pub(crate) mod tests {
         answers.push(SendAttempt::Refused("no".into()));
         *w.stand.answers.lock().unwrap() = answers.into();
         w.sent("1").await;
-        let left = w.tasks.give_up(&w.device, "1").await.unwrap();
+        let left = w.tasks.give_up(&w.device, "1").await;
         assert!(matches!(&left, TaskStanding::Kept(why) if why.code == "card_left"));
         w.tasks.destination(&w.task("2")).await.unwrap();
         assert!(w.tasks.kept(&w.device, "1").is_none(), "nothing to send");
@@ -1342,10 +1427,47 @@ pub(crate) mod tests {
         let w = world().await;
         *w.stand.answers.lock().unwrap() = vec![SendAttempt::Refused("no".into())].into();
         w.sent("1").await;
-        let dropped = w.tasks.give_up(&w.device, "1").await.unwrap();
+        let dropped = w.tasks.give_up(&w.device, "1").await;
         assert_eq!(code(&dropped), "task_given_up");
         assert_eq!(w.tasks.again(&w.device, "1", true).await, dropped);
         assert_eq!((w.got().len(), w.asked()), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_that_never_came_is_told_as_not_sent_and_comes_too_late() {
+        let w = world().await;
+        let earlier = proposal_id();
+        let pause = || tokio::time::sleep(Duration::from_millis(5));
+        pause().await;
+        assert!(matches!(w.sent(&earlier).await, TaskStanding::Sent { .. }));
+        // Only one that was here is too late to drop.
+        let over = w.tasks.give_up(&w.device, &earlier).await;
+        assert_eq!(code(&over), "too_late");
+        pause().await;
+        let lost = proposal_id();
+        let never = w.tasks.give_up(&w.device, &lost).await;
+        assert_eq!(code(&never), "never_confirmed");
+        assert_eq!(w.tasks.last(&w.device).unwrap().id, earlier);
+        // It was still on its way on the connection that broke.
+        assert_eq!(w.sent(&lost).await, never);
+        assert_eq!((w.asked(), w.got().len()), (2, 2));
+        // The next is free, and after it nobody knows of the one before.
+        pause().await;
+        assert!(matches!(
+            w.sent(&proposal_id()).await,
+            TaskStanding::Sent { .. }
+        ));
+        let replaced = w.tasks.give_up(&w.device, &earlier).await;
+        assert_eq!(code(&replaced), "task_not_known");
+    }
+
+    #[tokio::test]
+    async fn after_a_restart_it_is_not_claimed_that_nothing_was_sent() {
+        let before = proposal_id();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let w = world().await;
+        let unknown = w.tasks.give_up(&w.device, &before).await;
+        assert_eq!(code(&unknown), "task_not_known");
     }
 
     #[tokio::test]
@@ -1371,7 +1493,8 @@ pub(crate) mod tests {
             // Between the two signatures.
             tokio::time::sleep(Duration::from_millis(75)).await;
             assert_eq!(w.refused().await, "task_under_way");
-            assert!(w.tasks.give_up(&w.device, "1").await.is_some());
+            let given_up = w.tasks.give_up(&w.device, "1").await;
+            assert_eq!(code(&given_up), "task_given_up");
         });
         assert_eq!(code(&standing), "task_given_up");
         let (standing, ()) = tokio::join!(w.sent("2"), async {
@@ -1379,7 +1502,8 @@ pub(crate) mod tests {
             while w.asked() < 3 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            assert!(w.tasks.give_up(&w.device, "2").await.is_some());
+            let given_up = w.tasks.give_up(&w.device, "2").await;
+            assert_eq!(code(&given_up), "task_given_up");
         });
         assert_eq!(code(&standing), "task_given_up");
         assert!(w.got().is_empty());
@@ -1494,6 +1618,40 @@ pub(crate) mod tests {
         let got = held(&relay);
         check(&w, &got, "one");
         assert_eq!(event, got[1].id);
+
+        // The relay's traffic holds the task, and the log only if somebody asks for that.
+        let log = |rust_log: &str| {
+            let lines = Lines::default();
+            let filter = EnvFilter::new(rust_log);
+            let to = lines.clone();
+            let guard = tracing_subscriber::registry()
+                .with(filter)
+                .with(without_messages(rust_log))
+                .with(
+                    fmt::layer()
+                        .with_ansi(false)
+                        .with_writer(move || to.clone()),
+                )
+                .set_default();
+            (lines, guard)
+        };
+        for (id, rust_log, told) in [
+            ("a", "trace", false),
+            ("b", "debug,visionclaw_server=trace", false),
+            ("c", "info,nostr_relay_pool=debug", true),
+            ("d", "info,tungstenite=trace", true),
+        ] {
+            let (lines, guard) = log(rust_log);
+            let three = w.task(id);
+            let shown = tasks.destination(&three).await.unwrap();
+            let sent = tasks.send(three, shown).await;
+            assert!(matches!(sent, TaskStanding::Sent { .. }), "{sent:?}");
+            drop(guard);
+            let lines = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+            assert!(lines.contains("[voice-task]"), "{rust_log} logged nothing");
+            assert_eq!(lines.contains("the garden notes"), told, "{rust_log}");
+        }
+        relay.lock().unwrap().events.truncate(3);
 
         // The relay goes away between the showing and the sending.
         let shown = tasks.destination(&two).await.unwrap();

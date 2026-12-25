@@ -156,7 +156,8 @@ func _tasks() -> void:
 	tasks._text = "read the vile cape page and write down what is missing"
 	tasks._board = "Work"
 	tasks._column = "Atlas"
-	tasks._key = "k"
+	tasks._key = "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e"
+	tasks._warning = "Another agent here has a name that looks the same. This agent's name mixes letters of different scripts."
 	tasks._unknown = "“vile cape” is not in your graph."
 	for state: Array in [["shown", tasks.Step.SHOWN], ["signing", tasks.Step.SIGNING], ["kept", tasks.Step.KEPT], ["dropping", tasks.Step.DROPPING]]:
 		tasks.at = state[1]
@@ -164,6 +165,7 @@ func _tasks() -> void:
 		tasks._show()
 		await _shot("task-" + state[0])
 	tasks.at = tasks.Step.SHOWN
+	tasks._warning = ""
 	tasks._text = "compare every page about gates with its sources ".repeat(9).left(400)
 	tasks._show()
 	var at: String = scene._vc_conn.ws_base
