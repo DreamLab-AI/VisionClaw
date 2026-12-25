@@ -16,6 +16,7 @@ var dwell_value: Label = null
 var voice: StateButton = null
 var voice_hold: Button = null
 var voice_line: Label = null
+var spoken: StateButton = null
 var beat_mic: StateButton = null
 var beat_tap: Button = null
 var beat_line: Label = null
@@ -75,6 +76,10 @@ func _voice() -> Control:
 	voice_line = _w.line("", "What hold to talk is doing", Widgets.SMALL)
 	voice_line.name = "VoiceLine"
 	p.add_child(voice_line)
+	spoken = _w.state("Spoken replies", func() -> void: _w.emit.call("spoken_replies:%d" % (0 if spoken.on else 1)),
+			"Says aloud what came of a command, to you alone. Silent while muted, and stops when you hold to talk")
+	spoken.name = "SpokenReplies"
+	p.add_child(spoken)
 	p.add_child(_w.prose("Say  “go to …”, “go back”, “fit view”, “mute”, “show” or “hide” knowledge, ontology, agents, memory or labels, "
 			+ "or a place: “agents”, “room”, “legend”. The whole list is under Help.", WIDE))
 	p.add_child(_w.header("Beat"))
@@ -95,6 +100,7 @@ func _voice() -> Control:
 	bursts.show_on(true)
 	p.add_child(bursts)
 	set_voice(false, false, "")
+	set_spoken_replies(true, "")
 	set_beat("Beat: off", false)
 	return p
 
@@ -167,6 +173,11 @@ func set_voice(on: bool, ready_to_hear: bool, line: String) -> void:
 	voice.show_on(on)
 	voice_hold.disabled = not ready_to_hear
 	voice_line.text = line
+
+
+func set_spoken_replies(on: bool, why_not: String) -> void:
+	spoken.show_on(on)
+	spoken.set_unavailable(why_not)
 
 
 ## Whether the button is held now. It is let go when the ray leaves the panel or the page goes.

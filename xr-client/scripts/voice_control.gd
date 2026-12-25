@@ -12,10 +12,16 @@ extends Node
 ## Settings › Voice & beat, which a bare hand holds by pinching. The scene calls `interrupt` when it
 ## loses the wearer's attention; an interrupted press is dropped, never recognised.
 ##
+## What came of a command is also said aloud, if the server can speak and the wearer has not
+## switched that off. The microphone and that voice never run together: a press ends the voice
+## before it opens the microphone, and nothing is said during a press.
+##
 ## While the wearer has muted the microphone (Mute, on every page of the panel) no press opens it.
 
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
+const VoiceReply := preload("res://scripts/voice_reply.gd")
+const XrPrefs := preload("res://scripts/xr_prefs.gd")
 
 enum State { OFF, ASKING, CONNECTING, READY, LISTENING, RECOGNISING }
 
@@ -47,6 +53,7 @@ var state: State = State.OFF
 var mic: RefCounted = VoiceMic.new()
 var link: RefCounted = null
 var card: Node3D = null
+var reply: Node = null
 
 var _scene: Node3D = null
 var _hud: Node3D = null
@@ -68,6 +75,8 @@ var _choices: Array[Dictionary] = []
 var _case_was: bool = false    # an approval case was open at the last step
 var _muted: bool = false
 var _given_up_for: float = 0.0  # seconds a request that was given up has gone unanswered
+var _speaks: bool = false      # this server can speak
+var _replies: bool = true      # and the wearer wants to hear it
 var _sending: bool = false   # what was said is still going out, as the panel shows it
 
 
@@ -76,6 +85,9 @@ func setup(scene: Node3D, hud: Node3D) -> void:
 	_hud = hud
 	link = VoiceLink.create()
 	mic.answered.connect(_on_permission)
+	reply = VoiceReply.new()
+	add_child(reply)
+	_replies = XrPrefs.get_flag(XrPrefs.KEY_SPOKEN_REPLIES, true)
 	var xr: XRInterface = XRServer.find_interface("OpenXR")
 	if xr != null and xr.has_signal("user_presence_changed"):
 		xr.connect("user_presence_changed", _on_presence)
@@ -100,6 +112,42 @@ func _exit_tree() -> void:
 
 func is_on() -> bool:
 	return state != State.OFF
+
+
+# --- the spoken reply --------------------------------------------------------------
+
+## The switch on the panel: whether the wearer wants to hear what came of a command.
+func set_replies(on: bool) -> void:
+	_replies = on
+	XrPrefs.set_flag(XrPrefs.KEY_SPOKEN_REPLIES, on)
+	if not on:
+		_hush()
+	_show_state()
+
+
+func _speak(line: String) -> void:
+	_hush()
+	if line == "" or not _speaks or not _replies or _muted or state != State.READY or _case_open():
+		return
+	_yield_beat(true)
+	reply.begin()
+	link.speak(line)
+
+
+func _hush() -> void:
+	if reply == null or not reply.is_speaking():
+		return
+	reply.stop()
+	link.hush()
+	_yield_beat(false)
+
+
+func _step_reply(delta: float) -> void:
+	if not reply.is_speaking():
+		return
+	reply.step(delta)
+	if not reply.is_speaking():
+		_yield_beat(false)
 
 
 # --- on and off ------------------------------------------------------------------
@@ -136,6 +184,8 @@ func _on_permission(granted: bool) -> void:
 ## Mute on or off. On, a recording stops at once and what was said is not used.
 func set_muted(on: bool) -> void:
 	_muted = on
+	if on:
+		_hush()
 	if on and state in [State.LISTENING, State.RECOGNISING]:
 		_drop()
 		_say(MUTED_TITLE, "Nothing was used. " + MUTED_HELP, VoiceCard.AMBER)
@@ -147,7 +197,9 @@ func set_muted(on: bool) -> void:
 
 
 func turn_off(why: String) -> void:
+	_hush()
 	_drop()
+	_speaks = false
 	link.close()
 	_dialled = false
 	_forget_choices()
@@ -160,6 +212,8 @@ func turn_off(why: String) -> void:
 func server_changed() -> void:
 	if state in [State.OFF, State.ASKING]:
 		return
+	_hush()
+	_speaks = false
 	# The numbers on offer are this server's.
 	if not _choices.is_empty():
 		_forget_choices()
@@ -194,6 +248,7 @@ func _dial() -> void:
 
 
 func _connection_lost() -> void:
+	_hush()
 	link.close()
 	_dialled = false
 	state = State.CONNECTING
@@ -261,6 +316,7 @@ func step(delta: float, held: bool) -> void:
 	if not _choices.is_empty() and not _menu_open():
 		_choices.clear()
 		card_away()
+	_step_reply(delta)
 	if card != null:
 		card.step(delta)
 		_place_card()
@@ -273,6 +329,7 @@ func _case_open() -> bool:
 
 
 func _make_way() -> void:
+	_hush()
 	_drop()
 	_forget_choices()
 	card_away()
@@ -299,6 +356,7 @@ func _press() -> void:
 	_late = {}
 	_early.clear()
 	_hearing = false
+	_hush()  # before the microphone opens, or it would hear the reply
 	_yield_beat(true)
 	var works: bool = mic.start()
 	state = State.LISTENING
@@ -388,6 +446,7 @@ func _show_sending() -> void:
 
 ## Stop at once and use nothing: attention, headset or connection was lost.
 func interrupt(why: String) -> void:
+	_hush()
 	if state == State.LISTENING or state == State.RECOGNISING:
 		_drop()
 		_say("Stopped", "%s Nothing was used." % why, VoiceCard.AMBER)
@@ -435,6 +494,7 @@ func _yield_beat(on: bool) -> void:
 func _on_event(e: Dictionary) -> void:
 	match str(e["kind"]):
 		"ready":
+			_speaks = bool(e.get("speaks", false))
 			if not e["configured"]:
 				turn_off("This server has no speech recogniser. Its operator can add one.")
 			elif state == State.CONNECTING:
@@ -453,9 +513,16 @@ func _on_event(e: Dictionary) -> void:
 			elif state == State.RECOGNISING and str(e["state"]) == "failed":
 				state = State.READY
 				_say("Not heard", str(e["text"]), VoiceCard.AMBER)
+				_speak(str(e["text"]))
 			elif state == State.RECOGNISING and str(e["state"]) == "heard":
 				state = State.READY
 				_heard(str(e["text"]))
+		"spoken":
+			var frames: PackedVector2Array = e["frames"]
+			if frames.is_empty():
+				reply.finish()
+			else:
+				reply.add(frames)
 		"refused":
 			turn_off(str(e["text"]))
 			_say("Voice is off", str(e["text"]), VoiceCard.AMBER)
@@ -522,12 +589,14 @@ func _heard(text: String) -> void:
 			if _scene._hud_in_view():
 				_hud.show_page("help")
 				_say("You can say", "The list is on the panel, under Help.", VoiceCard.BLUE)
+				_speak("The list is on the panel, under Help.")
 			else:
 				_say("You can say", help_text(), VoiceCard.BLUE, HELP_SEC)
 			return
 	# Names on offer stay to be read for as long as they are.
 	var seconds: float = 0.0 if kind == "find" and not _choices.is_empty() else READ_SEC
 	_say(said, does[0], VoiceCard.BLUE if does[1] else VoiceCard.AMBER, seconds)
+	_speak(does[0])
 
 
 static func help_text() -> String:
@@ -610,6 +679,7 @@ func _forget_choices() -> void:
 func choose(index: int) -> void:
 	var does: Array = _choose(index)
 	_say("Chosen", does[0], VoiceCard.BLUE if does[1] else VoiceCard.AMBER, READ_SEC)
+	_speak(does[0])
 
 
 func _choose(index: int) -> Array:
@@ -755,6 +825,8 @@ func _show_state(line: String = _line) -> void:
 		var ready_to_hear: bool = state >= State.READY
 		var shown: String = "%s. %s" % [MUTED_TITLE, MUTED_HELP] if _muted and ready_to_hear else line
 		_hud.set_voice_state(is_on(), ready_to_hear, shown)
+	if _hud != null and _hud.has_method("set_spoken_replies"):
+		_hud.set_spoken_replies(_replies, "this server is silent" if state >= State.READY and not _speaks else "")
 
 
 func _show_live(live: bool) -> void:

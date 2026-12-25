@@ -89,6 +89,14 @@ fn slow_server(closes_on: &'static str, flows: bool) -> (String, Arc<Mutex<Got>>
                         "end" => format!(
                             r#"{{"type":"utterance","id":{id},"state":"heard","text":"help"}}"#
                         ),
+                        "speak" => {
+                            assert_eq!(v["text"], "Going to Violet Gate.");
+                            let sound = format!(
+                                r#"{{"type":"spoken","id":{id},"state":"audio","audio":"AEA="}}"#
+                            );
+                            ws.send(Message::Text(sound)).await.unwrap();
+                            format!(r#"{{"type":"spoken","id":{id},"state":"end"}}"#)
+                        }
                         _ => format!(r#"{{"type":"utterance","id":{id},"state":"cancelled"}}"#),
                     };
                     (format!("{kind} {id}"), Some(answer))
@@ -135,10 +143,35 @@ fn is(state: &'static str) -> impl Fn(&LinkEvent) -> bool {
     move |e| matches!(e, LinkEvent::Utterance { state: s, .. } if s == state)
 }
 
+fn is_ready(e: &LinkEvent) -> bool {
+    matches!(
+        e,
+        LinkEvent::Ready {
+            configured: true,
+            ..
+        }
+    )
+}
+
 fn dial(url: &str) -> Link {
     let mut link = Link::open(Dialler::shared().clone(), url.into(), KEY.into());
-    until(&mut link, |e| *e == LinkEvent::Ready { configured: true });
+    until(&mut link, is_ready);
     link
+}
+
+#[test]
+fn a_sentence_is_asked_for_and_its_sound_comes_back() {
+    let (url, _got) = server("");
+    let mut link = dial(&url);
+    link.speak("Going to Violet Gate.".into());
+    let over = |e: &LinkEvent| matches!(e, LinkEvent::Spoken { samples, .. } if samples.is_empty());
+    let seen = until(&mut link, over);
+    let sound = LinkEvent::Spoken {
+        id: 1,
+        samples: vec![0.5],
+    };
+    assert_eq!(seen[0], sound);
+    assert_eq!(seen.len(), 2);
 }
 
 #[test]
@@ -341,7 +374,7 @@ fn pings_and_status_are_no_answer_to_what_was_said() {
     link.push(&[0.1; 24_000]);
     let hears_status = |link: &mut Link| {
         for _ in 0..50 {
-            let seen = until(link, |e| *e == LinkEvent::Ready { configured: true });
+            let seen = until(link, is_ready);
             assert!(!seen.contains(&LinkEvent::Closed));
             assert!(link.sending());
         }

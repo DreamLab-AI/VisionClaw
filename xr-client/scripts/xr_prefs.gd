@@ -191,6 +191,8 @@ const KEY_LOW_COST := "low_cost_visuals"
 const KEY_PASSTHROUGH := "passthrough"
 ## Mute, on every page. Kept, so that a wearer who muted the headset finds it muted.
 const KEY_MIC_MUTED := "mic_muted"
+## Settings › Voice & beat: what a spoken command did is said aloud.
+const KEY_SPOKEN_REPLIES := "spoken_replies"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
 
