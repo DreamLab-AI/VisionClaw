@@ -14,6 +14,7 @@ use visionclaw_server::handlers::api_handler::ontology::{get_provenance, state_a
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::corpus_history::{verify_and_record, CorpusAgent};
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
+use visionclaw_server::services::history_givers::Givers;
 use visionclaw_server::settings::auth_extractor::AuthenticatedUser;
 
 const STAYS: &str = "urn:t:Stays";
@@ -42,17 +43,25 @@ async fn it_is_not_in_state_at_and_has_no_provenance() {
     let state = web::Data::new(state.await.expect("application state"));
 
     let ontology = state.ontology_repository.clone();
+    let givers = Givers::load(&state.sqlite_settings_repository).await;
+    let givers = Arc::new(givers.unwrap());
     let sync = |iris: &'static [&'static str], day: u32| {
-        let ontology = ontology.clone();
+        let (ontology, givers) = (ontology.clone(), givers.clone());
         async move {
             let mut graph = GraphData::new();
             for (i, iri) in iris.iter().enumerate() {
                 let mut node = Node::new_with_id(iri.to_string(), Some(i as u32 + 1));
                 node.owl_class_iri = Some(iri.to_string());
                 node.metadata.insert("public".into(), "true".into());
+                node.metadata.insert("ontology_type".into(), "Class".into());
+                node.metadata.insert("file_token".into(), iri.to_string());
                 graph.nodes.push(node);
             }
             ontology.rebuild_from_corpus(&graph).await.unwrap();
+            let now = givers.of_public_classes(&graph);
+            let files = [STAYS, GONE].map(|token| givers.of_token(token)).into();
+            let settled = ontology.settle_class_givers(&now, files, &graph).await;
+            assert!(settled.unwrap().is_empty());
             let agent = CorpusAgent::Ready(format!("did:nostr:{}", "b".repeat(64)));
             let at = format!("2026-12-{day:02}T00:00:00Z").parse().unwrap();
             let report = verify_and_record(ontology.store(), &graph, &agent, at);

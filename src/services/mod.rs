@@ -8,6 +8,7 @@ pub mod bots_client;
 pub mod chain_payments;
 pub mod corpus_history;
 pub mod corpus_source;
+pub mod history_givers;
 // ADR-2022 P1 — conformance to the estate temporal contract (ontomark vectors).
 pub mod file_service;
 pub mod github;

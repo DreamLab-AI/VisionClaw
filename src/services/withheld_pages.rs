@@ -73,12 +73,6 @@ pub fn judge(
     let mut page = by_path(path, base_paths);
     page.iris.extend(meta.resource);
     page.iris.extend(meta.owl_class);
-    // A class page without an IRI of its own has one from its name.
-    if let Ok(Some(class)) = crate::services::page_parser::parse_page(content, path, base_paths) {
-        let minted = class.entity.class_iri;
-        page.iris
-            .extend(minted.filter(|iri| !page.iris.contains(iri)));
-    }
     page.title = meta.title;
     page.aliases = meta.aliases;
     if page.title.is_none() && page.aliases.is_empty() {

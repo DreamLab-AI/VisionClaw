@@ -530,6 +530,18 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
+    /// The tokens of all files this database has ever seen ([`Self::file_tokens`]).
+    pub async fn known_file_tokens(&self) -> Result<Vec<String>, SettingsRepositoryError> {
+        self.conn
+            .call(|c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached("SELECT token FROM sync_file_tokens")?;
+                let tokens = stmt.query_map([], |row| row.get(0))?;
+                tokens.collect()
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
     /// Read a sync config value by key.
     pub async fn get_sync_config(
         &self,
@@ -567,6 +579,26 @@ impl SqliteSettingsRepository {
                 )?;
                 stmt.execute(rusqlite::params![&key_owned, &value_owned])?;
                 Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// The sync config value of `key`, which is `value` from now on if there was none.
+    pub async fn sync_config_or_insert(
+        &self,
+        key: &str,
+        value: String,
+    ) -> Result<String, SettingsRepositoryError> {
+        let key = key.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.execute(
+                    "INSERT OR IGNORE INTO sync_config (key, value) VALUES (?1, ?2)",
+                    [&key, &value],
+                )?;
+                let find = "SELECT value FROM sync_config WHERE key = ?1";
+                c.query_row(find, [&key], |row| row.get(0))
             })
             .await
             .map_err(map_db_err)
@@ -684,15 +716,35 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
-    /// Delete all sync metadata (file hashes, file tokens and config). The unpublished pages stay on record as
-    /// deleted ones, for the shares made of them.
-    pub async fn clear_sync_metadata(&self) -> Result<(), SettingsRepositoryError> {
+    /// Delete all sync metadata (file hashes, file tokens and config) but the config value of `kept`.
+    /// If the files are the same ones, `still_there` are those that may be in the corpus: they stay
+    /// on record as pages to be read again, and all tokens stay. The unpublished pages stay on
+    /// record as deleted ones, for the shares made of them.
+    pub async fn clear_sync_metadata(
+        &self,
+        still_there: Option<Vec<String>>,
+        kept: &'static str,
+    ) -> Result<(), SettingsRepositoryError> {
         self.conn
-            .call(|c| -> rusqlite::Result<_> {
-                c.execute("DELETE FROM sync_file_metadata", [])?;
-                c.execute("DELETE FROM sync_file_tokens", [])?;
-                c.execute("DELETE FROM sync_config", [])?;
-                c.execute("UPDATE withheld_pages SET gone = 1", [])?;
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                tx.execute("DELETE FROM sync_file_metadata", [])?;
+                match still_there {
+                    Some(files) => {
+                        let mut stay = tx.prepare_cached(
+                            "INSERT INTO sync_file_metadata (file_name, sha1) VALUES (?1, '')",
+                        )?;
+                        for file in &files {
+                            stay.execute([file])?;
+                        }
+                    }
+                    None => {
+                        tx.execute("DELETE FROM sync_file_tokens", [])?;
+                    }
+                }
+                tx.execute("DELETE FROM sync_config WHERE key <> ?1", [kept])?;
+                tx.execute("UPDATE withheld_pages SET gone = 1", [])?;
+                tx.commit()?;
                 Ok(())
             })
             .await

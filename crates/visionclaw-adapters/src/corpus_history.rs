@@ -363,7 +363,7 @@ WHERE {{
 }
 
 /// The classes whose page was withdrawn, with the instant up to which their history is closed
-/// ([`crate::OxigraphOntologyRepository::close_class_history`]). An instant that cannot be read is
+/// ([`crate::OxigraphOntologyRepository::settle_class_givers`]). An instant that cannot be read is
 /// an error, or the history of its class would be shown.
 fn closed_histories(store: &Store) -> Result<HashMap<String, DateTime<Utc>>, String> {
     let sparql = format!(
@@ -424,13 +424,6 @@ SELECT ?class ?from ?closure WHERE {{
         *start = after(closed).max(*start);
     }
     Ok(starts)
-}
-
-/// The classes whose typing has an open version: the last recorded sync found them.
-pub fn classes_with_open_history(store: &Store) -> Result<HashSet<String>, String> {
-    let typing = |v: &AssertionVersion| v.object == "http://www.w3.org/2002/07/owl#Class";
-    let open = open_corpus_versions(store)?.into_iter().filter(typing);
-    Ok(open.map(|v| v.subject).collect())
 }
 
 /// Those of `classes` of which the history shows something that `current` does not say: an ended
@@ -700,7 +693,7 @@ pub fn verify_and_record(
 }
 
 /// [`verify_and_record`] for a sync that could not read the pages of the classes `unread`. That
-/// `graph` lacks them says nothing: the open versions that name one stay open.
+/// `graph` lacks them says nothing: what the history has of them stays as it is.
 pub fn verify_and_record_without(
     store: &Store,
     graph: &GraphData,
@@ -770,11 +763,10 @@ pub fn verify_and_record_without(
         }
     };
 
-    let public = corpus_triples(&public_subgraph(graph));
-    let stays_open = |v: &AssertionVersion| {
-        let triple = (v.subject.clone(), v.predicate.clone(), v.object.clone());
-        (unread.contains(&v.subject) || unread.contains(&v.object)) && !public.contains(&triple)
-    };
+    let mut public = corpus_triples(&public_subgraph(graph));
+    public.retain(|(s, _, o)| !unread.contains(s) && !unread.contains(o));
+    let stays_open =
+        |v: &AssertionVersion| unread.contains(&v.subject) || unread.contains(&v.object);
     let plan =
         match open_corpus_versions(store).and_then(|open| Ok((open, closed_histories(store)?))) {
             Ok((mut open, closed)) => {

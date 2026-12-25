@@ -319,6 +319,10 @@ docker run --rm -v visionclaw-data:/data alpine rm -rf /data/oxigraph
 ./scripts/launch.sh up dev
 ```
 
+The settings database (`settings.sqlite3`) and the graph dataset belong together: the history of the classes is in the dataset, and what tells whose it is, is in the settings. Back up and restore both from the same run, as [`visionclaw-backup`](store-backup-restore.md) does. If the settings are lost or older than the dataset, the server starts and the graph is whole, but the past of the classes concerned is not shown, and each sync logs `The history of N classes is hidden`. Put back the settings that belong to the dataset, and the next sync shows it again. Without them it stays hidden.
+
+**Before you move the vault:** the server knows its corpus by the kind of source (local or GitHub) and its place. The same vault at another path, on a new machine, in a renamed folder or read from GitHub instead, counts as another corpus. The next sync builds the graph anew, and the visible history of **all** classes starts anew with it. That is final: going back to the old path does not bring it back. To keep the history, keep the path the server sees, for example by mounting the new folder at the old path. Changing only which folders of the vault are read keeps the history of the pages that stay.
+
 For production hardening, TLS termination, and operator runbooks, continue to
 the [operations guides](operations/README.md).
 

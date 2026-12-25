@@ -238,7 +238,10 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         // Editor or above: the /api gate's mutation level (WriteGraph) refuses
         // a Viewer; the scope's own RequireAuth::authenticated() adds nothing.
         ("POST", "/api/decisions/record", [F, A, A, A]),
-        // Power user (Admin or Owner) for every mutating ontology route.
+        // Power user (Admin or Owner) for every mutating ontology route, and for the two that
+        // query the store as it is.
+        ("POST", "/api/ontology/query", [F, F, A, A]),
+        ("POST", "/api/ontology/sparql", [F, F, A, A]),
         ("POST", "/api/ontology/graph", [F, F, A, A]),
         ("POST", "/api/ontology/classes", [F, F, A, A]),
         ("PUT", "/api/ontology/classes/urn%3Ax%3AThing", [F, F, A, A]),

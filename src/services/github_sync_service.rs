@@ -78,19 +78,10 @@ const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
 /// another store: if the two differ, one of them was lost or put back.
 const HISTORY_INSTANT_KEY: &str = "corpus_history_instant";
 
-/// Sync-database key with the classes of public pages that full syncs could not read, each with the
-/// node id of its page. The graph lost their nodes, but nobody withdrew them.
-const UNREAD_CLASSES_KEY: &str = "corpus_history_unread_classes";
-
 /// Sync-database key that is "1" from before a full sync empties the store until its outcome is
 /// recorded. The page markers outlive the emptied store, so if the server stops in between, only
 /// this tells the next sync that the pages are not stored.
 const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
-
-/// Sync-database key with the public classes of the graph as they were before a full sync emptied
-/// it, each with the node ids of its pages. Counts only while [`FULL_SYNC_UNFINISHED_KEY`] is "1":
-/// the sync that finishes the work has to know whose classes they were.
-const CLASSES_BEFORE_KEY: &str = "corpus_classes_before_full_sync";
 
 /// What comes before the roster's digest in the recorded rule.
 const ROSTER_PART: &str = ";roster=";
@@ -509,7 +500,19 @@ impl GitHubSyncService {
         };
         Quarantine::global().clear();
 
-        let base_path_changed = self.detect_and_handle_base_path_change().await;
+        // What the last sync could not settle, by what that one left, before this one stores or drops
+        // anything: a page that comes back would seem to have been there all the time.
+        let left = self.get_existing_file_metadata().await;
+        let left = left.map_err(|e| format!("Corpus sync failed: recorded markers: {e}"))?;
+        let settled = self
+            .settle_histories(left.keys().map(String::as_str).collect())
+            .await
+            .map_err(|e| format!("Corpus sync failed: {e}"))?;
+
+        let base_path_changed = self
+            .detect_and_handle_base_path_change(&left)
+            .await
+            .map_err(|e| format!("Corpus sync failed: {e}"))?;
 
         let incomplete_before = self.source.incomplete_listings();
         let listed = match self.source.list_pages().await {
@@ -725,20 +728,11 @@ impl GitHubSyncService {
                 None
             }
         };
-        // Which pages were public meanwhile is not known then.
-        let record_is_current = reach.is_some()
-            && match self.history_instant() {
-                Ok(instant) => self
-                    .sync_db
-                    .get_sync_config(HISTORY_INSTANT_KEY)
-                    .await
-                    .is_ok_and(|stored| stored.unwrap_or_default() == instant),
-                Err(e) => {
-                    warn!("Failed to read the last instant of the history: {}", e);
-                    false
-                }
-            };
-        let read_every_page = rule_changed || reach.is_none() || !record_is_current;
+        // What the settings say of the pages is of another time then than what the store has.
+        let settings_fit = !settled.has_unknown_files
+            && self.sync_db.get_sync_config(HISTORY_INSTANT_KEY).await.ok()
+                == Some(Some(self.history_instant()?));
+        let read_every_page = rule_changed || reach.is_none() || !settings_fit;
         let mut files_to_process = if force_full_sync || read_every_page {
             info!(
                 "{} — processing ALL {} files (bypassing SHA1 filter)",
@@ -814,27 +808,10 @@ impl GitHubSyncService {
         };
         let read = std::sync::Mutex::default();
         // The nodes as they are before this sync writes: whose they were decides about their class.
-        let stored = match self.kg_repo.load_graph().await {
-            Ok(graph) => graph,
-            // The graph is replaced: it need not be readable.
-            Err(e) if replace_store => {
-                warn!("The graph before the full sync could not be read: {}", e);
-                Default::default()
-            }
-            Err(e) => return Err(format!("Corpus sync failed: load_graph: {}", e)),
-        };
-        // After a full sync that was stopped, the graph has only what that one had written.
-        let kept = if unfinished {
-            self.classes_before_the_stop().await?
-        } else {
-            None
-        };
-        let kept_before = kept.is_some();
-        let classes_before = kept.unwrap_or_else(|| public_classes(&stored));
         let before = if replace_store {
             Default::default()
         } else {
-            stored
+            settled.graph.clone()
         };
         let known_tokens: std::collections::HashSet<&str> =
             file_tokens.values().map(String::as_str).collect();
@@ -874,16 +851,6 @@ impl GitHubSyncService {
         // an unchanged corpus leaves the store empty after the clear + no-op
         // batch loop, wiping out the previous good state.
         if replace_store {
-            // Kept first and never replaced by a later stop: what counts is the graph that was whole.
-            if !kept_before {
-                let classes = serde_json::to_string(&classes_before).map_err(|e| e.to_string())?;
-                self.sync_db
-                    .set_sync_config(CLASSES_BEFORE_KEY, &classes)
-                    .await
-                    .map_err(|e| {
-                        format!("Not emptying the store, noting its classes failed: {e}")
-                    })?;
-            }
             self.sync_db
                 .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "1")
                 .await
@@ -971,7 +938,6 @@ impl GitHubSyncService {
                 left_out.as_deref().unwrap_or(&[]),
                 // The graph has no name of a file that gives way, whatever it had before.
                 |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
-                |path| record_is_current && recorded.contains_key(path),
                 scope,
             )
             .await;
@@ -1199,50 +1165,21 @@ impl GitHubSyncService {
         // The CLEAR+INSERT is a full corpus replace, so it runs only on an operator-driven full
         // sync; the CLEAR-vs-decision-provenance tradeoff is documented on `rebuild_assert_graph`.
         // An ordinary sync adds the corpus classes the store was never given, and removes nothing.
-        let withheld = {
-            let files = files_to_process.iter();
-            let (withheld, other): (Vec<_>, Vec<_>) =
-                files.partition(|f| verdicts.get(&f.path) == Some(&false));
-            let ids = |files: Vec<&CorpusPage>| -> std::collections::HashSet<u32> {
-                files.iter().filter_map(|f| node_id(&f.path)).collect()
-            };
-            // The node of a private copy is that of the page it is a copy of.
-            &ids(withheld) - &ids(other)
-        };
-        let listed: std::collections::HashSet<u32> =
-            files.iter().filter_map(|f| node_id(&f.path)).collect();
-        let gone = vanished.iter().filter_map(|path| node_id(path));
-        let gone = gone.filter(|id| !listed.contains(id)).collect();
-        let histories = Histories {
-            // What the history has of a withheld page is known only if the record goes with it.
-            in_doubt: match &on_record {
-                Ok((_, classes)) if !record_is_current => classes.clone(),
-                _ => Default::default(),
-            },
-            before: &classes_before,
-            withheld,
-            gone,
-            // One that was stopped emptied the store too.
-            replaced: replace_store || unfinished,
-            // With another corpus nothing of the old one stays.
-            unread: (!base_path_changed).then(|| {
-                let read = files_to_process.iter().map(|f| f.path.as_str());
-                let read = read.filter(|path| verdicts.contains_key(*path));
-                let settled = read.chain(vanished.iter().map(String::as_str));
-                let settled: std::collections::HashSet<u32> =
-                    settled.filter_map(&node_id).collect();
-                Box::new(move |id| !settled.contains(&id)) as Box<dyn Fn(u32) -> bool + Send + Sync>
-            }),
-        };
-        let unread_classes = self.close_histories(histories).await;
-        let histories_closed = unread_classes.is_ok();
-        let unread_classes = unread_classes.unwrap_or_else(|e| {
-            error!("Closing the history of withdrawn classes failed: {}", e);
-            stats.errors.push(format!("closing histories: {}", e));
-            Default::default()
-        });
+        // Before the history is recorded: it must not know a class whose givers are not on record.
+        let mut there: std::collections::HashSet<&str> =
+            files.iter().map(|f| f.path.as_str()).collect();
+        // Neither listed nor known to be gone.
+        there.extend(recorded.keys().map(String::as_str));
+        for path in &vanished {
+            there.remove(path.as_str());
+        }
+        let histories = self.settle_histories(there).await;
+        if let Err(e) = &histories {
+            error!("{}", e);
+            stats.errors.push(e.clone());
+        }
         if replace_store {
-            match self.rebuild_assert_graph(&mut stats, unread_classes).await {
+            match self.rebuild_assert_graph(&mut stats, histories.ok()).await {
                 Ok(n) => info!("Rebuilt assert graph from {} ontology class nodes", n),
                 Err(e) => {
                     warn!("Assert-graph rebuild failed (non-fatal): {}", e);
@@ -1278,7 +1215,7 @@ impl GitHubSyncService {
                 .chain(read_again.into_iter().map(|path| (path, String::new())))
                 .collect();
             if let Err(e) = self
-                .record_outcome(&marks, &vanished, &publication_rule, histories_closed)
+                .record_outcome(&marks, &vanished, &publication_rule)
                 .await
             {
                 warn!("Failed to record the sync outcome: {}", e);
@@ -1298,7 +1235,7 @@ impl GitHubSyncService {
                     }
                 };
                 if let Err(e) = self
-                    .settle_withheld(&on_record.unwrap_or_default().0, listed, reach, scope)
+                    .settle_withheld(&on_record.unwrap_or_default(), listed, reach, scope)
                     .await
                 {
                     warn!("Failed to settle the record of unpublished pages: {}", e);
@@ -1653,11 +1590,12 @@ impl GitHubSyncService {
     /// decision write path is a DIFFERENT writer to the same graph and is NOT
     /// touched here. `save_ontology_graph` itself is left unchanged.
     ///
-    /// The history of the classes `unread` stays as it is ([`Self::close_histories`]).
+    /// The history of the classes whose page could not be read stays as it is. Without `histories`
+    /// none is recorded.
     async fn rebuild_assert_graph(
         &self,
         stats: &mut SyncStatistics,
-        unread: std::collections::HashSet<String>,
+        histories: Option<SettledHistories>,
     ) -> Result<usize, String> {
         let Some(ontology_graph) = self.corpus_ontology_graph().await? else {
             return Ok(0);
@@ -1699,7 +1637,7 @@ impl GitHubSyncService {
 
         // ADR-2022: check the rebuild landed (P4) and record what changed in the
         // append-only provenance graph (P2). Both are non-fatal.
-        self.verify_and_record_corpus_history(ontology_graph, unread, stats)
+        self.verify_and_record_corpus_history(ontology_graph, histories, stats)
             .await;
         Ok(count + decisions)
     }
@@ -1796,10 +1734,20 @@ impl GitHubSyncService {
     async fn verify_and_record_corpus_history(
         &self,
         ontology_graph: visionclaw_domain::models::graph::GraphData,
-        unread: std::collections::HashSet<String>,
+        histories: Option<SettledHistories>,
         stats: &mut SyncStatistics,
     ) {
         use crate::services::corpus_history as ch;
+        let on_record = histories.filter(|settled| {
+            // Of the very graph that is recorded: another writer may have come in between.
+            let given = settled.givers.of_public_classes(&ontology_graph);
+            given == settled.given
+        });
+        let Some(SettledHistories { unread, .. }) = on_record else {
+            let why = "the files that give the classes are not on record";
+            stats.corpus_history_not_recorded = Some(why.to_string());
+            return;
+        };
         let store = self.onto_repo.store().clone();
         let agent = ch::resolve_corpus_agent();
         let now = chrono::Utc::now();
@@ -3313,16 +3261,14 @@ impl GitHubSyncService {
 
     /// Put the pages this sync read and does not publish on record, with those it could not read
     /// and the files it does not read at all (`left_out`). A page `read_before` that is not on
-    /// record was public, and the graph has its names. If it `was_public` for certain, the history
-    /// of its class is closed. Returns the record as it was before, and the classes of the pages.
+    /// record was public, and the graph has its names. Returns the record as it was before.
     async fn record_withheld(
         &self,
         read: impl Iterator<Item = &CorpusPage>,
         left_out: &[String],
         read_before: impl Fn(&str) -> bool,
-        was_public: impl Fn(&str) -> bool,
         scope: SyncScope<'_>,
-    ) -> Result<(Vec<Withheld>, std::collections::HashSet<String>), String> {
+    ) -> Result<Vec<Withheld>, String> {
         let failed = |e| format!("record of unpublished pages: {}", e);
         let before = self.sync_db.withheld_pages().await.map_err(failed)?;
         let known: std::collections::HashMap<&str, &Withheld> = before
@@ -3354,21 +3300,6 @@ impl GitHubSyncService {
             unread: false,
             gone: false,
         }));
-        // A page that was read before and is not on record was public until now. A new one never was.
-        let closing: Vec<String> = rows
-            .iter()
-            .filter(|row| {
-                let path = row.page.path.as_str();
-                !known.contains_key(path) && was_public(path)
-            })
-            .flat_map(|row| row.page.iris.iter().cloned())
-            .collect();
-        self.onto_repo
-            .close_class_history(&closing)
-            .await
-            .map_err(|e| format!("closing the history of withdrawn classes: {e}"))?;
-        let classes = rows.iter().flat_map(|row| row.page.iris.iter().cloned());
-        let classes = classes.collect();
         rows.retain(|row| known.get(row.page.path.as_str()) != Some(&row));
         if !rows.is_empty() {
             // Also a sync that reads no page can find some: a file that gives way, one it leaves out.
@@ -3377,102 +3308,81 @@ impl GitHubSyncService {
             self.sync_db.put_withheld(rows).await.map_err(failed)?;
             self.load_withheld_names().await?;
         }
-        Ok((before, classes))
+        Ok(before)
     }
 
-    /// Close the history of the classes that this sync found withdrawn. Returns those whose public
-    /// page it could not read: theirs stays open, until the page is read or gone.
-    async fn close_histories(
+    /// Close the history of each class that a file on its record does not give any more, and put
+    /// those on record that give one now. `there` are the pages that may still be in the corpus. Of
+    /// one that is not in the graph and was not read as a private one, nobody knows whether it gives
+    /// its class: that history is not closed, and not shown either.
+    async fn settle_histories(
         &self,
-        histories: Histories<'_>,
-    ) -> Result<std::collections::HashSet<String>, String> {
-        let failed = |e: visionclaw_domain::ports::ontology_repository::OntologyRepositoryError| {
-            e.to_string()
-        };
-        let stored = self.sync_db.get_sync_config(UNREAD_CLASSES_KEY).await;
-        let stored = stored.map_err(|e| e.to_string())?;
-        let earlier: UnreadClasses = match stored {
-            Some(text) => serde_json::from_str(&text).map_err(|e| e.to_string())?,
-            None => Default::default(),
-        };
-        if histories.in_doubt.is_empty() && !histories.replaced && earlier.is_empty() {
-            return Ok(Default::default());
-        }
-        let graph = self.corpus_ontology_graph().await?.unwrap_or_default();
-        let now = public_classes(&graph);
-        // A public page gave the class before this sync too, and the history says nothing but what
-        // the public pages say now: then there is nothing in it of the page that is withheld.
-        let (stayed, mut closing): (Vec<String>, Vec<String>) =
-            histories.in_doubt.into_iter().partition(|iri| {
-                let same_page = |id| {
-                    histories
-                        .before
-                        .get(iri)
-                        .is_some_and(|ids| ids.contains(id))
-                };
-                now.get(iri).is_some_and(|ids| ids.iter().any(same_page))
-            });
-        let changed = self
-            .onto_repo
-            .classes_with_another_past(stayed.into_iter().collect(), &graph)
-            .await
-            .map_err(failed)?;
-        closing.extend(changed);
+        there: std::collections::HashSet<&str>,
+    ) -> Result<SettledHistories, String> {
+        let failed = |e: String| format!("settling histories: {e}");
+        let givers = crate::services::history_givers::Givers::load(&self.sync_db).await;
+        let givers = givers.map_err(failed)?;
+        let graph = self.kg_repo.load_graph().await;
+        let graph = graph.map_err(|e| failed(e.to_string()))?;
+        let withheld = self.sync_db.withheld_pages().await;
+        let withheld = withheld.map_err(|e| failed(e.to_string()))?;
+        let known = self.sync_db.known_file_tokens().await;
+        let known = known.map_err(|e| failed(e.to_string()))?;
+        let paths = there.iter().map(|path| path.to_string()).collect();
+        let tokens = self.sync_db.file_tokens(paths).await;
+        let tokens = tokens.map_err(|e| failed(e.to_string()))?;
 
-        // Every sync can learn what became of a page that could not be read. If it is gone, or read
-        // and does not give the class, the history of the class is of a withdrawn page, whichever
-        // other page has the class now.
-        let page_unread = |id: &u32| histories.unread.as_ref().is_some_and(|unread| unread(*id));
-        let mut unread_classes = UnreadClasses::new();
-        for (iri, ids) in &earlier {
-            let (still, settled): (Vec<u32>, Vec<u32>) = ids.iter().partition(|id| page_unread(id));
-            let gives = |id: &u32| now.get(iri).is_some_and(|ids| ids.contains(id));
-            if !settled.iter().all(gives) {
-                closing.push(iri.clone());
-            }
-            if !still.is_empty() {
-                unread_classes.insert(iri.clone(), still.into_iter().collect());
-            }
+        let in_graph = graph.nodes.iter();
+        let in_graph: std::collections::HashSet<&str> = in_graph
+            .filter_map(|n| n.metadata.get(FILE_TOKEN_KEY).map(String::as_str))
+            .collect();
+        let read: std::collections::HashSet<&str> = withheld
+            .iter()
+            .filter(|row| !row.unread)
+            .map(|row| row.page.path.as_str())
+            .collect();
+        let unknown: std::collections::HashSet<&str> = tokens
+            .iter()
+            .filter(|(path, token)| {
+                !read.contains(path.as_str()) && !in_graph.contains(token.as_str())
+            })
+            .map(|(_, token)| token.as_str())
+            .collect();
+        // A giver that this database never saw is of another one, which may come back.
+        let known_givers: std::collections::HashSet<String> =
+            known.iter().map(|token| givers.of_token(token)).collect();
+        let foreign = self.onto_repo.classes_with_other_givers(&known_givers);
+        let foreign = foreign.await.map_err(|e| failed(e.to_string()))?;
+        if foreign > 0 {
+            warn!(
+                "The history of {foreign} classes is hidden: files gave them that this settings \
+                 database never saw. Was it lost or put back?"
+            );
         }
-        // The store was replaced: a class it lacks has left, unless its page was not read. So has
-        // that of a page that is withheld now, whatever class the page names today and whichever
-        // other page gives this one; and that of a page that is gone, unless a page has it that did
-        // not have it before: that can be the same page under another name.
-        if histories.replaced {
-            let open = self.onto_repo.classes_with_open_history().await;
-            for iri in open.map_err(failed)? {
-                let gave = histories.before.get(&iri).into_iter().flatten().copied();
-                let ids: Vec<u32> = gave.clone().filter(page_unread).collect();
-                let moved = || {
-                    let mut ids = now.get(&iri).into_iter().flatten();
-                    ids.any(|id| !gave.clone().any(|before| before == *id))
-                };
-                if gave.clone().any(|id| histories.withheld.contains(&id))
-                    || gave.clone().any(|id| histories.gone.contains(&id)) && !moved()
-                {
-                    closing.push(iri.clone());
-                }
-                if !ids.is_empty() {
-                    unread_classes.entry(iri).or_default().extend(ids);
-                } else if !now.contains_key(&iri) && !unread_classes.contains_key(&iri) {
-                    closing.push(iri);
-                }
-            }
-        }
-        self.onto_repo
-            .close_class_history(&closing)
+        let settled = known
+            .iter()
+            .filter(|token| !unknown.contains(token.as_str()));
+        let settled = settled.map(|token| givers.of_token(token)).collect();
+        // Nor does one get on record that is still in the graph: its corpus was another one, or the
+        // settings were lost, and every page is about to be read.
+        let mut given = givers.of_public_classes(&graph);
+        given.retain(|_, files| {
+            files.retain(|file| known_givers.contains(file));
+            !files.is_empty()
+        });
+        let unread = self
+            .onto_repo
+            .settle_class_givers(&given, settled, &graph)
             .await
-            .map_err(failed)?;
-        // Only now: what is off the list is not looked at again.
-        if unread_classes != earlier {
-            let text = serde_json::to_string(&unread_classes).map_err(|e| e.to_string())?;
-            self.sync_db
-                .set_sync_config(UNREAD_CLASSES_KEY, &text)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        let unread = unread_classes.into_keys();
-        Ok(unread.filter(|iri| !closing.contains(iri)).collect())
+            .map_err(|e| failed(e.to_string()))?;
+        let known: std::collections::HashSet<&str> = known.iter().map(String::as_str).collect();
+        Ok(SettledHistories {
+            givers,
+            given,
+            unread,
+            has_unknown_files: !in_graph.is_subset(&known),
+            graph: Arc::clone(&graph),
+        })
     }
 
     /// Take off the record what this sync published, mark what the corpus no longer has, and note
@@ -3525,16 +3435,6 @@ impl GitHubSyncService {
         Ok(map)
     }
 
-    /// What a full sync that was stopped kept of the graph it emptied; `None` if it kept nothing.
-    async fn classes_before_the_stop(&self) -> Result<Option<PublicClasses>, String> {
-        let kept = self.sync_db.get_sync_config(CLASSES_BEFORE_KEY).await;
-        let kept = kept.map_err(|e| format!("Reading the classes before the stop failed: {e}"))?;
-        kept.filter(|kept| !kept.is_empty())
-            .map(|kept| serde_json::from_str(&kept))
-            .transpose()
-            .map_err(|e| format!("The classes before the stop cannot be read: {e}"))
-    }
-
     /// The instant of the last sync the history has recorded, empty if there is none.
     fn history_instant(&self) -> Result<String, String> {
         let latest = self.onto_repo.latest_history_instant();
@@ -3545,14 +3445,12 @@ impl GitHubSyncService {
 
     /// Record what this sync settled: each page's marker, the pages that left
     /// the corpus, the publication rule all of it was judged by, the source it
-    /// came from, and last that no full sync is unfinished. If the histories could not be closed, a
-    /// full sync stays unfinished: the next one closes them, and has to know the classes of before.
+    /// came from, and last that no full sync is unfinished.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
         vanished: &[String],
         publication_rule: &str,
-        histories_closed: bool,
     ) -> Result<(), String> {
         info!("[SHA1] Updating {} file SHA1 hashes in SQLite", marks.len());
         let failed = |e| format!("SQLite update error: {}", e);
@@ -3564,12 +3462,10 @@ impl GitHubSyncService {
             .remove_file_sha1s(vanished)
             .await
             .map_err(failed)?;
-        if histories_closed {
-            self.sync_db
-                .set_sync_config(HISTORY_INSTANT_KEY, &self.history_instant()?)
-                .await
-                .map_err(failed)?;
-        }
+        self.sync_db
+            .set_sync_config(HISTORY_INSTANT_KEY, &self.history_instant()?)
+            .await
+            .map_err(failed)?;
         self.sync_db
             .set_sync_config(PUBLICATION_RULE_KEY, publication_rule)
             .await
@@ -3578,15 +3474,8 @@ impl GitHubSyncService {
             .set_sync_config(SOURCE_IDENTITY_KEY, &self.source.describe().identity())
             .await
             .map_err(failed)?;
-        if !histories_closed {
-            return Ok(());
-        }
         self.sync_db
             .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "0")
-            .await
-            .map_err(failed)?;
-        self.sync_db
-            .set_sync_config(CLASSES_BEFORE_KEY, "")
             .await
             .map_err(failed)
     }
@@ -3595,7 +3484,10 @@ impl GitHubSyncService {
     /// clear stale data when it changed. Returns true on a change, which
     /// forces a full re-sync — a store built from one source is never topped
     /// up incrementally from another.
-    async fn detect_and_handle_base_path_change(&self) -> bool {
+    async fn detect_and_handle_base_path_change(
+        &self,
+        recorded: &std::collections::HashMap<String, String>,
+    ) -> Result<bool, String> {
         let current_identity = self.source.describe().identity();
 
         let stored_identity = match self.sync_db.get_sync_config(SOURCE_IDENTITY_KEY).await {
@@ -3625,7 +3517,28 @@ impl GitHubSyncService {
         };
 
         if changed {
-            if let Err(e) = self.clear_stale_data().await {
+            let source = self.source.describe();
+            let same_files = stored_identity.as_deref().is_some_and(|stored| {
+                let of_it = format!("{}:{}:", source.kind, source.location);
+                stored
+                    .strip_prefix(&of_it)
+                    .is_some_and(|folders| !folders.contains(':'))
+            });
+            let still_there = same_files.then(|| {
+                let of_a_page = |path: &&String| {
+                    let name = visionclaw_domain::vault::page_name_from_repo_path;
+                    name(path, &source.base_paths).is_some()
+                };
+                recorded.keys().filter(of_a_page).cloned().collect()
+            });
+            if still_there.is_none() {
+                self.close_all_histories().await?;
+                warn!(
+                    "The corpus is at another place, so it counts as another one: the visible \
+                     history of all classes starts anew, also if the place is changed back"
+                );
+            }
+            if let Err(e) = self.clear_stale_data(still_there).await {
                 error!("Failed to clear stale data: {}", e);
             }
         }
@@ -3643,12 +3556,28 @@ impl GitHubSyncService {
             warn!("Failed to save the corpus source identity: {}", e);
         }
 
-        changed
+        Ok(changed)
+    }
+
+    /// The pages of this corpus are none of those that gave the classes so far, whatever their paths.
+    /// Before the tokens go: without them nobody could close these histories any more.
+    async fn close_all_histories(&self) -> Result<(), String> {
+        let failed = |e: String| format!("settling histories: {e}");
+        let givers = crate::services::history_givers::Givers::load(&self.sync_db).await;
+        let givers = givers.map_err(failed)?;
+        let known = self.sync_db.known_file_tokens().await;
+        let known = known.map_err(|e| failed(e.to_string()))?;
+        let known = known.iter().map(|token| givers.of_token(token)).collect();
+        self.onto_repo
+            .settle_class_givers(&Default::default(), known, &Default::default())
+            .await
+            .map(|_| ())
+            .map_err(|e| failed(e.to_string()))
     }
 
     /// Clear all stale data when switching to a different corpus source.
     /// Clears Oxigraph ontology graph (actual RDF data) and SQLite sync metadata.
-    async fn clear_stale_data(&self) -> Result<(), String> {
+    async fn clear_stale_data(&self, still_there: Option<Vec<String>>) -> Result<(), String> {
         info!("Clearing stale data for fresh ingest");
 
         // Clear Oxigraph ontology graph (real RDF data, not metadata).
@@ -3665,7 +3594,7 @@ impl GitHubSyncService {
 
         // Clear SQLite sync metadata (file hashes + config).
         self.sync_db
-            .clear_sync_metadata()
+            .clear_sync_metadata(still_there, crate::services::history_givers::KEY)
             .await
             .map_err(|e| format!("SQLite clear error: {}", e))
     }
@@ -3682,6 +3611,18 @@ impl GitHubSyncService {
 /// Repo path -> whether the §V4 gate admitted the page, for the pages a sync
 /// read and stored. A page that failed on the way is absent.
 type PageVerdicts = std::collections::HashMap<String, bool>;
+
+/// What [`GitHubSyncService::settle_histories`] put on record.
+struct SettledHistories {
+    givers: crate::services::history_givers::Givers,
+    given: std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// The classes of which a page could not be read.
+    unread: std::collections::HashSet<String>,
+    /// Whether the graph has nodes of files that the settings database never saw.
+    has_unknown_files: bool,
+    /// The nodes as they were then.
+    graph: Arc<visionclaw_domain::models::graph::GraphData>,
+}
 
 /// What decides whether a page is public.
 #[derive(Clone, Copy)]
@@ -3883,39 +3824,6 @@ pub(crate) fn is_knowledge_path(repo_path: &str) -> bool {
         .trim_start_matches('/')
         .starts_with(ONTOLOGY_VAULT_PREFIX)
 }
-
-/// The public classes of a graph, each with the ids of its nodes.
-type PublicClasses = std::collections::HashMap<String, Vec<u32>>;
-
-fn public_classes(graph: &visionclaw_domain::models::graph::GraphData) -> PublicClasses {
-    let mut classes = PublicClasses::new();
-    for node in crate::services::corpus_history::public_subgraph(graph).nodes {
-        if let Some(iri) = node.owl_class_iri {
-            classes.entry(iri).or_default().push(node.id);
-        }
-    }
-    classes
-}
-
-/// What decides whose history a sync closes ([`GitHubSyncService::close_histories`]).
-struct Histories<'a> {
-    /// Classes of withheld pages that may have been public in a time the history has.
-    in_doubt: std::collections::HashSet<String>,
-    /// The public classes before this sync.
-    before: &'a PublicClasses,
-    /// The nodes whose page is withheld now.
-    withheld: std::collections::HashSet<u32>,
-    /// The nodes whose page is no longer in the corpus. None of a listing that is not complete.
-    gone: std::collections::HashSet<u32>,
-    /// Whether the store was cleared and built anew.
-    replaced: bool,
-    /// Whether this sync could not tell what became of the page with this node id: it was neither
-    /// read nor gone. `None` if no page of before counts any more.
-    unread: Option<Box<dyn Fn(u32) -> bool + Send + Sync>>,
-}
-
-/// The classes whose public page could not be read, with the node ids of these pages.
-type UnreadClasses = std::collections::BTreeMap<String, std::collections::BTreeSet<u32>>;
 
 /// What one sync run resolves every page against. Bundled because each
 /// per-file function needs all three, and passing them separately pushed

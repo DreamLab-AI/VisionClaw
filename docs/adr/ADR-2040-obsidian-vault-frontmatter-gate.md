@@ -570,24 +570,38 @@ The amendment on names in IRIs was extended: links to a part of a page, what the
 
 ## Amended 2026-12-25 (the history of a class that came back)
 
-A class whose page was withdrawn can come back with another page. What the history recorded of it before is not shown again, in `state-at` or in `provenance`:
+The history says what was recorded of a class, not which page said it. So a class that was withdrawn and comes back with another page must not bring its past with it, in `state-at` or in `provenance`.
 
-- A withdrawal notes on the class the instant of the last recorded sync, before the class is removed. What the history has up to then is closed. The instant does not depend on the clock and lies in the same store as the history.
-- The next full sync ends the versions from before that are still open and starts them anew if the present page says the same.
-- A class that a full sync did not find is closed too, until a later one records it again.
-- A withheld page closes the history of its class only if an earlier sync read it as a public one, or the graph had it as one before this sync. What counts then is the class the graph had for the page, whatever the page names today. A new private page that has the class of a public page closes nothing, also if it is a copy with the same node.
-- A full sync judges this by the public classes the graph had, with their pages, before it was emptied. They are noted in the settings database first, and dropped when the sync has recorded its outcome. If it is stopped, the next sync goes by the same list, also after a second stop. If the histories could not be closed, the sync counts as unfinished and the next one is full again.
-- A page that is gone from a complete listing closes the history of its class in a full sync too, although another page gives the class, if that page gave it before. An incomplete listing says of no page that it is gone.
-- The page that has the class now has a history of its own from then on, and that is shown.
-- If the settings database does not fit the history (it was lost or is older, a sync was broken off, or this is the first sync with this rule), the sync reads every page again. The history of the class of a private page is then closed, unless a public page gave the class before that sync as well and the history says nothing of it but what the public pages say now.
-- A full sync closes the history of each recorded class it does not find, also while no history is recorded. If it could not read the page, the history stays open; that is noted until a sync, full or not, learns what became of the page. If the page is gone, private or no longer gives the class, the history is closed, whichever other page has the class by then.
+**The rule.** The past of a class is shown while every file that gave the class as a public page still gives it. Nobody sees it otherwise, the owner included.
+
+- Beside the history, in the migrations graph of the ontology store, stands which files gave each class. The entry is a keyed hash (HMAC-SHA256) of the file's token. The key is random, serves nothing else and stays in the settings database.
+- Each sync compares this record with the public pages of the graph, once before it stores anything and once before the history is recorded. If a file on record no longer gives the class, the history is closed up to the last recorded sync, and the record becomes what is true now. Both happen in one transaction, so a closing that failed is still due the next time. A full, an ordinary and a stopped sync are treated alike.
+- Closing is final. A page that comes back starts a new history, also if it is the same file with the same class.
+- Only what is known closes a history: the page was read and is not public or has another class, or it is gone from the listing. For a page that cannot be read, a listing with gaps, or a sync that was stopped, the past is hidden and not closed. It is back when the page has been read.
+- If the operator changes the folders of the corpus, its files stay the same ones: a page that is still in it keeps its past. Another location or another kind of source is another corpus with other files, also at the same paths. All histories are closed then, before the tokens of the old files are dropped, and the log says so.
+- The readers ask the same of the graph that is loaded at that moment. During a full sync, after a failed load, or with a graph older than the store, a class whose files are not all in it has no visible past.
+- If the histories cannot be settled when a sync begins, that sync ends with an error and stores nothing. The server goes on with the graph it has. The operator sees the error where any failed sync is shown: in the log and in the answer of `/admin/sync`. The next try is the next sync; nothing repeats by itself.
 - Nothing is removed from the provenance graph (ADR-2016).
 
-This errs on the closed side. If two pages give a class and one is withdrawn, the history up to then is closed although the other was public all along. If the settings do not fit the history, so is that of a public page whose relations have changed, if a private page has its class: the history does not say which page gave a version. Until the next full sync `state-at` does not list a class that came back. While a page cannot be read after a full sync, its class is not listed either; its history is back with the page.
+The cost with 9,900 pages and as many classes and nothing to close, a release build on a loaded machine: 0.3 to 0.5 s when a sync begins and 2 s at its end, where the graph is loaded once more, of 13 to 15 s for the whole sync. A request for the history spends 0.6 to 0.8 s on what is hidden in it, with a fixed number of queries. Class lists do not ask for it.
 
-Limits. If a full sync finds a page deleted and its class with a page that did not have it before, that counts as the same page moved, and the history stays open. After a full sync that was stopped the next one is always full, so this holds for a sync started as an ordinary one then too. The same goes for a page that stays public and names another class now. An unreadable page that is moved and still cannot be read is settled by its old path, which is gone: its history is closed although nothing is known of it, which errs on the closed side. If the settings do not fit the history and a private page gave the class earlier with the same relations, the dates of that time stay visible. A page that was unreadable in a full sync, and is unreadable again after the settings were lost, counts as gone.
+**The first start with a store from before.** Its history does not say who gave the classes. Until the first sync no class has a visible past. That sync judges each class once: the past stays if a public page gives the class now and the history says nothing else than that page says. A full sync is not needed, nor does any page have to have changed.
 
-Tests: `tests/history_of_a_withdrawn_class.rs`, `tests/history_in_full_syncs.rs`, `tests/history_after_a_stopped_sync.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
+**An older server on the same store** starts and ignores the record. It shows what it showed before this amendment, also the past of classes that came back.
+
+Limits:
+
+- At that first judgement a private page may have given the class earlier in the very same words. The dates of that time then stay visible.
+- A class is judged only that once. One whose page is unreadable at the first start, or whose history says more than its page, loses its visible past for good.
+- **If the settings database is lost for good, the classes of that time stay without a visible past, also for what is recorded later.** Their files are strangers to the new database, and nobody knows whether they were withdrawn, so the past is hidden and not closed. With the right database it is back. An older copy does the same to classes whose files it does not know. One line in the log of each sync says how many classes are affected. There is no tool to resolve it; the deployment guide says how to avoid it.
+- The same vault at another path (a new machine, a renamed folder, a local copy instead of GitHub) counts as another corpus, because nothing tells that its files are the same. The visible history of all classes starts anew, and that is final. Keeping the path keeps the history; the deployment guide says so.
+- A page that is moved or renamed is another file, and the history of its class starts anew.
+- If a page is withdrawn or deleted and is back at the same path before any sync has run, no sync has seen it, and it counts as never gone.
+- What an older server recorded in the meantime is not in the record.
+- The record shows how many files gave a class, not which.
+- **Open:** the two query routes of the ontology (`/api/ontology/query` and `/api/ontology/sparql`) read the store as it is, without this rule. Only a power user (administrator or owner) may use them. Whether that stays so is for the owner to decide.
+
+Tests: `tests/nobody_sees_the_past_of_a_withdrawn_page.rs`, `tests/history_of_a_withdrawn_class.rs`, `tests/history_in_full_syncs.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
 
 ## Re-verified 2026-12-25 (`ce13d65c2`, the history of a class that came back)
 

@@ -6698,6 +6698,7 @@ dependencies = [
  "glam 0.30.5",
  "hex",
  "hexser",
+ "hmac 0.12.1",
  "lazy_static",
  "libc",
  "log",

@@ -13,6 +13,7 @@ use visionclaw_server::services::github_sync_service::GitHubSyncService;
 struct Corpus {
     dir: tempfile::TempDir,
     onto: Arc<OxigraphOntologyRepository>,
+    settings: tokio::sync::OnceCell<Arc<SqliteSettingsRepository>>,
 }
 
 impl Corpus {
@@ -30,6 +31,7 @@ impl Corpus {
         Self {
             dir,
             onto: Arc::new(onto.unwrap()),
+            settings: Default::default(),
         }
     }
 
@@ -53,8 +55,9 @@ impl Corpus {
     }
 
     async fn sync(&self, full: bool) {
-        let settings = self.dir.path().join("settings.sqlite3");
-        let settings = SqliteSettingsRepository::open(&settings).await;
+        let file = self.dir.path().join("settings.sqlite3");
+        let open = || async { Arc::new(SqliteSettingsRepository::open(&file).await.unwrap()) };
+        let settings = self.settings.get_or_init(open).await;
         let service = GitHubSyncService::new(
             Arc::new(LocalDirectorySource::new(
                 self.dir.path().join("vault"),
@@ -64,7 +67,7 @@ impl Corpus {
                 self.onto.store().clone(),
             )) as Arc<dyn KnowledgeGraphRepository>,
             self.onto.clone(),
-            Arc::new(settings.unwrap()),
+            settings.clone(),
             Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
         );
         let stats = service.sync_graphs_with(full).await.unwrap();

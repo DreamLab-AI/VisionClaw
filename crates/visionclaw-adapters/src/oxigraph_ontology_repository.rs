@@ -584,6 +584,10 @@ const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
 const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
 /// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
 const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
+/// On a class, in [`GRAPH_MIGRATIONS`]: a file that gave it while it was public.
+const P_HISTORY_GIVER: &str = "https://narrativegoldmine.com/ns/v1#historyGiver";
+/// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`]: the givers are kept from now on.
+const P_HISTORY_GIVERS_KEPT: &str = "https://narrativegoldmine.com/ns/v1#historyGiversKept";
 /// On a class, in [`GRAPH_MIGRATIONS`]: its page was withdrawn, and what the history recorded of it
 /// up to this instant is not shown again, whichever page has the class later.
 pub(crate) const P_HISTORY_CLOSED: &str = "https://narrativegoldmine.com/ns/v1#historyClosedUpTo";
@@ -797,36 +801,148 @@ impl OxigraphOntologyRepository {
         .await
     }
 
-    /// Close what the history has recorded of these classes so far: their page was withdrawn. The
-    /// provenance graph itself is not changed. The instant is that of the last recorded sync, not
-    /// the clock's, and lies in the store with the history, so neither a clock that goes back nor
-    /// another database that is lost opens it again. A class the history does not know is not noted.
-    pub async fn close_class_history(&self, iris: &[String]) -> RepoResult<()> {
-        let iris: Vec<&String> = iris.iter().filter(|iri| is_insertable_iri(iri)).collect();
-        if iris.is_empty() {
-            return Ok(());
-        }
-        let Some(latest) =
-            crate::corpus_history::latest_sync_instant(&self.store).map_err(db_err)?
-        else {
-            return Ok(());
+    /// Settle whose history may be shown. `now` are the public classes, each with its givers: names of
+    /// the files that give it, which say nothing to anybody else. A class with a giver on record that
+    /// does not give it any more had a page that was withdrawn, so what the history has of it so far
+    /// is closed, whichever page has the class today. In the same transaction the record becomes
+    /// `now`, so a closing that did not happen is due again next time. Only givers in `settled` can go:
+    /// of the others nobody knows whether they give their class, so they stay on record, and the
+    /// history is hidden but not closed. Returns the classes that have one.
+    ///
+    /// The provenance graph itself is not changed. A closing notes the instant of the last recorded
+    /// sync, not the clock's, and lies in the store with the history, so neither a clock that goes
+    /// back nor another database that is lost opens it again.
+    ///
+    /// In a store without any record nobody knows who gave the classes. Once, at the first call, the
+    /// history of a class stays open if the public class of `graph` says all that it says. Later, a
+    /// class that comes without a record has none of before.
+    pub async fn settle_class_givers(
+        &self,
+        now: &HashMap<String, HashSet<String>>,
+        settled: HashSet<String>,
+        graph: &GraphData,
+    ) -> RepoResult<HashSet<String>> {
+        use crate::corpus_history::{
+            classes_with_another_past, corpus_triples, latest_sync_instant, public_subgraph,
         };
-        let latest = latest.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let updates: Vec<String> = iris
-            .iter()
-            .map(|iri| {
-                format!(
-                    "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
-                     INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> \"{latest}\" }} }}\n\
-                     WHERE {{\n\
-                       GRAPH <{GRAPH_PROVENANCE}> {{ ?version rdf:subject <{iri}> }}\n\
-                       OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
-                     }}\n"
-                )
-            })
+        let recorded = self.class_givers().await?;
+        let store = Arc::clone(&self.store);
+        let unrecorded: HashSet<String> = now
+            .keys()
+            .filter(|iri| !recorded.contains_key(*iri))
+            .cloned()
             .collect();
-        self.run_update(format!("{PROLOGUE}{}", updates.join(" ;\n")))
-            .await
+        let judged = self.record_text(P_HISTORY_GIVERS_KEPT).await?.is_some();
+        // As a set, only for the first call: 9,000 classes and their relations.
+        let current = (!judged).then(|| corpus_triples(&public_subgraph(graph)));
+        let (mut closing, latest) = tokio::task::spawn_blocking(move || {
+            let closing = match current {
+                Some(current) => classes_with_another_past(&store, &unrecorded, &current)?,
+                None => unrecorded,
+            };
+            Ok::<_, String>((closing, latest_sync_instant(&store)?))
+        })
+        .await
+        .map_err(|e| db_err(format!("join error: {e}")))?
+        .map_err(db_err)?;
+
+        let none = HashSet::new();
+        let mut unread = HashSet::new();
+        let (mut former, mut new) = (String::new(), String::new());
+        for (iri, givers) in &recorded {
+            let givers_now = now.get(iri).unwrap_or(&none);
+            for giver in givers.difference(givers_now) {
+                if !settled.contains(giver) {
+                    unread.insert(iri.clone());
+                } else {
+                    closing.insert(iri.clone());
+                    former.push_str(&format!("<{iri}> <{P_HISTORY_GIVER}> \"{giver}\" .\n"));
+                }
+            }
+        }
+        unread.retain(|iri| !closing.contains(iri));
+        // Of a class with an unread page the history records nothing, so it gets no givers either.
+        let given = now.iter().filter(|(iri, _)| is_insertable_iri(iri));
+        for (iri, givers) in given.filter(|(iri, _)| !unread.contains(*iri)) {
+            for giver in givers.difference(recorded.get(iri).unwrap_or(&none)) {
+                new.push_str(&format!("<{iri}> <{P_HISTORY_GIVER}> \"{giver}\" .\n"));
+            }
+        }
+        if !judged {
+            new.push_str(&format!(
+                "<{GRAPH_ONTOLOGY}> <{P_HISTORY_GIVERS_KEPT}> \"1\" .\n"
+            ));
+        }
+
+        let mut updates = Vec::new();
+        if let Some(latest) = latest {
+            let latest = latest.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let closing = closing.iter().filter(|iri| is_insertable_iri(iri));
+            updates.extend(closing.map(|iri| close_history(iri, &latest)));
+        }
+        for (verb, lines) in [("DELETE", former), ("INSERT", new)] {
+            if !lines.is_empty() {
+                updates.push(format!(
+                    "{verb} DATA {{ GRAPH <{GRAPH_MIGRATIONS}> {{\n{lines}}} }}"
+                ));
+            }
+        }
+        if !updates.is_empty() {
+            self.run_update(format!("{PROLOGUE}{}", updates.join(" ;\n")))
+                .await?;
+        }
+        Ok(unread)
+    }
+
+    /// The classes of the history that not every giver on record gives `now`, and those without a
+    /// record. What the history has of them is of a page that is not public, or may be.
+    pub async fn classes_without_their_givers(
+        &self,
+        now: &HashMap<String, HashSet<String>>,
+    ) -> RepoResult<HashSet<String>> {
+        let known = self.select_iris(format!(
+            "{PROLOGUE}\
+             SELECT DISTINCT ?class WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{\n\
+               ?version rdf:subject ?class ; rdf:predicate rdf:type ; rdf:object owl:Class .\n\
+             }} }}\n"
+        ));
+        let mut known = known.await?;
+        let recorded = self.class_givers().await?;
+        known.retain(|iri| match (recorded.get(iri), now.get(iri)) {
+            (Some(recorded), Some(now)) => !recorded.is_subset(now),
+            _ => true,
+        });
+        Ok(known)
+    }
+
+    /// How many classes have a giver on record that is not one of `known`.
+    pub async fn classes_with_other_givers(&self, known: &HashSet<String>) -> RepoResult<usize> {
+        let recorded = self.class_givers().await?;
+        let others = recorded.values().filter(|givers| !givers.is_subset(known));
+        Ok(others.count())
+    }
+
+    /// The record of [`Self::settle_class_givers`].
+    async fn class_givers(&self) -> RepoResult<HashMap<String, HashSet<String>>> {
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || {
+            let mut givers: HashMap<String, HashSet<String>> = HashMap::new();
+            for quad in store.quads_for_pattern(
+                None,
+                Some(NamedNodeRef::new_unchecked(P_HISTORY_GIVER)),
+                None,
+                Some(NamedNodeRef::new_unchecked(GRAPH_MIGRATIONS).into()),
+            ) {
+                let quad = quad.map_err(db_err)?;
+                if let Subject::NamedNode(iri) = quad.subject {
+                    let of_class = givers.entry(iri.into_string()).or_default();
+                    of_class.insert(term_lexical(&quad.object));
+                }
+            }
+            Ok(givers)
+        })
+        .await
+        .map_err(|e| db_err(format!("join error: {e}")))?
     }
 
     /// The instant of the last sync the history has recorded.
@@ -839,34 +955,6 @@ impl OxigraphOntologyRepository {
     pub async fn class_history_starts(&self) -> RepoResult<HashMap<String, DateTime<Utc>>> {
         let store = Arc::clone(&self.store);
         tokio::task::spawn_blocking(move || crate::corpus_history::class_history_starts(&store))
-            .await
-            .map_err(|e| db_err(format!("join error: {e}")))?
-            .map_err(db_err)
-    }
-
-    /// The classes the last recorded sync found.
-    pub async fn classes_with_open_history(&self) -> RepoResult<HashSet<String>> {
-        let store = Arc::clone(&self.store);
-        let found = tokio::task::spawn_blocking(move || {
-            crate::corpus_history::classes_with_open_history(&store)
-        });
-        found
-            .await
-            .map_err(|e| db_err(format!("join error: {e}")))?
-            .map_err(db_err)
-    }
-
-    /// Those of `classes` of which the history shows something that the public classes of `graph`
-    /// do not say now.
-    pub async fn classes_with_another_past(
-        &self,
-        classes: HashSet<String>,
-        graph: &GraphData,
-    ) -> RepoResult<HashSet<String>> {
-        use crate::corpus_history::{classes_with_another_past, corpus_triples, public_subgraph};
-        let store = Arc::clone(&self.store);
-        let current = corpus_triples(&public_subgraph(graph));
-        tokio::task::spawn_blocking(move || classes_with_another_past(&store, &classes, &current))
             .await
             .map_err(|e| db_err(format!("join error: {e}")))?
             .map_err(db_err)
@@ -898,12 +986,9 @@ impl OxigraphOntologyRepository {
     }
 
     /// Remove the class of a page that left the corpus, and the record that it was given: if the
-    /// page comes back, so does its class, but not its history ([`Self::close_class_history`]). A
-    /// class deleted by hand
+    /// page comes back, so does its class. A class deleted by hand
     /// ([`OntologyRepository::remove_owl_class`]) keeps its record and stays deleted.
     pub async fn withdraw_corpus_class(&self, iri: &str) -> RepoResult<()> {
-        // First, so that no reader finds the class gone and its past open.
-        self.close_class_history(&[iri.to_string()]).await?;
         self.run_update(format!(
             "{PROLOGUE}{} ;\n\
              DELETE DATA {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
@@ -3704,6 +3789,18 @@ fn replace_assert_graph(graph: &GraphData) -> String {
     }
     update.push_str("  }\n}\n");
     update
+}
+
+/// Close what the history has of a class up to `latest`. Nothing for one it does not know.
+fn close_history(iri: &str, latest: &str) -> String {
+    format!(
+        "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
+         INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> \"{latest}\" }} }}\n\
+         WHERE {{\n\
+           GRAPH <{GRAPH_PROVENANCE}> {{ ?version rdf:subject <{iri}> }}\n\
+           OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ <{iri}> <{P_HISTORY_CLOSED}> ?before }} }}\n\
+         }}"
+    )
 }
 
 /// The record behind [`OxigraphOntologyRepository::add_new_corpus_classes`], as a `GRAPH` block.

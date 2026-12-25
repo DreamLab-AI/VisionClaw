@@ -262,6 +262,13 @@ async fn graph_with_pages(
     Ok(graph)
 }
 
+/// [`graph_with_pages`] for a route, which answers [`pages_not_loaded`] without them.
+pub async fn loaded_pages(
+    supervisor: &Addr<GraphServiceSupervisor>,
+) -> Result<Arc<GraphData>, actix_web::Error> {
+    graph_with_pages(supervisor).await.map_err(pages_not_loaded)
+}
+
 /// The 503 of an ontology route while [`graph_with_pages`] has none. `why` goes to the log only.
 pub fn pages_not_loaded(why: String) -> actix_web::Error {
     log::warn!("An ontology read was refused: {why}");

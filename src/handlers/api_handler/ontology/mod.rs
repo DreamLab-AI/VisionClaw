@@ -24,6 +24,7 @@ use crate::actors::messages::{
 };
 use crate::adapters::oxigraph_ontology_repository::OxigraphOntologyRepository;
 use crate::handlers::api_handler::analytics::FEATURE_FLAGS;
+use crate::services::history_givers::Givers;
 use crate::services::owl_validator::{PropertyGraph, RdfTriple, ValidationConfig};
 use crate::AppState;
 
@@ -1485,19 +1486,27 @@ async fn hidden_in_history(
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
         return Ok(hidden);
     }
-    withdrawn_from_history(&state.ontology_repository, hidden)
+    let graph = crate::handlers::graph_access::loaded_pages(&state.graph_service_addr).await?;
+    let givers = Givers::load(&state.sqlite_settings_repository).await;
+    let givers = givers.map_err(actix_web::error::ErrorServiceUnavailable)?;
+    let now = givers.of_public_classes(&graph);
+    withdrawn_from_history(&state.ontology_repository, hidden, &now)
         .await
         .map_err(actix_web::error::ErrorServiceUnavailable)
 }
 
-async fn withdrawn_from_history(
+/// `now` are the public classes with their givers ([`Givers`]). The history of a class is hidden
+/// unless all who gave it while they were public give it now.
+pub async fn withdrawn_from_history(
     repo: &OxigraphOntologyRepository,
     hidden: crate::services::ontology_visibility::HiddenClasses,
+    now: &HashMap<String, std::collections::HashSet<String>>,
 ) -> visionclaw_domain::ports::ontology_repository::Result<
     crate::services::ontology_visibility::HiddenClasses,
 > {
     Ok(hidden
         .with_withdrawn(repo.withdrawn_classes().await?)
+        .with_withdrawn(repo.classes_without_their_givers(now).await?)
         .with_history_starts(repo.class_history_starts().await?))
 }
 
@@ -2303,8 +2312,28 @@ mod class_that_came_back_tests {
         }
     }
 
+    /// The classes with their givers. Each parent of `BACK` stands for another file.
+    fn givers(graph: &GraphData) -> HashMap<String, std::collections::HashSet<String>> {
+        let file = |node: &Node| match graph.edges.first() {
+            Some(edge) if node.id == 3 => format!("file {}", edge.target),
+            _ => "its own".to_string(),
+        };
+        let nodes = graph.nodes.iter();
+        nodes
+            .map(|n| (n.owl_class_iri.clone().unwrap(), [file(n)].into()))
+            .collect()
+    }
+
+    async fn settle(repo: &OxigraphOntologyRepository, graph: &GraphData) {
+        let files = ["its own", "file 1", "file 2"].map(String::from).into();
+        let givers = givers(graph);
+        let settled = repo.settle_class_givers(&givers, files, graph);
+        assert!(settled.await.unwrap().is_empty());
+    }
+
     async fn full_sync(repo: &OxigraphOntologyRepository, graph: &GraphData, day: u32) {
         repo.rebuild_from_corpus(graph).await.unwrap();
+        settle(repo, graph).await;
         let agent = CorpusAgent::Ready(format!("did:nostr:{}", "b".repeat(64)));
         let report = verify_and_record(repo.store(), graph, &agent, at(day));
         assert!(report.recorded, "{report:?}");
@@ -2319,8 +2348,9 @@ mod class_that_came_back_tests {
     }
 
     /// The parents that the past of `day` gives `BACK`.
-    async fn parents(repo: &OxigraphOntologyRepository, day: u32) -> Vec<String> {
-        let hidden = withdrawn_from_history(repo, HiddenClasses::none());
+    async fn parents(repo: &OxigraphOntologyRepository, now: &GraphData, day: u32) -> Vec<String> {
+        let now = givers(now);
+        let hidden = withdrawn_from_history(repo, HiddenClasses::none(), &now);
         let hidden = hidden.await.unwrap();
         let query = build_state_at_sparql(at(day), None);
         let rows = hidden.sparql_json(repo.sparql_select_json(query).await.unwrap());
@@ -2339,10 +2369,21 @@ mod class_that_came_back_tests {
         let repo = empty();
         full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
         full_sync(&repo, &corpus(None), 3).await;
-        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "withdrawn");
+        assert_eq!(
+            parents(&repo, &corpus(None), 2).await,
+            Vec::<String>::new(),
+            "withdrawn"
+        );
         full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
-        assert_eq!(parents(&repo, 6).await, ["urn:t:New"]);
-        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "came back");
+        assert_eq!(
+            parents(&repo, &corpus(Some("urn:t:New")), 6).await,
+            ["urn:t:New"]
+        );
+        assert_eq!(
+            parents(&repo, &corpus(Some("urn:t:New")), 2).await,
+            Vec::<String>::new(),
+            "came back"
+        );
     }
 
     /// Deleted before a full sync and brought back by an ordinary one, which records no history. The
@@ -2355,8 +2396,13 @@ mod class_that_came_back_tests {
         repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
             .await
             .unwrap();
+        settle(&repo, &corpus(Some("urn:t:New"))).await;
         for day in [3, 4] {
-            assert_eq!(parents(&repo, day).await, Vec::<String>::new(), "{day}");
+            assert_eq!(
+                parents(&repo, &corpus(Some("urn:t:New")), day).await,
+                Vec::<String>::new(),
+                "{day}"
+            );
         }
     }
 
@@ -2365,20 +2411,27 @@ mod class_that_came_back_tests {
     async fn in_the_view_of_the_subjects() {
         let repo = empty();
         full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
-        let subjects = |day: u32| {
+        let subjects = |parent: &'static str, day: u32| {
             let repo = &repo;
             async move {
-                let hidden = withdrawn_from_history(repo, HiddenClasses::none());
+                let now = givers(&corpus(Some(parent)));
+                let hidden = withdrawn_from_history(repo, HiddenClasses::none(), &now);
                 let query = build_state_at_subjects_sparql(at(day), None);
                 let rows = repo.sparql_select_json(query).await.unwrap();
                 map_state_at_subjects(&hidden.await.unwrap().sparql_json(rows)).0
             }
         };
-        assert!(subjects(2).await.contains(&BACK.to_string()));
+        assert!(subjects("urn:t:Former", 2)
+            .await
+            .contains(&BACK.to_string()));
         repo.withdraw_corpus_class(BACK).await.unwrap();
+        settle(&repo, &corpus(None)).await;
         full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
-        assert!(!subjects(2).await.contains(&BACK.to_string()));
-        assert!(subjects(6).await.contains(&BACK.to_string()), "since then");
+        assert!(!subjects("urn:t:New", 2).await.contains(&BACK.to_string()));
+        assert!(
+            subjects("urn:t:New", 6).await.contains(&BACK.to_string()),
+            "since then"
+        );
     }
 
     /// Provenance names the versions of the present page alone.
@@ -2404,10 +2457,13 @@ mod class_that_came_back_tests {
         };
         let before = of_back(&chain(HiddenClasses::none()).await);
         repo.withdraw_corpus_class(BACK).await.unwrap();
+        settle(&repo, &corpus(None)).await;
         repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
             .await
             .unwrap();
-        let hidden = withdrawn_from_history(&repo, HiddenClasses::none());
+        settle(&repo, &corpus(Some("urn:t:New"))).await;
+        let now = givers(&corpus(Some("urn:t:New")));
+        let hidden = withdrawn_from_history(&repo, HiddenClasses::none(), &now);
         let after = of_back(&chain(hidden.await.unwrap()).await);
         assert_eq!((before > 0, after), (true, 0), "{before}");
     }
@@ -2418,12 +2474,25 @@ mod class_that_came_back_tests {
         let repo = empty();
         full_sync(&repo, &corpus(Some("urn:t:Former")), 1).await;
         repo.withdraw_corpus_class(BACK).await.unwrap();
+        settle(&repo, &corpus(None)).await;
         repo.add_new_corpus_classes(&corpus(Some("urn:t:New")))
             .await
             .unwrap();
-        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "before");
+        settle(&repo, &corpus(Some("urn:t:New"))).await;
+        assert_eq!(
+            parents(&repo, &corpus(Some("urn:t:New")), 2).await,
+            Vec::<String>::new(),
+            "before"
+        );
         full_sync(&repo, &corpus(Some("urn:t:New")), 5).await;
-        assert_eq!(parents(&repo, 6).await, ["urn:t:New"]);
-        assert_eq!(parents(&repo, 2).await, Vec::<String>::new(), "after");
+        assert_eq!(
+            parents(&repo, &corpus(Some("urn:t:New")), 6).await,
+            ["urn:t:New"]
+        );
+        assert_eq!(
+            parents(&repo, &corpus(Some("urn:t:New")), 2).await,
+            Vec::<String>::new(),
+            "after"
+        );
     }
 }
