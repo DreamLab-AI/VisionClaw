@@ -15,9 +15,9 @@ unencrypted connection, and learns the size of its room from it.
 - **A room one enters is 60 m wide** (ADR-2271); it was 6 m. The size is a stored setting, `headset.roomWidthM`, 6 to
   66 m: for everybody at the desk under Look, Headset, and for oneself in the headset under Show, In view.
 - **Voice works without encryption on a home network** (ADR-2075, ADR-2262). While it is on, the headset says
-  that others on the network could listen. Such a connection carries held speech and the spoken reply, nothing
-  else, and by voice the headset then refuses what would ask the server for something private, such as "show
-  memory" or "agents". By hand both still open.
+  that others on the network could listen. Such a voice connection carries held speech and the spoken reply,
+  nothing else, and by voice the headset then refuses what would ask the server for something private, such as
+  "show memory" or "agents". By hand both still open.
 - The headset signs each write together with its body, so another body under that signature is refused.
 - The voice card says when the microphone is losing sound. The headset also says why the layout stands still,
   and when a source of agents has fallen silent.
@@ -30,6 +30,8 @@ unencrypted connection, and learns the size of its room from it.
   stored picture carries over. Reload open browser tabs: what an old tab writes to a replaced key is not kept.
   - Visual settings whose unit changed (label width, overview edge and hull outline opacity, memory cloud, node
     size, gem glow and others) get a new key, filled once from the old one, which is then no longer written.
+  - Going back to an older server: what was changed here in a setting with a new key does not show there, and what
+    is then changed there is ignored after the next update.
   - If the stored physics held a number the simulation cannot run, such as a rest length of 0, the server was
     already running on its defaults. The store now says so. The row as it was is kept under
     `physics.archive.adr-2272`, and the old numbers are in the log. To have those settings back, enter them again
@@ -48,7 +50,8 @@ leaves it partly filled until a full sync. Let the refill finish, or go back tog
 
 - "DAG Layering" and "Maturity Layering" act on what the graph really stores (ADR-2256): a class lies below all
   its parents. **DAG Layering stored as on is turned off once**, at the first start, because until now it did
-  nothing; the old row is kept in `settings_archive`. Switch it on again to see the levels.
+  nothing; the old row is kept in `settings_archive`. Switched on again it acts, but on a large live graph the
+  levels do not form properly yet.
 - A server with "Maturity Layering" on gets a new layout, because the force now reaches more pages.
 - `nodeLevels` of `GET /api/semantic-forces/hierarchy-levels` is keyed by node id for everybody.
 - A layout that ran away starts again from its last good places, and a start without a graphics driver does no

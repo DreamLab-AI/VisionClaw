@@ -20,7 +20,8 @@ export function semanticDefaults(): SemanticForceSettings {
   return out;
 }
 
-// =====================================================================// Physics defaults
+// =====================================================================
+// Physics defaults
 // =====================================================================
 /** The server's own defaults, from the document its settings table emits. */
 export const DEFAULT_PHYSICS_SETTINGS: Partial<PhysicsSettings> = {
@@ -28,7 +29,8 @@ export const DEFAULT_PHYSICS_SETTINGS: Partial<PhysicsSettings> = {
   semantic: semanticDefaults(),
 };
 
-// =====================================================================// Visual effect defaults (used when API doesn't provide them)
+// =====================================================================
+// Visual effect defaults (used when API doesn't provide them)
 // =====================================================================
 export const DEFAULT_GLOW_SETTINGS = {
   enabled: true,
