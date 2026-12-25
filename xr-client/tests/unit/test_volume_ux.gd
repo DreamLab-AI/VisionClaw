@@ -270,6 +270,7 @@ func test_two_hand_eligibility() -> void:
 	assert_false(GraphScene.two_hand_eligible(true, true, -1, true, false), "a HUD grab owns a hand")
 	assert_false(GraphScene.two_hand_eligible(true, true, 4, false, false), "a node drag owns a hand")
 	assert_false(GraphScene.two_hand_eligible(true, false, -1, false, false), "both wands must track")
+	assert_false(GraphScene.two_hand_eligible(true, true, -1, false, false, true), "the view is dark for a change")
 
 
 func test_box_grip_engages_without_a_jump() -> void:

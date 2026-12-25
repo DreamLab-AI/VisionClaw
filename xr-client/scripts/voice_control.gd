@@ -720,7 +720,9 @@ func _travel(id: int) -> String:
 func _fit_view(vids: Array[StringName]) -> Array:
 	if vids.is_empty():
 		return ["No volume is in view.", false]
-	_scene.fit_focused_volume()
+	var why: String = _scene.fit_focused_volume()
+	if why != "":
+		return [why, false]
 	return ["The view is fitted. Say “go back” to undo it.", true]
 
 

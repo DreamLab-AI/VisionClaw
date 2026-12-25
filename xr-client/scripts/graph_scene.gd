@@ -810,9 +810,9 @@ func _update_box_grip(delta: float) -> void:
 
 ## Starts a box grip from a frame_picker hit: a handle begins a resize, a frame
 ## a move. Focuses the box either way (the handles draw on the focused box).
-# While a space is entered the portal ring is laid out by SpacePortals: neither a box nor
-# the whole arrangement is moved, turned or resized until the user leaves. That includes
-# the dim back, when the space is already marked left but the ring is not yet restored.
+# While a space is entered the portal ring is laid out by SpacePortals: no single box is
+# moved or resized until the user leaves. That includes the dim back, when the space is
+# already marked left but the ring is not yet restored. Both grips still take the whole.
 func _ring_locked() -> bool:
 	return _portals != null and (_portals.is_entered() or _portals.arrangement_locked() \
 			or _portals.is_transitioning())
@@ -2459,7 +2459,9 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is
 func _handle_view_pref(action: String) -> bool:
 	match action:
 		"fit_view":
-			fit_focused_volume()
+			var why: String = fit_focused_volume()
+			if why != "" and hud != null:
+				hud.flash_notice(why, 4.0)
 		"label_budget_plus", "label_budget_minus":
 			_label_budget = LabelBudget.step_budget(_label_budget, action.ends_with("plus"))
 			XrPrefs.set_number(XrPrefs.KEY_LABEL_BUDGET, _label_budget)
@@ -2509,11 +2511,45 @@ func _set_edge_share(share: float) -> void:
 
 
 ## Fit (ADR-2189 §3): undo the two-hand turn and scale (which moves the whole volume
-## arrangement, and which Reset Layout leaves alone) and refit the focused volume's
+## arrangement, or the room one is in, and which Reset Layout leaves alone) and refit the focused volume's
 ## content to its box. The physics layout is not touched. ADR-2180's fit scopes
-## (focus body, both graphs, whole scene) are not built in XR.
-func fit_focused_volume() -> void:
+## (focus body, both graphs, whole scene) are not built in XR. "" when done or under way,
+## else why it is not.
+func fit_focused_volume() -> String:
+	if _portals != null and _portals.is_transitioning() and _portals.is_entered():
+		return "Wait until the view has changed."
 	_release_grab()  # the content rescales under the hand
+	if _entered_volume() != &"":
+		_fit_space()
+	else:
+		_fit_ring()
+	var v: Node3D = _volumes.get(_focused_volume, null)
+	if v == null:
+		v = _volumes.get(OVERLAY_VOLUME, null)
+	if v != null and v.has_method("refit"):
+		v.refit()
+	return ""
+
+
+# The space back to its own size and place. In the dark, because the wearer stands in it.
+func _fit_space() -> void:
+	_two_hand_active = false
+	var turned: Transform3D = _arrangement.transform
+	if turned.is_equal_approx(_arrangement_home):
+		return
+	_portals.change_in_dark(func() -> void:
+		_put_space(_arrangement_home)
+		_history.push("fitting the view", _space_now(), _put_space.bind(turned),
+				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
+		_sync_back())
+
+
+func _put_space(xf: Transform3D) -> void:
+	_arrangement.transform = xf
+	_portals.remember_by_hand()
+
+
+func _fit_ring() -> void:
 	var by_hand: bool = _manual_transform
 	_manual_transform = false
 	_two_hand_active = false
@@ -2527,11 +2563,6 @@ func fit_focused_volume() -> void:
 				_manual_transform = by_hand,
 				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
 		_sync_back()
-	var v: Node3D = _volumes.get(_focused_volume, null)
-	if v == null:
-		v = _volumes.get(OVERLAY_VOLUME, null)
-	if v != null and v.has_method("refit"):
-		v.refit()
 
 
 func _set_dwell(ms: int) -> void:
@@ -4401,10 +4432,10 @@ var _manip_session_base_scale: float = -1.0
 
 
 ## The two-hand gesture may run only with both wands tracking and no node,
-## HUD or box grab holding a hand, in the ring view: inside a room it would turn and scale
-## the room around the user, and leaving would discard the change.
-static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool, ring_locked: bool = false) -> bool:
-	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab and not ring_locked
+## HUD or box grab holding a hand, in the ring view and in a room alike, but not while the
+## view is dark for a change.
+static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool, changing: bool = false) -> bool:
+	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab and not changing
 
 
 func _update_two_hand_manip(_delta: float) -> void:
@@ -4415,7 +4446,7 @@ func _update_two_hand_manip(_delta: float) -> void:
 	# taking a hand blocks the two-hand gesture (and vice versa).
 	var eligible: bool = lc != null and rc != null and two_hand_eligible(
 		_hand_tracked(lc), _hand_tracked(rc), _any_grab_id(),
-		_hud_grab_controller != null, _box_grab_ctrl != null, _ring_locked())
+		_hud_grab_controller != null, _box_grab_ctrl != null, _portals != null and _portals.is_transitioning())
 	if _two_hand_active:
 		# End when either grip relaxes below the release threshold, a wand drops
 		# out, or a grab claims a hand. Hysteresis: release < engage so a grip held
@@ -4457,10 +4488,12 @@ func _begin_two_hand_manip() -> void:
 	# this is the auto-fit scale. Subsequent gestures within the same session reuse
 	# it, so the absolute clamp band is fixed relative to the fitted size and can't
 	# drift with gesture count.
-	if not _manual_transform or _manip_session_base_scale <= 0.0:
-		_manip_session_base_scale = _uniform_scale(start_xform)
+	# An entered space is measured against its own size, and leaves the ring's latch alone.
+	if _entered_volume() == &"":
+		if not _manual_transform or _manip_session_base_scale <= 0.0:
+			_manip_session_base_scale = _uniform_scale(start_xform)
+		_manual_transform = true  # permanently disable auto-fit until new topology
 	_two_hand_active = true
-	_manual_transform = true  # permanently disable auto-fit until new topology
 	_pulse(left_controller, 0.4, 0.05)
 	_pulse(right_controller, 0.4, 0.05)
 
@@ -4481,10 +4514,11 @@ func _apply_two_hand_manip() -> void:
 	# start_scale × scale_factor, which we clamp and back-convert to a factor.
 	var start_scale: float = _uniform_scale(_manip_start_xform)
 	var scale_factor: float = dist / _manip_init_dist
-	if start_scale > 0.0001 and _manip_session_base_scale > 0.0:
+	var base: float = _manip_session_base_scale if _entered_volume() == &"" else 1.0
+	if start_scale > 0.0001 and base > 0.0:
 		var abs_target: float = start_scale * scale_factor
-		var abs_lo: float = MANIP_ABS_SCALE_MIN * _manip_session_base_scale
-		var abs_hi: float = MANIP_ABS_SCALE_MAX * _manip_session_base_scale
+		var abs_lo: float = MANIP_ABS_SCALE_MIN * base
+		var abs_hi: float = MANIP_ABS_SCALE_MAX * base
 		abs_target = clampf(abs_target, abs_lo, abs_hi)
 		scale_factor = abs_target / start_scale
 	# Full-3D shortest-arc rotation between the initial and current hand vectors.
@@ -4502,6 +4536,8 @@ func _apply_two_hand_manip() -> void:
 	# turns and scales the whole volume arrangement (ADR-2158); each volume's
 	# own fit and the node size compensation follow from its world transform.
 	_arrangement.global_transform = manip * _manip_start_xform
+	if _portals != null:
+		_portals.remember_by_hand()
 	# Drift guard: once the accumulated twist passes ~90°, re-baseline from the
 	# JUST-APPLIED transform (not the previous frame's) so no delta is lost — the
 	# graph doesn't pop. init_vec := current vector, so next frame's rotation
