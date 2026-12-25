@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -484,8 +484,8 @@ The merge joins two sides that were each verified above. In `src/app_state.rs` m
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/app_state.rs` loads the names of unpublished pages from the settings database before anything is served; the database has one more table for them (ADR-2040). Stores and their places are the same.
+`src/app_state.rs` loads the names of unpublished pages from the settings database before anything is served; the database has one more table for them (ADR-2040). Stores and their places are the same. Errors of the first sync are counted in the log and named at debug level.
 
 **The decision holds.** Checked by reading the diff.

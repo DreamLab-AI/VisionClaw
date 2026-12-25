@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -50,8 +50,8 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 **Partial**: no running server has opened a share for this record.
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date.
+`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
 
 **The decision holds.** Checked by reading the diff.

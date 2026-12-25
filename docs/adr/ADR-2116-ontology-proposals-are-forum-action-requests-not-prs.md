@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -200,3 +200,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/propose.rs`: formatting only; comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verified 2026-12-25 (`61d9caeb2`, names of hidden pages in class IRIs)
+
+`src/handlers/ontology_agent_handler.rs` passes the ontology on when it asks what is hidden from the caller. How proposals are made and decided is as before.
+
+**The decision holds.** Checked by reading the diff.
