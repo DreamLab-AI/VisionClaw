@@ -1,6 +1,7 @@
 use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
 use crate::actors::{CreateTask, GetTaskStatus, InterruptAgentTask, InterruptError, StopTask};
+use crate::services::agent_source::silence;
 use crate::services::bots_client::Agent;
 use crate::services::liveness_harness::CANARY_D2_STEER;
 use crate::AppState;
@@ -152,11 +153,23 @@ pub async fn get_bots_data(state: web::Data<AppState>) -> Result<impl Responder>
         Ok(Ok(view)) => view,
         _ => Arc::new(GraphData::new()),
     };
+    // The roster is made of what both polled sources told last.
+    let management = state
+        .agent_monitor_addr
+        .send(crate::actors::messages::GetManagementApiSource)
+        .await
+        .ok()
+        .flatten();
+    let polled: Vec<_> = management
+        .into_iter()
+        .chain(state.bots_client.source().await)
+        .collect();
     ok_json!(json!({
         "success": true,
         "nodes": &view.nodes,
         "edges": &view.edges,
         "chain": chain,
+        "sourceSilent": silence(&polled, crate::utils::time::now()),
     }))
 }
 
@@ -281,6 +294,7 @@ pub async fn get_bots_agents(state: web::Data<AppState>) -> Result<impl Responde
             "success": true,
             "agents": agents,
             "count": agents.len(),
+            "sourceSilent": state.bots_client.source_silent().await,
         })),
         Err(e) => Ok(HttpResponse::InternalServerError().json(json!({
             "success": false,

@@ -5,7 +5,8 @@ import { render, screen, cleanup, act, within } from '@testing-library/react';
 
 vi.mock('../../../bots/agentDemo', () => ({ useAgentDemo: () => ({ running: true, error: null, busy: false, toggle: vi.fn() }) }));
 const roster = vi.hoisted(() => ({ agents: [] as unknown[] }));
-vi.mock('../../../bots/contexts/BotsDataContext', () => ({ useBotsDataOptional: () => ({ botsData: roster }) }));
+const polls = vi.hoisted(() => ({ sourceSilent: null as { lastAnswer: string | null; everySource: boolean } | null }));
+vi.mock('../../../bots/contexts/BotsDataContext', () => ({ useBotsDataOptional: () => ({ botsData: roster, pollingStatus: polls }) }));
 vi.mock('../../../bots/components/AgentDetailPanel', () => ({ AgentDetailPanel: () => <div data-testid="detail" /> }));
 vi.mock('../../../bots/chain/ChainPaymentsPanel', () => ({ ChainPaymentsPanel: () => <div /> }));
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: { getData: vi.fn(async () => ({})) } }));
@@ -51,6 +52,15 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     act(() => useAgentTargetStore.getState().pushActions([{ sourceAgentId: demoIds[2], targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]));
     act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: agentMarkerSelection(demoIds[2], undefined, undefined) })); });
     expect(useSelectedAgent.getState().wireId).toBe(demoIds[2]);
+  });
+
+  it('says beside the count that the source of the agents is silent, the panel closed', () => {
+    const { rerender } = render(<AgentOpsSurface />);
+    expect(screen.queryByTestId('agents-source-silent')).toBeNull();
+    polls.sourceSilent = { lastAnswer: null, everySource: true };
+    rerender(<AgentOpsSurface />);
+    expect(screen.getByTestId('agent-ops-toggle')).toHaveTextContent('Agent source not answering');
+    polls.sourceSilent = null;
   });
 
   it('selects the marker clicked, not a roster agent that shares its name', () => {

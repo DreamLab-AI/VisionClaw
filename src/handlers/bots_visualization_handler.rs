@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::UpdateBotsGraph;
 use crate::ok_json;
+use crate::services::agent_source::SourceSilence;
 use crate::services::agent_visualization_protocol::{
     AgentStateUpdate, AgentVisualizationProtocol, PositionUpdate,
 };
@@ -214,12 +215,21 @@ pub async fn get_agent_visualization_snapshot(
         }
     };
 
-    let init_json =
-        AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", agents);
+    let silent = app_state.bots_client.source_silent().await;
+    Ok(HttpResponse::Ok().json(snapshot(agents, silent)?))
+}
 
-    Ok(HttpResponse::Ok()
-        .content_type("application/json")
-        .body(init_json))
+/// The initialisation message with `agents`, and beside it whether they are old. The key is only
+/// here: the message of the socket, which never carries agents, stays as it is.
+fn snapshot(
+    agents: Vec<Agent>,
+    silent: Option<SourceSilence>,
+) -> Result<serde_json::Value, serde_json::Error> {
+    let message =
+        AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", agents);
+    let mut snapshot: serde_json::Value = serde_json::from_str(&message)?;
+    snapshot["sourceSilent"] = serde_json::to_value(silent)?;
+    Ok(snapshot)
 }
 
 // ---------------------------------------------------------------------------
@@ -328,8 +338,9 @@ pub async fn inject_mock_agents(
             health: None,
             workload: None,
             tokens: None,
-            created_at: Some(chrono::Utc::now().to_rfc3339()),
-            age: Some(0),
+            // The roster keeps this record as it is, so an age would never grow.
+            created_at: None,
+            age: None,
             did_nostr: None,
         });
 
@@ -395,6 +406,24 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 mod tests {
     use super::*;
     use actix_web::{http::StatusCode, test, App};
+
+    #[::core::prelude::v1::test]
+    fn the_snapshot_says_when_its_source_is_silent_and_null_when_not() {
+        assert_eq!(
+            snapshot(vec![], None).unwrap().get("sourceSilent"),
+            Some(&json!(null))
+        );
+        let silent = SourceSilence {
+            last_answer: None,
+            every_source: true,
+        };
+        let said = snapshot(vec![], Some(silent)).unwrap();
+        assert_eq!(
+            said["sourceSilent"],
+            json!({ "lastAnswer": null, "everySource": true })
+        );
+        assert!(said["agents"].is_array(), "{said}");
+    }
 
     /// It said "initialization started" and started nothing (ADR-2238).
     #[actix_rt::test]

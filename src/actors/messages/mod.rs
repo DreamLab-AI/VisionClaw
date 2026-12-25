@@ -173,6 +173,7 @@ pub use agent_messages::{
     GetBotsGraphData,
     GetCachedAgentStatuses,
     GetChainPaymentsView,
+    GetManagementApiSource,
     GetNeuralStatus,
     GetPerformanceReport,
     GetSwarmStatus,

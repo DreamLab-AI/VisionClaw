@@ -16,6 +16,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 const bots = {
   current: { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 500, mcpConnected: true, dataSource: 'live', multiAgentMetrics: { activeAgents: 2 } } } as {
     botsData: Record<string, unknown> | null;
+    pollingStatus?: Record<string, unknown>;
   },
 };
 
@@ -186,6 +187,16 @@ describe('StatusFlyout', () => {
 });
 
 describe('StatusFlyout agent figures (agents-4)', () => {
+  it('says that the source is silent, not that there are no agents', () => {
+    bots.current = {
+      botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' },
+      pollingStatus: { sourceSilent: { lastAnswer: null, everySource: true } },
+    };
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).toHaveTextContent('Agent source not answering');
+    expect(screen.getByTestId('status-agents')).not.toHaveTextContent('No agents reporting');
+  });
+
   it('shows no Active figure when the roster reports none', () => {
     bots.current = { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 0, mcpConnected: true, dataSource: 'live' } };
     render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);

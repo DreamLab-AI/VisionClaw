@@ -1341,7 +1341,7 @@ Configured in `bots_handler.rs`.
 | PUT | `/api/bots/:id` | Yes | Update bot config |
 | DELETE | `/api/bots/:id` | Yes | Unregister bot |
 | POST | `/api/bots/update` (also `POST /api/bots/data`) | Yes | REST agent roster: the agents are embodied on both clients through `0x23` presence frames (ADR-2142 amendment); replies with the roster view |
-| GET | `/api/bots/data` | No | The live agent roster keyed by `0x23` wire id (masked), the collaboration and payment edges between agents, and the S5 `chain` view. Data only, not a position source. A record's `cpu_usage`, `memory_usage`, `health`, `workload`, `tokens` and `age` are there only when the agent's source told them |
+| GET | `/api/bots/data` | No | The live agent roster keyed by `0x23` wire id (masked), the collaboration and payment edges between agents, and the S5 `chain` view. `sourceSilent` is null while every polled source of agents answers, else `{lastAnswer, everySource}`: when the silent one last answered (null: never), and whether no source answers. `GET /api/bots/agents` and `GET /api/visualization/agents/snapshot` carry the same key for the MCP server. Data only, not a position source. A record's `cpu_usage`, `memory_usage`, `health`, `workload`, `tokens` and `age` are there only when the agent's source told them |
 | POST | `/api/bots/mock-agents` | Yes | Inject mock agents into the roster, each working on a real knowledge node, with "(mock)" after its name and no figures |
 
 **Example: Register a bot**:

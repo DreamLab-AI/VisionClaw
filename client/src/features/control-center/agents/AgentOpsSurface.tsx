@@ -17,6 +17,7 @@ import { AgentDetailPanel } from '../../bots/components/AgentDetailPanel';
 import { SwarmObservabilityPanel } from '../../bots/components/SwarmObservabilityPanel';
 import { ActivityLogPanel } from '../../bots/components/ActivityLogPanel';
 import { ChainPaymentsPanel } from '../../bots/chain/ChainPaymentsPanel';
+import { sourceSilenceText } from '../../bots/sourceSilence';
 import { useNamelessAgents } from '../../bots/namedAgents';
 import { useSelectedAgent } from '../../bots/selectedAgentStore';
 import { DemoBadge } from '../../bots/components/DemoBadge';
@@ -30,7 +31,9 @@ import { GlassPanel } from '../primitives/GlassPanel';
 export const OPEN_AGENT_OPS_EVENT = 'visionclaw:open-agent-ops';
 
 export const AgentOpsSurface: React.FC = () => {
-  const botsData = useBotsDataOptional()?.botsData ?? null;
+  const bots = useBotsDataOptional();
+  const botsData = bots?.botsData ?? null;
+  const silence = sourceSilenceText(bots?.pollingStatus?.sourceSilent);
   const [open, setOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const agents = botsData?.agents;
@@ -161,6 +164,7 @@ export const AgentOpsSurface: React.FC = () => {
         <Bot size={13} aria-hidden="true" />
         Agents
         <span className="cc-value-readout">{rows.length}</span>
+        {silence && !open && <span data-testid="agents-source-silent" className="text-amber-300">{silence}</span>}
         {nameless > 0 && <span data-testid="agents-nameless" className="text-muted-foreground">{nameless} more without a name on the graph</span>}
       </button>
     </div>

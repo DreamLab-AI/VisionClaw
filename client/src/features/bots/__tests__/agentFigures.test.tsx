@@ -13,7 +13,6 @@ import { transformAgentData } from '../hooks/useAgentPolling';
 import { buildAgentRows, isActiveState } from '../agentRows';
 import { AgentDetailPanel } from '../components/AgentDetailPanel';
 import { AgentList } from '../components/AgentList';
-import { SystemHealthPanel } from '../components/SystemHealthPanel';
 
 const WIRE = 0x82000005;
 const agent = (metadata: Record<string, string>) => transformAgentData({
@@ -54,18 +53,6 @@ describe('figures from the real producers', () => {
   it('shows workload, a 0-1 fraction on the wire, as a percentage', () => {
     render(<AgentList rows={[row({ cpu_usage: '12', workload: '0.6' }, 'working')]} />);
     expect(screen.getByTestId('agent-row')).toHaveTextContent('workload 60%');
-  });
-});
-
-describe('the averages of the health panel', () => {
-  afterEach(cleanup);
-  const text = (agents: unknown[]) => { ctx.agents = agents; render(<SystemHealthPanel />); return document.body.textContent; };
-
-  it('are unknown when no agent told the figure', () => {
-    expect(text([agent({})])).toMatch(/Overall HealthunknownCPU UsageunknownMemory Usageunknown/);
-  });
-  it('are over the agents that told it', () => {
-    expect(text([agent({}), agent({ health: '80' })])).toMatch(/Overall Health80\.0%/);
   });
 });
 

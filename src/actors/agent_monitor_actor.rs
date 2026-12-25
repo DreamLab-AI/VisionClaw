@@ -19,7 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::actors::messages::*;
-use crate::services::bots_client::{age_ms, Agent};
+use crate::services::agent_source::SourceLog;
+use crate::services::bots_client::{age_ms, plausible_time, Agent};
 use crate::services::chain_payments::{self, ChainPaymentsResponse, ChainPaymentsSnapshot};
 use crate::services::management_api_client::{ManagementApiClient, TaskInfo, TaskState};
 use crate::utils::time;
@@ -41,10 +42,11 @@ fn task_to_agent_status(task: TaskInfo) -> AgentStatus {
         _ => AgentType::Coordinator,
     };
 
-    let started = chrono::Utc
-        .timestamp_millis_opt(task.start_time as i64)
-        .single()
-        .filter(|_| task.start_time > 0);
+    let started = plausible_time(task.start_time as i64 / 1000).and_then(|_| {
+        chrono::Utc
+            .timestamp_millis_opt(task.start_time as i64)
+            .single()
+    });
     let timestamp = started.unwrap_or_else(time::now);
     let running = task.status == TaskState::Running;
 
@@ -229,7 +231,8 @@ pub struct AgentMonitorActor {
     agent_cache: HashMap<String, AgentStatus>,
 
     consecutive_poll_failures: u32,
-    last_successful_poll: Option<DateTime<Utc>>,
+    /// What the polls of the task list brought.
+    source: SourceLog,
 
     /// ADR-031 item 1: Round-robin poll offset.
     /// Incremented each successful poll so the golden-spiral starting index
@@ -355,7 +358,7 @@ impl AgentMonitorActor {
             polling_interval: Duration::from_secs(15),
             agent_cache: HashMap::new(),
             consecutive_poll_failures: 0,
-            last_successful_poll: None,
+            source: SourceLog::new(),
             poll_offset: 0,
             last_bots_emit_nonempty: false,
             consecutive_empty_polls: 0,
@@ -690,7 +693,7 @@ impl Handler<ProcessAgentStatuses> for AgentMonitorActor {
         }
 
         self.consecutive_poll_failures = 0;
-        self.last_successful_poll = Some(time::now());
+        self.source.answered();
         // ADR-031 item 1: advance round-robin offset for next poll cycle.
         self.poll_offset = self.poll_offset.wrapping_add(1);
     }
@@ -766,11 +769,22 @@ impl Handler<GetChainPaymentsView> for AgentMonitorActor {
     }
 }
 
+impl Handler<GetManagementApiSource> for AgentMonitorActor {
+    type Result = Option<SourceLog>;
+
+    fn handle(&mut self, _msg: GetManagementApiSource, _ctx: &mut Self::Context) -> Self::Result {
+        self.management_api_client
+            .as_ref()
+            .map(|_| self.source.clone())
+    }
+}
+
 impl Handler<RecordPollFailure> for AgentMonitorActor {
     type Result = ();
 
     fn handle(&mut self, _: RecordPollFailure, _ctx: &mut Self::Context) {
         self.consecutive_poll_failures += 1;
+        self.source.failed();
         warn!(
             "[AgentMonitorActor] Poll failure recorded - {} consecutive failures, backing off to {:?} before next poll",
             self.consecutive_poll_failures,
@@ -859,6 +873,9 @@ mod tests {
         );
         let ahead = time::timestamp_millis() as u64 + 60_000;
         assert_eq!(told(&task_to_agent_status(task_begun(ahead)))["age"], 0);
+        // Microseconds are no time of a task, and no age of zero.
+        let said = told(&task_to_agent_status(task_begun(ahead * 1000)));
+        assert!(said.get("age").is_none(), "{said}");
     }
 
     #[test]
