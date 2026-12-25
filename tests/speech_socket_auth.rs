@@ -3517,6 +3517,21 @@ async fn another_reply_or_a_stop_ends_the_one_before() {
 }
 
 #[actix_web::test]
+async fn a_reply_ends_when_its_listener_loses_the_role() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(speak(1, "in two parts")).await.unwrap();
+    eventually("the sentence is asked for", || {
+        !w.seen.tts_inputs.lock().unwrap().is_empty()
+    })
+    .await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    assert_eq!(spoken(&mut ws, 1).await.0, "");
+}
+
+#[actix_web::test]
 async fn a_reader_has_nothing_spoken() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;

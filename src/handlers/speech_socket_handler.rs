@@ -587,8 +587,14 @@ impl SpeechSocket {
     }
 
     /// Have a sentence spoken to this socket and no other of its user.
-    fn speak(&mut self, asked: SpeakRequest, ctx: &mut ws::WebsocketContext<Self>) {
+    fn speak(
+        &mut self,
+        user: SocketUser,
+        asked: SpeakRequest,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
         self.stop_speaking(ctx);
+        let nostr = self.app_state.nostr_service.clone();
         let id = asked.id;
         let speech = self.app_state.speech_service.clone();
         let socket = ctx.address();
@@ -599,6 +605,11 @@ impl SpeechSocket {
                 };
                 speech
                     .reply(&asked.text, async |pcm| {
+                        // Somebody who may no longer speak is not spoken to either.
+                        let caller = user.clone().caller(nostr.clone()).await;
+                        if !caller.access.has_permission(&SPEECH_LEVEL) {
+                            return false;
+                        }
                         let mut waiting = Some(pcm);
                         // Read no faster than the client does. `MAX_REPLY_TIME` ends it.
                         while let Some(pcm) = waiting.take() {
@@ -1144,7 +1155,11 @@ impl SpeechSocket {
                 );
             }
             Some("speak") => match serde_json::from_value::<SpeakRequest>(msg) {
-                Ok(asked) => self.speak(asked, ctx),
+                Ok(asked) => {
+                    if let Some(user) = self.user.clone() {
+                        self.speak(user, asked, ctx);
+                    }
+                }
                 Err(_) => ctx
                     .text(json!({"type": "error", "message": "Invalid speak format"}).to_string()),
             },
