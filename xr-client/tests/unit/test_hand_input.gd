@@ -68,6 +68,8 @@ func _make_scene() -> Node3D:
 	add_child(scene)
 	await get_tree().process_frame
 	scene.set_physics_process(false)  # the tests step it
+	for conn: Node in scene._conns.values():
+		conn.close()  # as in xr_rig.gd: a late refusal would let go of what a hand holds
 	scene._start.settle()
 	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
 	cam.current = true  # as in a session; the suite's own scene is not GraphScene
