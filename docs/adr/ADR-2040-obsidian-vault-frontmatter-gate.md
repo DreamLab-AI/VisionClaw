@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 7e56bc533e531f31c434e1de46e8172eae29fb00
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -565,5 +565,11 @@ The amendment on names in IRIs was extended: links to a part of a page, what the
 ## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
 
 ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
+
+Merged branches; the decisions are those of their records.
 
 **The decision holds.**
