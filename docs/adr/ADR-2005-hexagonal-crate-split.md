@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a1e5246071fcd4470efea58fb03803b7051e1129
+verified_commit: 48e882542803cd3b92c2fb53a618986cd00810d4
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1056,6 +1056,12 @@ Decisions are plain functions now and drags are tested against the engine; no de
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
+
+The settings file and tests; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`48e882542`, Steady decisions)
 
 The settings file and tests; no decision changed.
 

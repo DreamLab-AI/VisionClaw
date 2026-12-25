@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
+verified_commit: 48e882542803cd3b92c2fb53a618986cd00810d4
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -178,5 +178,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
 
 Decisions are plain functions now and drags are tested against the engine; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`48e882542`, Steady decisions)
+
+The settings file and tests; no decision changed.
 
 **The decision holds.**
