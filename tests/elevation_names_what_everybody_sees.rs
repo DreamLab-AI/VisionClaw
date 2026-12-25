@@ -24,7 +24,6 @@ use visionclaw_server::adapters::OxigraphGraphRepository;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::acsp::events::{
     build_action_request, KIND_ACTION_REQUEST, KIND_ACTION_RESPONSE, KIND_PANEL_STATE,
-    KIND_PANEL_UPDATE,
 };
 use visionclaw_server::services::acsp::{
     ActionPriority, ActionRequest, CaseCategory, CaseSpec, SubjectKind,
@@ -288,22 +287,6 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
         .stamp_request("vc-elev-old-draft", &decided)
         .await
         .unwrap();
-    // Two nobody answered in time; the relay never confirmed the first.
-    let stale = stored_case(&before, &journal, &panel, ("qzstale", other, None)).await;
-    before
-        .stamp_unconfirmed_request("vc-elev-qzstale", &stale, "no answer")
-        .await
-        .unwrap();
-    let late = stored_case(&before, &journal, &panel, ("late", other, None)).await;
-    before.stamp_request("vc-elev-late", &late).await.unwrap();
-    rusqlite::Connection::open(&file)
-        .unwrap()
-        .execute(
-            "UPDATE enrichment_proposals SET created_at = created_at - 20 * 86400
-             WHERE case_id IN ('vc-elev-qzstale', 'vc-elev-late')",
-            [],
-        )
-        .unwrap();
     let approval = json!({"action": "approve", "reasoning": "Checked against the cited source."});
     let approval = EventBuilder::new(Kind::Custom(KIND_ACTION_RESPONSE), approval.to_string())
         .tags([
@@ -375,14 +358,6 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
         stored.contains("referenced by 2 graph relationships"),
         "{stored}"
     );
-    let receipts = of_kind(&sent, KIND_PANEL_UPDATE);
-    let [receipt] = &receipts[..] else {
-        panic!("{receipts:#?}");
-    };
-    assert_eq!(content(receipt)["case_id"], "vc-elev-late");
-    for id in ["vc-elev-qzstale", "vc-elev-late"] {
-        assert_eq!(cases.get(id).await.unwrap().unwrap().status, "expired");
-    }
     let old = cases.get("vc-elev-qzold").await.unwrap().unwrap();
     assert_eq!(old.status, "pending", "asked about, and not sent");
 }

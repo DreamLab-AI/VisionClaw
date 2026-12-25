@@ -2120,7 +2120,9 @@ mod tests {
 
     mod restart_scenario {
         use super::*;
-        use crate::services::acsp::client::test_support::{intake, journal_request};
+        use crate::services::acsp::client::test_support::{
+            client, intake, journal_request, ws_relay_shared, ForumRelay,
+        };
         use crate::services::signed_decision::{
             check_applied_draft, AgentOnlyPolicy, ApproverRoster,
         };
@@ -2177,6 +2179,43 @@ mod tests {
                 edges: vec![edge(2, 1)],
                 ..Default::default()
             })
+        }
+
+        /// Two cases that not everybody may see run out unanswered. The relay
+        /// has the request of the second, so the forum is told; of the first it
+        /// may know nothing.
+        #[tokio::test]
+        async fn a_receipt_tells_the_relay_of_no_case_it_may_not_have() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("e.sqlite3");
+            let repo = SqliteEnrichmentRepository::open(&file).await.unwrap();
+            for (case_id, request) in [("vc-elev-unsure", "1"), ("vc-elev-held", "2")] {
+                let case = stored_pending(case_id, 0, "pending");
+                repo.create_or_update(&case).await.unwrap();
+                let request = request.repeat(64);
+                if case_id == "vc-elev-unsure" {
+                    let why = "no answer";
+                    repo.stamp_unconfirmed_request(case_id, &request, why).await
+                } else {
+                    repo.stamp_request(case_id, &request).await
+                }
+                .unwrap();
+            }
+            let relay = Arc::new(std::sync::Mutex::new(ForumRelay::default()));
+            let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
+            let acsp = client(&Keys::generate(), &url, dir.path()).await;
+            let sight = frontier("Tide Table");
+            let late = now_ms() / 1000 + 20 * DAY_S;
+            let (expired, _) = maintain_pending(&repo, &acsp, late, Some(&sight))
+                .await
+                .unwrap();
+            assert_eq!(expired, 2);
+            let told: Vec<String> = {
+                let relay = relay.lock().unwrap();
+                relay.events.iter().map(|e| e.content.clone()).collect()
+            };
+            assert_eq!(told.len(), 1, "{told:?}");
+            assert!(told[0].contains("vc-elev-held"), "{told:?}");
         }
 
         /// The restart scenario of the independent review (2026-12-21,

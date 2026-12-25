@@ -1918,6 +1918,21 @@ pub(crate) mod test_support {
         .unwrap();
     }
 
+    /// A client of the relay at `url` with its journal in `journal`, which
+    /// asks nothing of a forum.
+    pub(crate) async fn client(panel: &Keys, url: &str, journal: &std::path::Path) -> AcspClient {
+        let client = Client::new(panel.clone());
+        client.add_relay(url).await.unwrap();
+        client.connect().await;
+        AcspClient {
+            keys: panel.clone(),
+            client,
+            request_dir: journal.to_path_buf(),
+            forum_api: None,
+            http: reqwest::Client::new(),
+        }
+    }
+
     /// A relay with the forum relay's read semantics (nostr-rust-forum
     /// `fix/estate-audit-2026-12-20` 55d197c9, `relay_do/storage.rs`
     /// `query_events_checked` and `relay_do/filter.rs` `build_filter_query`):
@@ -2018,7 +2033,7 @@ pub(crate) mod test_support {
 
     /// A NIP-01 relay over a real websocket with the forum relay's read
     /// semantics ([`ForumRelay`]): REQ is answered with the stored page and
-    /// EOSE. `drop_after` closes a connection after that many REQs (a relay
+    /// EOSE, EVENT is stored and answered with OK. `drop_after` closes a connection after that many REQs (a relay
     /// that goes away mid-read). Returns its URL and every filter asked.
     pub(crate) async fn ws_relay(
         relay: ForumRelay,
@@ -2071,6 +2086,14 @@ pub(crate) mod test_support {
                         let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
                             continue;
                         };
+                        if let ("EVENT", Ok(event)) = (
+                            v[0].as_str().unwrap_or_default(),
+                            serde_json::from_value::<Event>(v[1].clone()),
+                        ) {
+                            let ok = format!(r#"["OK","{}",true,""]"#, event.id);
+                            relay.lock().unwrap().store(event);
+                            let _ = ws.send(Ws::Text(ok)).await;
+                        }
                         if v[0] != "REQ" {
                             continue;
                         }
