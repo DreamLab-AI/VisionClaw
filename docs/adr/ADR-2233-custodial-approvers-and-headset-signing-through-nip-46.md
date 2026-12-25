@@ -863,3 +863,9 @@ The merge joins two sides that were each verified above. `src/services/github_pr
 The merge joins two sides that were each verified above: `hud.gd` has only the hint's words, `github_pr_service.rs` only main's removal. No approval or signing step changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**

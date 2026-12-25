@@ -67,7 +67,7 @@ relations:
         write(
             &format!("knowledge/Page {:02}.md", i),
             format!(
-                "---\npublic: true\n---\n\n# Page {:02}\n\nLinks to [[Page {:02}]] and [[Alpha]].\n",
+                "---\npublic: true\ndomain: infrastructure\n---\n\n# Page {:02}\n\nLinks to [[Page {:02}]] and [[Alpha]].\n",
                 i, next
             ),
         );
@@ -356,8 +356,7 @@ async fn sync_graphs_ingests_the_local_vault() {
     let graph = h.kg_repo.load_graph().await.expect("graph loads");
 
     // The private working page is gated out; every other page is a node, and
-    // untyped prose defaults to the infrastructure group, represented by one
-    // navigation root; the explicit legacy `data` group remains unrecognised.
+    // the infrastructure pages have one navigation root; the legacy `data` domain has none.
     assert_eq!(
         graph.nodes.len(),
         20,
@@ -1537,6 +1536,68 @@ fn state_of(graph: &visionclaw_domain::models::graph::GraphData, label: &str) ->
         .metadata
         .get("approval_state")
         .cloned()
+}
+
+/// ADR-2255: the domain a page's author wrote stands, whatever its title suggests; a page without
+/// one, whose title points nowhere, has none and no line to a domain root. Class pages alike.
+#[actix_rt::test]
+async fn a_page_has_the_domain_its_author_wrote() {
+    let h = harness().await;
+    let class = "type: Class\nresource: urn:ngm:class:";
+    for (title, lines) in [
+        (
+            "Sensor ethics",
+            "domain: distributed-collaboration\n".to_string(),
+        ),
+        ("Drone ethics", "source-domain: blockchain\n".to_string()),
+        (
+            "Kite ethics",
+            "domain: robotics\nsource-domain: blockchain\n".to_string(),
+        ),
+        ("Motor ethics", String::new()),
+        ("Plain ethics", String::new()),
+        ("Asking ethics", "domain: \"which one?\"\n".to_string()),
+        ("Wheel", format!("{class}wheel\ndomain: robotics\n")),
+        ("Cog", format!("{class}cog\nsource-domain: robotics\n")),
+        (
+            "Axle",
+            format!("{class}axle\ndomain: robotics\nsource-domain: blockchain\n"),
+        ),
+        ("Cam", format!("{class}cam\ndomain: \"which one?\"\n")),
+    ] {
+        write_page(
+            &h,
+            &format!("knowledge/{title}.md"),
+            &format!("---\ntitle: {title}\npublic: true\n{lines}---\n\n# {title}\n"),
+        );
+    }
+    assert_no_stage_failed(&h.service.sync_graphs().await.unwrap());
+    let graph = h.kg_repo.load_graph().await.unwrap();
+    for (title, domain) in [
+        ("Sensor ethics", Some("distributed-collaboration")),
+        ("Drone ethics", Some("blockchain")),
+        ("Kite ethics", Some("robotics")), // `domain` before `source-domain`
+        ("Motor ethics", Some("robotics")),
+        ("Plain ethics", None),
+        ("Asking ethics", None), // not a plain name
+        ("Wheel", Some("robotics")),
+        ("Cog", Some("robotics")),
+        ("Axle", Some("robotics")),
+        ("Cam", None),
+    ] {
+        let node = graph.nodes.iter().find(|n| n.label == title).unwrap();
+        assert_eq!(node.group.as_deref(), domain, "{title}: group");
+        for key in ["domain", "source_domain"] {
+            let has = node.metadata.get(key).map(String::as_str);
+            assert_eq!(has, domain, "{title}: {key}");
+        }
+        let roots: Vec<_> = graph
+            .edges
+            .iter()
+            .filter(|e| e.target == node.id && e.edge_type.as_deref() == Some("domain_member"))
+            .collect();
+        assert_eq!(roots.len(), usize::from(domain.is_some()), "{title}: roots");
+    }
 }
 
 /// ADR-2267: a sync says of each published page whether its approval stamp

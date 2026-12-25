@@ -582,4 +582,14 @@ Without a card the attempts have a growing pause, the log stays quiet and the de
 
 The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
 
+## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
+
+A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
 **The decision holds.**
