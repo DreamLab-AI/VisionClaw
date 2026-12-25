@@ -12,12 +12,13 @@ use visionclaw_domain::utils::visibility_filter::{
 };
 use visionclaw_domain::utils::withheld_names::{withheld_names, WithheldNames};
 
-use super::elevation_actor::{canonical_name, slugify, FrontierCandidate};
+use super::elevation_actor::{slugify, FrontierCandidate};
 use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal;
 use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::uri::ngm;
 
-/// Body key of a stored case that was made by this rule. A case without it is older.
+/// Body key of a stored case whose request was made by this rule. A case without it is older: its
+/// request is not sent again, and the text it is applied with is made anew.
 pub(crate) const SEEN_BY: &str = "seen_by";
 pub(crate) const EVERYBODY: &str = "everybody";
 
@@ -32,6 +33,52 @@ pub struct Everybody {
     frontier: Vec<FrontierCandidate>,
     /// Which names are of pages not everybody may see; `None` if there are no such pages.
     links: Option<HiddenLinks>,
+    /// The names of those pages, as [`slugify`] writes them.
+    hidden: HashSet<String>,
+}
+
+/// Where the actor looks at what everybody may see. It looks again directly before each thing it
+/// sends: a page can be withdrawn while it works.
+#[async_trait::async_trait]
+pub(crate) trait Look: Send + Sync {
+    /// The view of now, or why there is none.
+    async fn look(&self) -> Result<Arc<Everybody>, String>;
+}
+
+/// The stored graph, with the record of unpublished pages that the server holds.
+pub(crate) struct StoredGraph(pub Arc<dyn KnowledgeGraphRepository>);
+
+#[async_trait::async_trait]
+impl Look for StoredGraph {
+    async fn look(&self) -> Result<Arc<Everybody>, String> {
+        let graph = self.0.load_graph().await;
+        let graph = graph.map_err(|e| format!("the graph cannot be read: {e}"))?;
+        // A quarter of a second for a large graph.
+        let view = tokio::task::spawn_blocking(move || Everybody::of(&graph, withheld_names()));
+        let view = view.await.map_err(|e| format!("no view: {e}"))?;
+        view.map(Arc::new).ok_or_else(|| NO_RECORD.to_string())
+    }
+}
+
+pub(crate) const NO_RECORD: &str =
+    "the server has no complete record of the unpublished pages; the next complete sync makes it";
+
+/// Why a case is not, or not now, for everybody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unseen {
+    Name,
+    Link,
+    Domain,
+}
+
+impl std::fmt::Display for Unseen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Name => "the class has the name of a page that is not public",
+            Self::Link => "its draft refers to a page that is not public",
+            Self::Domain => "its domain is not that of a public page",
+        })
+    }
 }
 
 /// A class that is referred to but has no page.
@@ -42,14 +89,6 @@ fn is_unwritten(n: &Node) -> bool {
 }
 
 impl Everybody {
-    /// The stored graph by the record of unpublished pages the server holds now.
-    pub(crate) async fn load(kg: &dyn KnowledgeGraphRepository) -> Result<Self, String> {
-        let graph = kg.load_graph().await;
-        let graph = graph.map_err(|e| format!("load_graph failed: {e}"))?;
-        Self::of(&graph, withheld_names())
-            .ok_or_else(|| "the record of unpublished pages is not complete".to_string())
-    }
-
     /// `None` without a complete record of the unpublished pages: then no name can be judged.
     pub fn of(graph: &Arc<GraphData>, withheld: Arc<WithheldNames>) -> Option<Self> {
         if !withheld.is_complete() {
@@ -68,10 +107,15 @@ impl Everybody {
             metadata: graph.metadata.clone(),
             ..Default::default()
         };
+        let links = HiddenLinks::for_caller_without(&pages, None, true, withheld);
+        let spell = |name: &str| slugify(ngm::parse_class_iri(name).unwrap_or(name));
         let mut sight = Self {
             view,
             frontier: Vec::new(),
-            links: HiddenLinks::for_caller_without(&pages, None, true, withheld),
+            hidden: links
+                .as_ref()
+                .map_or_else(HashSet::new, |l| l.hidden_names(spell)),
+            links,
         };
         sight.frontier = sight.unwritten_classes(graph);
         Some(sight)
@@ -99,18 +143,21 @@ impl Everybody {
     }
 
     /// Whether a class called `label` can be named to everybody: neither the name nor the IRI
-    /// made of it is that of a page they may not see.
+    /// made of it is that of a page they may not see. Whole names count: `Tide` hides no
+    /// `Tide Table`.
     pub fn may_name(&self, label: &str, iri: Option<&str>) -> bool {
         let Some(links) = &self.links else {
             return true;
         };
         let link = format!("[[{label}]]");
-        let slug = slugify(&canonical_name(label));
-        let mut slugs = [Some(slug.as_str()), ngm::parse_class_iri(label)]
-            .into_iter()
-            .chain([iri.and_then(ngm::parse_class_iri)])
-            .flatten();
-        links.cut(label) == label && links.cut(&link) == link && !slugs.any(|s| links.hides_slug(s))
+        let iris = [
+            ngm::parse_class_iri(label),
+            iri.and_then(ngm::parse_class_iri),
+        ];
+        let mut names = iris.into_iter().flatten().chain([label]);
+        links.cut(label) == label
+            && links.cut(&link) == link
+            && !names.any(|name| self.hidden.contains(&slugify(name)))
     }
 
     pub fn frontier(&self) -> &[FrontierCandidate] {
@@ -125,21 +172,60 @@ impl Everybody {
         pages.map(|n| n.label.as_str()).chain(classes)
     }
 
-    /// Whether a stored case may be sent, or its draft applied, now: it was made by this rule,
-    /// and what it names is still for everybody.
+    /// Whether the request of a stored case may be sent now: it was made by this rule, and what it
+    /// names is still for everybody.
     pub(crate) fn may_send(&self, case: &EnrichmentProposal) -> bool {
         let body = |key: &str| case.proposal_json.get(key).and_then(|v| v.as_str());
         let (Some(label), Some(draft)) = (body("label"), body("content")) else {
             return false;
         };
+        let judged = self.judge(label, case.source_iri.as_deref(), draft);
+        body(SEEN_BY) == Some(EVERYBODY) && judged.is_ok()
+    }
+
+    /// Whether what a case names is for everybody: the class, the pages its draft links to, and
+    /// its domain.
+    pub(crate) fn judge(&self, label: &str, iri: Option<&str>, draft: &str) -> Result<(), Unseen> {
+        if !self.may_name(label, iri) {
+            return Err(Unseen::Name);
+        }
+        if self.links.as_ref().is_some_and(|l| l.cut(draft) != draft) {
+            return Err(Unseen::Link);
+        }
         let rules = visionclaw_domain::vault::Rules::PublicFlag;
         let page = visionclaw_domain::vault::parse(draft, rules);
         let domains: HashSet<&str> = self.view.nodes.iter().filter_map(domain_of).collect();
         let known = |d: &String| d == DEFAULT_DOMAIN || domains.contains(d.as_str());
-        body(SEEN_BY) == Some(EVERYBODY)
-            && self.may_name(label, case.source_iri.as_deref())
-            && self.links.as_ref().is_none_or(|l| l.cut(draft) == draft)
-            && page.extra.get("domain").is_none_or(known)
+        let known = page.extra.get("domain").is_none_or(known);
+        known.then_some(()).ok_or(Unseen::Domain)
+    }
+
+    /// What everybody may see now of the class of an older case: the references, their number and
+    /// the domain. A class no page refers to any more has those of its `draft`, which was judged.
+    pub(crate) fn anew(&self, label: &str, draft: &str) -> FrontierCandidate {
+        let slug = slugify(label);
+        let same = |c: &&FrontierCandidate| slugify(&c.label) == slug;
+        if let Some(now) = self.frontier.iter().find(same) {
+            return FrontierCandidate {
+                label: label.into(),
+                ..now.clone()
+            };
+        }
+        let rules = visionclaw_domain::vault::Rules::PublicFlag;
+        let page = visionclaw_domain::vault::parse(draft, rules);
+        let related = page.extra_lists.get("related-to").into_iter().flatten();
+        let bare = |link: &String| link.trim_matches(['[', ']', ' ']).to_string();
+        let referenced_by: Vec<String> = related.map(bare).filter(|l| !l.is_empty()).collect();
+        FrontierCandidate {
+            label: label.into(),
+            degree: referenced_by.len(),
+            domain: page
+                .extra
+                .get("domain")
+                .cloned()
+                .unwrap_or(DEFAULT_DOMAIN.into()),
+            referenced_by,
+        }
     }
 }
 
@@ -247,6 +333,29 @@ mod tests {
         assert!(sight(g, &[]).frontier().is_empty());
     }
 
+    /// A name hides itself, in every spelling, and no longer one.
+    #[test]
+    fn names_are_compared_whole() {
+        for open in ["Tide", "Table", "Tide Table Notes", "Tides Table"] {
+            let sight = sight(graph(), &[open]);
+            assert_eq!(sight.frontier().len(), 1, "{open}");
+            assert!(sight.may_name("Data Governance", None) && !sight.may_name(open, None));
+        }
+        for hidden in ["tide_table", "Tide-Table", "TIDE  TABLE", "Tide, Table"] {
+            assert!(sight(graph(), &[hidden]).frontier().is_empty(), "{hidden}");
+        }
+        let cafe = sight(graph(), &["Caf\u{e9} Plan"]);
+        for spelt in ["Caf\u{e9}, Plan", "caf\u{e9}-plan", "CAF\u{c9} PLAN"] {
+            assert!(!cafe.may_name(spelt, None), "{spelt}");
+        }
+        let iri = Some("urn:ngm:class:caf-plan");
+        assert!(!cafe.may_name("Something", iri) && cafe.may_name("Caf\u{e9}", None));
+        // A page that everybody sees has the name too.
+        let mut g = graph();
+        g.nodes.push(page(6, "Qzplan", "true", "ports"));
+        assert!(sight(g, &[]).may_name("Qzplan", None));
+    }
+
     #[test]
     fn a_visible_title_is_used_without_its_links() {
         let mut g = graph();
@@ -300,9 +409,21 @@ mod tests {
             assert!(!now.may_send(&case(key, None)), "{key}");
         }
         assert!(!now.may_send(&case("label", Some("Qzplan"))));
+        // Whether it was made by the rule only matters for sending it.
+        let judge = |sight: &Everybody, draft: &str| sight.judge("Tide Table", None, draft);
+        assert_eq!(judge(&now, &draft), Ok(()));
+        assert_eq!(now.judge("Qzplan", None, &draft), Err(Unseen::Name));
+        let gone = sight(graph(), &["Quay"]);
+        assert_eq!(
+            judge(&gone, "See [[Quay]]."),
+            Ok(()),
+            "a visible page has the name"
+        );
+        assert_eq!(judge(&now, "See [[Qzplan]]."), Err(Unseen::Link));
         let other = draft.replace("domain: ports", "domain: qzdomain");
         assert_ne!(other, draft);
         assert!(!now.may_send(&case("content", Some(&other))));
+        assert_eq!(judge(&now, &other), Err(Unseen::Domain));
         // The name, or a page it refers to, was withdrawn since.
         assert!(!sight(graph(), &["Tide Table"]).may_send(&made));
         let mut g = graph();

@@ -173,6 +173,8 @@ enum Ev {
     /// The application asks the store, then the
     /// GitHub call times out.
     OpenPrTimesOut(usize),
+    /// The application waits and keeps its approval.
+    Hold(usize),
     /// A row an earlier version left `applying`
     /// with no signed approval, as the next generation of the subject.
     LegacyApplyingUnsigned(usize),
@@ -231,7 +233,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..44) {
+    match rng.gen_range(0..46) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -288,6 +290,7 @@ fn random_event(rng: &mut StdRng) -> Ev {
         38 | 39 => Ev::ForumOnlySupersede(s, b),
         40 => Ev::ApproveNotForwarded(s),
         41 | 42 => Ev::OpenPrUnrecorded(s),
+        43 | 44 => Ev::Hold(s),
         _ => Ev::AutoRelease,
     }
 }
@@ -1007,6 +1010,11 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                     .mark_application_failed(&c.case_id, "no GitHub token")
                     .await
                     .unwrap();
+            }
+        }
+        Ev::Hold(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                let _ = repo.hold_application(&c.case_id, "waits").await.unwrap();
             }
         }
         Ev::Retry(s) => {

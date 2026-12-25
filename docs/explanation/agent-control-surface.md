@@ -201,8 +201,12 @@ health, agent telemetry. It closes the informal-to-formal ontology loop:
   only of what everybody may see (`src/actors/elevation_sight.rs`): references,
   their number and the domain come from public pages, and a class that no public
   page refers to, or that is called like a page not everybody may see, is not
-  proposed. A stored case is judged again before it is sent again or applied. If
-  the record of unpublished pages cannot be read, nothing is proposed.
+  proposed. The actor looks again directly before each request and each pull
+  request. An approved case that names a page that is not public waits with its
+  approval, and so do all while the record of unpublished pages is not complete;
+  the case history and the lifecycle view say why, and the case goes on by itself
+  once the reason is gone. A case from before this rule is applied with its
+  references, their number and its domain brought up to date.
 - **Select** — rank unauthored `owl_class` frontier stubs by degree; cap open
   cases at five; keep a session skip-list for rejected candidates.
 - **Draft** — generate a canonical Title Case page name and a frontmatter-only Class

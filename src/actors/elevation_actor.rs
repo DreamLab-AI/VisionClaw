@@ -29,7 +29,9 @@ use log::{error, info, warn};
 use serde_json::json;
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
-use crate::actors::elevation_sight::{Everybody, DEFAULT_DOMAIN, EVERYBODY, SEEN_BY};
+use crate::actors::elevation_sight::{
+    Everybody, Look, StoredGraph, DEFAULT_DOMAIN, EVERYBODY, SEEN_BY,
+};
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
@@ -41,12 +43,14 @@ use crate::adapters::sqlite_enrichment_repository::{
     SqliteEnrichmentRepository, StoredDecision, UnsignedDecision,
 };
 use crate::adapters::WhelkInferenceEngine;
+use crate::handlers::enrichment_proposals_handler::DecisionAuthority;
 use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom, OwlClass};
 use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
+use crate::services::acsp::forum_confirmation::ForumReader;
 use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
@@ -152,14 +156,27 @@ fn next_generation(label: &str, stored: &[StoredProposal]) -> Result<u32, (Strin
 
 /// The base case ids every stored case of this panel was opened under, in
 /// any status. The cycle never proposes one of them again; only a
-/// deliberate re-proposal does.
+/// deliberate re-proposal does. A case that ended because its request may not
+/// be sent again was answered by nobody, so it does not count.
 fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
     stored
         .iter()
-        .filter(|p| p.case_id.starts_with(CASE_PREFIX))
+        .filter(|p| p.case_id.starts_with(CASE_PREFIX) && !ended_unsent(p))
         .map(|p| generation_of(&p.case_id).0.to_string())
         .collect()
 }
+
+/// Whether a case ended unconfirmed while its request was not to be sent again.
+fn ended_unsent(p: &StoredProposal) -> bool {
+    let last = &p.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED]["reason"];
+    p.status == CaseState::PublishFailed.as_str()
+        && last
+            .as_str()
+            .is_some_and(|why| why.starts_with(NOT_SENT_AGAIN))
+}
+
+/// Why a request the relay may not have is only looked up there.
+const NOT_SENT_AGAIN: &str = "the request is not known to be for everybody and is not sent again";
 
 /// Open cases: pending and bound to a request, confirmed by the relay or
 /// not. They count against [`MAX_OPEN_CASES`], so the budget bounds the
@@ -188,84 +205,92 @@ fn opened_at(p: &StoredProposal) -> i64 {
 /// not be read.
 ///
 /// Nothing is sent to the relay that it may not have yet and that not
-/// everybody may see (`sight`): the receipt is left out, and the request is
-/// only looked up. Without `sight` nothing can be judged, and the relay is
-/// not asked again.
+/// everybody may see, by a look directly before (`look`): the receipt is left
+/// out, and the request is only looked up. Where nothing can be judged the
+/// relay is not asked again, and without `look` never.
 async fn maintain_pending(
     repo: &SqliteEnrichmentRepository,
     acsp: &AcspClient,
     now_s: i64,
-    sight: Option<&Everybody>,
+    look: Option<&dyn Look>,
 ) -> Result<(usize, case_application::RecheckReport), String> {
     let rows = repo.cases_with_prefix(CASE_PREFIX).await;
     let rows = rows.map_err(|e| format!("cases of {CASE_PREFIX} unreadable: {e}"))?;
-    let unseen: Vec<&StoredProposal> = rows
-        .iter()
-        .filter(|p| !sight.is_some_and(|s| s.may_send(p)))
-        .collect();
-    let lookup_only: HashSet<String> = unseen
-        .iter()
-        .filter_map(|p| case_lifecycle::recorded_request_id(p))
-        .collect();
-    let no_receipt: HashSet<&str> = unseen
-        .iter()
-        .filter(|p| {
-            case_lifecycle::recorded_request_id(p).is_none()
-                || case_lifecycle::unconfirmed_marker_of(p).is_some()
-        })
-        .map(|p| p.case_id.as_str())
-        .collect();
     let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
     let expired =
         case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
-    for case_id in expired.iter().filter(|c| !no_receipt.contains(c.as_str())) {
-        if let Err(e) = acsp
-            .publish(&build_case_status_update(
-                PANEL_ID,
-                case_id,
-                EXPIRED_STATUS,
-                &format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60)),
-            ))
-            .await
-        {
-            warn!("[Elevation] expiry receipt publish failed for {case_id}: {e}");
-        }
+    let unanswered = format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60));
+    for case in rows.iter().filter(|p| expired.contains(&p.case_id)) {
+        send_receipt(acsp, look, case, &unanswered).await;
     }
-    let report = if sight.is_some() {
-        case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| {
-            let lookup_only = lookup_only.contains(&id);
-            async move {
-                if lookup_only {
-                    let why = "the request is not known to be for everybody and is not sent again";
-                    acsp.look_up_request(&id, why.into()).await
-                } else {
-                    acsp.recheck_request(&id).await
-                }
-            }
-        })
-        .await?
-    } else {
-        case_application::RecheckReport::default()
+    let Some(look) = look else {
+        return Ok((expired.len(), Default::default()));
     };
+    let unconfirmed: Vec<&StoredProposal> = rows
+        .iter()
+        .filter(|p| !expired.contains(&p.case_id))
+        .filter(|p| case_lifecycle::unconfirmed_marker_of(p).is_some())
+        .collect();
+    if unconfirmed.is_empty() {
+        return Ok((expired.len(), Default::default()));
+    }
+    // Asking counts towards the bound that closes a case, and a request is
+    // sent again only when it can be judged.
+    if let Err(e) = look.look().await {
+        warn!("[Elevation] unconfirmed requests not asked about: {e}");
+        return Ok((expired.len(), Default::default()));
+    }
+    let unconfirmed = &unconfirmed;
+    let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+        let of =
+            |p: &&&StoredProposal| case_lifecycle::recorded_request_id(p).as_ref() == Some(&id);
+        let may_send = match (unconfirmed.iter().find(of), look.look().await) {
+            (Some(case), Ok(sight)) => sight.may_send(case),
+            _ => false,
+        };
+        if may_send {
+            acsp.recheck_request(&id).await
+        } else {
+            acsp.look_up_request(&id, NOT_SENT_AGAIN.into()).await
+        }
+    })
+    .await?;
     // A case closed at the unconfirmed bound may be on the forum (the relay
     // may hold the request): the same receipt an expired case gets, best
     // effort. When the relay cannot be reached
     // the forum shows the case open and VisionClaw refuses a decision on it.
-    let at_bound = report.at_bound.iter();
-    for case_id in at_bound.filter(|c| !no_receipt.contains(c.as_str())) {
-        if let Err(e) = acsp
-            .publish(&build_case_status_update(
-                PANEL_ID,
-                case_id,
-                EXPIRED_STATUS,
-                "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision",
-            ))
-            .await
-        {
-            warn!("[Elevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
-        }
+    for case in rows.iter().filter(|p| report.at_bound.contains(&p.case_id)) {
+        let why = "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision";
+        send_receipt(acsp, Some(look), case, why).await;
     }
     Ok((expired.len(), report))
+}
+
+/// Tell the forum that `case` is closed, if it has the case, or the case is for
+/// everybody.
+async fn send_receipt(
+    acsp: &AcspClient,
+    look: Option<&dyn Look>,
+    case: &StoredProposal,
+    why: &str,
+) {
+    let has_it = case_lifecycle::recorded_request_id(case).is_some()
+        && case_lifecycle::unconfirmed_marker_of(case).is_none();
+    if !has_it {
+        let Some(look) = look else { return };
+        let (Ok(sight), Some(body)) = (look.look().await, recovered_case_body(case)) else {
+            return;
+        };
+        let judged = sight.judge(&body.label, case.source_iri.as_deref(), &body.draft);
+        if judged.is_err() {
+            return;
+        }
+    }
+    let case_id = &case.case_id;
+    let receipt = build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, why);
+    if let Err(e) = acsp.publish(&receipt).await {
+        warn!("[Elevation] receipt for {case_id} not published: {e}");
+    }
 }
 
 pub struct ElevationActor {
@@ -303,6 +328,9 @@ pub struct ElevationActor {
     /// A drive is running; another request runs once it finishes.
     driving: bool,
     drive_again: bool,
+    /// Approved cases that wait ([`ApplyOutcome::Waits`]), and when they were
+    /// last looked at.
+    waiting: HashMap<String, std::time::Instant>,
     /// A merge poll is running; a poll that comes due meanwhile is skipped
     /// (overlapping polls re-read the same case
     /// in the same second, and the forum refuses the second identical NIP-98
@@ -368,6 +396,7 @@ impl ElevationActor {
             awaiting_merge: 0,
             driving: false,
             drive_again: false,
+            waiting: HashMap::new(),
             polling: false,
             gate: case_application::DriveGate::default(),
             voice: VoiceDemandLedger::new(),
@@ -614,26 +643,77 @@ fn spoken_candidate(sight: &Everybody, label: &str) -> Result<FrontierCandidate,
 /// Why a spoken command opens no case, if the name or the graph is the reason.
 const NOT_NOW: &str = "it cannot be proposed now";
 
-/// Fail an approved case whose draft is not, or no longer, made only of what
-/// everybody may see ([`Everybody::may_send`]); whether it was one.
-async fn refuse_unseen(
+/// Open a case for `candidate`, which `sight` has just shown, unless not
+/// everybody may see what it would say. Then nothing is stored, and the class
+/// can be proposed later.
+async fn open_if_seen<F, Fut>(
     repo: &SqliteEnrichmentRepository,
     sight: &Everybody,
-    case: &StoredProposal,
-) -> bool {
-    if sight.may_send(case) {
-        return false;
+    candidate: &FrontierCandidate,
+    voice: Option<&crate::actors::elevation_voice::VoiceDemand>,
+    (priority, generation): (ActionPriority, u32),
+    publish: F,
+) -> Result<(String, PendingCase), String>
+where
+    F: FnOnce(crate::services::acsp::events::UnsignedAcspEvent) -> Fut,
+    Fut: std::future::Future<Output = Result<RequestPublication, String>>,
+{
+    let (spec, pending) = ElevationActor::case_for(candidate, voice, priority, generation);
+    if !sight.may_send(&ElevationActor::pending_proposal(&spec, &pending)) {
+        return Err(NOT_NOW.to_string());
     }
-    match repo.claim_application(&case.case_id).await {
-        Ok(true) => case_application::fail(repo, &case.case_id, NOT_FOR_EVERYBODY).await,
-        Ok(false) => {}
-        Err(e) => warn!("[Elevation] claim of {} failed (store): {e}", case.case_id),
-    }
-    true
+    let pending = open_case_durably(repo, &spec, pending, publish).await?;
+    Ok((spec.case_id, pending))
 }
 
-const NOT_FOR_EVERYBODY: &str =
-    "the draft is not known to be made only of what everybody may see; propose the class again";
+/// Open a case for each of `labels` that everybody may still see, looking
+/// again directly before each. Returns the ids.
+async fn propose<F, Fut>(
+    repo: &SqliteEnrichmentRepository,
+    look: &dyn Look,
+    labels: Vec<String>,
+    voice_demands: &HashMap<String, crate::actors::elevation_voice::VoiceDemand>,
+    stored: &[StoredProposal],
+    publish: F,
+) -> Vec<String>
+where
+    F: Fn(crate::services::acsp::events::UnsignedAcspEvent) -> Fut,
+    Fut: std::future::Future<Output = Result<RequestPublication, String>>,
+{
+    let mut opened = Vec::new();
+    for label in labels {
+        let sight = match look.look().await {
+            Ok(sight) => sight,
+            Err(e) => {
+                warn!("[Elevation] nothing more proposed: {e}");
+                break;
+            }
+        };
+        let Some(c) = sight.frontier().iter().find(|c| c.label == label) else {
+            continue;
+        };
+        let voice = voice_demands.get(&label);
+        let priority = if voice.is_some() {
+            ActionPriority::High
+        } else {
+            ActionPriority::Medium
+        };
+        let Ok(generation) = next_generation(&label, stored) else {
+            continue;
+        };
+        match open_if_seen(repo, &sight, c, voice, (priority, generation), &publish).await {
+            Ok((case_id, _)) => {
+                info!(
+                    "[Elevation] opened case {case_id} for '{label}' (voice={})",
+                    voice.is_some()
+                );
+                opened.push(case_id);
+            }
+            Err(e) => warn!("[Elevation] case not opened for '{label}': {e}"),
+        }
+    }
+    opened
+}
 
 /// Canonical Title Case page name from a frontier label (the corpus
 /// convention: descriptive Title Case filenames, e.g. "Fairness Auditing
@@ -682,6 +762,13 @@ pub fn slugify(s: &str) -> String {
 /// page to the ontology on its own (§V4 inclusion), and a frontier concept
 /// nobody has reviewed is not something to publish.
 pub fn draft_class_page(c: &FrontierCandidate) -> (String, String) {
+    draft_class_page_at(c, chrono::Utc::now())
+}
+
+fn draft_class_page_at(
+    c: &FrontierCandidate,
+    at: chrono::DateTime<chrono::Utc>,
+) -> (String, String) {
     let name = canonical_name(&c.label);
     let slug = slugify(&name);
     let definition = format!(
@@ -728,7 +815,7 @@ pub fn draft_class_page(c: &FrontierCandidate) -> (String, String) {
         title: Some(name.clone()),
         generated: Some(visionclaw_domain::vault::GeneratedStamp {
             by: format!("process:visionclaw/{}", env!("CARGO_PKG_VERSION")),
-            at: chrono::Utc::now().to_rfc3339(),
+            at: at.to_rfc3339(),
             rule: None,
         }),
         extra,
@@ -1300,32 +1387,25 @@ impl Handler<VoiceTranscript> for ElevationActor {
                     // from before requests were recorded), as a NEW case
                     // (next generation); refused while a case for it is open,
                     // being applied, or applied.
-                    let sight = Everybody::load(kg.as_ref()).await.map_err(|e| {
-                        warn!("[Elevation] spoken command: {e}");
-                        NOT_NOW.to_string()
-                    })?;
-                    let candidate = spoken_candidate(&sight, &label)?;
                     let stored = repo
                         .cases_with_prefix(CASE_PREFIX)
                         .await
                         .map_err(|e| format!("case store unreadable: {e}"))?;
-                    let generation = next_generation(&candidate.label, &stored).map_err(
-                        |(case_id, status)| {
-                            format!("{} already has case {case_id} ({status})", candidate.label)
-                        },
-                    )?;
-                    let (spec, pending) = Self::case_for(
-                        &candidate,
-                        demand.as_ref(),
-                        ActionPriority::High,
-                        generation,
-                    );
-                    let case_id = spec.case_id.clone();
-                    let pending = open_case_durably(&repo, &spec, pending, |ev| async move {
-                        acsp.publish_request(&ev).await
+                    let generation =
+                        next_generation(&label, &stored).map_err(|(case_id, status)| {
+                            format!("{label} already has case {case_id} ({status})")
+                        })?;
+                    let sight = StoredGraph(kg).look().await.map_err(|e| {
+                        warn!("[Elevation] spoken command: {e}");
+                        NOT_NOW.to_string()
+                    })?;
+                    let candidate = spoken_candidate(&sight, &label)?;
+                    let how = (ActionPriority::High, generation);
+                    open_if_seen(&repo, &sight, &candidate, demand.as_ref(), how, |ev| {
+                        let acsp = acsp.clone();
+                        async move { acsp.publish_request(&ev).await }
                     })
-                    .await?;
-                    Ok::<_, String>((case_id, pending))
+                    .await
                 })
                 .map(move |result, act, ctx| {
                     act.opening.remove(&base);
@@ -1411,8 +1491,8 @@ impl Handler<RunCycle> for ElevationActor {
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs() as i64;
-                let sight = Everybody::load(kg.as_ref()).await;
-                match maintain_pending(&repo, &acsp, now_s, sight.as_ref().ok()).await {
+                let look = StoredGraph(kg);
+                match maintain_pending(&repo, &acsp, now_s, Some(&look)).await {
                     Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
                         "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
                         r.confirmed.len(),
@@ -1439,7 +1519,7 @@ impl Handler<RunCycle> for ElevationActor {
                 }
                 let skip: HashSet<String> =
                     proposed_bases(&stored).into_iter().chain(in_flight).collect();
-                let sight = match sight {
+                let sight = match look.look().await {
                     Ok(sight) => sight,
                     Err(e) => {
                         warn!("[Elevation] nothing proposed: {e}");
@@ -1464,35 +1544,13 @@ impl Handler<RunCycle> for ElevationActor {
                 // plus working pages are the vocabulary voice mentions match.
                 let index_labels: Vec<String> = sight.labels().map(str::to_string).collect();
 
-                let mut opened: Vec<String> = Vec::new();
-                for c in candidates {
-                    let voice = voice_demands.get(&c.label);
-                    let priority = if voice.is_some() {
-                        ActionPriority::High
-                    } else {
-                        ActionPriority::Medium
-                    };
-                    // The frontier only offers labels never proposed, so
-                    // this is the first generation.
-                    let (spec, pending) = ElevationActor::case_for(&c, voice, priority, 1);
-                    let case_id = spec.case_id.clone();
+                drop(sight);
+                let labels = candidates.into_iter().map(|c| c.label).collect();
+                let opened = propose(&repo, &look, labels, &voice_demands, &stored, |ev| {
                     let acsp = acsp.clone();
-                    match open_case_durably(&repo, &spec, pending, |ev| async move {
-                        acsp.publish_request(&ev).await
-                    })
-                    .await
-                    {
-                        Ok(_) => {
-                            info!(
-                                "[Elevation] opened case {case_id} for '{}' (voice={})",
-                                c.label,
-                                voice.is_some()
-                            );
-                            opened.push(case_id);
-                        }
-                        Err(e) => warn!("[Elevation] case not opened for '{}': {e}", c.label),
-                    }
-                }
+                    async move { acsp.publish_request(&ev).await }
+                })
+                .await;
                 let open = open + opened.len();
                 (opened, frontier_size, index_labels, Some(open))
             })
@@ -1639,6 +1697,9 @@ enum ApplyOutcome {
     Elevated(String),
     /// Not claimable now (claimed elsewhere, superseded, nothing signed).
     Skipped,
+    /// Not everybody may see what this case would publish now, or it cannot be
+    /// told: it stays `approved`, with the reason.
+    Waits(String),
     /// The application failed (`failed`, with the reason); `true` when the
     /// EL++ gate blocked it.
     Failed { gate: bool },
@@ -1666,6 +1727,10 @@ impl Handler<Drive> for ElevationActor {
         let repo = self.enrichment_repo.clone();
         let base_src = self.consistency_base.clone();
         let kg = self.kg_repo.clone();
+        // A case that waits is looked at once a cycle: the drive runs every minute.
+        self.waiting
+            .retain(|_, looked| looked.elapsed() < CYCLE_INTERVAL);
+        let waiting: HashSet<String> = self.waiting.keys().cloned().collect();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 acsp.settle_parked_supersessions(&repo).await;
@@ -1675,28 +1740,24 @@ impl Handler<Drive> for ElevationActor {
                 // is claimed.
                 let may_claim =
                     case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
-                let mut outcomes = Vec::new();
-                let approved = if may_claim {
+                let mut approved = if may_claim {
                     case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
                 } else {
                     Vec::new()
                 };
-                let sight = if approved.is_empty() {
-                    None
-                } else {
-                    let sight = Everybody::load(kg.as_ref()).await;
-                    sight
-                        .map_err(|e| warn!("[Elevation] nothing applied: {e}"))
-                        .ok()
+                approved.retain(|case| !waiting.contains(&case.case_id));
+                let applying = Applying {
+                    repo: &repo,
+                    acsp: &acsp,
+                    base: base_src,
+                    look: &StoredGraph(kg),
+                    forum: acsp.forum(),
+                    authority: &|| acsp.decision_authority(),
+                    pr: GitHubPRService::has_github_token().then(GitHubPRService::new),
                 };
-                // Without it the cases stay approved for a later drive.
+                let mut outcomes = Vec::new();
                 for case in approved {
-                    let Some(sight) = &sight else { break };
-                    if refuse_unseen(&repo, sight, &case).await {
-                        outcomes.push(ApplyOutcome::Failed { gate: false });
-                        continue;
-                    }
-                    outcomes.push(apply_case(&repo, &acsp, base_src.clone(), &case.case_id).await);
+                    outcomes.push(applying.apply(&case).await);
                 }
                 let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
                     .await
@@ -1719,6 +1780,9 @@ impl Handler<Drive> for ElevationActor {
                                 act.rejected_count += 1;
                             }
                             changed = true;
+                        }
+                        ApplyOutcome::Waits(case_id) => {
+                            act.waiting.insert(case_id, std::time::Instant::now());
                         }
                         ApplyOutcome::Skipped => {}
                     }
@@ -1744,141 +1808,218 @@ fn elevation_draft(p: &StoredProposal) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Apply one approved case: claim and re-admit its signed approval
-/// ([`case_application::claim_for_application`]), run the GOV-7 EL++
-/// consistency gate over base ∪ draft, open the corpus pull request and
-/// record it (`elevating`). Every failure after the claim is `failed` with
-/// its reason; a gate block also records the gate's refusal (an unattributed
-/// row by `system:whelk-gate`, which moves nothing). Canon: no advisory
-/// write path — the gate fails closed.
-async fn apply_case(
-    repo: &SqliteEnrichmentRepository,
-    acsp: &AcspClient,
-    base_src: Option<Arc<dyn OntologyRepository>>,
-    case_id: &str,
-) -> ApplyOutcome {
-    let authority = acsp.decision_authority();
-    let (case, decision) = match case_application::claim_for_application(
-        repo,
-        case_id,
-        &authority,
-        |id| acsp.own_journaled_request(id),
-        elevation_draft,
-    )
-    .await
-    {
-        Claimed::Ready { case, decision } => (case, decision),
-        Claimed::NotClaimable => return ApplyOutcome::Skipped,
-        Claimed::Failed => return ApplyOutcome::Failed { gate: false },
-    };
-    let Some(recovered) = recovered_case_body(&case) else {
-        case_application::fail(repo, case_id, "the case body holds no draft or corpus path").await;
-        return ApplyOutcome::Failed { gate: false };
-    };
-    let (label, file_path, draft) = (recovered.label, recovered.file_path, recovered.draft);
-    info!(
-        "[Elevation] applying case {case_id} ('{label}'), approved by {} ({})",
-        decision.signer,
-        decision.approver_label.as_str()
-    );
-    if let Err(reason) = run_consistency_gate(base_src, &draft).await {
-        let reason = format!("GOV-7 consistency gate blocked elevation: {reason}");
-        // FR5.4 / DDD invariant 8: the gate is not the human; its refusal is
-        // recorded under the reserved non-DID actor and moves nothing.
-        if let Err(e) = repo
-            .record_unsigned_decision(
-                &gate_reject_record(case_id, &reason),
-                UnsignedDecision::SystemRecord,
-            )
-            .await
-        {
-            warn!("[Elevation] gate-reject record failed for {case_id}: {e}");
-        }
-        case_application::fail(repo, case_id, &reason).await;
-        return ApplyOutcome::Failed { gate: true };
-    }
-    if !GitHubPRService::has_github_token() {
-        case_application::fail(
+/// What an application needs.
+struct Applying<'a, F> {
+    repo: &'a SqliteEnrichmentRepository,
+    acsp: &'a AcspClient,
+    base: Option<Arc<dyn OntologyRepository>>,
+    look: &'a dyn Look,
+    forum: F,
+    authority: &'a dyn Fn() -> DecisionAuthority,
+    /// `None` without a token.
+    pr: Option<GitHubPRService>,
+}
+
+impl<F: ForumReader> Applying<'_, F> {
+    /// Apply one approved case: claim and re-admit its signed approval
+    /// ([`case_application::claim_for_application`]), run the GOV-7 EL++
+    /// consistency gate over base ∪ draft, open the corpus pull request and
+    /// record it (`elevating`). Every failure after the claim is `failed` with
+    /// its reason; a gate block also records the gate's refusal (an unattributed
+    /// row by `system:whelk-gate`, which moves nothing). Canon: no advisory
+    /// write path — the gate fails closed.
+    ///
+    /// What goes out is only what everybody may see, by a look before the claim
+    /// and one directly before the pull request. A case that names more than that
+    /// waits: pages may become public.
+    async fn apply(&self, case: &StoredProposal) -> ApplyOutcome {
+        let (repo, acsp, case_id) = (self.repo, self.acsp, case.case_id.as_str());
+        let at = chrono::Utc::now();
+        let page = match self.page_now(case, at).await {
+            Ok(page) => page,
+            Err(why) => return self.wait(case_id, &why).await,
+        };
+        let authority = (self.authority)();
+        let (case, decision) = match case_application::claim_for_application(
             repo,
             case_id,
-            "no GitHub token (PRIVATE_REPO_GITHUB_PAT): the pull request cannot be opened; \
-             configure the token, then retry",
-        )
-        .await;
-        return ApplyOutcome::Failed { gate: false };
-    }
-    // I2, and the confirmation with the forum:
-    // immediately before the pull request is requested, the forum is asked
-    // about this case and the store once more; a supersession anywhere stops
-    // it here, and a forum that cannot confirm it holds only this case.
-    let note = match case_application::confirm_at_point_of_use(
-        repo,
-        case_id,
-        &case,
-        &acsp.forum(),
-        &authority,
-        |id| acsp.own_journaled_request(id),
-    )
-    .await
-    {
-        PointOfUse::Stopped | PointOfUse::Held(_) => return ApplyOutcome::Skipped,
-        PointOfUse::Failed => return ApplyOutcome::Failed { gate: false },
-        proceed => proceed.note().map(str::to_string),
-    };
-    let pr = GitHubPRService::new();
-    let agent_ctx = AgentContext {
-        agent_id: format!("elevation-{}", slugify(&label)),
-        agent_type: "elevation".into(),
-        task_description: format!("ACSP-approved elevation of frontier concept '{label}'"),
-        session_id: None,
-        // FR2.4 (EXP-AC-002): no model produced a confidence for this
-        // elevation, so it has none. Absence renders as absence.
-        confidence: None,
-        user_id: "acsp-governance".into(),
-    };
-    match pr
-        .open_owned_pull_request(
-            &PrOwner::Case(case_id.to_string()),
-            &file_path,
-            &draft,
-            &format!("feat(ontology): elevate '{label}' (draft)"),
-            &format!(
-                "Draft Class page for frontier concept **{label}**, approved \
-                 via the forum governance panel (ACSP case `{case_id}`, signed decision \
-                 `{}`) and cleared by the EL++ consistency gate. Definition is a draft — \
-                 refine during PR review.\n\n🤖 Generated by Claude Code",
-                decision.event_id
-            ),
-            &agent_ctx,
+            &authority,
+            |id| acsp.own_journaled_request(id),
+            elevation_draft,
         )
         .await
-    {
-        Ok(url) => {
-            match repo
-                .mark_elevating_noted(case_id, &url, note.as_deref())
+        {
+            Claimed::Ready { case, decision } => (case, decision),
+            Claimed::NotClaimable => return ApplyOutcome::Skipped,
+            Claimed::Failed => return ApplyOutcome::Failed { gate: false },
+        };
+        let Some(PendingCase {
+            label,
+            file_path,
+            draft,
+            ..
+        }) = page
+        else {
+            case_application::fail(repo, case_id, "the case body holds no draft or corpus path")
+                .await;
+            return ApplyOutcome::Failed { gate: false };
+        };
+        info!(
+            "[Elevation] applying case {case_id} ('{label}'), approved by {} ({})",
+            decision.signer,
+            decision.approver_label.as_str()
+        );
+        if let Err(reason) = run_consistency_gate(self.base.clone(), &draft).await {
+            let reason = format!("GOV-7 consistency gate blocked elevation: {reason}");
+            // FR5.4 / DDD invariant 8: the gate is not the human; its refusal is
+            // recorded under the reserved non-DID actor and moves nothing.
+            if let Err(e) = repo
+                .record_unsigned_decision(
+                    &gate_reject_record(case_id, &reason),
+                    UnsignedDecision::SystemRecord,
+                )
                 .await
             {
-                Ok(true) => info!("[Elevation] PR created: {url} (case {case_id} elevating)"),
-                Ok(false) => {
-                    warn!("[Elevation] PR {url} opened but case {case_id} was no longer applying")
-                }
-                Err(e) => error!("[Elevation] PR {url} opened but not recorded on {case_id}: {e}"),
+                warn!("[Elevation] gate-reject record failed for {case_id}: {e}");
             }
-            ApplyOutcome::Elevated(url)
+            case_application::fail(repo, case_id, &reason).await;
+            return ApplyOutcome::Failed { gate: true };
         }
-        Err(e) => {
+        let Some(pr) = &self.pr else {
             case_application::fail(
                 repo,
                 case_id,
-                &format!(
-                    "pull request creation failed: {e}; the outcome upstream may be unknown, \
-                     check the corpus repository before retrying"
-                ),
+                "no GitHub token (PRIVATE_REPO_GITHUB_PAT): the pull request cannot be opened; \
+             configure the token, then retry",
             )
             .await;
-            ApplyOutcome::Failed { gate: false }
+            return ApplyOutcome::Failed { gate: false };
+        };
+        // I2, and the confirmation with the forum:
+        // immediately before the pull request is requested, the forum is asked
+        // about this case and the store once more; a supersession anywhere stops
+        // it here, and a forum that cannot confirm it holds only this case.
+        let note = match case_application::confirm_at_point_of_use(
+            repo,
+            case_id,
+            &case,
+            &self.forum,
+            &authority,
+            |id| acsp.own_journaled_request(id),
+        )
+        .await
+        {
+            PointOfUse::Stopped | PointOfUse::Held(_) => return ApplyOutcome::Skipped,
+            PointOfUse::Failed => return ApplyOutcome::Failed { gate: false },
+            proceed => proceed.note().map(str::to_string),
+        };
+        // The gate and the forum took their time.
+        match self.page_now(&case, at).await {
+            Ok(Some(now)) if now.draft == draft => {}
+            Ok(_) => {
+                return self
+                    .wait(case_id, "what it refers to changed meanwhile")
+                    .await
+            }
+            Err(why) => return self.wait(case_id, &why).await,
+        }
+        let anew = if made_anew(&case) {
+            " Its references, their number and its domain were brought up to date when it was applied."
+        } else {
+            ""
+        };
+        let agent_ctx = AgentContext {
+            agent_id: format!("elevation-{}", slugify(&label)),
+            agent_type: "elevation".into(),
+            task_description: format!("ACSP-approved elevation of frontier concept '{label}'"),
+            session_id: None,
+            // FR2.4 (EXP-AC-002): no model produced a confidence for this
+            // elevation, so it has none. Absence renders as absence.
+            confidence: None,
+            user_id: "acsp-governance".into(),
+        };
+        match pr
+            .open_owned_pull_request(
+                &PrOwner::Case(case_id.to_string()),
+                &file_path,
+                &draft,
+                &format!("feat(ontology): elevate '{label}' (draft)"),
+                &format!(
+                    "Draft Class page for frontier concept **{label}**, approved \
+                 via the forum governance panel (ACSP case `{case_id}`, signed decision \
+                 `{}`) and cleared by the EL++ consistency gate. Definition is a draft — \
+                 refine during PR review.{anew}\n\n🤖 Generated by Claude Code",
+                    decision.event_id
+                ),
+                &agent_ctx,
+            )
+            .await
+        {
+            Ok(url) => {
+                match repo
+                    .mark_elevating_noted(case_id, &url, note.as_deref())
+                    .await
+                {
+                    Ok(true) => info!("[Elevation] PR created: {url} (case {case_id} elevating)"),
+                    Ok(false) => {
+                        warn!(
+                            "[Elevation] PR {url} opened but case {case_id} was no longer applying"
+                        )
+                    }
+                    Err(e) => {
+                        error!("[Elevation] PR {url} opened but not recorded on {case_id}: {e}")
+                    }
+                }
+                ApplyOutcome::Elevated(url)
+            }
+            Err(e) => {
+                case_application::fail(
+                    repo,
+                    case_id,
+                    &format!(
+                        "pull request creation failed: {e}; the outcome upstream may be unknown, \
+                     check the corpus repository before retrying"
+                    ),
+                )
+                .await;
+                ApplyOutcome::Failed { gate: false }
+            }
         }
     }
+
+    /// The page that applying `case` would commit now, or why it has to wait;
+    /// `None` if the case holds none. Of a case from before the rule on what
+    /// everybody may see, whose text can hold more, it is made anew.
+    async fn page_now(
+        &self,
+        case: &StoredProposal,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Option<PendingCase>, String> {
+        let sight = self.look.look().await?;
+        let Some(mut page) = recovered_case_body(case) else {
+            return Ok(None);
+        };
+        let iri = case.source_iri.as_deref();
+        let judge = |page: &PendingCase| sight.judge(&page.label, iri, &page.draft);
+        judge(&page).map_err(|unseen| unseen.to_string())?;
+        if made_anew(case) {
+            let class = sight.anew(&page.label, &page.draft);
+            (page.file_path, page.draft) = draft_class_page_at(&class, at);
+            judge(&page).map_err(|unseen| unseen.to_string())?;
+        }
+        Ok(Some(page))
+    }
+
+    async fn wait(&self, case_id: &str, why: &str) -> ApplyOutcome {
+        let reason = format!("{why}. The approval is kept, and the case is tried again by itself.");
+        case_application::wait(self.repo, case_id, &reason).await;
+        ApplyOutcome::Waits(case_id.to_string())
+    }
+}
+
+/// Whether the text of `case` is from before the rule on what everybody may see.
+fn made_anew(case: &StoredProposal) -> bool {
+    case.proposal_json[SEEN_BY] != EVERYBODY
 }
 
 impl Handler<PollPrs> for ElevationActor {
@@ -2104,6 +2245,7 @@ fn recovered_case_body(p: &StoredProposal) -> Option<PendingCase> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actors::elevation_sight::NO_RECORD;
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
@@ -2112,6 +2254,534 @@ mod tests {
     /// `graph` as everybody may see it, with no unpublished pages beside it.
     fn seen(graph: GraphData) -> Everybody {
         Everybody::of(&Arc::new(graph), Arc::new(WithheldNames::complete([]))).unwrap()
+    }
+
+    /// What each look finds, in turn; the last stays. `None`: there is no
+    /// complete record of the unpublished pages.
+    struct Views(std::sync::Mutex<(Vec<Option<Arc<Everybody>>>, usize)>);
+
+    impl Views {
+        fn of<V: Into<Option<Everybody>>>(views: impl IntoIterator<Item = V>) -> Self {
+            let views = views.into_iter().map(|v| v.into().map(Arc::new));
+            Self(std::sync::Mutex::new((views.collect(), 0)))
+        }
+
+        fn looks(&self) -> usize {
+            self.0.lock().unwrap().1
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Look for Views {
+        async fn look(&self) -> Result<Arc<Everybody>, String> {
+            let mut views = self.0.lock().unwrap();
+            views.1 += 1;
+            let view = views.0[(views.1 - 1).min(views.0.len() - 1)].clone();
+            view.ok_or_else(|| NO_RECORD.to_string())
+        }
+    }
+
+    /// What leaves the server, from a stored case to the pull request and
+    /// from the graph to the request, while pages are withdrawn and come back.
+    mod what_goes_out {
+        use super::*;
+        use crate::services::acsp::client::test_support::{
+            client, intake, journal_request, ws_relay_shared, ForumRelay,
+        };
+        use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum};
+        use crate::services::acsp::forum_confirmation::{ForumHealth, LiveForum};
+        use crate::services::github_pr_service::tests::fake;
+        use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
+        use nostr_sdk::prelude::*;
+        use std::sync::Mutex;
+
+        const NOW: u64 = 2_000_000;
+
+        /// `Tide Table` and `Moon Phase`, which nobody has written, are
+        /// pointed at by `Harbour`, `Quay` and a page nobody may see. `without`
+        /// are not public either.
+        fn view(without: &[&str]) -> Everybody {
+            let mut nodes = vec![
+                node(1, "Tide Table", "owl_class", false, None),
+                node(2, "Moon Phase", "owl_class", false, None),
+            ];
+            let pages = [
+                (3, "Harbour"),
+                (4, "Quay"),
+                (5, "Qzplan"),
+                (6, "Moon Phase"),
+            ];
+            for (id, label) in pages {
+                let open = !without.contains(&label);
+                if label == "Moon Phase" && open {
+                    continue;
+                }
+                let mut page = node(id, label, "page", true, Some("ports"));
+                let public = open && label != "Qzplan";
+                page.metadata.insert("public".into(), public.to_string());
+                nodes.push(page);
+            }
+            seen(GraphData {
+                nodes,
+                edges: vec![edge(3, 1), edge(4, 1), edge(5, 1), edge(3, 2), edge(5, 2)],
+                ..Default::default()
+            })
+        }
+
+        struct World {
+            _dir: tempfile::TempDir,
+            journal: std::path::PathBuf,
+            repo: Arc<SqliteEnrichmentRepository>,
+            acsp: AcspClient,
+            panel: Keys,
+            human: Keys,
+            api: String,
+            forum: Arc<Mutex<Forum>>,
+            relay: Arc<Mutex<ForumRelay>>,
+            relay_url: String,
+        }
+
+        impl World {
+            async fn new() -> Self {
+                let dir = tempfile::tempdir().unwrap();
+                let journal = dir.path().join("acsp-requests");
+                std::fs::create_dir_all(&journal).unwrap();
+                let file = dir.path().join("cases.sqlite3");
+                let (panel, human) = (Keys::generate(), Keys::generate());
+                let relay = Arc::new(Mutex::new(ForumRelay::default()));
+                let (relay_url, _, _) = ws_relay_shared(relay.clone(), None).await;
+                let forum = Arc::new(Mutex::new(Forum::default()));
+                Self {
+                    repo: Arc::new(SqliteEnrichmentRepository::open(&file).await.unwrap()),
+                    acsp: client(&panel, &relay_url, &journal).await,
+                    api: serve_api(forum.clone()).await,
+                    _dir: dir,
+                    journal,
+                    panel,
+                    human,
+                    forum,
+                    relay,
+                    relay_url,
+                }
+            }
+
+            /// The case of `Tide Table`, approved by a person. An `old` one is
+            /// from before the rule: it counts five references, and tells of
+            /// one by name.
+            async fn approved(&self, old: bool) -> StoredProposal {
+                let class = FrontierCandidate {
+                    label: "Tide Table".into(),
+                    degree: if old { 5 } else { 2 },
+                    domain: "ports".into(),
+                    referenced_by: vec!["Harbour".into(), "Quay".into()],
+                };
+                let priority = ActionPriority::Medium;
+                let (mut spec, mut pending) = ElevationActor::case_for(&class, None, priority, 1);
+                if old {
+                    pending.draft.push_str("\nSee Qzplan.\n");
+                    spec.request.fields[DRAFT_DIGEST_FIELD] = json!(draft_digest(&pending.draft));
+                }
+                let mut case = ElevationActor::pending_proposal(&spec, &pending);
+                if old {
+                    case.proposal_json.as_object_mut().unwrap().remove(SEEN_BY);
+                }
+                self.repo.open_case(&case).await.unwrap();
+                let request = build_action_request(&spec);
+                let tags = request.tags.iter().map(|t| Tag::parse(t).unwrap());
+                let request = EventBuilder::new(Kind::Custom(request.kind), &request.content)
+                    .tags(tags)
+                    .custom_created_at(Timestamp::from(NOW - 100))
+                    .sign_with_keys(&self.panel)
+                    .unwrap();
+                journal_request(&self.journal, &request);
+                let (id, request_id) = (&case.case_id, request.id.to_hex());
+                assert!(self.repo.stamp_request(id, &request_id).await.unwrap());
+                let approval =
+                    json!({"action": "approve", "reasoning": "Checked against the source."});
+                let approval = EventBuilder::new(Kind::Custom(31403), approval.to_string())
+                    .tags([Tag::identifier(id), Tag::event(request.id)])
+                    .custom_created_at(Timestamp::from(NOW - 50))
+                    .sign_with_keys(&self.human)
+                    .unwrap();
+                self.forum.lock().unwrap().project(&approval);
+                self.relay.lock().unwrap().store(approval.clone());
+                let intake = intake(
+                    &self.journal,
+                    &self.panel,
+                    CASE_PREFIX,
+                    Some(self.repo.clone()),
+                    self.roster(),
+                    AgentOnlyPolicy::refused(),
+                    NOW,
+                );
+                assert!(intake.accept_for_test(&approval).await.is_some());
+                self.case(id).await
+            }
+
+            fn roster(&self) -> ApproverRoster {
+                ApproverRoster::parse(&self.human.public_key().to_hex()).unwrap()
+            }
+
+            async fn case(&self, id: &str) -> StoredProposal {
+                self.repo.get(id).await.unwrap().unwrap()
+            }
+
+            /// Apply `case` with what `look` finds: its status after it, the
+            /// last reason, and what the corpus repository was sent.
+            async fn apply(&self, case: &StoredProposal, look: &Views) -> (String, String, String) {
+                let relay = Client::new(Keys::generate());
+                relay.add_relay(&self.relay_url).await.unwrap();
+                relay.connect().await;
+                let http = reqwest::Client::builder().no_proxy().build().unwrap();
+                let secret = self.panel.secret_key().to_secret_bytes();
+                let (pr, sent) = fake();
+                let applying = Applying {
+                    repo: &self.repo,
+                    acsp: &self.acsp,
+                    base: Some(probe_base(false).await),
+                    look,
+                    forum: LiveForum::new(
+                        Some(&self.api),
+                        http,
+                        secret,
+                        relay,
+                        ForumHealth::default(),
+                    ),
+                    authority: &|| DecisionAuthority {
+                        roster: self.roster(),
+                        agent_keys: [self.panel.public_key().to_hex()].into_iter().collect(),
+                        policy: AgentOnlyPolicy::refused(),
+                        now_s: NOW,
+                    },
+                    pr: Some(pr),
+                };
+                applying.apply(case).await;
+                let log = self.repo.transitions_for(&case.case_id).await.unwrap();
+                let reason = log.last().unwrap().reason.clone().unwrap_or_default();
+                let texts: Vec<String> = sent().iter().map(texts_of).collect();
+                (
+                    self.case(&case.case_id).await.status,
+                    reason,
+                    texts.join("\n"),
+                )
+            }
+        }
+
+        /// Every text in `value`, as it was written.
+        fn texts_of(value: &serde_json::Value) -> String {
+            match value {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Array(a) => {
+                    a.iter().map(texts_of).collect::<Vec<_>>().join("\n")
+                }
+                serde_json::Value::Object(o) => {
+                    o.values().map(texts_of).collect::<Vec<_>>().join("\n")
+                }
+                _ => String::new(),
+            }
+        }
+
+        #[actix_rt::test]
+        async fn an_approval_from_before_the_rule_is_applied_with_what_everybody_may_see() {
+            let world = World::new().await;
+            let case = world.approved(true).await;
+            let (status, reason, sent) = world.apply(&case, &Views::of([view(&[])])).await;
+            assert_eq!(status, "elevating", "{reason}");
+            assert!(
+                sent.contains("referenced by 2 graph relationships"),
+                "{sent}"
+            );
+            assert!(
+                sent.contains("[[Harbour]]") && sent.contains("[[Quay]]"),
+                "{sent}"
+            );
+            assert!(sent.contains("brought up to date"), "{sent}");
+            assert!(!sent.contains("Qz") && !sent.contains("by 5"), "{sent}");
+        }
+
+        #[actix_rt::test]
+        async fn an_approval_since_the_rule_is_applied_to_the_letter() {
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let (status, reason, sent) = world.apply(&case, &Views::of([view(&[])])).await;
+            assert_eq!(status, "elevating", "{reason}");
+            let draft = case.proposal_json["content"].as_str().unwrap();
+            assert!(sent.contains(draft), "{sent}");
+            assert!(!sent.contains("brought up to date"), "{sent}");
+        }
+
+        /// Each kind of case waits with its approval while a page it names is
+        /// not public, says so once, and is applied when the page is back.
+        #[actix_rt::test]
+        async fn a_case_waits_until_everybody_may_see_what_it_names() {
+            for old in [true, false] {
+                let world = World::new().await;
+                let case = world.approved(old).await;
+                let hidden = [
+                    ("Quay", "refers to a page that is not public"),
+                    ("Tide Table", "the name of a page that is not public"),
+                ];
+                for (page, why) in hidden {
+                    let mut g = GraphData::default();
+                    g.nodes = vec![node(3, "Harbour", "page", true, Some("ports"))];
+                    let withheld = WithheldPage {
+                        path: format!("working/{page}.md"),
+                        ..Default::default()
+                    };
+                    let record = || Arc::new(WithheldNames::complete([&withheld]));
+                    let without = Everybody::of(&Arc::new(g), record()).unwrap();
+                    let look = Views::of([without]);
+                    for _ in 0..2 {
+                        let (status, reason, sent) = world.apply(&case, &look).await;
+                        assert_eq!(
+                            (status.as_str(), sent.as_str()),
+                            ("approved", ""),
+                            "{reason}"
+                        );
+                        assert!(reason.contains(why), "{reason}");
+                        assert!(reason.contains("approval is kept"), "{reason}");
+                    }
+                }
+                let log = world.repo.transitions_for(&case.case_id).await.unwrap();
+                let waits = log.iter().filter(|t| t.cause == "waiting").count();
+                assert_eq!(waits, 2, "one per reason: {log:?}");
+                let (status, reason, _) = world.apply(&case, &Views::of([view(&[])])).await;
+                assert_eq!(status, "elevating", "{reason}");
+            }
+        }
+
+        #[actix_rt::test]
+        async fn without_a_record_of_the_unpublished_pages_an_approved_case_waits_and_says_so() {
+            for old in [true, false] {
+                let world = World::new().await;
+                let case = world.approved(old).await;
+                let none = Views::of([None::<Everybody>]);
+                let (status, reason, sent) = world.apply(&case, &none).await;
+                assert_eq!((status.as_str(), sent.as_str()), ("approved", ""));
+                assert!(reason.starts_with(NO_RECORD), "{reason}");
+                let shown = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(
+                    &world.repo,
+                );
+                let shown = shown.await.unwrap();
+                let waiting = &shown["awaiting_application"][0];
+                assert_eq!(waiting["reason"], json!(reason), "{shown}");
+                // The record went while it was being applied.
+                let (status, reason, sent) = world
+                    .apply(&case, &Views::of([Some(view(&[])), None]))
+                    .await;
+                assert_eq!((status.as_str(), sent.as_str()), ("approved", ""));
+                assert!(reason.starts_with(NO_RECORD), "{reason}");
+            }
+        }
+
+        /// A page is withdrawn after the first look, or the text made anew is
+        /// not that of the first look any more.
+        #[actix_rt::test]
+        async fn there_is_a_look_directly_before_the_pull_request() {
+            for (old, gone, why) in [
+                (true, "Quay", "refers to a page that is not public"),
+                (false, "Quay", "refers to a page that is not public"),
+                (true, "", "changed meanwhile"),
+            ] {
+                let world = World::new().await;
+                let case = world.approved(old).await;
+                let second = if gone.is_empty() {
+                    // One reference less, and nothing hidden that the case names.
+                    seen(GraphData {
+                        nodes: vec![
+                            node(1, "Tide Table", "owl_class", false, None),
+                            node(3, "Harbour", "page", true, Some("ports")),
+                            node(4, "Quay", "page", true, Some("ports")),
+                        ],
+                        edges: vec![edge(3, 1)],
+                        ..Default::default()
+                    })
+                } else {
+                    view(&[gone])
+                };
+                let look = Views::of([view(&[]), second]);
+                let (status, reason, sent) = world.apply(&case, &look).await;
+                assert_eq!(
+                    (status.as_str(), sent.as_str()),
+                    ("approved", ""),
+                    "{reason}"
+                );
+                assert!(reason.contains(why), "{reason}");
+                assert_eq!(look.looks(), 2);
+            }
+        }
+
+        fn taken(ev: &crate::services::acsp::events::UnsignedAcspEvent) -> RequestPublication {
+            RequestPublication {
+                event_id: draft_digest(&ev.content),
+                unconfirmed: None,
+            }
+        }
+
+        #[actix_rt::test]
+        async fn there_is_a_look_directly_before_each_request() {
+            let world = World::new().await;
+            let sent = Mutex::new(Vec::new());
+            let publish = |ev: crate::services::acsp::events::UnsignedAcspEvent| {
+                sent.lock().unwrap().push(ev.content.clone());
+                async move { Ok::<_, String>(taken(&ev)) }
+            };
+            let both = || vec!["Tide Table".to_string(), "Moon Phase".to_string()];
+            let none = HashMap::new();
+            // The second class gets the name of a page that is withdrawn.
+            let look = Views::of([view(&[]), view(&["Moon Phase"])]);
+            let opened = propose(&world.repo, &look, both(), &none, &[], publish).await;
+            assert_eq!(opened, ["vc-elev-tide-table"]);
+            assert_eq!((look.looks(), sent.lock().unwrap().len()), (2, 1));
+            let stored = world.repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            assert_eq!(stored.len(), 1, "nothing is stored of the second");
+            // It can be proposed when the page is gone; the first is not again.
+            let look = Views::of([view(&[])]);
+            let opened = propose(&world.repo, &look, both(), &none, &stored, publish).await;
+            assert_eq!(opened, ["vc-elev-moon-phase"]);
+            let look = Views::of([None::<Everybody>]);
+            let opened = propose(&world.repo, &look, both(), &none, &[], publish).await;
+            assert!(opened.is_empty());
+            assert_eq!(sent.lock().unwrap().len(), 2);
+        }
+
+        /// A new draft is judged as a stored one is, before anything is sent.
+        #[actix_rt::test]
+        async fn a_new_draft_is_judged_before_it_is_published() {
+            let world = World::new().await;
+            let sight = view(&["Quay"]);
+            let class = FrontierCandidate {
+                label: "Tide Table".into(),
+                degree: 2,
+                domain: "ports".into(),
+                referenced_by: vec!["Harbour".into(), "Quay".into()],
+            };
+            let how = (ActionPriority::Medium, 1);
+            let refused = open_if_seen(&world.repo, &sight, &class, None, how, |_| async {
+                panic!("published");
+            });
+            assert_eq!(refused.await.unwrap_err(), NOT_NOW);
+            assert!(world
+                .repo
+                .cases_with_prefix(CASE_PREFIX)
+                .await
+                .unwrap()
+                .is_empty());
+        }
+
+        /// Two cases the relay never confirmed reach the limit. The request of
+        /// neither may be sent again. The forum is told of the one everybody may
+        /// see. Both classes can be proposed again, as new cases.
+        #[actix_rt::test]
+        async fn a_case_closed_because_it_may_not_be_sent_can_be_proposed_again() {
+            let world = World::new().await;
+            for (n, slug, label) in [(1, "tide-table", "Tide Table"), (2, "qzplan", "Qzplan")] {
+                let mut case =
+                    stored_pending(&format!("vc-elev-{slug}"), now_ms() / 1000, "pending");
+                case.source_iri = None;
+                case.proposal_json["label"] = json!(label);
+                case.proposal_json["request_event_id"] = json!(n.to_string().repeat(64));
+                case.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] = json!({
+                    "reason": "no answer", "since_ms": 0,
+                    "checks": case_application::UNCONFIRMED_CHECK_LIMIT - 1,
+                });
+                world.repo.create_or_update(&case).await.unwrap();
+            }
+            let look = Views::of([view(&[])]);
+            let now_s = now_ms() / 1000;
+            // Without a record nothing is asked, so nothing counts.
+            let none = Views::of([None::<Everybody>]);
+            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&none))
+                .await
+                .unwrap();
+            assert_eq!(report, Default::default());
+            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+                .await
+                .unwrap();
+            assert_eq!(report.at_bound.len(), 2, "{report:?}");
+            let told: Vec<String> = {
+                let relay = world.relay.lock().unwrap();
+                relay.events.iter().map(|e| e.content.clone()).collect()
+            };
+            assert_eq!(told.len(), 1, "{told:?}");
+            assert!(told[0].contains("vc-elev-tide-table"), "{told:?}");
+
+            let stored = world.repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            assert!(proposed_bases(&stored).is_empty());
+            let publish = |ev: crate::services::acsp::events::UnsignedAcspEvent| async move {
+                Ok::<_, String>(taken(&ev))
+            };
+            let labels = vec!["Tide Table".to_string()];
+            let opened = propose(
+                &world.repo,
+                &look,
+                labels,
+                &HashMap::new(),
+                &stored,
+                publish,
+            )
+            .await;
+            assert_eq!(opened, ["vc-elev-tide-table--2"]);
+            let stored = world.repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            assert!(proposed_bases(&stored).contains("vc-elev-tide-table"));
+        }
+
+        /// Any other end of a case still answers for its class.
+        #[test]
+        fn a_case_that_ended_otherwise_is_not_proposed_again() {
+            for reason in ["the relay timed out", ""] {
+                let mut case = stored_pending("vc-elev-tide-table", 0, "publish_failed");
+                case.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] =
+                    json!({ "reason": reason });
+                assert!(proposed_bases(&[case]).contains("vc-elev-tide-table"));
+            }
+            let mut case = stored_pending("vc-elev-tide-table", 0, "expired");
+            case.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] =
+                json!({ "reason": NOT_SENT_AGAIN });
+            assert!(proposed_bases(&[case]).contains("vc-elev-tide-table"));
+        }
+
+        /// A wait between two tries the forum did not answer does not start
+        /// their count anew.
+        #[test]
+        fn a_wait_does_not_break_the_run_of_unconfirmed_tries() {
+            let entry =
+                |cause: &str, to: &str, reason: String, at_ms| case_lifecycle::CaseTransition {
+                    case_id: "vc-elev-tide-table".into(),
+                    from_status: None,
+                    to_status: to.into(),
+                    cause: cause.into(),
+                    reason: Some(reason),
+                    detail: None,
+                    at_ms,
+                };
+            let failure = || {
+                format!(
+                    "{} [unreachable] no answer",
+                    case_application::FORUM_UNCONFIRMED
+                )
+            };
+            let log = [
+                entry("application_failed", "failed", failure(), 1),
+                entry("waiting", "approved", NO_RECORD.into(), 2),
+                entry("claim", "applying", String::new(), 3),
+                entry("application_failed", "failed", failure(), 4),
+            ];
+            let plan = case_application::unconfirmed_plan(&log, 5).unwrap();
+            assert_eq!((plan.attempts, plan.first_at_ms), (2, 1));
+        }
+
+        #[actix_rt::test]
+        async fn upkeep_with_nothing_to_judge_does_not_look() {
+            let world = World::new().await;
+            world.approved(true).await;
+            let look = Views::of([view(&[])]);
+            let now_s = now_ms() / 1000;
+            maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+                .await
+                .unwrap();
+            assert_eq!(look.looks(), 0);
+        }
     }
 
     // -----------------------------------------------------------------
@@ -2184,7 +2854,7 @@ mod tests {
         /// Two cases that not everybody may see run out unanswered. The relay
         /// has the request of the second, so the forum is told; of the first it
         /// may know nothing.
-        #[tokio::test]
+        #[actix_rt::test]
         async fn a_receipt_tells_the_relay_of_no_case_it_may_not_have() {
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("e.sqlite3");
@@ -2204,9 +2874,14 @@ mod tests {
             let relay = Arc::new(std::sync::Mutex::new(ForumRelay::default()));
             let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
             let acsp = client(&Keys::generate(), &url, dir.path()).await;
-            let sight = frontier("Tide Table");
+            let hidden = WithheldPage {
+                path: "working/Finality Mechanism.md".into(),
+                ..Default::default()
+            };
+            let record = Arc::new(WithheldNames::complete([&hidden]));
+            let look = Views::of([Everybody::of(&Arc::default(), record)]);
             let late = now_ms() / 1000 + 20 * DAY_S;
-            let (expired, _) = maintain_pending(&repo, &acsp, late, Some(&sight))
+            let (expired, _) = maintain_pending(&repo, &acsp, late, Some(&look))
                 .await
                 .unwrap();
             assert_eq!(expired, 2);

@@ -864,6 +864,14 @@ The merge joins two sides that were each verified above: `hud.gd` has only the h
 
 **The decision holds.** Checked by reading the diff.
 
+## Note — 2026-12-25: an approved case can wait
+
+The elevation actor publishes only what everybody may see. A case that names more than that, or that cannot be judged, has not failed: it stays `approved`, or goes back there from `applying`, under the cause `waiting` with the reason (`hold_application`), and is tried again by itself. The approval is untouched, a supersession stops the case as before, and a claim needs the outcome in force as before (I1, I2).
+
+A draft approved before that rule can hold references and counts that not everybody may see. The approval is still admitted against the draft it was signed for; the pull request then carries the page with its references, their number and its domain brought up to date, and says so. For every case made since, the page applied is the page approved, to the letter.
+
+A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
+
 ## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
 
 A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.

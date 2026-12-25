@@ -30,6 +30,7 @@
 //! | `approved` | `elevating` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; the recorded URL is kept) |
 //! | `applying` | `elevating` | pull request opened | [`SqliteEnrichmentRepository::mark_elevating`] (the URL is kept) |
 //! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept) |
+//! | `approved`, `applying` | `approved` | waiting | [`SqliteEnrichmentRepository::hold_application`] (the approval stays, the reason is kept) |
 //! | `applying` | `superseded` | supersession | [`SqliteEnrichmentRepository::confirm_in_force`], [`SqliteEnrichmentRepository::mark_application_failed`] |
 //! | `applying` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; an earlier version's row with no signed approval) |
 //! | `elevating` | `elevated`, `abandoned` | pull request resolved | [`SqliteEnrichmentRepository::resolve_pull_request`] |
@@ -315,6 +316,9 @@ pub enum Cause {
     PullRequestResolved,
     /// A deliberate retry of a failed application.
     Retry,
+    /// The application waits for something that is not a failure and is tried
+    /// again by itself; the approval stays.
+    Waiting,
     /// Boot: a row an earlier version left with no way out moved to a state
     /// that has one.
     Legacy,
@@ -333,6 +337,7 @@ impl Cause {
             Self::ApplicationFailed => "application_failed",
             Self::PullRequestResolved => "pull_request_resolved",
             Self::Retry => "retry",
+            Self::Waiting => "waiting",
             Self::Legacy => "legacy_reconciliation",
         }
     }
@@ -340,7 +345,7 @@ impl Cause {
 
 /// THE transition table: every allowed `(from, to)` pair and its cause.
 /// Nothing else moves a case.
-pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
+pub const TRANSITIONS: [(CaseState, CaseState, Cause); 20] = [
     (CaseState::Pending, CaseState::Approved, Cause::Decision),
     (CaseState::Pending, CaseState::Rejected, Cause::Decision),
     (CaseState::Pending, CaseState::Reviewed, Cause::Decision),
@@ -356,6 +361,8 @@ pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
         Cause::Supersession,
     ),
     (CaseState::Approved, CaseState::Applying, Cause::Claim),
+    (CaseState::Approved, CaseState::Approved, Cause::Waiting),
+    (CaseState::Applying, CaseState::Approved, Cause::Waiting),
     (CaseState::Approved, CaseState::Expired, Cause::Legacy),
     (CaseState::Approved, CaseState::Elevating, Cause::Legacy),
     (
@@ -1677,6 +1684,7 @@ impl SqliteEnrichmentRepository {
                 return Err(illegal("a supersession moves a case only when recorded"))
             }
             Cause::Claim => return Err(illegal("an application is claimed by claim_application")),
+            Cause::Waiting => return Err(illegal("an application is held by hold_application")),
             Cause::PullRequestOpened => {
                 return Err(illegal("a pull request is recorded by mark_elevating"))
             }
@@ -1916,6 +1924,55 @@ impl SqliteEnrichmentRepository {
         let reason = reason.to_string();
         self.immediate(move |tx| finish_failed_application_tx(tx, &case_id, &reason))
             .await
+    }
+
+    /// An application that cannot go on now and has not failed: an `applying`
+    /// case goes back to `approved`, an `approved` one stays, and the reason is
+    /// the last entry of its log. The approval is untouched and the approval
+    /// bell is not rung: the owning actor tries again in its own time. The same
+    /// reason is not logged twice in a row. An `applying` case whose approval
+    /// has left force ends as in [`Self::mark_application_failed`]. True when
+    /// something was recorded.
+    pub async fn hold_application(&self, case_id: &str, reason: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let status = current_status(tx, &case_id)?;
+            let from = match status.as_deref().and_then(CaseState::parse) {
+                Some(from @ (CaseState::Approved | CaseState::Applying)) => from,
+                _ => return Ok(Ok(false)),
+            };
+            if !permits_application(tx, &case_id)? {
+                return match from {
+                    CaseState::Applying => finish_failed_application_tx(tx, &case_id, &reason),
+                    _ => Ok(Ok(false)),
+                };
+            }
+            let last: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT reason FROM enrichment_case_transitions
+                     WHERE case_id = ?1 ORDER BY id DESC LIMIT 1",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if from == CaseState::Approved && last.flatten().as_deref() == Some(reason.as_str()) {
+                return Ok(Ok(false));
+            }
+            conditional_update(tx, &case_id, from, CaseState::Approved)?;
+            log_transition(
+                tx,
+                &case_id,
+                Some(from.as_str()),
+                CaseState::Approved.as_str(),
+                Cause::Waiting.as_str(),
+                Some(&reason),
+                None,
+            )?;
+            Ok(Ok(true))
+        })
+        .await
     }
 
     /// Immediately before the pull request is requested (I2): true iff the
@@ -3239,6 +3296,10 @@ mod tests {
                 if to == CaseState::Applying {
                     tried.push(repo.claim_application(&id).await.unwrap());
                 }
+                // Not after a decision or retry has moved it: that cause is checked below.
+                if to == CaseState::Approved && !tried.contains(&true) {
+                    tried.push(repo.hold_application(&id, "why").await.unwrap());
+                }
                 if to == CaseState::Elevating {
                     tried.push(repo.mark_elevating(&id, "https://x/pull/2").await.unwrap());
                 }
@@ -3446,6 +3507,7 @@ mod tests {
             (CaseState::Pending, CaseState::PublishFailed),
             (CaseState::Applying, CaseState::Failed),
             (CaseState::Applying, CaseState::Elevating),
+            (CaseState::Applying, CaseState::Approved),
             (CaseState::Elevated, CaseState::Pending),
         ] {
             assert!(

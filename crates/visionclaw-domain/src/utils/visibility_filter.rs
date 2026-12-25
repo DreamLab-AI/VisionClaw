@@ -480,6 +480,20 @@ impl HiddenLinks {
         .unwrap_or(false)
     }
 
+    /// The names of the hidden pages as `spell` writes them, without those a visible page has too.
+    /// For whole names; a part of a page is not looked for, unlike in [`Self::hides_slug`].
+    pub fn hidden_names(&self, spell: impl Fn(&str) -> String) -> HashSet<String> {
+        let spelt = |names: &Names| -> HashSet<String> {
+            let all = names.full.iter().chain(&names.short).chain(&names.lossy);
+            all.map(|name| spell(name)).collect()
+        };
+        let visible = spelt(&self.0.visible);
+        let mut hidden = spelt(&self.0.hidden);
+        hidden.extend(spelt(&self.0.withheld.names));
+        hidden.retain(|name| !name.is_empty() && !visible.contains(name));
+        hidden
+    }
+
     /// Take the links to hidden pages out of every text of `node`, as in a view.
     pub fn scrub_node(&self, node: &mut Node) {
         let changes = self.0.changes(node);

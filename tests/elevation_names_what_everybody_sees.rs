@@ -18,7 +18,7 @@ use visionclaw_domain::utils::withheld_names::{
 };
 use visionclaw_server::actors::elevation_actor::ElevationActor;
 use visionclaw_server::adapters::sqlite_enrichment_repository::{
-    CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
+    EnrichmentProposal, SqliteEnrichmentRepository,
 };
 use visionclaw_server::adapters::OxigraphGraphRepository;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
@@ -306,18 +306,20 @@ async fn what_is_sent_is_made_of_what_everybody_may_see() {
     })
     .await;
     let started = Instant::now();
-    let failed = loop {
+    let waits = loop {
         let case = cases.get("vc-elev-old-draft").await.unwrap().unwrap();
-        if case.status == "failed" {
-            break cases
-                .latest_transition_into("vc-elev-old-draft", CaseState::Failed)
-                .await;
+        let log = cases.transitions_for("vc-elev-old-draft").await.unwrap();
+        if let Some(last) = log.last().filter(|t| t.cause == "waiting") {
+            assert_eq!(case.status, "approved");
+            break last.reason.clone().unwrap();
         }
         assert!(started.elapsed() < Duration::from_secs(60), "{case:?}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
-    let failed = failed.unwrap().unwrap().reason.unwrap();
-    assert!(failed.contains("everybody may see"), "{failed}");
+    assert!(
+        waits.contains("not public") && waits.contains("approval is kept"),
+        "{waits}"
+    );
 
     let sent = held.lock().unwrap().clone();
     for event in &sent {

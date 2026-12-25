@@ -2181,7 +2181,9 @@ pub(crate) async fn lifecycle_status_body_with(
                         .await
                         .map_err(|e| e.to_string())?;
                     if signed.is_some() {
-                        awaiting_application.push(serde_json::json!({ "case_id": p.case_id }));
+                        // Why it waits, if it does.
+                        awaiting_application
+                            .push(serde_json::json!({ "case_id": p.case_id, "reason": reason }));
                     } else {
                         approved_without_signed_decision
                             .push(serde_json::json!({ "case_id": p.case_id }));
@@ -3699,8 +3701,8 @@ mod signed_decision_tests {
         assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
         assert_eq!(
             status["transitions"].as_array().unwrap().len(),
-            18,
-            "the transition table (with applying -> expired)"
+            20,
+            "the transition table"
         );
 
         // A failed application: listed with its reason, retried once.
