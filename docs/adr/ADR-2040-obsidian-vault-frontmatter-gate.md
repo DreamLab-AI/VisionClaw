@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -518,5 +518,11 @@ Tests: `tests/links_in_every_field.rs`, `tests/links_to_hidden_pages_at_each_doo
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 The two amendments of 2026-12-25 above. The gate itself is as before. The third amendment (every field, and names in IRIs) is covered too.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+
+The amendment on names in IRIs was extended: links to a part of a page, what the reads keep, and how long the record is open during a sync. The gate itself is as before.
 
 **The decision holds.** Checked by reading the diff.
