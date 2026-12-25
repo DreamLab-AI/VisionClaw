@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: d9ac27fccaf724de1161b76fe6a37d68bd1da115
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -384,5 +384,17 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e79776fe9`, A read that a sync overtakes)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d9ac27fcc`, Pin the order in which an ontology read notes the last addition)
+
+The mark is noted before the record is read, and a test holds it there. The refusal over HTTP and the socket says that the classes changed and to ask again.
 
 **The decision holds.**

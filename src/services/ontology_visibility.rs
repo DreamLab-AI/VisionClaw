@@ -71,6 +71,8 @@ impl HiddenClasses {
         pubkey: Option<&str>,
         ontology: &dyn OntologyRepository,
     ) -> Result<Self, String> {
+        // Before the record is read: a class that comes after that is in neither.
+        crate::middleware::classes_of_one_moment::judged_now(ontology).await?;
         let seen = graph.nodes.iter().filter(|n| node_is_visible(n, pubkey));
         let known = seen.map(node_class_iri).collect();
         let unknown = ontology.corpus_classes_but(known).await;
