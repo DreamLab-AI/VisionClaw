@@ -592,3 +592,6 @@ Its parts together; no decision changed.
 Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
 **The decision holds.**
+
+## Amendment (2026-12-25)
+[ADR-2271](ADR-2271-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.

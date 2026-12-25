@@ -37,11 +37,47 @@ This amends ADR-2140 and extends its first decision to all settings.
    back.
 3. **A log track places the thumb only.** Ranges of several decades (gravity, cooling rate, max force,
    max velocity, scaling ratio) are spread by ratio. The number shown is the number stored.
+4. **No scale between a stored value and what is drawn.** Where code multiplied or bent the number, the
+   stored number takes that up. Its unit changes, so it gets a **new key**; the table is
+   `visual_conversions::VISUAL_CONVERSIONS`, emitted for the browser as `visualConversions.json`.
+
+   | Old key | New key | Now means | Default |
+   |---|---|---|---|
+   | `labels.maxLabelWidth` | `labels.maxWidthEm` (x 2.5) | ems | 12.5 |
+   | `edges.opacity` (stays, tubes only) | `graphView.overviewEdges.opacity` (0 to 0.15 became 0 to 0.6, 0.15 to 0.3 became 0.6 to 1) | opacity of the overview lines | 0.6 |
+   | `clusterHulls.opacity` (stays, fill only) | `clusterHulls.outlineOpacity` (x 10, at most 0.85) | opacity of the outline | 0.8 |
+   | `embeddingCloud.cloudScale` | `embeddingCloud.radiusInGraphs` (x 2) | cloud radius in graph radii | 10 |
+   | `embeddingCloud.pointSize` | `embeddingCloud.pointSizeInCloud` (/ 5) | the cloud's own units; world size = stored x placement scale, at least 0.5 | 1.5 |
+   | `embeddingCloud.rotationSpeed` | `embeddingCloud.rotationRate` (x 60) | rad/s, on a screen of any rate | 0.03 |
+   | `glow.edgeGlowStrength` | `glow.edgeEmission` (min(g/3, 1) x 0.15 g) | emission of a tube at rest; no control | 0.0045 |
+   | `animations.waveSpeed` | `animations.waveRate` (x 3) | rad/s | 3 |
+   | `nodes.nodeSize` (stays, ontology and agents) x `knowledgeGraph.globalScaleMultiplier` | `knowledgeGraph.nodeSize` | world size of the smallest knowledge node | 1.0 |
+   | `glow.intensity` (stays, bloom) x inner glow x `knowledgeGraph.glowStrength` | `knowledgeGraph.gemGlow` | emission of a gem at rest | 0.375 |
+   | `glow.intensity` x agents' breathing x `animations.pulseStrength` (all stay) | `knowledgeGraph.gemPulse` | what the pulse adds at its height | 0.1 |
+
+5. **The old key is read once and never written.** The server fills a missing new key from the old one
+   when it serves the visual document and keeps it with the next write; the browser does the same for its
+   own copy and for an imported file. A write of an old key is left out by the server. A key that lives on
+   for something else (`edges.opacity`) no longer moves the new one.
+6. **A cap on a stored value is its validated range, not a second one in the kernel's caller**: the clamp
+   and the 0.0001 threshold on `clusterStrength` are gone (0 is off).
+7. **Left as they are**: the route glow in the memory explorer sets eight strengths, each with an offset
+   of its own, and has no single value to take them up; the pulse depth of the edge tubes is the shape of
+   the animation; the 0.5 floor of a memory point keeps it visible.
 
 ## Consequences
+**An export from before** is converted when it is imported and gives the same picture. **An old browser
+tab** still finds its keys and draws its last picture; what it writes to a retired key is not kept.
+**An old headset** never read these settings (its cloud constants are compiled in), so it draws what it
+drew. The Glow dial also writes the gems' two values, so it does what it did. Asked in the chat for an
+edge opacity of 50 %, both sliders go to their middle; before, that number went through the tubes' slider
+and drew the lines at 60 %.
+
 A new physics number needs one row; tests fail when a panel's copy, the reference page or the client's
 defaults depart from it. Widened sliders reach values that were only possible through the API.
 
 ## Verification
 `cargo test -p visionclaw-domain physics_fields`, `cargo test --lib settings_routes`, the registry's
-Vitest suite (`physicsSettings.test.ts`) and `test_physics_fields.gd`.
+Vitest suite (`physicsSettings.test.ts`) and `test_physics_fields.gd`. For the conversions
+`cargo test -p visionclaw-domain visual_conversions` and `oneValuePerSetting.test.ts`, which hold the old
+formulas against the new values at both ends, the default and between.
