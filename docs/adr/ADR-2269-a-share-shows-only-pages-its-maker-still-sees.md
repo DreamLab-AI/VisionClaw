@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ce2be27ac314e940cd4992213620302db38509e7
+verified_commit: deabaf1651ffb71094ca7b4da7d32b67fa516ab8
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -137,5 +137,11 @@ The rule for class IRIs asks the links on record as well. Which pages a share sh
 ## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
 
 The merge joins main's rule for values with this branch's rules for names. What a share shows follows both.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`deabaf165`, the link on record decides)
+
+`visibility_filter.rs` changes how the slug of a class IRI is judged, which only the ontology reads ask. What a share shows is as before.
 
 **The decision holds.** Checked by reading the diff.
