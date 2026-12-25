@@ -455,29 +455,14 @@ impl HiddenLinks {
         self.0.cut_value(value)
     }
 
-    /// The slugs hidden pages can have and no visible one has, for the class IRIs made of them.
-    /// `None` without a complete record: then it is every slug no visible page has
-    /// ([`Self::is_a_visible_slug`]).
-    pub fn hidden_slugs(&self) -> Option<Vec<&str>> {
+    /// Whether a class IRI with this slug is made of the name of a hidden page, and no page the
+    /// caller sees can have given it. Without a complete record every slug is that no visible page
+    /// has.
+    pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
-        names.withheld.is_complete().then(|| {
-            let is_slug = |name: &&str| {
-                let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-                name.bytes().all(plain)
-            };
-            [&names.hidden, &names.withheld.names]
-                .into_iter()
-                .flat_map(|of| of.full.iter().chain(&of.short).chain(&of.lossy))
-                .map(String::as_str)
-                .filter(is_slug)
-                .filter(|slug| !self.is_a_visible_slug(slug))
-                .collect()
-        })
-    }
-
-    /// Whether a page the caller sees can have this slug.
-    pub fn is_a_visible_slug(&self, slug: &str) -> bool {
-        self.0.visible.has_slug(slug)
+        let hidden = [&names.hidden, &names.withheld.names];
+        !names.visible.has_slug(slug)
+            && (!names.withheld.is_complete() || hidden.iter().any(|of| of.has_slug(slug)))
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
