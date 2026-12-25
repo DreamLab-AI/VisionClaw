@@ -277,4 +277,8 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 
 Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
 **The decision holds.**

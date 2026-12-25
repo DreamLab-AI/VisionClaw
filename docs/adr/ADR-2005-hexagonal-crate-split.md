@@ -1025,6 +1025,28 @@ The cited code holds.
 
 The cited code holds with the five parts together.
 
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
+
+They answer 503 while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)

@@ -136,6 +136,10 @@ func test_labels_badges_and_names_are_batched() -> void:
 	await wait_process_frames(1)
 	scene._ensure_highlight_nodes()
 	assert_true(scene._selection_label.is_in_group(TextBatch.GROUP), "the name of the selected node")
+	scene._memory_cloud.route_changed.emit(true, 3)
+	assert_eq(scene._text_batch.material_override.render_priority, TextBatch.PRIORITY_OVER_ROUTE, "a route's light lies under the texts")
+	scene._memory_cloud.route_changed.emit(false, 0)
+	assert_eq(scene._text_batch.material_override.render_priority, TextBatch.PRIORITY)
 	for conn: Node in scene._conns.values():
 		conn.close()
 	scene._presence_client.close()
@@ -156,6 +160,16 @@ func test_the_shipping_gate_judges_the_worst_view() -> void:
 	assert_false(Shipping.verdict({"a": _view(10, 100_001)})["pass"], "a triangle too many")
 	assert_false(Shipping.verdict({"a": _view(10, 10, false)})["pass"], "a scene that did not fill proves nothing")
 	assert_false(Shipping.verdict({})["pass"])
+	# A full room has a limit for each view, and the allocator is over there.
+	var limits: Dictionary = Shipping.FULL_ROOM["calls"]
+	assert_eq(limits.keys(), ["overview", "panel", "knowledge", "ontology", "codescape", Shipping.ALL_AT_ONCE])
+	for view: String in limits:
+		var key: String = Shipping.FULL_ROOM["prefix"] + view
+		assert_true(Shipping.verdict({key: _view(limits[view], Shipping.FULL_ROOM["triangles"], true, true)})["pass"], view)
+		assert_false(Shipping.verdict({key: _view(limits[view] + 1, 10)})["pass"], view)
+		assert_lte(limits[view], 50)
+	assert_lt(limits["knowledge"], limits[Shipping.ALL_AT_ONCE], "so a saving that is lost shows")
+	assert_false(Shipping.verdict({"full-panel": _view(10, int(Shipping.FULL_ROOM["triangles"]) + 1)})["pass"])
 
 
 func test_only_a_named_view_may_take_spare_calls_and_never_more_than_all() -> void:
@@ -465,13 +479,6 @@ func test_the_labels_offset_moves_its_letters() -> void:
 	var now := Vector2(_letters()[0][3], _letters()[0][7])
 	assert_almost_eq(now.x - was.x, 10.0 * l.pixel_size, 0.0005)
 	assert_almost_eq(now.y - was.y, 20.0 * l.pixel_size, 0.0005)
-
-
-func test_the_label_budget_measures_a_near_title_as_it_is_drawn() -> void:
-	var budget := preload("res://scripts/label_budget.gd")
-	var far: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -2.0), 20, 1.0)
-	var near: Rect2 = budget.rect_of(Transform3D(), Vector3(0, 0, -0.1), 20, 1.0)
-	assert_lt(near.size.x, far.size.x * 8.0, "a title stops growing, and so does its rectangle")
 
 
 func test_the_farthest_label_is_drawn_first() -> void:

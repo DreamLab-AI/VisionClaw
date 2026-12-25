@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use super::Anomaly;
-use crate::handlers::graph_access::{after_run, node_gate_for_graph, VisibleIds};
+use crate::handlers::graph_access::{after_run, gate_for_graph, VisibleIds};
 use visionclaw_domain::models::graph::GraphData;
 
 /// What `pubkey` may see of the anomalies that `run` finds, by the graph as it is after the run.
@@ -24,7 +24,7 @@ pub(crate) async fn visible_anomalies<G>(
 where
     G: Future<Output = Result<Arc<GraphData>, String>>,
 {
-    let gate = |graph: &Arc<GraphData>| node_gate_for_graph(graph, Some(pubkey));
+    let gate = |graph: &Arc<GraphData>| gate_for_graph(graph, Some(pubkey));
     let (found, gate) = after_run(numbering, graph, gate, run).await?;
     Ok(match gate {
         Some(gate) => gate_anomalies(found?, gate.ids()),

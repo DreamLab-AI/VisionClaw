@@ -17,6 +17,7 @@
 //! - distance-bucket LOD policy (`lod`)
 //! - desktop semantic encoding, attention heat and beat clock ports
 //!   (`semantic`, `attention`, `beat`) and their Godot glue (`pulse`)
+//! - which nodes carry a title, and where it stands (`title_pick`)
 //! - spatial voice routing surface (`webrtc_audio`)
 //! - hold to talk (ADR-2262): what may be said and which node a spoken name means
 //!   (`voice_command`), and the socket that carries held speech (`voice_link`)
@@ -69,6 +70,7 @@ pub mod splat_governor;
 pub mod splat_loader;
 pub mod splat_sort;
 pub mod thread_cpu;
+pub mod title_pick;
 pub mod transport;
 pub mod voice_command;
 pub mod voice_link;

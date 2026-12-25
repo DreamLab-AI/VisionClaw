@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -363,3 +363,9 @@ When a page leaves the corpus, its class now goes together with the record that 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
+
+`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` has one more query that reads the provenance graph. Nothing new writes to it. A second new query reads which classes the ontology only names.
+
+**The decision holds.** Checked by reading the diff.

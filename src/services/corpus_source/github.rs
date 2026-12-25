@@ -86,6 +86,12 @@ impl CorpusSource for GitHubSource {
                 .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    async fn files_left_out(&self) -> Result<Vec<String>, String> {
+        self.content_api
+            .files_left_out()
+            .ok_or_else(|| "no complete listing of the repository yet".into())
+    }
+
     fn page_at(&self, path: &str) -> Option<CorpusPage> {
         Some(CorpusPage {
             name: path.rsplit('/').next().unwrap_or(path).to_string(),

@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 
 const P = 'visualisation.graphs.knowledge.physics.';
 const stored: Record<string, unknown> = {};
@@ -19,19 +19,18 @@ vi.mock('@/features/control-center/hooks/useSettingField', () => ({
     return [stored[path], setters[path]];
   },
 }));
+const COUNTED = {
+  activeConstraints: 18000 as number | null,
+  totalConstraints: 18000 as number | null,
+  axiomsProcessed: 104489 as number | null,
+  constraintEvaluationCount: 1,
+  lastUpdateTimeMs: 0,
+  gpuFailureCount: 0,
+  cpuFallbackCount: 0,
+};
+let stats = COUNTED;
 vi.mock('../../hooks/useConstraintStats', () => ({
-  useConstraintStats: () => ({
-    stats: {
-      activeConstraints: 18000,
-      totalConstraints: 18000,
-      axiomsProcessed: 104489,
-      constraintEvaluationCount: 1,
-      lastUpdateTimeMs: 0,
-      gpuFailureCount: 0,
-      cpuFallbackCount: 0,
-    },
-    refresh: vi.fn(),
-  }),
+  useConstraintStats: () => ({ stats, refresh: vi.fn() }),
 }));
 vi.mock('../../store/useInferredEdgesStore', () => ({
   useInferredEdgesStore: (sel: (s: { report: { count: number }; refresh: () => void }) => unknown) =>
@@ -56,6 +55,7 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 
 describe('OntologyForcesPanel', () => {
   beforeEach(() => {
+    stats = COUNTED;
     for (const k of Object.keys(stored)) delete stored[k];
     for (const k of Object.keys(setters)) delete setters[k];
   });
@@ -88,5 +88,15 @@ describe('OntologyForcesPanel', () => {
     render(<OntologyForcesPanel />);
     expect(screen.getByRole('switch').getAttribute('data-state')).toBe('unchecked');
     expect(screen.queryByText(/Global strength/)).toBeNull();
+  });
+
+  it('shows a dash, not zero, for a total the server does not tell', () => {
+    render(<OntologyForcesPanel />);
+    expect(screen.getByText(/ live$/).textContent).toContain('18');
+    cleanup();
+    stats = { ...COUNTED, activeConstraints: null, totalConstraints: null, axiomsProcessed: null };
+    render(<OntologyForcesPanel />);
+    expect(screen.getAllByText('–')).toHaveLength(2);
+    expect(screen.queryByText(/ live$/)).toBeNull();
   });
 });

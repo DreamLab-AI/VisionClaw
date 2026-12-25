@@ -242,7 +242,7 @@ Read by `scripts/graph_scene.gd`; the registration lives in
 
 | Class | Module | Signals |
 |---|---|---|
-| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `connection_changed(connected)`, `connection_failed(problem)`, `stream_live`, `topology_updated(edge_count)`, `text_message(json)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`, `nodes_near_masked`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
+| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `connection_changed(connected)`, `connection_failed(problem)`, `stream_live`, `topology_updated(edge_count)`, `text_message(json)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
 | `PresenceClientNode` | `presence.rs` | `roster_reset()`, `roster_complete()`, `avatar_joined(did, display_name, avatar_id)`, `avatar_left(avatar_id)`, `avatar_pose_updated(avatar_id, head_pos, head_rot, has_left, has_right, left_pos, left_rot, right_pos, right_rot)`, `participants_changed(participants)`, `presence_kicked(code, reason)`, `connection_changed(connected)`, `connection_failed(problem)` |
 | `XrInteraction` | `interaction.rs` | `node_targeted(node_id, distance)`, `node_grabbed(node_id, position)` |
 | `LodPolicy` | `lod.rs` | (no signals; `should_recompute()` + `classify_distance()` getters) |
@@ -352,8 +352,8 @@ records instead of clamping (no more edge-fan-on-clamp).
   (`hud.gd`, `NG_PAGE_BASE`; two grabs of the same node within `DOUBLE_CLICK_SEC`).
 - **Node labels** — a priority-ranked budget (ADR-2188 D5): pooled `Label3D`, 4 Hz,
   held / selected / hovered pinned, then up to 8 more ranked by centrality and degree
-  among the candidates in view within 1.5 m (`scripts/label_budget.gd`,
-  `rank_labels`). Greyed-out nodes get none.
+  among the candidates in view within 1.5 m (`rust/src/title_pick.rs`; the numbers the
+  panel changes are in `scripts/label_budget.gd`). Greyed-out nodes get none.
 
 **XR-safe eye candy** (no post-process — Compat/multiview constraint): fresnel-halo
 `next_pass` (`materials/node_halo.gdshader`), TIME-driven additive edge-flow shader

@@ -21,7 +21,7 @@ use crate::render_store::{pack_links, LinkFrame, LinkSpec, LinkVolume, RenderSto
 
 /// Transform3D rows → row-major 3×4 (basis rows, origin in the fourth column).
 #[cfg(not(test))]
-fn rows12(t: &Transform3D) -> [f32; 12] {
+pub(crate) fn rows12(t: &Transform3D) -> [f32; 12] {
     let r = &t.basis.rows;
     let o = t.origin;
     [

@@ -74,6 +74,26 @@ func test_a_crowd_never_overlaps_and_every_badge_is_shown_or_counted() -> void:
 			assert_gt(counted, 0, "%d left out" % (n - shown))
 
 
+# Leaving out what is out of reach may not change what is free, straight behind the wearer included.
+func test_only_boxes_that_no_place_could_touch_are_left_out() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var kept: int = 0
+	for n: int in 60:
+		var ask: BadgeRoom.Ask = _ask("a", EYE + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.6, 0.6), 1.0 if n % 2 == 0 else -1.0), n % 3)
+		_settle([ask])
+		var boxes: Array[Vector4] = []
+		for i: int in 40:
+			var off := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 0.5
+			boxes.append(BadgeRoom.box_of(EYE, ask.at + off, 0.3, 0.05))
+		var near: Array[Vector4] = BadgeRoom._in_reach(ask, boxes)
+		kept += near.size()
+		for choice: int in (BadgeRoom.NONE if ask.first > 0 else BadgeRoom.COMMON):
+			for margin: float in [0.0, BadgeRoom.MARGIN]:
+				assert_eq(BadgeRoom._is_free(ask, near, choice, margin), BadgeRoom._is_free(ask, boxes, choice, margin))
+	assert_between(kept, 1, 60 * 30, "and some are left out")
+
+
 func test_the_nearest_goes_first_and_the_one_pointed_at_before_it() -> void:
 	var near: BadgeRoom.Ask = _ask("near", EYE + Vector3(0, 0, -1.0))
 	var far: BadgeRoom.Ask = _ask("far", EYE + Vector3(0, 0, -1.5))
@@ -84,6 +104,43 @@ func test_the_nearest_goes_first_and_the_one_pointed_at_before_it() -> void:
 	_settle([far, near])
 	assert_eq(room.place_of("far").choice, 0, "at once")
 	assert_ne(room.place_of("near").choice, 0)
+
+
+# People's names count nothing, so a badge left out because of one is gone without a word. An agent
+# that waits for its user must not be.
+func test_a_badge_that_goes_first_is_never_lost_behind_peoples_names() -> void:
+	var at: Vector3 = EYE + Vector3(0, 0, -1.2)
+	var waits: BadgeRoom.Ask = _ask("waits", at, 2)
+	for tall: float in [0.1, 0.4, 0.7]:
+		room = BadgeRoom.new()
+		var names: Array[Vector4] = [BadgeRoom.box_of(EYE, at, 0.5, tall)]
+		_settle([waits], 1, names)
+		assert_ne(room.place_of("waits").mode(), BadgeRoom.OUT, "a name of %.1f m" % tall)
+		_assert_apart([waits], names)
+		var was: int = room.place_of("waits").choice
+		_settle([waits], 20, names)
+		assert_eq(room.place_of("waits").choice, was, "and it holds still")
+	# Names wherever it could go: over one of them is better than nowhere.
+	room = BadgeRoom.new()
+	var wall: Array[Vector4] = [BadgeRoom.box_of(EYE, at, 3.0, 3.0)]
+	_settle([waits], 3, wall)
+	assert_eq(room.place_of("waits").mode(), BadgeRoom.NAME)
+	# It has been answered: now it is a badge like any other.
+	waits.first = 0
+	_settle([waits], 1, wall)
+	assert_eq(room.place_of("waits").mode(), BadgeRoom.OUT)
+
+
+func test_of_many_that_go_first_each_is_shown_or_counted() -> void:
+	var asks: Array[BadgeRoom.Ask] = []
+	for i: int in 20:
+		asks.append(_ask("a%d" % i, EYE + Vector3(0.002 * i, 0, -1.0 - 0.01 * i), 2))
+	var names: Array[Vector4] = [BadgeRoom.box_of(EYE, EYE + Vector3(0, 0, -1), 0.5, 0.1)]
+	_settle(asks, 5, names)
+	var said: int = 0
+	for ask: BadgeRoom.Ask in asks:
+		said += int(room.place_of(ask.id).mode() != BadgeRoom.OUT) + room.place_of(ask.id).more
+	assert_eq(said, 20)
 
 
 func test_two_at_like_distances_do_not_take_turns() -> void:
