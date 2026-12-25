@@ -88,10 +88,11 @@ async fn no_field_of_a_public_page_names_a_private_note() {
                 &format!("---\n{front}---\n\nBody.\n"),
             );
             pages += 1;
-            // The title of a class is its IRI: a page that takes another's name has it.
-            if key == "title" {
-                continue;
-            }
+            // The IRI of a class without one of its own is made of its title.
+            let front = match key {
+                "title" => format!("{front}resource: urn:ngm:class:titled-{i}\n"),
+                _ => front,
+            };
             write(
                 &format!("knowledge/C/{key} {i} class.md"),
                 &format!("---\ntype: Class\n{front}---\n\nBody.\n"),

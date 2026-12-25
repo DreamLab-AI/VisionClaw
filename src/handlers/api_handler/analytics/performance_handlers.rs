@@ -76,50 +76,6 @@ fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStat
     }
 }
 
-pub(crate) async fn calculate_network_metrics(
-    _app_state: &AppState,
-    physics_stats: &Option<GPUPhysicsStats>,
-) -> (f32, f32, f32, f32, f32) {
-    let active_nodes = physics_stats.as_ref().map(|s| s.nodes_count).unwrap_or(0) as f32;
-    let active_edges = physics_stats.as_ref().map(|s| s.edges_count).unwrap_or(0) as f32;
-
-    let bytes_per_node_per_frame = 38.0;
-    let frames_per_second = 60.0;
-    let seconds_per_minute = 60.0;
-
-    let data_transfer_mb =
-        (active_nodes * bytes_per_node_per_frame * frames_per_second * seconds_per_minute)
-            / (1024.0 * 1024.0);
-
-    let bandwidth_usage_mbps =
-        (active_nodes * bytes_per_node_per_frame * frames_per_second * 8.0) / (1024.0 * 1024.0);
-
-    let cost_per_gb = 0.09;
-    let cost_per_mb = cost_per_gb / 1024.0;
-    let network_cost_per_mb = cost_per_mb;
-
-    let total_network_cost = data_transfer_mb * network_cost_per_mb;
-
-    let base_latency = 15.0;
-    let complexity_factor = (active_edges / (active_nodes + 1.0)).min(10.0);
-    let network_latency_ms = base_latency + (complexity_factor * 2.0);
-
-    let base_mcp_latency = 5.0;
-
-    let coordination_overhead = (active_edges / 1000.0).min(20.0);
-    let mcp_latency = base_mcp_latency + coordination_overhead;
-
-    let final_network_latency = network_latency_ms + mcp_latency;
-
-    (
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        final_network_latency,
-    )
-}
-
 pub async fn get_performance_stats(
     app_state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
@@ -154,34 +110,23 @@ pub async fn get_performance_stats(
             None
         };
 
-    let (
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        network_latency_ms,
-    ) = calculate_network_metrics(&app_state, &physics_stats).await;
-
     let active_nodes = physics_stats.as_ref().map(|s| s.nodes_count).unwrap_or(0);
     let active_edges = physics_stats.as_ref().map(|s| s.edges_count).unwrap_or(0);
 
-    // Frame timing not yet instrumented — report zero rather than fabricate
-    let frame_time_ms = 0.0f32;
-    let fps = 0.0f32;
-
+    // Null: nobody measures it. The keys stay for whoever reads them.
     let system_metrics = SystemMetrics {
-        fps,
-        frame_time_ms,
-        gpu_utilization: 0.0, // not yet measured — requires GPU-specific query
-        memory_usage_mb: 0.0, // not yet measured — requires GPU memory query
+        fps: None,
+        frame_time_ms: None,
+        gpu_utilization: None,
+        memory_usage_mb: None,
         active_nodes,
         active_edges,
-        render_time_ms: 0.0, // not yet measured — requires render pipeline instrumentation
-        network_cost_per_mb,
-        total_network_cost,
-        bandwidth_usage_mbps,
-        data_transfer_mb,
-        network_latency_ms,
+        render_time_ms: None,
+        network_cost_per_mb: None,
+        total_network_cost: None,
+        bandwidth_usage_mbps: None,
+        data_transfer_mb: None,
+        network_latency_ms: None,
     };
 
     ok_json!(StatsResponse {
@@ -278,11 +223,12 @@ pub async fn get_gpu_status(
                         "anomalies_detected": anomaly_state.stats.total,
                         "critical_anomalies": anomaly_state.stats.critical
                     },
+                    // Nobody measures these.
                     "performance": {
-                        "gpu_utilization": 0.0,  // not yet measured
-                        "memory_usage_percent": 0.0,  // not yet measured
-                        "temperature": 0.0,  // not yet measured
-                        "power_draw": 0.0  // not yet measured
+                        "gpu_utilization": null,
+                        "memory_usage_percent": null,
+                        "temperature": null,
+                        "power_draw": null
                     },
                     "features": {
                         "stress_majorization": false,

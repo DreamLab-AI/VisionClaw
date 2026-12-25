@@ -1,0 +1,102 @@
+---
+id: ADR-2267
+title: Keep one ingest path and report approval states
+date: 2026-12-24
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
+owner: jjohare
+review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class: source+test
+acceptance_boundary: workspace and client tests, and a debug server on loopback with a synthetic 200-page vault, compared with main; no GitHub corpus, live store, GPU or release build was used
+---
+
+# ADR-2267 — Keep one ingest path and report approval states
+
+## Context
+
+The server had several ways to do one job. At start-up an empty store was seeded from a
+markdown mirror and its `metadata.json`, whatever their age, beside the corpus sync that reads
+the real source. A service that opened ontology pull requests without a signed decision was
+built at every start and called by nothing. Several graph queries could only answer with fixed
+defaults, and the client asked every two seconds for notices that nothing produces.
+
+An analyst could not see which facts a person had approved: the stamps `vault apply` writes
+were checked only by the `vault verify` command.
+
+## Decision
+
+1. **The corpus sync alone builds the graph from the corpus** (`GitHubSyncService` over
+   `CorpusSource`). The mirror is a copy for `GET /api/files/get_content/{filename}`; nothing
+   builds the graph from it. An empty store stays empty until a sync has run.
+2. **No unsigned proposal writer is kept in reserve.** Proposals go through `vault propose`
+   (ADR-2116).
+3. **A query that nothing can answer is not offered.** Defaults do not stand in for data.
+4. **A sync reports approval; it does not enforce it.** Each page the sync admits gets the
+   outcome of the offline stamp check on its node, `approval_state`, and the sync's answer
+   counts them, `approvals`. No page is refused, hidden or changed by it.
+5. **An approval is shown as a claim.** The check reads no signature, so the state is
+   `approval_claimed` and the panel says "approval claimed, not verified". The stamp matches
+   the text and binds neither file name nor identity: a copied or renamed page keeps it.
+   A stamp that does not match the text gives `approval_mismatch`, "does not match its
+   approval stamp". It does not say that the page was ever approved: the stamp may be typed
+   by hand or pasted from another page, and a change of line ends is enough.
+6. **A held-back page is not counted.** Its state is on its node, under the node's visibility.
+
+### Removed
+
+`BASE` is `b40706b0b`, the last commit on main that holds all of these. Read one with
+`git show b40706b0b:<path>`; ADR-2238 says how to use an old source.
+
+| Retired feature | Path at BASE | Now |
+|---|---|---|
+| Unsigned ontology proposals as pull requests | `src/services/ontology_mutation_service.rs`, `PrOwner::Proposal` in `src/services/github_pr_service.rs`, proposal types in `crates/visionclaw-ontology/src/types/ontology_tools.rs` | `vault propose`; `DecisionService` for signed decisions |
+| Graph seeded from the markdown mirror, and the scan that rebuilt `metadata.json` | `load_graph_from_files`, `scan_local_files_to_metadata` in `src/services/file_service.rs` | the corpus sync |
+| Second GitHub fetch loop, with removal of withdrawn pages from the mirror | `fetch_and_process_files`, `judge_mirrored_copy` in `src/services/file_service.rs` | the corpus sync for the graph; `src/services/markdown_mirror.rs` for the mirror (ADR-2040) |
+| Constraint, equilibrium and dirty-node queries, and the port's shortest paths | `src/application/graph/queries.rs`, `src/ports/graph_repository.rs`, `src/adapters/` | the analytics routes for paths; nothing for the rest |
+| Client polling for auto-balance notices | `client/src/hooks/useAutoBalanceNotifications.ts` | nothing |
+
+## Consequences
+
+- A stale mirror cannot put old pages into an empty store. Until the first sync ends, a new
+  server shows an empty graph.
+- A mirror whose fill failed as a whole is tried again at the next start. Before, the seed wrote
+  a `metadata.json` that made later starts skip it. If only some pages or a folder failed, the
+  list holds the others and passes as complete, so a start does not try those again.
+- The server is degraded at start only if the store cannot be read, no longer because the
+  mirror directory cannot be written.
+- The second fetch loop also held code that removed withdrawn pages from the mirror. It had no
+  caller. What becomes of a copy is ADR-2040's rule, carried out after each sync. Whether the
+  mirror and its route should stay is the owner's to decide.
+- The roster counts as part of the publication rule: when it changes, the next sync reads every
+  page again, without clearing the graph. The first sync after this change does so too, which
+  gives the pages stored before it their state. A roster that does not load changes nothing.
+- A GitHub corpus supplies no roster, so its stamped pages are `unconfirmed`.
+
+## Verification
+
+- `tests/corpus_local_sync.rs`: `a_sync_reports_the_approval_state_of_each_published_page`
+  (counts, states, held-back pages neither counted nor visible, an edit noticed at the next
+  sync) `a_changed_roster_judges_every_page_again` and
+  `a_roster_that_does_not_load_costs_only_the_approval_states`. The states
+  themselves: `the_approval_state_is_what_the_offline_check_can_say` in `vault-core`.
+- A real start on a synthetic vault of 200 pages, `BASE` and this change: 181 nodes and 408
+  edges after the first start, a sync, a restart and another sync, with the same labels at the end.
+- A stale page in the mirror, an empty store and a vault that cannot be read: `BASE` put the
+  page in the store and the engine (1 node), this change none. Neither served it: the seed
+  wrote no `public` key, so the visibility filter hid it.
+- One full sync of 10,000 pages, three runs each, alternating, on a loaded machine: `BASE`
+  115, 83 and 93 s; this change 91, 88 and 88 s. The check alone takes 0.6 to 0.7 s for the
+  10,000 pages.
+
+## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+
+Main changed some of these files as well: how the setting for signed proposals is read, how the panel follows a page to its new number, and what a withdrawn page leaves in the mirror. None of it adds a second way to build the graph or acts on an approval state.
+
+**The decision holds.** Checked by reading the diff to main.

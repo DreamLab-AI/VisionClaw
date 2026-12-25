@@ -24,7 +24,7 @@ not part of the store-backup tool's coverage.
 
 | Store | Path under the data directory | Compose volume | Irreplaceable? |
 |---|---|---|---|
-| Oxigraph (RocksDB), all graphs | `oxigraph/` (`src/app_state.rs:407`) | `visionclaw-data` at `/app/data` | **Partly.** `:assert` is rebuilt from GitHub; the provenance graph is append-only and cannot be re-derived (ADR-2016). Treat the store as irreplaceable. |
+| Oxigraph (RocksDB), all graphs | `oxigraph/` (`src/app_state.rs:407`) | `visionclaw-data` at `/app/data` | **Partly.** `:assert` is rebuilt from the corpus; the provenance graph is append-only and cannot be re-derived (ADR-2016). Treat the store as irreplaceable. |
 | `settings.sqlite3` (also the RBAC role store) | `app_state.rs:417` | same | **Yes**: authored configuration |
 | `enrichment.sqlite3` | `app_state.rs:430` | same | **Yes**: proposal and decision ledger |
 | `kpi.sqlite3` | `app_state.rs:475` | same | **Yes**: KPI lineage series |

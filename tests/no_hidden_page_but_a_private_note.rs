@@ -118,6 +118,10 @@ async fn text_loses_the_links_to_a_private_note_where_no_page_is_hidden() {
             }
             let text = format!("{KEPT}, see [[n1]] and [[{NOTE}]].");
             page.metadata.insert("definition".into(), text);
+            // Titled with a link too, and the slug is made of the title as it was written.
+            page.label = format!("{id} [[{NOTE}]]");
+            let slug = vault_core::slug::slugify(&page.label);
+            page.metadata.insert("slug".into(), slug);
             page
         })
         .collect();

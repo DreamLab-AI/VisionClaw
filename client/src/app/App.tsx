@@ -23,7 +23,6 @@ import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
 import { GraphStaleNotice } from '../components/GraphStaleNotice';
 import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
-import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotifications';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
 import { OnboardingWizard } from '../components/OnboardingWizard';
@@ -48,8 +47,6 @@ function App() {
   const { authenticated, isLoading: isAuthLoading, user } = useNostrAuth();
 
   useBotsWebSocketIntegration();
-
-  useAutoBalanceNotifications();
 
   useForgetPages();
 
