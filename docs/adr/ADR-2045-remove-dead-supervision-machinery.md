@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
+verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -351,3 +351,9 @@ The cited code holds.
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+
+One module was added to the list. No supervision came back.
+
+**The decision holds.** Checked by reading the diff.

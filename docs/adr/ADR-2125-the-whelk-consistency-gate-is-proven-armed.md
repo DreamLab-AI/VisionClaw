@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -231,3 +231,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/elevation_actor.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; comments, and example names in one test, only; formatting only; comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+
+The consistency gate itself did not change. A draft that not everybody may see fails before it reaches the gate.
+
+**The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5f65ac7d8473b0dc8ee55a9fdc8a7870904f5acd
+verified_commit: fabd07e9578a044ca9b5db12344267b6d53cd983
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -861,5 +861,11 @@ The merge joins two sides that were each verified above. `src/services/github_pr
 ## Re-verified 2026-12-25 (`5f65ac7d8`, both grips in a room, merged with main)
 
 The merge joins two sides that were each verified above: `hud.gd` has only the hint's words, `github_pr_service.rs` only main's removal. No approval or signing step changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`fabd07e95`, the sight of the elevation actor)
+
+A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.
 
 **The decision holds.** Checked by reading the diff.
