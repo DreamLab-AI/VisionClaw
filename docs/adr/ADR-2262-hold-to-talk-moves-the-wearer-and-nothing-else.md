@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8defe02e41dfc018939fc6b065b3efac6bfc0aad
+verified_commit: cdfb4abcdefaa7823cb62ff4a1953ebf11a598d5
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -84,8 +84,8 @@ The grammar gains sentences: go back, fit view, show or hide a population, the n
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
 
-Decision 3 as amended above, with its consequences. What voice may do is untouched.
+Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only.
 
 **The decision holds.** Checked by reading the diff.
