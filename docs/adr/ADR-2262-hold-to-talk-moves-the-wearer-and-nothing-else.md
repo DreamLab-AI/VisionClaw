@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 090caae48a213ca7ff40feb8c75ea272b2b345e2
+verified_commit: 61caeab549702e250a4e4e9cca57ab1cd87d1416
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, src/services/spoken_reply.rs, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -133,5 +133,11 @@ Decision 10: a proxy named in the environment is not used, and `audio/L16` is no
 ## Re-verified 2026-12-25 (`090caae48`, the headset's pieces together)
 
 The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+`voice_control.gd`: the warning of a microphone that loses sound ends with the card that says what came of its press, as its own heading now says. A server test holds that a socket signed in by a challenge is spoken to, and no other. When the microphone runs and what is sent are untouched.
 
 **The decision holds.** Checked by reading the diff.
