@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -436,5 +436,11 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before.
 
 **The decision holds.** Checked by reading the diff.

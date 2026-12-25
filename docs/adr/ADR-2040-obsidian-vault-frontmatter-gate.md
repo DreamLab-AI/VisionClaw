@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -499,3 +499,9 @@ The rule for links holds for every text of a page the server gives to a reader, 
 Left as they are: what agents write (their messages, proposals and reasons). It is their own text and not that of a page.
 
 Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_corpus.rs`, `src/handlers/broker_inbox_handler.rs`.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+The two amendments of 2026-12-25 above. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 092c19fed5459cd84a682f5d856a9b2dae8d75cc
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -37,7 +37,7 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 ## Consequences
 - From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
 - Plain words are not links: a page's name written out in another page's text stays, and so does an address on another host. In code such as `[[Name]]` a link goes too.
-- The same function serves the graph views, and since 2026-12-25 the ontology reads, the page mirror and the excerpts of the broker inbox (ADR-2040). A link to a page that was never published goes too, also from a share made before the page was deleted.
+- The same function serves the graph views, and since 2026-12-25 the ontology reads, the page mirror and the excerpts of the broker inbox (ADR-2040). SPARQL answers do not pass through it, as before. A link to a page that was never published goes too, also from a share made before the page was deleted.
 - A page's aliases are recorded on its node since this change. The first sync after the update reads every page again by itself, because the recorded rule has a new name (`PUBLICATION_RULE`); until that sync has run, a link by an alias stays.
 - A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, the record would have to be made for these formats too.
 - A page that is still public but was edited keeps the text of the day it was shared. So does one whose `knowledge/` page was withdrawn while a public `working/` page of the same name took its node over: both have one identity.
@@ -49,3 +49,9 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 Unit tests in `src/services/share_contents.rs` (each format, with and without a record, private pages, nodes that are no pages, one title twice, a title that differs from the file name, unreadable files), `crates/visionclaw-domain/src/utils/visibility_filter.rs` (every form of a name) and `src/handlers/graph_export_handler.rs` (no graph, the count of accesses, who is told the number, the stored file unchanged).
 
 **Partial**: no running server has opened a share for this record.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date.
+
+**The decision holds.** Checked by reading the diff.

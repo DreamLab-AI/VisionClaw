@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: d991cd45b2b0e9b2b0d28762a4ce902a9b3f5c49
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -196,5 +196,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
 The port gains `page_at(path)`, by which a sync reads a known page that an incomplete listing left out. Its default is `None`; the GitHub source implements it, the local source does not, and a base path it cannot read is still taken as not mounted. The sync still reads the corpus only through the port.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+The port has one more method, `files_left_out`: the markdown files a source knows of and does not offer as pages, by path only. `list_pages` and `fetch_page` are as before.
 
 **The decision holds.** Checked by reading the diff.

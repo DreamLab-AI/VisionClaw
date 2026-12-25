@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d349432f348571a011c2a4b3b99167affc1d059a
+verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -481,5 +481,11 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
 
 The merge joins two sides that were each verified above. In `src/app_state.rs` main adds who pinned which page, in memory, and this branch builds the sync service through `for_server`. No store is opened or closed differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+
+`src/app_state.rs` loads the names of unpublished pages from the settings database before anything is served; the database has one more table for them (ADR-2040). Stores and their places are the same.
 
 **The decision holds.** Checked by reading the diff.
