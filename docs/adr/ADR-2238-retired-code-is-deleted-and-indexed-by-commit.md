@@ -248,6 +248,13 @@ Under `xr-client/`. No script, scene, resource, Rust source or test named the GD
 A hand-written writer (`src/actors/presence_actor.rs`) and reader (`rust/src/presence.rs`) of the
 `0x43` room frame went at the same time: one codec, `room_frame.rs` in the presence crate.
 
+### Messages to the layout engine nobody sent, 2026-12-25 (all at `76c9e54b6`)
+
+| Job | Message | Now |
+|---|---|---|
+| Write new positions of all nodes to the running engine | `UploadPositions` in `src/actors/messages/physics_messages.rs`, its handler in `src/actors/gpu/force_compute_actor.rs` | `ResetPositions`, pins and holds, or a new graph |
+| The same as one list, without a handler | `UpdateGPUPositions` in `physics_messages.rs` | as above |
+
 Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
 removed; nothing in them is worth mining. The localhost TLS key in that folder stays in
 history and must not be reused.

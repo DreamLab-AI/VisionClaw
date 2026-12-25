@@ -3736,73 +3736,6 @@ impl Handler<SetRelationshipTable> for ForceComputeActor {
 
 // Position upload support for external updates
 // Uses ResponseActFuture to allow spawn_blocking without blocking Tokio threads
-impl Handler<UploadPositions> for ForceComputeActor {
-    type Result = ResponseActFuture<Self, Result<(), String>>;
-
-    fn handle(&mut self, msg: UploadPositions, _ctx: &mut Self::Context) -> Self::Result {
-        info!(
-            "ForceComputeActor: UploadPositions received - {} nodes",
-            msg.positions_x.len()
-        );
-
-        let shared_context = match &self.shared_context {
-            Some(ctx) => ctx.clone(),
-            None => {
-                return Box::pin(
-                    futures::future::ready(Err("GPU context not initialized".to_string()))
-                        .into_actor(self),
-                );
-            }
-        };
-
-        // A step may come before these are written. It must not put the last good ones over them.
-        let recovery_was_due = std::mem::take(&mut self.recovery_due);
-
-        // Clone data for move into spawn_blocking
-        let positions_x = msg.positions_x;
-        let positions_y = msg.positions_y;
-        let positions_z = msg.positions_z;
-
-        let fut = async move {
-            let unified_compute_arc = shared_context.unified_compute.clone();
-
-            // Move blocking GPU upload to dedicated blocking thread pool
-            let blocking_result = tokio::task::spawn_blocking(move || {
-                let mut unified_compute = match unified_compute_arc.lock() {
-                    Ok(guard) => guard,
-                    Err(poisoned) => {
-                        error!("ForceComputeActor: GPU mutex was POISONED — recovering for position upload. GPU state may be corrupt.");
-                        poisoned.into_inner()
-                    }
-                };
-
-                unified_compute
-                    .update_positions_only(&positions_x, &positions_y, &positions_z)
-                    .map_err(|e| format!("Failed to upload positions: {}", e))
-            })
-            .await;
-
-            match blocking_result {
-                Ok(inner_result) => inner_result,
-                Err(join_err) => Err(format!("GPU blocking task panicked: {}", join_err)),
-            }
-        };
-
-        Box::pin(fut.into_actor(self).map(move |result, actor, _ctx| {
-            if result.is_err() {
-                actor.recovery_due |= recovery_was_due;
-            } else {
-                info!("ForceComputeActor: Position upload completed successfully");
-                actor.clear_divergence_state();
-                actor.wake("positions uploaded", WAKE_STEPS);
-                actor.frozen_centroids = [None; 3];
-                actor.publish_frozen_frame(true);
-            }
-            result
-        }))
-    }
-}
-
 impl Handler<SaveLayout> for ForceComputeActor {
     type Result = ();
 
@@ -7292,8 +7225,8 @@ mod freeze_tests {
         );
     }
 
-    /// After a layout ran away, new positions stay, any other change brings the last good ones
-    /// back, and a card that is busy just then only puts that off.
+    /// After a layout ran away, a reset gives it new positions, any other change brings the last
+    /// good ones back, and a card that is busy just then only puts that off.
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones() {
@@ -7313,23 +7246,10 @@ mod freeze_tests {
         let good = [1.0, 2.0, 3.0].map(|x| Vec3::new(x, 0.0, 0.0));
         actor.last_good_positions = (0..).zip(good).map(|(i, p)| (i, p, Vec3::ZERO)).collect();
         let addr = actor.start();
-        let upload = |p: [f32; 3]| UploadPositions {
-            positions_x: p.to_vec(),
-            positions_y: vec![0.0; 3],
-            positions_z: vec![0.0; 3],
-        };
-
-        addr.send(RunAway).await.unwrap();
-        addr.send(upload([70.0, 80.0, 90.0]))
-            .await
-            .unwrap()
-            .unwrap();
-        let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
-        assert_eq!(
-            resident.iter().map(|p| p.x).collect::<Vec<_>>(),
-            [70.0, 80.0, 90.0]
-        );
-        assert!(!due);
+        let far = [70.0, 80.0, 90.0];
+        let mut engine = context.unified_compute.lock().unwrap();
+        engine.update_positions_only(&far, &far, &far).unwrap();
+        drop(engine);
 
         addr.send(RunAway).await.unwrap();
         let pin = |x| crate::actors::messages::PinNodePositions {
@@ -7344,18 +7264,9 @@ mod freeze_tests {
             (false, true),
             "the card was busy"
         );
-        let written = addr.send(upload([70.0, 80.0, 90.0]));
-        let (_, due) = addr.send(HaltedAndDue).await.unwrap();
-        assert!(!due, "new positions wait for the card");
-        written.await.unwrap().unwrap();
-        holder.join().unwrap();
-
-        addr.send(RunAway).await.unwrap();
-        let holder = busy(&context);
-        addr.send(pin(3.0)).await.unwrap();
         holder.join().unwrap();
         let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
-        assert!(due && resident[0].x == 70.0, "the card was busy");
+        assert!(due && resident[0].x == 70.0, "{resident:?}");
         let mut on = params(true);
         on.repel_k = 321.0;
         addr.send(crate::actors::messages::UpdateSimulationParams { params: on })

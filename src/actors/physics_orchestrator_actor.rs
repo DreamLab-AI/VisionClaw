@@ -3011,6 +3011,10 @@ mod freeze_switch_tests {
         set(&addr, also.clone()).await;
         fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
         assert!(!told().await, "or a changed edge weighting");
+        also.repulsion_mode = visionclaw_domain::weighting::RepulsionMode::Strength;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "or another repulsion mode");
         set(&addr, also).await;
         fail(1).await;
         assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
