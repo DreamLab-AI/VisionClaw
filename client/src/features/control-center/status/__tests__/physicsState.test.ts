@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { describePhysicsState, parsePhysicsState } from '../physicsState';
 
-const live = { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true };
+const live = { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false };
 
 describe('parsePhysicsState', () => {
   it('reads the flat camelCase endpoint body', () => {
     const p = parsePhysicsState({ settlementState: { isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207 }, telemetryLive: true, physicsRunning: true });
-    expect(p).toEqual({ isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true });
+    expect(p).toEqual({ isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false });
   });
 
   it('accepts an enveloped body and rejects garbage', () => {
@@ -36,6 +36,14 @@ describe('describePhysicsState', () => {
 
   it('says paused when the loop is stopped but telemetry exists', () => {
     expect(describePhysicsState({ ...live, physicsRunning: false, isSettled: false }).label).toBe('Paused');
+  });
+
+  it('does not call a server without a card paused', () => {
+    const none = parsePhysicsState({ settlementState: {}, telemetryLive: true, physicsRunning: false, engineMissing: true });
+    const d = describePhysicsState(none);
+    expect(d.label).toBe('No graphics engine');
+    expect(d.detail).toContain('stands still');
+    expect(d.tone).toBe('unknown');
   });
 
   it('is explicit when the endpoint itself is unreachable', () => {

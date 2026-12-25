@@ -82,7 +82,7 @@ fn compose_insights(
                     "Largest cluster is '{}' with {} nodes",
                     largest_cluster.label, largest_cluster.node_count
                 ),
-                confidence: largest_cluster.coherence,
+                confidence: Some(largest_cluster.coherence),
                 nodes: largest_cluster.nodes.clone(),
                 significance: if largest_cluster.node_count > 50 {
                     "high"
@@ -113,7 +113,7 @@ fn compose_insights(
                 "Anomaly distribution: {} critical, {} high, {} medium",
                 anomaly_state.stats.critical, anomaly_state.stats.high, anomaly_state.stats.medium
             ),
-            confidence: 0.9,
+            confidence: None,
             nodes: anomaly_state
                 .anomalies
                 .iter()
@@ -479,6 +479,20 @@ mod tests {
                 "Graph contains 3 nodes and 3 edges with density 1.000".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn a_pattern_has_a_confidence_only_when_something_measures_it() {
+        let mut state = super::super::types::AnomalyState {
+            enabled: true,
+            ..Default::default()
+        };
+        state.stats.total = 1;
+        let (_, patterns, _) = compose_insights(None, Some(&[cluster("a", vec![0])]), &state);
+        let said = serde_json::to_value(&patterns).unwrap();
+        let of = |n: usize| (said[n]["type"].as_str().unwrap(), said[n].get("confidence"));
+        assert_eq!(of(0), ("dominant_cluster", Some(&serde_json::json!(0.5))));
+        assert_eq!(of(1), ("anomaly_pattern", Some(&serde_json::Value::Null)));
     }
 
     #[test]

@@ -210,3 +210,15 @@ describe('the lines under an ontology name', () => {
     expect(lines({ depth: 0, instanceCount: 1 })).toContain('↳ Depth 0 · 1 instance');
   });
 });
+
+describe('the lines under an agent name', () => {
+  const lines = (metadata: object) => buildLabelLines(
+    { id: '1', label: 'Coder', position: { x: 0, y: 0, z: 0 }, metadata } as unknown as GraphNode,
+    'agent', 'Coder', '#fff', 1, 0.5, true, new Map(), new Map(), null,
+  ).map((l) => l.text);
+  it('gives health, tokens and tasks only when the server sent them', () => {
+    expect(lines({ agentType: 'coder', status: 'active' })).toEqual(['CODER', '\u25CF Active']);
+    expect(lines({ agentType: 'coder', status: 'active', health: 90, tokenRate: 0, tasksActive: 1 }))
+      .toEqual(['CODER', '\u25CF Active  \u2665 90%', '\u26A1 0 tok/min \u00B7 1 task']);
+  });
+});

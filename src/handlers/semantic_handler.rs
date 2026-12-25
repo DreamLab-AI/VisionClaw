@@ -276,8 +276,8 @@ fn shortest_paths_of(
     })
 }
 
-/// Runs since start-up. The routes keep no cache and use no GPU, so those two fields, kept
-/// for existing readers, are truthfully zero.
+/// Runs since start-up. The routes use no GPU, so its memory is truthfully zero; they keep no
+/// cache, so there is no rate of hits.
 pub async fn get_statistics() -> ActixResult<HttpResponse> {
     let t = totals();
     let total: u64 = [&t.communities, &t.centrality, &t.paths]
@@ -288,7 +288,7 @@ pub async fn get_statistics() -> ActixResult<HttpResponse> {
         "total_analyses": total,
         "average_clustering_time_ms": t.communities.average_ms(),
         "average_pathfinding_time_ms": t.paths.average_ms(),
-        "cache_hit_rate": 0.0,
+        "cache_hit_rate": null,
         "gpu_memory_used_mb": 0.0,
     }))
 }
@@ -354,6 +354,19 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[actix_rt::test]
+    async fn without_a_cache_there_is_no_hit_rate() {
+        let body = get_statistics().await.unwrap().into_body();
+        let body = actix_web::body::to_bytes(body).await.unwrap();
+        let said: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(said["data"]["cache_hit_rate"].is_null(), "{said}");
+        assert!(
+            said["data"].get("cache_hit_rate").is_some(),
+            "the key stays"
+        );
+        assert_eq!(said["data"]["gpu_memory_used_mb"], 0.0);
+    }
 
     #[test]
     fn caller_supplied_work_is_capped() {

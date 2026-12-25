@@ -726,9 +726,6 @@ echo "GPU-MEMORY-LIMIT=2048" >> .env  # Limit to 2GB
 
 # Clear GPU memory
 docker restart visionclaw-container
-
-# Use CPU fallback
-echo "ENABLE-GPU=false" >> .env
 ```
 
 **Diagnostic**:

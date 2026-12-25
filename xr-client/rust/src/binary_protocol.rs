@@ -1177,7 +1177,7 @@ fn extract_action_state(payload: &[u8]) -> (Option<String>, String, Option<u32>,
 }
 
 /// Best-effort extraction of a human task line from a `0x23` action payload. The
-/// payload (desktop parity, `useAgentActionFeed`) is either a JSON object with an
+/// payload (desktop parity, `parseActionPayload`) is either a JSON object with an
 /// `intent` field, or a bare intent string, or absent. Never fails: an
 /// unparseable payload yields an empty string.
 fn extract_action_task(payload: &[u8]) -> String {

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5c5f841652b70b7b4d96e8c33f43c4a25f5d67f6
+verified_commit: c3c477cb894c962139684d66d5d613f8c1f54fba
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -172,5 +172,11 @@ The two sides now stand together: the server sends `blocked` and the desktop rea
 ## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
 
 The desktop's holding back of agent actions after a reconnect and main's `blocked` key now stand together. No frame has changed by the merge.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
+
+`/api/bots/data` leaves out a figure that the agent's producer did not tell, and may carry `tokens`; the names of mock agents end in "(mock)". Producers, ids, frames, the fixture and when an agent goes are untouched.
 
 **The decision holds.** Checked by reading the diff.

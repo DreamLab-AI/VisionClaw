@@ -530,6 +530,9 @@ pub struct SettlementSnapshot {
     /// GPU steps executed since the graph was loaded.
     #[serde(default)]
     pub iterations: u64,
+    /// The GPU actor has no engine, as without a graphics card. The layout stands still.
+    #[serde(default)]
+    pub engine_missing: bool,
 }
 
 /// Latch/unlatch the settlement telemetry when the physics loop pauses at

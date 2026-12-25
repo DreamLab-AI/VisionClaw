@@ -909,10 +909,6 @@ impl PageNames {
             return None;
         }
         if value.starts_with(['[', '{']) {
-            // A plain list has no other bracket than its own.
-            if !page_links::may_link(&value[1..]) {
-                return None;
-            }
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(value) {
                 let mut changed = false;
                 let left = self.cut_json(json, &mut changed);
@@ -2080,6 +2076,75 @@ mod withheld_tests {
             ),
             "[[Stays]], [[Ns/Stays]], , "
         );
+    }
+
+    /// A value is checked like the text around it would be, whatever it starts with.
+    #[test]
+    fn a_value_loses_what_a_text_loses() {
+        let links = |names| HiddenLinks::for_caller_without(&GraphData::new(), None, true, names);
+        let links = links(Arc::new(WithheldNames::complete([&note()]))).unwrap();
+        for target in [
+            "My Plan",
+            "My%20Plan.md",
+            "../working/Diary/My%20Plan.md",
+            r"Diary\My%20Plan.md",
+            r"Elsewhere\My%20Plan.md",
+            "Elsewhere/my-plan.md#Part",
+            "What%20I%20want",
+            "Second, Name",
+        ] {
+            for link in [
+                format!("[[{target}]]"),
+                format!("![[{target}|it]]"),
+                format!("[it]({target})"),
+                format!("![it](<{target}> \"it\")"),
+                format!("[it]: <{target}>"),
+                format!("[{target}]"),
+                format!("<a href=\"{target}\">it</a>"),
+            ] {
+                assert_eq!(links.cut_value(&link).as_deref(), Some(""), "{link}");
+                let left = links.cut_value(&format!("{link} and more"));
+                assert_eq!(left.as_deref(), Some(" and more"), "{link}");
+                let list = serde_json::json!([link, "Robots"]).to_string();
+                let left = links.cut_value(&list);
+                assert_eq!(left.as_deref(), Some(r#"["Robots"]"#), "{list}");
+                let map = serde_json::json!({ "a": link, "b": 1 }).to_string();
+                let left = links.cut_value(&map);
+                assert_eq!(left.as_deref(), Some(r#"{"b":1}"#), "{map}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_in_brackets_that_names_nobody_stays() {
+        let names = Arc::new(WithheldNames::complete([&note()]));
+        let links = HiddenLinks::for_caller_without(&GraphData::new(), None, true, names).unwrap();
+        for value in [
+            "[Draft] Something",
+            "[Draft]: Something",
+            "[Draft]",
+            "[x]",
+            "[ ] My Plan",
+            "[1] and [2]",
+            "[a, b]",
+            "[",
+            "[]",
+            "[[Not written yet]]",
+            "[it](Another%20Page.md)",
+            "[it](https://example.org/My%20Plan)",
+            "{x}",
+            "{x} Something",
+            "{",
+            "{}",
+            // Lists and maps in JSON, byte for byte: a name without a link stays.
+            r#"["Robots", "My Plan"]"#,
+            r#"[ "b",  "a" ]"#,
+            "[1, 2.50, null]",
+            r#"[["a"], {"b": "[Draft] c"}]"#,
+            r#"{ "b": 1, "a": "My Plan" }"#,
+        ] {
+            assert_eq!(links.cut_value(value), None, "{value}");
+        }
     }
 
     #[test]

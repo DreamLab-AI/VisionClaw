@@ -53,26 +53,27 @@ describe('AgentDetailPanel interrupt (D2)', () => {
     render(<AgentDetailPanel />);
 
     // The panel auto-selects the first agent, so the interrupt control mounts.
-    const button = await screen.findByText('Interrupt / Stop Agent');
+    const button = await screen.findByText('Stop this agent');
     fireEvent.click(button);
 
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     const [url, body] = postSpy.mock.calls[0];
     expect(url).toBe('/bots/interrupt');
-    expect(body).toMatchObject({ taskId: 'task-1', agentId: 'task-1' });
+    // One name for the id: the server refuses a body that carries both.
+    expect(body).toEqual({ agentId: 'task-1' });
 
-    await screen.findByText('Agent task task-1 interrupted');
+    await screen.findByText('Alpha was told to stop.');
   });
 
   it('stops asking about a task once the person who set it has gone', async () => {
     postSpy.mockResolvedValue({ data: { taskId: 't-9' } });
     getSpy.mockResolvedValue({ data: { status: 'running' } });
     render(<AgentDetailPanel />);
-    fireEvent.change(await screen.findByPlaceholderText('Enter task description...'), { target: { value: 'sort' } });
-    expect(unsavedWork()).toEqual(['a task for an agent']);
+    fireEvent.change(await screen.findByPlaceholderText('What the new agent should do'), { target: { value: 'sort' } });
+    expect(unsavedWork()).toEqual(['a task for a new agent']);
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole('button', { name: /submit/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start a new researcher' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
       expect(unsavedWork()).toEqual([]); // handed in, though its text is still in the box
       expect(getSpy).toHaveBeenCalledTimes(1);

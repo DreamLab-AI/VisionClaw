@@ -1562,6 +1562,20 @@ impl OxigraphOntologyRepository {
         .map_err(|e| db_err(format!("join error: {e}")))?
     }
 
+    /// The rows of a query in the order of its first variable, an IRI. An `ORDER BY` looks both terms
+    /// up in the store again at every comparison: for the classes that took most of the time.
+    async fn run_select_by_first(&self, sparql: String) -> RepoResult<Vec<Vec<Option<Term>>>> {
+        fn first(row: &[Option<Term>]) -> Option<&str> {
+            match row.first() {
+                Some(Some(Term::NamedNode(iri))) => Some(iri.as_str()),
+                _ => None,
+            }
+        }
+        let (_vars, mut rows) = self.run_select(sparql).await?;
+        rows.sort_by(|a, b| first(a).cmp(&first(b)));
+        Ok(rows)
+    }
+
     async fn run_ask(&self, sparql: String) -> RepoResult<bool> {
         let store = Arc::clone(&self.store);
         tokio::task::spawn_blocking(move || -> RepoResult<bool> {
@@ -2404,17 +2418,15 @@ impl OntologyRepository for OxigraphOntologyRepository {
     }
 
     async fn list_owl_classes(&self) -> RepoResult<Vec<OwlClass>> {
-        // Hot read path. Single SELECT, ORDER BY ?s so we can stream a
-        // group-by-subject reducer without materialising a HashMap of
-        // partial classes.
+        // Hot read path. Single SELECT, ordered by subject so that a class is
+        // finished when the subject changes.
         let q = format!(
             "{PROLOGUE}\
              SELECT ?s ?p ?o\n\
              FROM <{GRAPH_ONTOLOGY}>\n\
-             WHERE {{ ?s a <{T_VC_ONTOLOGY_CLASS}> . ?s ?p ?o }}\n\
-             ORDER BY ?s\n"
+             WHERE {{ ?s a <{T_VC_ONTOLOGY_CLASS}> . ?s ?p ?o }}\n"
         );
-        let (_vars, rows) = self.run_select(q).await?;
+        let rows = self.run_select_by_first(q).await?;
 
         let mut classes: Vec<OwlClass> = Vec::new();
         let mut current_iri: Option<String> = None;
@@ -2764,10 +2776,9 @@ impl OntologyRepository for OxigraphOntologyRepository {
                ?s a ?t .\n\
                FILTER(?t IN (<{T_OWL_OBJECT_PROP}>, <{T_OWL_DATA_PROP}>, <{T_OWL_ANNOT_PROP}>))\n\
                ?s ?p ?o .\n\
-             }}\n\
-             ORDER BY ?s\n"
+             }}\n"
         );
-        let (_vars, rows) = self.run_select(q).await?;
+        let rows = self.run_select_by_first(q).await?;
         let mut props: Vec<OwlProperty> = Vec::new();
         let mut current_iri: Option<String> = None;
         let mut current = OwlProperty::default();
@@ -3949,6 +3960,32 @@ mod tests {
     /// The cheap class probe the query service fingerprints with returns
     /// exactly the IRIs `list_owl_classes` does, without materialising every
     /// class's triples.
+    /// Each once, whole and in the order of the IRIs, wherever the store keeps its lines.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn classes_are_listed_whole_and_in_order() {
+        let repo = in_memory_repo();
+        let iri = |i: usize| format!("urn:test:{i:03}");
+        let classes: Vec<OwlClass> = (0..200)
+            .rev()
+            .map(|i| OwlClass {
+                description: Some(format!("What {i} is.")),
+                parent_classes: vec![iri(i / 2), iri(200 + i)],
+                ..make_class(&iri(i), &format!("Class {i}"))
+            })
+            .collect();
+        repo.save_ontology(&classes, &[], &[]).await.unwrap();
+        let listed = repo.list_owl_classes().await.unwrap();
+        assert_eq!(listed.len(), 200);
+        for (i, class) in listed.into_iter().enumerate() {
+            assert_eq!(class.iri, iri(i));
+            assert_eq!(class.label, Some(format!("Class {i}")));
+            assert_eq!(class.description, Some(format!("What {i} is.")));
+            let mut parents = class.parent_classes;
+            parents.sort();
+            assert_eq!(parents, [iri(i / 2), iri(200 + i)]);
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn class_iris_match_list_owl_classes() {
         let repo = in_memory_repo();

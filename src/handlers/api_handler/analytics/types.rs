@@ -251,7 +251,8 @@ pub struct GraphPattern {
     pub id: String,
     pub r#type: String,
     pub description: String,
-    pub confidence: f32,
+    /// `None` when nothing measures it.
+    pub confidence: Option<f32>,
     pub nodes: Vec<u32>,
     pub significance: String,
 }
