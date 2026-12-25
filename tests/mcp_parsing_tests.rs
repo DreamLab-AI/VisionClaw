@@ -1,7 +1,7 @@
 // Test file for MCP response parsing functionality
 // This tests the type-safe JSON parsing to eliminate brittle double-parsing
 
-use serde_json::{json, Value};
+use serde_json::json;
 use visionclaw_server::types::mcp_responses::*;
 
 #[cfg(test)]
