@@ -32,7 +32,7 @@ ADR-2170 enters a splat scene as a 6 × 3 × 6 m room (ADR-2166) and reserves a 
    - the ontology volume is the guest: a cube on the sight line from the eye to the focus, in plan between the user and the focus, centre at most 4 m from the start (the wand ray is 5 m), near face at least 1 m away, at least 0.3 m off the floor and at most 1.5 m above the eye, edge 1.2–3 m by distance; it keeps its own fit, has no membrane, and its nodes grab under ADR-2172;
    - every other volume is hidden and shown again on leave; there are no portals; the ring and bounds come back from the ADR-2166 snapshot;
    - entering, leaving and every scale change land in full dark (the room is tens of metres).
-3. **Viewer scale** = `metresPerUnit` × a multiplier stepped by the HUD (0.25, 0.5, 0.71, 1, 1.41, 2), stored in `xr.merged_splat_scale`. A step re-scales about the user's floor point, so the scene point under the user stays under them.
+3. **Viewer scale** = `metresPerUnit` × a multiplier stepped by the HUD (0.25, 0.5, 0.71, 1, 1.41, 2), stored in `xr.merged_splat_scale`. A step re-scales about the user's floor point, so the scene point under the user stays under them. *Amended 2026-12-25:* both grips also turn, move and scale the space by hand (ADR-2166, item 5); that is on top of the multiplier, is not stored, is kept through a step, and goes with **Fit view**.
 4. **Off by default**, as ADR-2170: the button appears only with the splat scene on (`XR_SPLATS=1` or the HUD toggle) and a staged asset loaded.
 
 ## Consequences
