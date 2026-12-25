@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
+verified_commit: 52907d530f4598634238a992466d38251423f0eb
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -205,7 +205,7 @@ The port has one more method, `files_left_out`: the markdown files a source know
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 `page_parser.rs` still has one seam, `parse_page`, and it did not change. The projection of `load_ontology` names the page where a relation is written with a heading, a block or `.md`.
 

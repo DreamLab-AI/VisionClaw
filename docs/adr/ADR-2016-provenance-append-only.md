@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: addbc46b65ce72a25f27a65e2b3d9bf42972367a
+verified_commit: 52907d530f4598634238a992466d38251423f0eb
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -370,8 +370,8 @@ Results carry the numbering they were worked out for; values move with their pag
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`addbc46b6`, class IRIs made of a page's name)
+## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
-A read of the named classes left the repository file again. No write to the provenance graph changed.
+In the repository file only reads changed: the lookup of named classes is gone, and the class IRIs come from the index. No write to the provenance graph changed.
 
 **The decision holds.** Checked by reading the diff.
