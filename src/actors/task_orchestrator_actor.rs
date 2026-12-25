@@ -25,8 +25,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::services::management_api_client::{
-    ManagementApiClient, ManagementApiError, TaskInfo, TaskResponse, TaskState as ApiTaskState,
-    TaskStatus as ApiTaskStatus,
+    ManagementApiClient, ManagementApiError, SystemStatus, TaskInfo, TaskResponse,
+    TaskState as ApiTaskState, TaskStatus as ApiTaskStatus,
 };
 use crate::utils::time;
 
@@ -290,9 +290,34 @@ pub struct GetSystemStatus;
 
 #[derive(Debug, Clone)]
 pub struct SystemStatusInfo {
-    pub active_tasks: usize,
+    /// `None` when the Management API did not tell.
+    pub active_tasks: Option<usize>,
     pub cached_tasks: usize,
     pub api_available: bool,
+}
+
+impl SystemStatusInfo {
+    /// The Management API is there when it answers, whatever it says, unless it answers with a
+    /// server error.
+    fn of(reply: Result<SystemStatus, ManagementApiError>, cached_tasks: usize) -> Self {
+        let (active_tasks, api_available) = match reply {
+            Ok(status) => (status.tasks.active.map(|n| n as usize), true),
+            Err(e) => {
+                warn!("[TaskOrchestratorActor] Failed to get system status: {}", e);
+                let answered = match e {
+                    ManagementApiError::ApiError(_, code) => !code.is_server_error(),
+                    ManagementApiError::DeserializationError(_) => true,
+                    _ => false,
+                };
+                (None, answered)
+            }
+        };
+        Self {
+            active_tasks,
+            cached_tasks,
+            api_available,
+        }
+    }
 }
 
 // ========================================
@@ -533,21 +558,10 @@ impl Handler<GetSystemStatus> for TaskOrchestratorActor {
         let cached_tasks = self.active_tasks.len();
 
         Box::pin(async move {
-            match client.get_system_status().await {
-                Ok(status) => Ok(SystemStatusInfo {
-                    active_tasks: status.tasks.active as usize,
-                    cached_tasks,
-                    api_available: true,
-                }),
-                Err(e) => {
-                    warn!("[TaskOrchestratorActor] Failed to get system status: {}", e);
-                    Ok(SystemStatusInfo {
-                        active_tasks: 0,
-                        cached_tasks,
-                        api_available: false,
-                    })
-                }
-            }
+            Ok(SystemStatusInfo::of(
+                client.get_system_status().await,
+                cached_tasks,
+            ))
         })
     }
 }
@@ -689,7 +703,28 @@ impl Handler<crate::actors::messages::SetAgentMonitorAddr> for TaskOrchestratorA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::management_api_client::ManagementApiClient;
+
+    #[test]
+    fn the_management_api_is_unavailable_only_when_it_does_not_answer() {
+        use reqwest::StatusCode;
+        use ManagementApiError::*;
+        let refused = |code| Err(ApiError(String::new(), code));
+        let told: SystemStatus = serde_json::from_str(r#"{"tasks":{"active":2}}"#).unwrap();
+        for (reply, active, available) in [
+            (Ok(told), Some(2), true),
+            (Ok(SystemStatus::default()), None, true),
+            (Err(DeserializationError(String::new())), None, true),
+            (refused(StatusCode::TOO_MANY_REQUESTS), None, true),
+            (refused(StatusCode::BAD_GATEWAY), None, false),
+            (Err(NetworkError(String::new())), None, false),
+            (Err(NotConfigured), None, false),
+        ] {
+            let case = format!("{reply:?}");
+            let info = SystemStatusInfo::of(reply, 1);
+            let said = (info.active_tasks, info.api_available, info.cached_tasks);
+            assert_eq!(said, (active, available, 1), "{case}");
+        }
+    }
 
     #[test]
     fn test_actor_creation() {
