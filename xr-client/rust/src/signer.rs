@@ -103,6 +103,11 @@ impl NostrSigner {
         self.nip98_event_with(url, method, &[["nonce", &hex::encode(nonce)]])
     }
 
+    /// The event for `GET url` that answers `challenge`, which makes it good for one connection.
+    pub fn nip98_answer(&self, url: &str, challenge: &[u8; 32]) -> String {
+        self.nip98_event_with(url, "GET", &[[CHALLENGE_TAG, &hex::encode(challenge)]])
+    }
+
     /// The event with `more` tags after the two that NIP-98 asks for.
     fn nip98_event_with(&self, url: &str, method: &str, more: &[[&str; 2]]) -> String {
         let created_at = std::time::SystemTime::now()
