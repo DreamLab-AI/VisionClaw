@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2698f43e252ab04cabceb73738b945b723ca73cc
+verified_commit: 4761828d607570270461cb76b4f1c4c76c7c774b
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -101,5 +101,11 @@ The rule for links in a share did not change. `visibility_filter.rs` keeps more 
 ## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
 
 Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
 
 **The decision holds.** Checked by reading the diff.

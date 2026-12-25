@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2698f43e252ab04cabceb73738b945b723ca73cc
+verified_commit: 4761828d607570270461cb76b4f1c4c76c7c774b
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -280,5 +280,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
 
 The slug of a cut title now leaves a view (ADR-2040). What this record decides does not touch views.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+How class IRIs are judged for a reader changed (ADR-2040). What this record decides does not touch it.
 
 **The decision holds.** Checked by reading the diff.

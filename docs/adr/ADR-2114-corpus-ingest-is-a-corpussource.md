@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 4761828d607570270461cb76b4f1c4c76c7c774b
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -208,5 +208,11 @@ The port has one more method, `files_left_out`: the markdown files a source know
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 `page_parser.rs` still has one seam, `parse_page`, and it did not change. The projection of `load_ontology` names the page where a relation is written with a heading, a block or `.md`.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+The projection for `load_ontology` gives a private page its own name in an IRI, however a link spells it (ADR-2040). Pages are read through the same source and parser as before.
 
 **The decision holds.** Checked by reading the diff.
