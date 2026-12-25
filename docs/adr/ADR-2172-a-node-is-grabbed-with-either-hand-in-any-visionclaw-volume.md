@@ -378,4 +378,8 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 
 `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. A node in the hand still keeps the two-hand gesture from starting, and a grab in a turned and scaled room follows the hand (`test_grip_in_a_room.gd`).
 
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
+
 **The decision holds.** Checked by reading the diff.

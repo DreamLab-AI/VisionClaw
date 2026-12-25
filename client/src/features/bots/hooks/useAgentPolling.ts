@@ -3,6 +3,7 @@ import { agentPollingService, AgentSwarmData, PollingConfig } from '../services/
 import type { BotsAgent, BotsEdge } from '../types/BotsTypes';
 import { figure, reportedFigures } from '../agentFigures';
 import { rosterStatus } from '../agentState';
+import type { SourceSilence } from '../sourceSilence';
 import { createLogger } from '../../../utils/loggerConfig';
 import { agentTelemetry } from '../../../telemetry/AgentTelemetry';
 import { badgeFromNodeMetadata, edgeInfoFromWire } from '../chain/chainPayments';
@@ -119,6 +120,8 @@ export interface AgentPollingState {
   activityLevel: 'active' | 'idle';
   lastUpdate: number;
   error: Error | null;
+  /** A source of the roster that stopped answering: its agents are old. */
+  sourceSilent: SourceSilence | null;
 }
 
 
@@ -131,6 +134,7 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
   const edgesRef = useRef<BotsEdge[]>([]);
   const lastUpdateRef = useRef<number>(0);
   const failedRef = useRef(false);
+  const silentRef = useRef('null');
   
   const [state, setState] = useState<AgentPollingState>({
     agents: [],
@@ -139,7 +143,8 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
     isPolling: false,
     activityLevel: 'idle',
     lastUpdate: 0,
-    error: null
+    error: null,
+    sourceSilent: null
   });
 
 
@@ -154,9 +159,14 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
     if (hasAgentChanges) agentsRef.current = agents;
     if (hasEdgeChanges) edgesRef.current = edges;
 
+    const sourceSilent = data.sourceSilent ?? null;
+    const silent = JSON.stringify(sourceSilent);
+    const hasSilenceChange = silent !== silentRef.current;
+    silentRef.current = silent;
+
     // The first success is published even when empty; so is the first one after a failure.
     if (
-      hasAgentChanges || hasEdgeChanges || failedRef.current ||
+      hasAgentChanges || hasEdgeChanges || hasSilenceChange || failedRef.current ||
       lastUpdateRef.current === 0 || now - lastUpdateRef.current > 5000
     ) {
       lastUpdateRef.current = now;
@@ -175,7 +185,8 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
           totalTokens: data.metadata.total_tokens
         } : undefined,
         lastUpdate: now,
-        error: null
+        error: null,
+        sourceSilent
       }));
 
       
@@ -263,6 +274,7 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
     activityLevel: state.activityLevel,
     lastUpdate: state.lastUpdate,
     error: state.error,
+    sourceSilent: state.sourceSilent,
     
     pollNow: () => agentPollingService.pollNow(),
     getStatus: () => agentPollingService.getStatus(),

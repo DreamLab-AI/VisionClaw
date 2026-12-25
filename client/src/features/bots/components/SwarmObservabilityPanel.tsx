@@ -1,7 +1,6 @@
 // D8 swarm observability (PRD-023 WP-3): the AgentOps table-stakes panel.
 //
-// A swarm-level aggregate view — distinct from the per-message
-// `AgentTelemetryStream` — that mounts with the live poll data already carried by
+// A swarm-level aggregate view that mounts with the live poll data already carried by
 // `BotsDataContext`: agent list with status/health/workload, task success rate,
 // cost (tokens) and topology, MAST failure-tag counts when agentbox emits them,
 // plus the `kg_backend_up` gauge and canary status from the LivenessHarness.
@@ -14,6 +13,7 @@ import { useBotsDataOptional } from '../contexts/BotsDataContext';
 import { computeSwarmSummary, extractMastFailureTags } from '../swarmObservability';
 import { useAgentRows } from '../hooks/useAgentRows';
 import { isActiveState, type AgentRow } from '../agentRows';
+import { sourceSilenceText } from '../sourceSilence';
 import { AgentList } from './AgentList';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { observeCanary } from '../../../services/livenessCanary';
@@ -47,6 +47,7 @@ export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = (
   const context = useBotsDataOptional();
   const botsData = context?.botsData ?? null;
   const rosterDown = !!context?.pollingStatus?.error;
+  const silence = sourceSilenceText(context?.pollingStatus?.sourceSilent);
   const summary = useMemo(() => computeSwarmSummary(botsData ?? undefined), [botsData]);
   const mastTags = useMemo(() => extractMastFailureTags(botsData ?? undefined), [botsData]);
 
@@ -92,6 +93,12 @@ export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = (
       {rosterDown && (
         <p role="status" data-testid="roster-unavailable" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
           Agent roster unavailable: the last request for it failed. Roster records shown are the last received. Retrying.
+        </p>
+      )}
+
+      {silence && !rosterDown && (
+        <p role="status" data-testid="agent-source-silent" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
+          {silence}
         </p>
       )}
 

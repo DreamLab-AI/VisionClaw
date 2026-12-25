@@ -1098,3 +1098,21 @@ Five reviewed branches together: private names in titles, ontology classes durin
 The Management API monitor and the roster feed stay in `src/actors/`; they changed what they say of an agent's figures, not where they live.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`fdf71aa55`, agentbox's status reply)
+
+`task_orchestrator_actor.rs` stays in `src/actors/`; only its reading of the Management API's status changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
+
+The orchestrator lost a status query that nobody sent, and the monitor in `src/actors/` now tells what its polls brought. No actor moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+The monitor in `src/actors/` shares its rule for an empty list with the MCP client. No actor moved.
+
+**The decision holds.** Checked by reading the diff.

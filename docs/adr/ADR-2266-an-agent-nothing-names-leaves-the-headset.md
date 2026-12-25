@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c3c477cb894c962139684d66d5d613f8c1f54fba
+verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -42,6 +42,8 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 - Nothing tells the server that an agent on no roster has gone, so one that has stands at its last node, for up to 30 minutes, on the desktop as well. The headset says how long it has been silent. The desktop says so too: it reads `quiet_s` (nothing above a day, and "under a minute" below 60), draws the agent in slate and does not count it as at work. It reads `blocked: true` as well (decision 8): such an agent is amber-red, stands first in the list and is not counted as at work. The server cannot tell it from one that waits. A producer can end it at once with an action whose metadata has `"state": "retired"`, or say `"done"`.
 - **Why a key and not another `state`.** A headset from before this reads an unknown state as idle, which would do. The desktop knows only `working`, `done` and `retired` as a state, and takes a frame with any other word for an ordinary action (`agentActionPayload.ts`), so each keep-alive would draw a beam. `done` is false too, and sends the body to the edge of the scene. Clients from before this ignore the key and show what they showed.
 - A server restart forgets these agents until they act again.
+- **The headset is not told that a source is silent** (since 2026-12-25). When the Management API or the MCP server stops answering, the server keeps its last roster and goes on naming those agents every 5 s, so the headset shows them as if they were of now. The desktop says how old they are, from `sourceSilent` of `/api/bots/data`. The headset would need it in the frames, and their form is not changed for it now.
+- Agents of the MCP server leave with its second empty answer in a row, like any other agent that its producer no longer names (since 2026-12-25; before, they stayed). One empty answer may come from a server that is still loading.
 - **Why not the 30 s that the desktop had.** A demo agent sends nothing while it rests, which is up to 26 s, and its last frame can be up to 5 s before the rest begins (`agent_demo_director.rs`: `REST_MAX_MS`, `KEEPALIVE_MS`). So it can be silent for about 31 s with nothing lost, and at 30 s its body would now and then vanish and come back. On a slow link more is lost: the server skips a frame for a client whose queue is full, and a headset that lost its connection waits 2 s, 4 s, 8 s and so on before it dials again. 60 s bears a rest and a few such losses.
 - The desktop waits 60 s too since 2026-12-24 (ADR-2142), so both clients let an agent go at the same time.
 - ADR-2109's `server_clock_ms` and ADR-2034's `agent_evidence_counters` lose their doors to Godot, which nothing called (ADR-2238).
@@ -112,5 +114,11 @@ Decision 8 gained its last sentence: a question does not come back at another pa
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
 
 `agent_roster_feed.rs`: only the record for `/api/bots/data` changed, which leaves out figures nobody told. Frames, keep-alives and when an agent leaves are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed. The feed is untouched; the consequences now say that the headset is not told of a silent source, and when MCP agents leave.
 
 **The decision holds.** Checked by reading the diff.

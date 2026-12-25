@@ -486,4 +486,8 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 
 `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. Agents and people are placed as before.
 
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
+
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
+
 **The decision holds.** Checked by reading the diff.

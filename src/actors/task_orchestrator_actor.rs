@@ -284,17 +284,6 @@ pub struct CompleteTask {
     pub result: Option<String>,
 }
 
-#[derive(Message)]
-#[rtype(result = "Result<SystemStatusInfo, String>")]
-pub struct GetSystemStatus;
-
-#[derive(Debug, Clone)]
-pub struct SystemStatusInfo {
-    pub active_tasks: usize,
-    pub cached_tasks: usize,
-    pub api_available: bool,
-}
-
 // ========================================
 // Message Handlers
 // ========================================
@@ -523,35 +512,6 @@ impl Handler<ListActiveTasks> for TaskOrchestratorActor {
     }
 }
 
-impl Handler<GetSystemStatus> for TaskOrchestratorActor {
-    type Result = ResponseFuture<Result<SystemStatusInfo, String>>;
-
-    fn handle(&mut self, _msg: GetSystemStatus, _ctx: &mut Self::Context) -> Self::Result {
-        debug!("[TaskOrchestratorActor] Received GetSystemStatus");
-
-        let client = self.api_client.clone();
-        let cached_tasks = self.active_tasks.len();
-
-        Box::pin(async move {
-            match client.get_system_status().await {
-                Ok(status) => Ok(SystemStatusInfo {
-                    active_tasks: status.tasks.active as usize,
-                    cached_tasks,
-                    api_available: true,
-                }),
-                Err(e) => {
-                    warn!("[TaskOrchestratorActor] Failed to get system status: {}", e);
-                    Ok(SystemStatusInfo {
-                        active_tasks: 0,
-                        cached_tasks,
-                        api_available: false,
-                    })
-                }
-            }
-        })
-    }
-}
-
 // ========================================
 // ADR-031 gap 5a: Task result storage handlers
 // ========================================
@@ -689,7 +649,6 @@ impl Handler<crate::actors::messages::SetAgentMonitorAddr> for TaskOrchestratorA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::management_api_client::ManagementApiClient;
 
     #[test]
     fn test_actor_creation() {

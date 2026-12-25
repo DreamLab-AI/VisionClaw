@@ -1834,7 +1834,6 @@ mod tests {
     #[test]
     fn a_queued_validation_promises_no_time_and_no_place() {
         let said = ValidationResponse::of("j".into(), "queued", Some(&"c".to_string()));
-        let null = serde_json::Value::Null;
         let websocket = "/api/ontology/ws?client_id=c";
         assert_eq!(
             serde_json::to_value(said).unwrap(),

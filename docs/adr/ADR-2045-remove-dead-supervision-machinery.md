@@ -351,3 +351,9 @@ The cited code holds.
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
+
+`src/actors/mod.rs` no longer re-exports the status query of the Management API, which nobody sent. Nothing of the supervision machinery came back.
+
+**The decision holds.** Checked by reading the diff.

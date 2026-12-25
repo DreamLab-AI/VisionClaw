@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::UpdateBotsGraph;
 use crate::ok_json;
+use crate::services::agent_source::SourceSilence;
 use crate::services::agent_visualization_protocol::{
     AgentStateUpdate, AgentVisualizationProtocol, PositionUpdate,
 };
@@ -214,38 +215,21 @@ pub async fn get_agent_visualization_snapshot(
         }
     };
 
-    let init_json =
+    let silent = app_state.bots_client.source_silent().await;
+    Ok(HttpResponse::Ok().json(snapshot(agents, silent)?))
+}
+
+/// The initialisation message with `agents`, and beside it whether they are old. The key is only
+/// here: the message of the socket, which never carries agents, stays as it is.
+fn snapshot(
+    agents: Vec<Agent>,
+    silent: Option<SourceSilence>,
+) -> Result<serde_json::Value, serde_json::Error> {
+    let message =
         AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", agents);
-
-    Ok(HttpResponse::Ok()
-        .content_type("application/json")
-        .body(init_json))
-}
-
-#[derive(Deserialize)]
-pub struct InitializeSwarmRequest {
-    pub topology: String,
-    pub max_agents: u32,
-    pub agent_types: Vec<String>,
-    pub custom_prompt: Option<String>,
-}
-
-pub async fn initialize_swarm_visualization(
-    req: web::Json<InitializeSwarmRequest>,
-    _app_state: web::Data<AppState>,
-) -> Result<HttpResponse, actix_web::Error> {
-    info!(
-        "Initializing swarm visualization with topology: {}",
-        req.topology
-    );
-
-    ok_json!(json!({
-        "success": true,
-        "message": "Swarm initialization started",
-        "swarm_id": "swarm-001",
-        "topology": req.topology,
-        "max_agents": req.max_agents
-    }))
+    let mut snapshot: serde_json::Value = serde_json::from_str(&message)?;
+    snapshot["sourceSilent"] = serde_json::to_value(silent)?;
+    Ok(snapshot)
 }
 
 // ---------------------------------------------------------------------------
@@ -354,8 +338,9 @@ pub async fn inject_mock_agents(
             health: None,
             workload: None,
             tokens: None,
-            created_at: Some(chrono::Utc::now().to_rfc3339()),
-            age: Some(0),
+            // The roster keeps this record as it is, so an age would never grow.
+            created_at: None,
+            age: None,
             did_nostr: None,
         });
 
@@ -410,13 +395,43 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route(
                 "/agents/snapshot",
                 web::get().to(get_agent_visualization_snapshot),
-            )
-            .route(
-                "/swarm/initialize",
-                web::post().to(initialize_swarm_visualization),
             ),
     );
     // Mock agent injection — outside /visualization scope, under /bots (no /api prefix;
     // this configure_routes is called inside the /api scope in main.rs)
     cfg.route("/bots/mock-agents", web::post().to(inject_mock_agents));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{http::StatusCode, test, App};
+
+    #[::core::prelude::v1::test]
+    fn the_snapshot_says_when_its_source_is_silent_and_null_when_not() {
+        assert_eq!(
+            snapshot(vec![], None).unwrap().get("sourceSilent"),
+            Some(&json!(null))
+        );
+        let silent = SourceSilence {
+            last_answer: chrono::DateTime::from_timestamp(1_796_083_200, 0).unwrap(),
+            every_source: true,
+        };
+        let said = snapshot(vec![], Some(silent)).unwrap();
+        assert_eq!(
+            said["sourceSilent"],
+            json!({ "lastAnswer": "2026-12-01T00:00:00Z", "everySource": true })
+        );
+        assert!(said["agents"].is_array(), "{said}");
+    }
+
+    /// It said "initialization started" and started nothing (ADR-2238).
+    #[actix_rt::test]
+    async fn no_route_claims_to_start_a_swarm() {
+        let app = test::init_service(App::new().configure(configure_routes)).await;
+        let body = json!({ "topology": "mesh", "max_agents": 1, "agent_types": [] });
+        let request = test::TestRequest::post().uri("/visualization/swarm/initialize");
+        let reply = test::call_service(&app, request.set_json(body).to_request()).await;
+        assert_eq!(reply.status(), StatusCode::NOT_FOUND);
+    }
 }

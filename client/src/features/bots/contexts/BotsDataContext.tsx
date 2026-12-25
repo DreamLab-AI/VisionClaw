@@ -1,6 +1,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import type { BotsAgent, BotsEdge, BotsFullUpdateMessage } from '../types/BotsTypes';
+import type { SourceSilence } from '../sourceSilence';
 import { useAgentPolling } from '../hooks/useAgentPolling';
 import { agentPollingService } from '../services/AgentPollingService';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
@@ -37,6 +38,7 @@ interface BotsDataContextType {
     activityLevel: 'active' | 'idle';
     lastUpdate: number;
     error: Error | null;
+    sourceSilent?: SourceSilence | null;
   };
   pollNow?: () => Promise<void>;
   configurePolling?: (config: any) => void;
@@ -154,7 +156,8 @@ export const BotsDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isPolling: pollingData.isPolling,
       activityLevel: pollingData.activityLevel,
       lastUpdate: pollingData.lastUpdate,
-      error: pollingData.error
+      error: pollingData.error,
+      sourceSilent: pollingData.sourceSilent
     },
     pollNow: pollingData.pollNow,
     configurePolling: pollingData.configure

@@ -17,6 +17,7 @@ use crate::services::agent_visualization_protocol::{
     AgentExtendedMetadata, AgentPerformanceData, McpServerInfo, McpServerType, MultiMcpAgentStatus,
     SwarmTopologyData, TopologyPosition,
 };
+use crate::services::bots_client::{percentage, plausible_time};
 use crate::utils::json::{from_json, to_json};
 use crate::utils::time;
 
@@ -418,6 +419,10 @@ impl McpTcpClient {
             }
         }
 
+        // An empty list means that every agent has left; a list nobody can read does not.
+        if agents.is_empty() && !agents_array.is_empty() {
+            return Err("None of the agents in the response can be read".into());
+        }
         Ok(agents)
     }
 
@@ -510,17 +515,18 @@ impl McpTcpClient {
 
         // What the server does not tell stays unknown.
         let float = |key: &str| perf.get(key).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let percent = |key: &str| float(key).and_then(percentage);
         let count = |key: &str| perf.get(key).and_then(|v| v.as_u64());
 
         Ok(AgentPerformanceData {
-            cpu_usage: float("cpu_usage"),
-            memory_usage: float("memory_usage"),
-            health_score: float("health_score"),
-            activity_level: float("activity_level"),
+            cpu_usage: percent("cpu_usage"),
+            memory_usage: percent("memory_usage"),
+            health_score: percent("health_score"),
+            activity_level: percent("activity_level"),
             tasks_active: count("tasks_active").map(|v| v as u32),
             tasks_completed: count("tasks_completed").map(|v| v as u32),
             tasks_failed: count("tasks_failed").map(|v| v as u32),
-            success_rate: float("success_rate"),
+            success_rate: percent("success_rate"),
             token_usage: count("token_usage"),
             token_rate: float("token_rate"),
             response_time_ms: float("response_time_ms"),
@@ -823,19 +829,19 @@ impl McpConnectionPool {
 }
 
 /// A time the server told under one of `keys`, in Unix seconds: RFC 3339, or a number of seconds or
-/// milliseconds. `None` when it told none: the time of the poll is not the agent's.
+/// milliseconds. `None` when it told none that can be: the time of the poll is not the agent's.
 fn told_time(data: &Value, keys: [&str; 2]) -> Option<i64> {
     /// As seconds this is the year 5138, as milliseconds 1973.
     const FIRST_MILLIS: i64 = 100_000_000_000;
-    let value = keys.iter().find_map(|k| data.get(k))?;
-    match value.as_f64() {
-        Some(t) if t <= 0.0 => None,
+    let read = |value: &Value| match value.as_f64() {
         Some(t) if t as i64 >= FIRST_MILLIS => Some(t as i64 / 1000),
         Some(t) => Some(t as i64),
         None => chrono::DateTime::parse_from_rfc3339(value.as_str()?)
             .ok()
             .map(|t| t.timestamp()),
-    }
+    };
+    keys.iter()
+        .find_map(|k| read(data.get(k)?).and_then(plausible_time))
 }
 
 pub fn create_mcp_client(server_type: &McpServerType, host: &str, port: u16) -> McpTcpClient {
@@ -939,7 +945,11 @@ mod told_figures {
             (json!("2026-12-01T00:00:00Z"), Some(T)),
             (json!("yesterday"), None),
             (json!(0), None),
+            (json!(-T), None),
             (json!(null), None),
+            // Microseconds, and a year that has not come.
+            (json!(T * 1_000_000), None),
+            (json!("2926-12-01T00:00:00Z"), None),
         ] {
             assert_eq!(
                 told_time(&json!({ "createdAt": told }), ["created_at", "createdAt"]),
@@ -947,6 +957,46 @@ mod told_figures {
                 "{told}"
             );
         }
+    }
+
+    #[test]
+    fn a_key_that_tells_no_time_does_not_hide_the_other() {
+        let when = "2026-12-01T00:00:00Z";
+        for told in [json!(null), json!("yesterday"), json!(0)] {
+            let agent = read(json!({ "id": "a", "created_at": told, "createdAt": when }));
+            assert_eq!(agent.created_at, Some(1_796_083_200), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_percentage_out_of_range_is_unknown() {
+        const KEYS: [&str; 5] = [
+            "cpu_usage",
+            "memory_usage",
+            "health_score",
+            "activity_level",
+            "success_rate",
+        ];
+        for (told, known) in [(-0.5, false), (0.0, true), (100.0, true), (100.5, false)] {
+            let performance: Value = KEYS.iter().map(|k| (k.to_string(), json!(told))).collect();
+            let agent = read(json!({ "id": "a", "performance": performance }));
+            let said = serde_json::to_value(&agent.performance).unwrap();
+            for key in KEYS {
+                assert_eq!(!said[key].is_null(), known, "{key} {told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+        let client = McpTcpClient::new("mcp.test".to_string(), 1);
+        let read = |agents: Value| {
+            let list = client.parse_agent_list_response(&json!({ "agents": agents }));
+            list.map(|agents| agents.len()).ok()
+        };
+        assert_eq!(read(json!([])), Some(0));
+        assert_eq!(read(json!([{ "id": 7 }])), None);
+        assert_eq!(read(json!([{ "id": 7 }, { "id": "a" }])), Some(1));
     }
 
     #[test]

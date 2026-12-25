@@ -111,34 +111,6 @@ pub struct TaskListResponse {
     pub count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SystemStatus {
-    pub timestamp: String,
-    pub api: ApiStatus,
-    pub tasks: TasksStatus,
-    pub gpu: Option<GpuStatus>,
-    pub providers: serde_json::Value,
-    pub system: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ApiStatus {
-    pub uptime: u64,
-    pub version: String,
-    pub pid: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TasksStatus {
-    pub active: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GpuStatus {
-    pub available: bool,
-    pub gpus: Option<Vec<serde_json::Value>>,
-}
-
 #[derive(Debug)]
 pub enum ManagementApiError {
     NetworkError(String),
@@ -484,36 +456,6 @@ impl ManagementApiClient {
         }
     }
 
-    pub async fn get_system_status(&self) -> Result<SystemStatus, ManagementApiError> {
-        let url = format!("{}/v1/status", self.base()?);
-
-        debug!("[ManagementApiClient] Getting system status");
-
-        let response = self
-            .client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .send()
-            .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
-
-        let status = response.status();
-
-        if status == StatusCode::OK {
-            let system_status: SystemStatus = response
-                .json()
-                .await
-                .map_err(|e| ManagementApiError::DeserializationError(e.to_string()))?;
-            Ok(system_status)
-        } else {
-            let error_text = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unknown error".to_string());
-            Err(ManagementApiError::ApiError(error_text, status))
-        }
-    }
-
     pub async fn health_check(&self) -> Result<bool, ManagementApiError> {
         let url = format!("{}/health", self.base()?);
 
@@ -553,10 +495,6 @@ mod tests {
         assert!(!client.is_configured());
         assert!(matches!(
             client.list_tasks().await,
-            Err(ManagementApiError::NotConfigured)
-        ));
-        assert!(matches!(
-            client.get_system_status().await,
             Err(ManagementApiError::NotConfigured)
         ));
         assert!(matches!(

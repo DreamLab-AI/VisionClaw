@@ -1,15 +1,19 @@
+use crate::actors::agent_monitor_actor::decide_bots_graph_emit;
+use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::messages::UpdateBotsGraph;
+use crate::services::agent_source::{silence, SourceLog, SourceSilence};
 use crate::services::agent_visualization_protocol::{McpServerType, MultiMcpAgentStatus};
 use crate::utils::mcp_connection::call_agent_spawn;
 use crate::utils::mcp_tcp_client::{create_mcp_client, McpTcpClient};
 use crate::utils::time;
-use actix::Addr;
+use actix::{Addr, Recipient};
 use anyhow::Result;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
 
 /// One agent of a roster. A figure is `None` when its producer did not tell it: unknown, not zero.
@@ -26,9 +30,14 @@ pub struct Agent {
     pub y: f32,
     #[serde(default)]
     pub z: f32,
+    #[serde(default, deserialize_with = "told_percentage")]
     pub cpu_usage: Option<f32>,
+    #[serde(default, deserialize_with = "told_percentage")]
     pub health: Option<f32>,
+    /// A fraction, 0 to 1.
+    #[serde(default, deserialize_with = "told_fraction")]
     pub workload: Option<f32>,
+    #[serde(default, deserialize_with = "told_percentage")]
     pub memory_usage: Option<f32>,
     /// Tokens used so far.
     pub tokens: Option<u64>,
@@ -61,6 +70,29 @@ pub(crate) fn validate_did_nostr(claimed: &str) -> Option<String> {
             None
         }
     }
+}
+
+/// `told` if it can be a percentage. One below 0 or above 100 tells nothing.
+pub(crate) fn percentage(told: f32) -> Option<f32> {
+    (0.0..=100.0).contains(&told).then_some(told)
+}
+
+fn told_percentage<'de, D: serde::Deserializer<'de>>(told: D) -> Result<Option<f32>, D::Error> {
+    Ok(Option::<f32>::deserialize(told)?.and_then(percentage))
+}
+
+fn told_fraction<'de, D: serde::Deserializer<'de>>(told: D) -> Result<Option<f32>, D::Error> {
+    Ok(Option::<f32>::deserialize(told)?.filter(|v| (0.0..=1.0).contains(v)))
+}
+
+/// `seconds` (Unix) if an agent can have been made then: this century and not in the future, but
+/// for a producer's clock that is some minutes ahead. A time in another unit falls outside.
+pub(crate) fn plausible_time(seconds: i64) -> Option<i64> {
+    const CENTURY: i64 = 946_684_800;
+    const CLOCK_AHEAD: i64 = 300;
+    (CENTURY..=time::timestamp_seconds() + CLOCK_AHEAD)
+        .contains(&seconds)
+        .then_some(seconds)
 }
 
 /// Milliseconds since `created_at` (Unix seconds); 0 when the producer's clock is ahead.
@@ -101,12 +133,16 @@ pub struct BotsClient {
     /// ([`crate::services::integration_config::mcp_target`]): the client then
     /// never connects or polls, and reports itself unconfigured.
     mcp_client: Option<McpTcpClient>,
-    graph_service_addr: Option<Addr<GraphServiceSupervisor>>,
+    /// Who hears of the roster.
+    roster: Option<Recipient<UpdateBotsGraph>>,
+    poll_every: Duration,
     agents: Arc<RwLock<Vec<Agent>>>,
     /// Tracks the real MCP connection state (ADR-2088) — set true only after a
     /// successful `test_connection()`, cleared on any subsequent failure so
     /// `get_status()` never reports a constant.
     connected: Arc<AtomicBool>,
+    /// What the polls and the attempts to connect brought.
+    source: Arc<RwLock<SourceLog>>,
 }
 
 impl BotsClient {
@@ -123,15 +159,17 @@ impl BotsClient {
             target.map(|(host, port)| create_mcp_client(&McpServerType::ClaudeFlow, &host, port));
         Self {
             mcp_client,
-            graph_service_addr: None,
+            roster: None,
+            poll_every: Duration::from_secs(2),
             agents: Arc::new(RwLock::new(Vec::new())),
             connected: Arc::new(AtomicBool::new(false)),
+            source: Arc::new(RwLock::new(SourceLog::new())),
         }
     }
 
     pub fn with_graph_service(graph_addr: Addr<GraphServiceSupervisor>) -> Self {
         let mut client = Self::new();
-        client.graph_service_addr = Some(graph_addr);
+        client.roster = Some(graph_addr.recipient());
         client
     }
 
@@ -169,11 +207,13 @@ impl BotsClient {
             }
             Ok(false) => {
                 warn!("MCP server is not reachable");
+                self.source.write().await.failed();
                 self.connected.store(false, Ordering::SeqCst);
                 return Err(anyhow::anyhow!("MCP server is not reachable"));
             }
             Err(e) => {
                 error!("Failed to test MCP connection: {}", e);
+                self.source.write().await.failed();
                 self.connected.store(false, Ordering::SeqCst);
                 return Err(anyhow::anyhow!("Failed to test MCP connection: {}", e));
             }
@@ -188,51 +228,47 @@ impl BotsClient {
         let Some(mcp_client) = self.mcp_client.clone() else {
             return;
         };
-        let graph_service_addr = self.graph_service_addr.clone();
+        let roster = self.roster.clone();
         let agents = self.agents.clone();
+        let source = self.source.clone();
+        let poll_every = self.poll_every;
 
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(2));
+            let mut interval = tokio::time::interval(poll_every);
+            let mut listed = false;
+            let mut empty_answers = 0;
 
             loop {
                 interval.tick().await;
 
-                match mcp_client.query_agent_list().await {
-                    Ok(mcp_agents) => {
-                        if !mcp_agents.is_empty() {
-                            info!("Received {} agents from MCP server", mcp_agents.len());
-
-                            let converted_agents: Vec<Agent> =
-                                mcp_agents.into_iter().map(Agent::from).collect();
-
-                            {
-                                let mut agents_lock = agents.write().await;
-                                *agents_lock = converted_agents.clone();
-                            }
-
-                            if let Some(ref graph_addr) = graph_service_addr {
-                                info!(
-                                    "📨 BotsClient sending {} agents to graph",
-                                    converted_agents.len()
-                                );
-
-                                graph_addr.do_send(UpdateBotsGraph {
-                                    source: crate::actors::agent_roster_feed::RosterSource::Mcp,
-                                    agents: converted_agents.clone(),
-                                    targets: Vec::new(),
-                                });
-                            }
-                        } else {
-                            let mut agents_lock = agents.write().await;
-                            if !agents_lock.is_empty() {
-                                debug!("Clearing stored agents - MCP returned empty list");
-                                agents_lock.clear();
-                            }
-                        }
-                    }
+                let told: Vec<Agent> = match mcp_client.query_agent_list().await {
+                    Ok(told) => told.into_iter().map(Agent::from).collect(),
                     Err(e) => {
                         debug!("Failed to query agents from MCP: {}", e);
+                        source.write().await.failed();
+                        // It may be restarting: what it said before no longer counts.
+                        empty_answers = 0;
+                        continue;
                     }
+                };
+                source.write().await.answered();
+
+                // A server that still loads answers with an empty list as well, and nothing in
+                // the answer tells the two apart. So the agents leave with the second in a row.
+                let decision = decide_bots_graph_emit(told.len(), listed, empty_answers);
+                listed = decision.next_last_emit_nonempty;
+                empty_answers = decision.next_consecutive_empty;
+                if !decision.send {
+                    continue;
+                }
+                info!("The MCP server lists {} agents", told.len());
+                *agents.write().await = told.clone();
+                if let Some(ref roster) = roster {
+                    roster.do_send(UpdateBotsGraph {
+                        source: RosterSource::Mcp,
+                        agents: told,
+                        targets: Vec::new(),
+                    });
                 }
             }
         });
@@ -243,8 +279,23 @@ impl BotsClient {
         Ok(agents.clone())
     }
 
+    /// What its source's polls brought; `None` when no MCP server is configured.
+    pub async fn source(&self) -> Option<SourceLog> {
+        match self.mcp_client {
+            Some(_) => Some(self.source.read().await.clone()),
+            None => None,
+        }
+    }
+
+    /// Whether the agents of [`Self::get_agents_snapshot`] are old, their source being silent.
+    pub async fn source_silent(&self) -> Option<SourceSilence> {
+        silence(self.source().await.as_slice(), time::now())
+    }
+
     pub async fn get_status(&self) -> Result<serde_json::Value> {
-        let connected = self.connected.load(Ordering::SeqCst);
+        // The flag is of the first connection; the server can have gone since.
+        let connected =
+            self.connected.load(Ordering::SeqCst) && self.source.read().await.answers(time::now());
         let agents = self.agents.read().await;
 
         Ok(serde_json::json!({
@@ -319,6 +370,8 @@ impl Default for BotsClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actors::agent_roster_feed::RosterFeed;
+    use crate::utils::binary_protocol::AgentActionEvent;
 
     /// A roster sent without figures (`POST /api/bots/update`) stays without: null, and the keys
     /// are there.
@@ -330,6 +383,207 @@ mod tests {
         for key in ["cpu_usage", "memory_usage", "health", "workload", "tokens"] {
             assert_eq!(said.get(key), Some(&serde_json::Value::Null), "{key}");
         }
+    }
+
+    /// A producer that posts its roster is a source like any other.
+    #[test]
+    fn a_percentage_out_of_range_is_unknown() {
+        let read = |figure: f32, workload: f32| -> Agent {
+            serde_json::from_value(serde_json::json!({
+                "id": "a", "name": "A", "type": "coder", "status": "idle",
+                "cpu_usage": figure, "memory_usage": figure, "health": figure, "workload": workload,
+            }))
+            .unwrap()
+        };
+        let figures = |a: Agent| [a.cpu_usage, a.memory_usage, a.health, a.workload];
+        for (figure, workload) in [(0.0, 0.0), (100.0, 1.0)] {
+            let (f, w) = (Some(figure), Some(workload));
+            assert_eq!(figures(read(figure, workload)), [f, f, f, w]);
+        }
+        for (figure, workload) in [(-1.0, -0.1), (100.5, 1.5)] {
+            assert_eq!(figures(read(figure, workload)), [None; 4], "{figure}");
+        }
+    }
+
+    /// A client that polls fast and tries once, of a server that gives `answers` in turn, then the
+    /// last of them for ever: the ids it lists, or `None` for no answer at all.
+    async fn client_of(
+        mut answers: Vec<Option<Vec<&'static str>>>,
+    ) -> (BotsClient, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = BotsClient::for_target(Some(("127.0.0.1".to_string(), port)));
+        client.mcp_client = client
+            .mcp_client
+            .map(|c| c.with_retry_config(0, Duration::ZERO));
+        client.poll_every = Duration::from_millis(20);
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut asked = String::new();
+                if stream.read_line(&mut asked).await.unwrap_or(0) == 0 {
+                    continue;
+                }
+                let answer = match answers.len() {
+                    1 => answers[0].clone(),
+                    _ => answers.remove(0),
+                };
+                let Some(ids) = answer else { continue };
+                let agents: Vec<_> = ids
+                    .iter()
+                    .map(|id| serde_json::json!({ "id": id, "name": id, "status": "active" }))
+                    .collect();
+                let text = serde_json::json!({ "agents": agents }).to_string();
+                let reply = serde_json::json!({ "jsonrpc": "2.0", "id": 1,
+                    "result": { "content": [{ "type": "text", "text": text }] } });
+                let _ = stream.write_all(format!("{reply}\n").as_bytes()).await;
+            }
+        });
+        (client, server)
+    }
+
+    /// With the server gone the last agents stay, and are said to be old.
+    #[tokio::test]
+    async fn agents_of_a_server_that_went_are_said_to_be_old() {
+        let (client, server) = client_of(vec![Some(vec!["a"])]).await;
+        client.connected.store(true, Ordering::SeqCst);
+        client.start_polling().await;
+        let step = Duration::from_millis(50);
+        while client.get_agents_snapshot().await.unwrap().is_empty() {
+            tokio::time::sleep(step).await;
+        }
+        assert_eq!(client.source_silent().await, None);
+        assert_eq!(client.get_status().await.unwrap()["connected"], true);
+
+        server.abort();
+        let _ = server.await;
+        // Told by the polls that fail, not only once patience runs out.
+        let silent = async {
+            loop {
+                match client.source_silent().await {
+                    Some(said) => break said,
+                    None => tokio::time::sleep(step).await,
+                }
+            }
+        };
+        let said = tokio::time::timeout(Duration::from_secs(20), silent)
+            .await
+            .expect("failed polls are silence");
+        assert!(said.every_source, "{said:?}");
+        assert_eq!(client.get_agents_snapshot().await.unwrap().len(), 1);
+        assert_eq!(client.get_status().await.unwrap()["connected"], false);
+    }
+
+    /// The default configuration names a server where nothing may listen.
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_not_connected_and_not_silent() {
+        let (client, server) = client_of(vec![None]).await;
+        client.connected.store(true, Ordering::SeqCst);
+        client.start_polling().await;
+        let failing = async {
+            while client.source.read().await.answers(time::now()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let failed = tokio::time::timeout(Duration::from_secs(20), failing).await;
+        failed.expect("the polls fail");
+        assert_eq!(client.source_silent().await, None);
+        assert_eq!(client.get_status().await.unwrap()["connected"], false);
+        server.abort();
+    }
+
+    /// The real-agent producer without its sockets: it keeps the frames that would go out.
+    struct Frames {
+        feed: RosterFeed,
+        out: tokio::sync::mpsc::UnboundedSender<(usize, Vec<AgentActionEvent>)>,
+    }
+
+    impl actix::Actor for Frames {
+        type Context = actix::Context<Self>;
+    }
+
+    impl actix::Handler<UpdateBotsGraph> for Frames {
+        type Result = ();
+        fn handle(&mut self, m: UpdateBotsGraph, _: &mut Self::Context) {
+            let frames = self.feed.apply(m.source, &m.agents, &m.targets, 2_000);
+            let _ = self.out.send((m.agents.len(), frames));
+        }
+    }
+
+    #[actix::test]
+    async fn agents_leave_with_the_second_empty_answer_and_nobody_else_does() {
+        use actix::Actor;
+
+        let mut feed = RosterFeed::new();
+        let others = [
+            (RosterSource::ManagementApi, "task"),
+            (RosterSource::Rest, "posted"),
+            (RosterSource::Mock, "mock"),
+        ];
+        for (source, id) in others {
+            let agent =
+                serde_json::json!({ "id": id, "name": id, "type": "coder", "status": "active" });
+            feed.apply(
+                source,
+                &[serde_json::from_value(agent).unwrap()],
+                &[],
+                1_000,
+            );
+        }
+
+        let both = || Some(vec!["a", "b"]);
+        let empty = || Some(vec![]);
+        // One empty answer; two with a failure between them; then two in a row, and more.
+        let (mut client, server) = client_of(vec![
+            both(),
+            empty(),
+            both(),
+            empty(),
+            None,
+            empty(),
+            both(),
+            empty(),
+        ])
+        .await;
+        let (out, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        client.roster = Some(Frames { feed, out }.start().recipient());
+        client.start_polling().await;
+
+        let mut told = Vec::new();
+        while told.last().is_none_or(|(agents, _)| *agents > 0) {
+            let next = tokio::time::timeout(Duration::from_secs(20), heard.recv());
+            told.push(next.await.expect("the agents leave").unwrap());
+        }
+        let agents: Vec<usize> = told.iter().map(|(agents, _)| *agents).collect();
+        assert_eq!(
+            agents,
+            [2, 2, 2, 0],
+            "nobody leaves before the last answers"
+        );
+        let said: Vec<(String, String)> = told
+            .iter()
+            .flat_map(|(_, frames)| frames)
+            .map(|frame| {
+                let said: serde_json::Value = serde_json::from_slice(&frame.payload).unwrap();
+                let word = |key: &str| said[key].as_str().unwrap().to_string();
+                (word("name"), word("state"))
+            })
+            .collect();
+        let want = [
+            ("a", "working"),
+            ("b", "working"),
+            ("a", "done"),
+            ("b", "done"),
+        ];
+        assert_eq!(said, want.map(|(n, s)| (n.to_string(), s.to_string())));
+        assert!(client.get_agents_snapshot().await.unwrap().is_empty());
+
+        // Ten more empty answers say nothing more.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(heard.try_recv().is_err());
+        server.abort();
     }
 
     /// ADR-2088: `get_status()` must report the client's resolved host/port,
