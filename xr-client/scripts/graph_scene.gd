@@ -14,6 +14,7 @@ const BridgeLinkSource := preload("res://scripts/bridge_link_source.gd")
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const BuildStamp := preload("res://scripts/build_stamp.gd")
 const SpacePortalsScript := preload("res://scripts/space_portals.gd")
+const RoomSize := preload("res://scripts/room_size.gd")
 const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
@@ -413,7 +414,7 @@ func _focus_volume(vid: StringName) -> void:
 
 # Ray against every visible volume's box. Handles win over faces.
 func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
-	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M)
+	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M, RoomSize.ray_reach(_room_corner()))
 
 
 # The node under the ray in any visible, online volume: the one the hover shows and a grab
@@ -421,9 +422,10 @@ func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
 # other volumes, and a node in hand is passed over.
 func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
 	if _interaction == null or not _interaction.has_method("pick_sized"):
-		return VolumePicker.pick(origin, dir, _volumes, _sources)
+		return VolumePicker.pick(origin, dir, _volumes, _sources, 1.5, RoomSize.ray_reach(_room_corner()))
 	if dir.length_squared() < 1.0e-12:
 		return {}
+	_reach_across_the_room()
 	var hit: Dictionary = {}
 	var here: Array[StringName] = []
 	var rest: Array[StringName] = []
@@ -448,7 +450,18 @@ func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
 func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 	if _link_layer == null or not _link_layer.is_enabled():
 		return {}
-	return LinkPicker.pick(origin, dir, _link_layer)
+	return LinkPicker.pick(origin, dir, _link_layer, 0.02, RoomSize.ray_reach(_room_corner()))
+
+
+# The rays of the Rust side reach as far as the pickers' here.
+func _reach_across_the_room() -> void:
+	if _interaction.has_method("set_max_distance"):
+		_interaction.set_max_distance(RoomSize.ray_reach(_room_corner()))
+
+
+# Corner to corner of the room one stands in, metres; 0 outside.
+func _room_corner() -> float:
+	return _portals.room_corner() if _portals != null else 0.0
 
 
 # Whether `controller` is tracking (split out so tests can script it). `get_is_active`
@@ -1165,6 +1178,8 @@ var _last_known_nodes: int = -1
 var _physics_state_text: String = ""
 # Runtime visual factors (client-side only, no HTTP).
 var _node_size_factor: float = 1.0
+# The room size stored on the server for everybody, 0 until it is known or when there is none.
+var _server_room_width: float = 0.0
 # Hierarchy / view physics state (server-routed via _physics_http, same one-in-flight
 # gate as Spread). Seeded to the backend defaults: DAG rank-bias off, 60-unit shell
 # spacing, full 3D (axisCompressionZ 1.0). Committed only on a successful PUT dispatch.
@@ -1808,6 +1823,7 @@ func _build_portals() -> void:
 	_portals.native_check = _native_arm_owns_layout
 	_portals.offline_check = _volume_offline
 	_portals.reduced_motion = _reduced_motion
+	_portals.room_width = _room_width()
 	_portals.walkthrough_enabled = XrPrefs.portal_walkthrough()
 	_portals.entered_changed.connect(_on_portal_entered_changed)
 	_portals.attach_fade(_portal_camera())
@@ -2471,6 +2487,8 @@ func _handle_view_pref(action: String) -> bool:
 			_label_text_scale = LabelBudget.step_text_scale(_label_text_scale, action.ends_with("plus"))
 			XrPrefs.set_number(XrPrefs.KEY_LABEL_TEXT_SCALE, _label_text_scale)
 			_apply_label_text_scale()
+		"room_size_plus", "room_size_minus":
+			_choose_room_width(RoomSize.stepped(_room_width(), 1 if action.ends_with("plus") else -1))
 		"dwell_plus", "dwell_minus":
 			_set_dwell(_dwell_ms + (100 if action.ends_with("plus") else -100))
 			XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, _dwell_ms)
@@ -2483,6 +2501,35 @@ func _handle_view_pref(action: String) -> bool:
 	if action.begins_with("label_"):
 		_update_proximity_labels()
 	return true
+
+
+# The wearer's own size, else the server's, else the setting's default (ADR-2271).
+func _room_width() -> float:
+	var own: float = RoomSize.usable(XrPrefs.get_number(XrPrefs.KEY_ROOM_WIDTH, 0.0))
+	return own if own > 0.0 else (_server_room_width if _server_room_width > 0.0 else RoomSize.default_width())
+
+
+# The size everybody has is nobody's own: whoever comes back to it follows it again.
+func _choose_room_width(width: float) -> void:
+	var shared: float = _server_room_width if _server_room_width > 0.0 else RoomSize.default_width()
+	XrPrefs.set_number(XrPrefs.KEY_ROOM_WIDTH, 0.0 if is_equal_approx(width, shared) else width)
+	_apply_room_width()
+
+
+## The size stored on the server for everybody, 0 when there is none (GraphParity reads it).
+func set_server_room_width(width: float) -> void:
+	_server_room_width = width
+	_apply_room_width()
+
+
+func _apply_room_width() -> void:
+	var width: float = _room_width()
+	if _portals != null and not is_equal_approx(_portals.room_width, width):
+		if _portals.room_corner() > 0.0:
+			_release_grab()  # the content rescales under the hand
+			_end_two_hand()
+		_portals.set_room_width(width)
+	_sync_view_pref_hud()
 
 
 ## Shows no ranked labels, or as many as the wearer chose, until the app is closed. The
@@ -2535,6 +2582,7 @@ func fit_focused_volume() -> String:
 
 # The space back to its own size and place. In the dark, because the wearer stands in it.
 func _fit_space() -> void:
+	var width: float = _portals.room_width
 	_two_hand_active = false
 	var turned: Transform3D = _arrangement.transform
 	if turned.is_equal_approx(_arrangement_home):
@@ -2542,7 +2590,8 @@ func _fit_space() -> void:
 	_portals.change_in_dark(func() -> void:
 		_put_space(_arrangement_home)
 		_history.push("fitting the view", _space_now(), _put_space.bind(turned),
-				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
+				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active \
+						and _portals.room_width == width)  # in another size it would be another scale
 		_sync_back())
 
 
@@ -2589,7 +2638,7 @@ func _apply_view_prefs() -> void:
 	_set_dwell(int(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600)))
 	_haptics_on = XrPrefs.get_flag(XrPrefs.KEY_HAPTICS, true)
 	_apply_label_text_scale()
-	_sync_view_pref_hud()
+	_apply_room_width()
 
 
 # Show › Colours: the VisionClaw colour mode persists (ADR-2189 audit
@@ -2613,6 +2662,8 @@ func _sync_view_pref_hud() -> void:
 		return
 	if hud.has_method("set_label_controls"):
 		hud.set_label_controls(_label_budget, _label_text_scale)
+	if hud.has_method("set_room_size"):
+		hud.set_room_size(RoomSize.words(_room_width()))
 	if hud.has_method("set_headset_controls"):
 		hud.set_headset_controls(_dwell_ms, _haptics_on)
 
@@ -4422,6 +4473,7 @@ const MANIP_DRIFT_RESET_RAD: float = 1.5707963   # ~90°
 # clears). Clamping the absolute scale — not a per-gesture factor — stops
 # repeated 0.1× gestures from compounding the graph toward zero while auto-fit is
 # off, which would leave it unreachable with no way to grow it back.
+# A room has limits in metres instead (RoomSize.hand_limits), whatever its size is set to.
 const MANIP_ABS_SCALE_MIN: float = 0.05          # ×session (fitted) baseline
 const MANIP_ABS_SCALE_MAX: float = 50.0          # ×session (fitted) baseline
 const MANIP_MIN_SPAN: float = 0.02               # hands too coincident → no axis
@@ -4550,9 +4602,10 @@ func _apply_two_hand_manip() -> void:
 	var base: float = _manip_session_base_scale if _entered_volume() == &"" else 1.0
 	if start_scale > 0.0001 and base > 0.0:
 		var abs_target: float = start_scale * scale_factor
-		var abs_lo: float = MANIP_ABS_SCALE_MIN * base
-		var abs_hi: float = MANIP_ABS_SCALE_MAX * base
-		abs_target = clampf(abs_target, abs_lo, abs_hi)
+		var limits: Vector2 = _portals.hand_limits() if _portals != null else Vector2.ZERO
+		if limits == Vector2.ZERO:
+			limits = Vector2(MANIP_ABS_SCALE_MIN, MANIP_ABS_SCALE_MAX) * base
+		abs_target = clampf(abs_target, limits.x, limits.y)
 		scale_factor = abs_target / start_scale
 	# Full-3D shortest-arc rotation between the initial and current hand vectors.
 	var rot: Quaternion = Quaternion(_manip_init_vec.normalized(), vec.normalized())
@@ -4589,7 +4642,8 @@ func _manip_aabb_centre_world(xform: Transform3D) -> Vector3:
 	if _arrangement != null and _arrangement.has_method("arrangement_aabb"):
 		var box: AABB = _arrangement.arrangement_aabb()
 		if box.has_volume():
-			return xform * box.get_center()
+			var middle: Vector3 = box.get_center()
+			return xform * (_portals.hand_pivot(middle) if _portals != null else middle)
 	return xform.origin
 
 
@@ -4784,6 +4838,7 @@ func _forget_candidates() -> void:
 func _evaluate_ray(controller: XRController3D, pinch: float, vid: StringName, ids: PackedInt32Array, world: PackedVector3Array) -> void:
 	_grab_eval_hand = _hand_of(controller)
 	_grab_eval_vol = vid
+	_reach_across_the_room()
 	_interaction.evaluate_ray_sized(controller.global_position, -controller.global_transform.basis.z,
 		pinch, ids, world, _grab_eval_ends, _grab_eval_radii)
 	_grab_eval_hand = -1
@@ -4970,13 +5025,14 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 	_grab_target[hand] = pos
 	# Remember how far along the ray the node was so the drag preserves depth.
 	var node_world: Vector3 = _content_xf(vid) * pos
-	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, 6.0)
+	var furthest: float = RoomSize.hold_reach(_room_corner())
+	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, furthest)
 	_grab_lateral[hand] = Vector3.ZERO
 	if hand_basis is Basis:
 		# The catch offset in the hand's own frame: depth along -Z, lateral in x / y.
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
-		_grab_dist[hand] = clampf(-local.z, 0.2, 6.0)
+		_grab_dist[hand] = clampf(-local.z, 0.2, furthest)
 	_grab_from[hand] = node_world
 	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
 		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \

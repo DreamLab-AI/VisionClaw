@@ -33,7 +33,8 @@ const MIN_DISTANCE_M := 1.0e-3
 ## (close up, a sphere is wider than the cone); among those the nearest along the ray wins (ties:
 ## the smaller angle). Returns {} on a miss, else
 ## {volume: StringName, conn: StringName, node_id: int, world_pos: Vector3, distance: float}.
-static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, sources: Dictionary, max_angle_deg: float = 1.5) -> Dictionary:
+static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, sources: Dictionary, max_angle_deg: float = 1.5,
+		max_m: float = MAX_DISTANCE_M) -> Dictionary:
 	if dir.length_squared() < 1.0e-12:
 		return {}
 	var d := dir.normalized()
@@ -55,7 +56,7 @@ static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, sources: Di
 			var w: Vector3 = v.world_from_content(pos[i])
 			var to := w - origin
 			var along := to.dot(d)
-			if along < MIN_DISTANCE_M or along > MAX_DISTANCE_M:
+			if along < MIN_DISTANCE_M or along > max_m:
 				continue
 			var c := along / to.length()
 			if c < cos_max and to.length_squared() - along * along > radius * radius:

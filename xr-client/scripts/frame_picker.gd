@@ -21,7 +21,7 @@ const MAX_DISTANCE_M := 30.0
 
 ## Returns {} on a miss, else
 ## {volume: StringName, part: "handle"|"frame", handle: int (-1 for frame), distance: float, world_pos: Vector3}.
-static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, handle_radius_m: float = 0.04) -> Dictionary:
+static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, handle_radius_m: float = 0.04, max_m: float = MAX_DISTANCE_M) -> Dictionary:
 	if dir.length_squared() < 1.0e-12:
 		return {}
 	var d := dir.normalized()
@@ -29,7 +29,7 @@ static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, handle_radi
 	var best_d := INF
 	for vid: Variant in volumes:
 		var v: Object = volumes[vid]
-		var hit := pick_volume(origin, d, v, handle_radius_m)
+		var hit := pick_volume(origin, d, v, handle_radius_m, max_m)
 		if hit.is_empty():
 			continue
 		if float(hit["distance"]) < best_d:
@@ -41,7 +41,7 @@ static func pick(origin: Vector3, dir: Vector3, volumes: Dictionary, handle_radi
 
 ## One volume: its nearest handle hit, else its face hit, else {}. `d` must be
 ## unit length. The result has no `volume` key; `pick` adds it.
-static func pick_volume(origin: Vector3, d: Vector3, v: Object, handle_radius_m: float) -> Dictionary:
+static func pick_volume(origin: Vector3, d: Vector3, v: Object, handle_radius_m: float, max_m: float = MAX_DISTANCE_M) -> Dictionary:
 	if v == null or not v.has_method("handle_at"):
 		return {}
 	if v.get("is_closed") == true or v.get("visible_state") == false:
@@ -51,11 +51,11 @@ static func pick_volume(origin: Vector3, d: Vector3, v: Object, handle_radius_m:
 	var xf := _world(v)
 	var bounds: Vector3 = v.get("bounds")
 	var half := bounds * 0.5
-	var handle := _handle_hit(origin, d, v, xf, half, handle_radius_m)
+	var handle := _handle_hit(origin, d, v, xf, half, handle_radius_m, max_m)
 	if not handle.is_empty():
 		return handle
 	var t := ray_box(origin, d, xf, half)
-	if t < 0.0 or t > MAX_DISTANCE_M:
+	if t < 0.0 or t > max_m:
 		return {}
 	return {"part": "frame", "handle": -1, "distance": t, "world_pos": origin + d * t}
 
@@ -84,7 +84,7 @@ static func ray_box(origin: Vector3, d: Vector3, xf: Transform3D, half: Vector3)
 
 ## Nearest corner whose closest approach to the ray lies within the handle
 ## radius, as judged by the volume's own `handle_at`.
-static func _handle_hit(origin: Vector3, d: Vector3, v: Object, xf: Transform3D, half: Vector3, radius_m: float) -> Dictionary:
+static func _handle_hit(origin: Vector3, d: Vector3, v: Object, xf: Transform3D, half: Vector3, radius_m: float, max_m: float) -> Dictionary:
 	# handle_at measures in the volume's local frame: convert the radius so a
 	# scaled arrangement keeps the handle radius in metres.
 	var s := maxf(xf.basis.get_scale().x, 1.0e-9)
@@ -94,7 +94,7 @@ static func _handle_hit(origin: Vector3, d: Vector3, v: Object, xf: Transform3D,
 		var sgn := Vector3(1.0 if i & 1 else -1.0, 1.0 if i & 2 else -1.0, 1.0 if i & 4 else -1.0)
 		var corner: Vector3 = xf * (sgn * half)
 		var t := (corner - origin).dot(d)
-		if t < 0.0 or t > MAX_DISTANCE_M:
+		if t < 0.0 or t > max_m:
 			continue
 		var q := origin + d * t
 		if int(v.handle_at(q, radius_m / s)) != i:

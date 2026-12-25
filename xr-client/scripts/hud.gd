@@ -765,6 +765,10 @@ func set_label_controls(budget: int, text_scale: float) -> void:
 	show_pages.set_labels(budget, text_scale)
 
 
+func set_room_size(words: String) -> void:
+	show_pages.set_room_size(words)
+
+
 func set_type_visible(key: String, on: bool) -> void:
 	show_pages.set_type(key, on)
 

@@ -10,11 +10,13 @@ const Legend := preload("res://scripts/hud_legend.gd")
 const BOXES: Array[StringName] = [&"knowledge", &"ontology", &"codescape"]
 const POPULATIONS: Array = [["knowledge", "Knowledge"], ["ontology", "Ontology"], ["agent", "Agents"]]
 const ROUTE_FONT := 22
+const ROOM_HINT := "How wide the graph is after Enter, on this headset. Others keep theirs"
 
 var types: Dictionary = {}          # population → StateButton
 var memory: StateButton = null
 var memory_colour: StateButton = null
 var route: Label = null
+var room_value: Label = null
 var boxes: Dictionary = {}          # box id → {show, focus, front, enter}
 var links: StateButton = null
 var splat: StateButton = null
@@ -62,6 +64,9 @@ func _view() -> Control:
 	route.name = "MemoryRouteStats"
 	route.visible = false
 	p.add_child(route)
+	var room := _w.stepper("RoomSizeRow", "room_size", "Room size", ROOM_HINT)
+	room_value = room.get_node("Value")
+	p.add_child(room)
 	p.add_child(_w.say("“show ontology”, “hide agents”, “show memory”, “hide labels”"))
 	return p
 
@@ -243,6 +248,10 @@ func set_cycles(is_on: bool, pending: bool, count: int) -> void:
 func set_labels(budget: int, text_scale: float) -> void:
 	labels_value.text = "%d" % budget
 	text_value.text = "%d %%" % roundi(text_scale * 100.0)
+
+
+func set_room_size(words: String) -> void:
+	room_value.text = words
 
 
 func set_sizes(node_factor: float, edge_share: float) -> void:

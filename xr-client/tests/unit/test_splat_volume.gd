@@ -337,13 +337,13 @@ func test_entering_through_the_existing_portal_code_fits_the_room_and_leaving_re
 		p.tick(DT)
 		sv.tick(DT)
 	assert_true(sv.is_entered())
-	assert_eq(sv.bounds, SpacePortals.ROOM_BOUNDS, "the ADR-2166 room-scale fit")
+	assert_eq(sv.bounds, SplatVolume.ROOM_BOUNDS, "the ADR-2166 room-scale fit")
 	assert_eq(sv.render_priority(), SplatVolume.PRIORITY_ENTERED)
 	assert_true(p.portal_ids().has(&"knowledge"), "the graph volumes became portals")
 	# The scene is fitted into the room: its largest extent is inside the box.
 	var aabb: AABB = sv.content.transform * sv._splat_source.content_aabb()
-	assert_lte(aabb.size.x, SpacePortals.ROOM_BOUNDS.x + 0.001)
-	assert_lte(aabb.size.y, SpacePortals.ROOM_BOUNDS.y + 0.001)
+	assert_lte(aabb.size.x, SplatVolume.ROOM_BOUNDS.x + 0.001)
+	assert_lte(aabb.size.y, SplatVolume.ROOM_BOUNDS.y + 0.001)
 	assert_true(p.leave())
 	for _i: int in 60:
 		arr.tick(DT)

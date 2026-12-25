@@ -191,6 +191,8 @@ const KEY_LOW_COST := "low_cost_visuals"
 const KEY_PASSTHROUGH := "passthrough"
 ## Mute, on every page. Kept, so that a wearer who muted the headset finds it muted.
 const KEY_MIC_MUTED := "mic_muted"
+## The wearer's own room size in metres (ADR-2271); without one the server's holds.
+const KEY_ROOM_WIDTH := "room_width_m"
 const KEY_COLOUR_MODE := "colour_mode_visionclaw"
 
 
