@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 4484092e0b77cd5f52a4b26f9018ae5f6e7e208e
+verified_commit: 65f22efc11b5a8070ec1e90f8cc9c3a3de153cdb
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -444,5 +444,11 @@ A file that is not in WAL mode yet, while another connection writes to it, refus
 does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
 meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
 most. The tests hold the lock from a second connection; without the cure both fail.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **The decision holds.**
