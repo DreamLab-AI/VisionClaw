@@ -817,6 +817,43 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_counts_only_for_its_challenge_and_a_refusal_does_not_use_it_up() {
+        let url = "https://example.test/answer";
+        let signed = |challenges: &[&str]| {
+            let mut tags = vec![
+                Tag::parse(["u", url]).unwrap(),
+                Tag::parse(["method", "GET"]).unwrap(),
+            ];
+            for challenge in challenges {
+                tags.push(Tag::parse(["challenge", *challenge]).unwrap());
+            }
+            let event = EventBuilder::new(Kind::Custom(HTTP_AUTH_KIND), "")
+                .tags(tags)
+                .sign_with_keys(&Keys::generate())
+                .unwrap();
+            BASE64.encode(event.as_json())
+        };
+        let answer = signed(&["ab"]);
+        for refused in [
+            validate_nip98_token(&answer, url, "GET", None),
+            validate_nip98_token_bound(&answer, url, "GET", None, BodyBinding::NoBody),
+            validate_nip98_answer(&answer, url, "cd"),
+            validate_nip98_answer(&answer, url, ""),
+        ] {
+            assert!(matches!(refused, Err(Nip98ValidationError::OtherChallenge)));
+        }
+        assert!(validate_nip98_answer(&answer, url, "ab").is_ok());
+        assert!(matches!(
+            validate_nip98_answer(&answer, url, "ab"),
+            Err(Nip98ValidationError::TokenReplayed)
+        ));
+        assert!(matches!(
+            validate_nip98_answer(&signed(&[]), url, "ab"),
+            Err(Nip98ValidationError::MissingTag(_))
+        ));
+    }
+
+    #[test]
     fn an_event_has_one_spelling_and_one_use() {
         let url = "https://example.test/one-spelling";
         for field in ["id", "pubkey", "sig"] {
@@ -863,8 +900,17 @@ mod tests {
             let now = Timestamp::now().as_u64() as i64;
             let claim =
                 |id: &str, pubkey: &str| admit_signed_in(&mut state, id, pubkey, Instant::now(), 2);
-            validate_nip98_token_at(&token, &url, "GET", None, BodyBinding::NoBody, now, claim)
-                .is_ok()
+            validate_nip98_token_at(
+                &token,
+                &url,
+                "GET",
+                None,
+                BodyBinding::NoBody,
+                None,
+                now,
+                claim,
+            )
+            .is_ok()
         };
         assert!(present("first", false) && present("second", false));
         assert!(!present("third", false), "the quota is spent");
@@ -892,6 +938,7 @@ mod tests {
             "GET",
             None,
             BodyBinding::NoBody,
+            None,
             event.created_at.as_u64() as i64,
             |id, pubkey| {
                 claimed = Some((id.to_string(), pubkey.to_string()));
