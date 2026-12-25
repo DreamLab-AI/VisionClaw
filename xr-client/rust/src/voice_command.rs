@@ -92,7 +92,10 @@ pub const PHRASES: [(&str, &str); 14] = [
     ("Next box", "look at the next box"),
     ("Switch to …", "look at a box by its name"),
     ("Agents, room, legend …", "open that place on the panel"),
-    ("Ask … to …", "give an agent a task, which you then confirm (if this server has tasks set up)"),
+    (
+        "Ask … to …",
+        "give an agent a task, which you then confirm (if this server has tasks set up)",
+    ),
     ("Send it", "send the task that is shown"),
     ("Mute", "mic on becomes muted"),
     ("Help", "show this list"),
