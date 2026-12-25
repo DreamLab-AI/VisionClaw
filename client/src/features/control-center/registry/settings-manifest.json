@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 253,
+  "count": 254,
   "groups": [
     {
       "id": "layers",
@@ -36,7 +36,7 @@
       "label": "Look",
       "testid": "group-look",
       "hotkey": "5",
-      "fieldCount": 50
+      "fieldCount": 51
     },
     {
       "id": "agents",
@@ -2994,6 +2994,22 @@
       "min": 0.01,
       "max": 1,
       "step": 0.01
+    },
+    {
+      "key": "headset.roomWidthM",
+      "path": "visualisation.headset.roomWidthM",
+      "testid": "setting-visualisation.headset.roomWidthM",
+      "control": "slider",
+      "group": "look",
+      "sourceGroup": "headset",
+      "subgroup": "Headset",
+      "scope": "server",
+      "label": "Room Size (m)",
+      "clientOnly": false,
+      "server": "visual",
+      "min": 6,
+      "max": 96,
+      "step": 6
     },
     {
       "key": "agentDemoToggle",

@@ -2,6 +2,7 @@
 
 pub mod actor_types;
 pub mod claude_flow;
+pub mod headset_config;
 pub mod layout;
 pub mod mcp_responses;
 pub mod physics_config;

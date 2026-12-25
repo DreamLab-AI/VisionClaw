@@ -1634,6 +1634,17 @@ pub async fn get_visual_settings(
     }
 }
 
+/// Deep merges `patch` into the stored document. The document is the clients' own, except for the
+/// headset's settings, whose range is held here (ADR-2271); a refused patch changes nothing.
+fn merge_visual_patch(
+    current: &mut serde_json::Value,
+    patch: serde_json::Value,
+) -> Result<(), String> {
+    visionclaw_domain::types::headset_config::check_visual_patch(&patch)?;
+    deep_merge_json(current, patch);
+    Ok(())
+}
+
 /// PUT /api/settings/visual
 /// Accepts partial JSON updates — deep merges with currently stored values.
 /// This is the persistence endpoint for all client-only visual settings.
@@ -1658,8 +1669,9 @@ pub async fn update_visual_settings(
         _ => serde_json::json!({}),
     };
 
-    // Deep merge patch into current
-    deep_merge_json(&mut current, patch);
+    if let Err(error) = merge_visual_patch(&mut current, patch) {
+        return HttpResponse::BadRequest().json(ErrorResponse { error });
+    }
 
     // Persist merged result to SQLite
     if let Err(e) = settings_repo.set_setting(
@@ -2208,6 +2220,22 @@ mod tests {
             stored["graphView"]["overviewEdges"]["capacity"], "auto",
             "and back to 'auto'"
         );
+    }
+
+    #[test]
+    fn a_room_size_outside_its_range_is_refused_and_changes_nothing() {
+        let mut stored = serde_json::json!({"headset": {"roomWidthM": 60}, "glow": {"enabled": true}});
+        let before = stored.clone();
+        let patch = |m: f64| serde_json::json!({"headset": {"roomWidthM": m}, "glow": {"enabled": false}});
+        for bad in [5.0, 97.0, 600.0] {
+            assert!(merge_visual_patch(&mut stored, patch(bad)).is_err(), "{bad}");
+            assert_eq!(stored, before);
+        }
+        for good in [6.0, 96.0] {
+            assert_eq!(merge_visual_patch(&mut stored, patch(good)), Ok(()));
+            assert_eq!(stored["headset"]["roomWidthM"], good);
+        }
+        assert_eq!(stored["glow"]["enabled"], false);
     }
 
     #[test]

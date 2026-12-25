@@ -651,6 +651,9 @@ export interface VisualisationSettings {
   // Graph-view overview contract (ADR-2179..2186)
   graphView?: GraphViewSettings;
 
+  // ADR-2271: read by the headset only; keys and ranges from headsetFields.json
+  headset?: { roomWidthM?: number };
+
   // Graph-type-specific visual settings
   graphTypeVisuals?: GraphTypeVisualsSettings;
 
