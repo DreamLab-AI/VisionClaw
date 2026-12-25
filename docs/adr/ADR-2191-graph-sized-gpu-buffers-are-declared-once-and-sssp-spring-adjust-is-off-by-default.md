@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 29a4bf3758575bd04ff5d63d5dd4434a040bb953
+verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -395,5 +395,17 @@ be recorded anew because the force changed.
 At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
 fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
 Type-checked only: it needs a card and runs with the eighth bundle on the HP.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
 
 **The decision holds.**

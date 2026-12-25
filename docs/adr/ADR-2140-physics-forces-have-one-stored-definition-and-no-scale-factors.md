@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 29a4bf3758575bd04ff5d63d5dd4434a040bb953
+verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -618,5 +618,17 @@ be recorded anew because the force changed.
 At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
 fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
 Type-checked only: it needs a card and runs with the eighth bundle on the HP.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
 
 **The decision holds.**
