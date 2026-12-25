@@ -392,6 +392,7 @@ impl SqliteSettingsRepository {
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
         let migrated = conn
             .call(|c| -> rusqlite::Result<_> {
+                super::sqlite_wal::wait_and_use_wal(c)?;
                 c.execute_batch(CREATE_SCHEMA)?;
                 let mut migrated = Vec::new();
                 for what in &TURNED_OFF {

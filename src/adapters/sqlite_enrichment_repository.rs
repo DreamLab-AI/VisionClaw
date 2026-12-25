@@ -704,10 +704,9 @@ impl SqliteEnrichmentRepository {
         let _ = lifecycle::ProcessMarker::current();
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
         conn.call(|c| -> rusqlite::Result<_> {
-            // Writers on other connections to this file (the decision
-            // subscription, the decision-elevation actor) wait for the write
-            // lock instead of failing at once.
-            c.busy_timeout(std::time::Duration::from_secs(10))?;
+            // The decision subscription and the decision-elevation actor have
+            // connections of their own to this file.
+            super::sqlite_wal::wait_and_use_wal(c)?;
             c.execute_batch(CREATE_SCHEMA)?;
             apply_additive_migrations(c)?;
             Ok(())
