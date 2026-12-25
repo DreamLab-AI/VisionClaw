@@ -30,7 +30,7 @@ pages, so a graph read from that folder alone does not change.
 
 ## Decision
 The domain a page's frontmatter names stands, for every kind of page: `domain`, else `source-domain`.
-A domain is a plain name of letters, digits, spaces, `-`, `_` and `&`; anything else counts as not
+A domain is a plain name of at most 64 letters, digits, spaces, `-`, `_` and `&`; anything else counts as not
 written (`written_domain` in `vault-core/src/domains.rs`).
 Without one the sync takes the domain that a word of the path or title points to
 (`DOMAIN_WORDS` in `github_sync_service.rs`); short signs such as "AI" or "RAG" count only as whole
@@ -40,7 +40,10 @@ words. Without such a word the page has no domain: no line to a domain root, the
 ## Consequences
 - Where `working/` is read too, fewer lines run to the Infrastructure root, and its colour means
   something: 137 of the 171 notes have no domain now.
-- A page without a domain is held in the layout by its links only.
+- A page without a domain is held in the layout by its links only, and pushes others away twice as hard
+  as one with a domain (`domain_charge.rs`: 1.2 against 0.6).
+- A draft for a class nobody has written still says `infrastructure` when no neighbour has a domain: the
+  vocabulary asks class pages for one, and a person decides on the draft.
 - A sync that skips unchanged files leaves their stored domain as it was. It is corrected when the page
   changes or at the next full sync.
 - The guess is still a guess. Writing `domain` in the page is the way to be sure.

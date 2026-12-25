@@ -30,7 +30,7 @@ pub const DOMAIN_SLUGS: &[&str] = &[
 ];
 
 /// The first of the domains a page names (`domain`, then the older `source-domain`) that is one: a
-/// plain name of letters, digits, spaces, `-`, `_` and `&`. The key is free text, but it goes out as
+/// plain name of at most 64 letters, digits, spaces, `-`, `_` and `&`. The key is free text, but it goes out as
 /// the node's group and colour, so anything else counts as not written.
 pub fn written_domain<'a>(named: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
     let plain = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '&');
@@ -38,7 +38,9 @@ pub fn written_domain<'a>(named: impl IntoIterator<Item = Option<&'a str>>) -> O
         .into_iter()
         .flatten()
         .map(str::trim)
-        .find(|d| d.chars().any(char::is_alphanumeric) && d.chars().all(plain))
+        .find(|d| {
+            d.chars().count() <= 64 && d.chars().any(char::is_alphanumeric) && d.chars().all(plain)
+        })
         .map(str::to_string)
 }
 
@@ -74,8 +76,12 @@ mod tests {
         for not in ["", " ", "-", "a: b", "a/b", "a?", "a\nb"] {
             assert_eq!(written_domain([Some(not)]), None, "{not:?}");
         }
-        let older = written_domain([Some("a: b"), Some(" robotics ")]);
-        assert_eq!(older.as_deref(), Some("robotics"));
+        assert!(written_domain([Some("a".repeat(64).as_str())]).is_some());
+        assert_eq!(written_domain([Some("a".repeat(65).as_str())]), None);
+        for not in ["a: b", ""] {
+            let older = written_domain([Some(not), Some(" robotics ")]);
+            assert_eq!(older.as_deref(), Some("robotics"));
+        }
         assert_eq!(written_domain([None, None]), None);
     }
 
