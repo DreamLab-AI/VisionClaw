@@ -414,3 +414,9 @@ No tag byte, dispatch arm or registry entry changes.
 `xr-client/rust/src/binary_protocol.rs`: candidates for titles are handed to `title_pick.rs` instead of to a script, and an agent's words are kept through keep-alives. No tag byte is added, read differently or dispatched elsewhere.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs`: a field more in outbound text messages. No tag byte is added, dropped or read otherwise.
+
+**The decision holds.** Checked by reading the diff.

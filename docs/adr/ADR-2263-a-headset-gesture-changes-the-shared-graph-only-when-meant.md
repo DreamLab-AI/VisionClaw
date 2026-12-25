@@ -114,3 +114,9 @@ The two presses, the 0.8 seconds, the shield under a card, drawing order and cla
 `graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. No gesture and no guard is touched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+A refused or ended drag is one more way in which a hold ends, and it too sends one end and nothing after. The two presses and the shields are untouched.
+
+**The decision holds.** Checked by reading the diff; `test_hand_safety.gd` passes. No headset.

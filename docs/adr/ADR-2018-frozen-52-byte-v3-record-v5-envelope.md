@@ -402,3 +402,9 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 `xr-client/rust/src/binary_protocol.rs`: candidates for titles are handed to `title_pick.rs` instead of to a script, and an agent's words are kept through keep-alives. No decoder, encoder, tag, record width or field is touched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs`: the text messages of a drag, a pin and an unpin also name the page (ADR-2169, item 13). Records and envelopes are untouched.
+
+**The decision holds.** Checked by reading the diff.

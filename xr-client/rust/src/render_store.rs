@@ -1693,6 +1693,14 @@ impl RenderStore {
             .unwrap_or_default()
     }
 
+    /// The node that stands for the page `meta_id`, if the graph has it.
+    pub fn node_of_page(&self, meta_id: &str) -> Option<u32> {
+        (!meta_id.is_empty())
+            .then(|| self.meta.iter().find(|(_, m)| m.meta_id == meta_id))
+            .flatten()
+            .map(|(&id, _)| id)
+    }
+
     /// Secondary detail line: node type and one metadata value, joined by " · ".
     /// Empty when neither is known.
     pub fn detail_of(&self, node_id: u32) -> String {

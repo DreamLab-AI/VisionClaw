@@ -282,3 +282,9 @@ The switch, Enter, merge and scale of the scanned scene stand under Show › Box
 `graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. The splat scene and the walk are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+As in ADR-2166; the merged space is untouched.
+
+**The decision holds.** Checked by reading the diff.

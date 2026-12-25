@@ -358,3 +358,9 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 `graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. Entering a volume, portals and what is visible are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`graph_scene.gd`: only the handling of a refused drag or pin. `xr_prefs.gd`: under test the settings are kept in a folder of that run, and what a killed run left is removed after a day; the file a wearer has is read and written as before.
+
+**The decision holds.** Checked by reading the diff.

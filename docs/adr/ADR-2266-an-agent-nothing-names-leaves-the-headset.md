@@ -90,3 +90,9 @@ The Agents list ranks an agent without a word after those that surely wait and b
 Decision 8 gained its last sentence: a question stays through the keep-alives and goes with the page.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs` and `render_store.rs`: outbound layout messages and one lookup. When an agent leaves is untouched.
+
+**The decision holds.** Checked by reading the diff.

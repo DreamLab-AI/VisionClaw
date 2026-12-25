@@ -13,8 +13,6 @@ extends RefCounted
 
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const PATH := "user://headset.cfg"
-## Where a test run reads and writes instead (see `file()`).
-const TEST_PATH := "user://headset.gut.cfg"
 const SECTION := "headset"
 const KEY_PATH := "user://device.key"
 const REFRESH_HZ: float = 90.0
@@ -28,7 +26,7 @@ static var chosen: Dictionary = {}
 
 ## The settings file; a test run has its own.
 static func file() -> String:
-	return TEST_PATH if XrPrefs._under_gut() else PATH
+	return XrPrefs.of_this_run("headset.cfg") if XrPrefs._under_gut() else PATH
 
 
 ## The value of environment variable `name`, else the headset's own setting, else `fallback`.

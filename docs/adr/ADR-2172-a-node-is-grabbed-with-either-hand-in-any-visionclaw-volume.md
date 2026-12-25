@@ -355,3 +355,9 @@ The comments that said a drag end pins a node are corrected in the direction of 
 Titles are chosen in Rust, a fade changes the pack plan in place, and the 4 Hz chores take turns. Which node a hand takes, holding and letting go are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+A drag names the page beside the number and keeps that page until the hand opens, and a drag that the server refuses or ends opens the hand. Which hand may hold what is as decided. With the connection down nothing can be taken.
+
+**The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass, and the Rust tests of what is sent, which catch a page left out or read anew. No headset.

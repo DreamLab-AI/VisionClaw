@@ -463,3 +463,9 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 Titles are chosen in Rust; agents farther off than the nearest ten have a simpler shape, and rings, beams and beads fewer triangles (ADR-2268, decision 14). A change of an agent's look alone packs the nodes anew, and no longer every state frame. Bringing the bodies up to date at 4 Hz has a physics step to itself. The pose still has one owner and nothing is made up on the client.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs` and `render_store.rs`: outbound layout messages name the page, and a page can be looked up by name. `graph_scene.gd`: a drag that the server refuses opens the hand. No pose writer, avatar root or way in for the demo changes.
+
+**The decision holds.** Checked by reading the diff.

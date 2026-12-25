@@ -377,3 +377,9 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 `render_store.rs`: a fade under a title changes the entries of the pack plan in place, and an agent's state frame packs anew only when its look changes. Nothing about cycles or adjacency.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`render_store.rs`: one lookup of a node by its page. The analysis and its one adjacency are untouched.
+
+**The decision holds.** Checked by reading the diff.
