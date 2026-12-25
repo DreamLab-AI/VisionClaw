@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2175efee9d728e0d242559618243de57a4a30746
+verified_commit: 3519d59f418a5e4e4a61a6323672902c67d6eeb7
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -83,5 +83,11 @@ The overview lines have an opacity of their own (`graphView.overviewEdges.opacit
 The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
 scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
 called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
+
+While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
 **The decision holds.**

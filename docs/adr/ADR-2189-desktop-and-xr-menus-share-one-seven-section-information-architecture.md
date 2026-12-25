@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f1c1a64fb35564a9de04c102e0a730a1ed05cddc
+verified_commit: 3519d59f418a5e4e4a61a6323672902c67d6eeb7
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -520,5 +520,11 @@ GemNodes and GlassEdges have tests that catch the reviewer's plants.
 ## Re-verified 2026-12-25 (`f1c1a64fb`, Merge main (node colours, #170) into desk-names)
 
 Text conflicts only, in CHANGELOG and ADR-2189: both sides kept.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
+
+While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
 **The decision holds.**

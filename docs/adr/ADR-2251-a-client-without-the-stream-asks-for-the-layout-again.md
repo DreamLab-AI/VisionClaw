@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
+verified_commit: 3519d59f418a5e4e4a61a6323672902c67d6eeb7
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -98,3 +98,9 @@ After five failed steps in a row, or a layout that ran away, the settlement answ
 The two branches read above are joined. The governed files were changed on one side only.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
+
+While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
+
+**The decision holds.**
