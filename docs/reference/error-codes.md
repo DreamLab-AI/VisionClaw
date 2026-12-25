@@ -152,7 +152,7 @@ This document provides a comprehensive reference of all error codes used through
 
 | Code | Name | Message | Resolution |
 |------|------|---------|-----------|
-| `GP-E-001` | No GPU Found | No CUDA-capable GPU detected | Install NVIDIA GPU or use CPU fallback |
+| `GP-E-001` | No GPU Found | No CUDA-capable GPU detected | Install an NVIDIA GPU; without one the layout stands still |
 | `GP-E-002` | GPU Memory Insufficient | GPU memory insufficient ({available}/{required}) | Reduce batch size or use smaller model |
 | `GP-E-003` | CUDA Error | CUDA error: {error} | Check GPU drivers and CUDA toolkit |
 | `GP-E-004` | GPU Initialization Failed | Failed to initialize GPU: {error} | Verify GPU setup and drivers |

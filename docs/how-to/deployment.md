@@ -322,6 +322,16 @@ docker run --rm -v visionclaw-data:/data alpine rm -rf /data/oxigraph
 For production hardening, TLS termination, and operator runbooks, continue to
 the [operations guides](operations/README.md).
 
+### Fewer lines to a domain root after an update
+
+Since ADR-2255 a page that names no `domain`, and whose path and title point to none, has no line to a
+domain root. Such pages used to hang on one, mostly on Infrastructure. Starting the new version changes
+nothing by itself: a line goes when the page is read again, because it changed or in a full sync.
+
+In the vault of 25 December 2026 that is 137 lines, all of public notes in `working/`. Every public page
+in `knowledge/` names its domain, so a server that reads `knowledge/` alone (`VAULT_BASE_PATHS=knowledge`)
+loses none. To compare, count the links of the type `domain_member` before and after.
+
 ---
 
 ## See also

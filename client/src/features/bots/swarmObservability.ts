@@ -57,7 +57,8 @@ function sum(values: Array<number | undefined>): number | undefined {
   return known.length ? known.reduce((a, b) => a + b, 0) : undefined;
 }
 
-function mean(values: Array<number | undefined>): number | undefined {
+/** Over those that are known; undefined when none is. */
+export function mean(values: Array<number | undefined>): number | undefined {
   const total = sum(values);
   return total === undefined ? undefined : total / values.filter((v) => v !== undefined).length;
 }

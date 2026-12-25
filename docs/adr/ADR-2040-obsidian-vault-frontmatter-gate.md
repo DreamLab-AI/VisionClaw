@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 7562b79aef798622899941825802bd2e8287cb60
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -508,6 +508,8 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
 
 ## Amended 2026-12-25 (every field, and names in IRIs)
 
+- **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view. Values are checked like text; only what can be read as a JSON list or map is taken apart first.
+
 - **What VisionClaw proposes itself has the sight of everybody.** The elevation actor makes its cases and drafts only of what a reader without a key may see (`src/actors/elevation_sight.rs`), whatever the filter of the server is set to.
 - **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
 - **An alias written as a link is not a name of the page.**
@@ -619,3 +621,21 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
+
+A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+
+Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
+
+A longer value counts as not written. The record says what a page without a domain costs in the layout.
+
+**The decision holds.**

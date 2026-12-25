@@ -17,6 +17,7 @@ use crate::services::agent_visualization_protocol::{
     AgentExtendedMetadata, AgentPerformanceData, McpServerInfo, McpServerType, MultiMcpAgentStatus,
     SwarmTopologyData, TopologyPosition,
 };
+use crate::services::bots_client::{percentage, plausible_time};
 use crate::utils::json::{from_json, to_json};
 use crate::utils::time;
 
@@ -418,6 +419,10 @@ impl McpTcpClient {
             }
         }
 
+        // An empty list means that every agent has left; a list nobody can read does not.
+        if agents.is_empty() && !agents_array.is_empty() {
+            return Err("None of the agents in the response can be read".into());
+        }
         Ok(agents)
     }
 
@@ -484,8 +489,6 @@ impl McpTcpClient {
             .and_then(|v| v.as_str())
             .map(String::from);
 
-        let now = time::now();
-
         Ok(MultiMcpAgentStatus {
             agent_id,
             swarm_id,
@@ -497,8 +500,8 @@ impl McpTcpClient {
             metadata,
             performance,
             neural_info,
-            created_at: now.timestamp(),
-            last_active: now.timestamp(),
+            created_at: told_time(agent_data, ["created_at", "createdAt"]),
+            last_active: told_time(agent_data, ["last_active", "lastActive"]),
             did_nostr,
         })
     }
@@ -510,55 +513,24 @@ impl McpTcpClient {
         let default_json = json!({});
         let perf = perf_data.unwrap_or(&default_json);
 
+        // What the server does not tell stays unknown.
+        let float = |key: &str| perf.get(key).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let percent = |key: &str| float(key).and_then(percentage);
+        let count = |key: &str| perf.get(key).and_then(|v| v.as_u64());
+
         Ok(AgentPerformanceData {
-            cpu_usage: perf
-                .get("cpu_usage")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(25.0) as f32,
-            memory_usage: perf
-                .get("memory_usage")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(35.0) as f32,
-            health_score: perf
-                .get("health_score")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(100.0) as f32,
-            activity_level: perf
-                .get("activity_level")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(50.0) as f32,
-            tasks_active: perf
-                .get("tasks_active")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            tasks_completed: perf
-                .get("tasks_completed")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            tasks_failed: perf
-                .get("tasks_failed")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            success_rate: perf
-                .get("success_rate")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(100.0) as f32,
-            token_usage: perf
-                .get("token_usage")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1000),
-            token_rate: perf
-                .get("token_rate")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0) as f32,
-            response_time_ms: perf
-                .get("response_time_ms")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(150.0) as f32,
-            throughput: perf
-                .get("throughput")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(10.0) as f32,
+            cpu_usage: percent("cpu_usage"),
+            memory_usage: percent("memory_usage"),
+            health_score: percent("health_score"),
+            activity_level: percent("activity_level"),
+            tasks_active: count("tasks_active").map(|v| v as u32),
+            tasks_completed: count("tasks_completed").map(|v| v as u32),
+            tasks_failed: count("tasks_failed").map(|v| v as u32),
+            success_rate: percent("success_rate"),
+            token_usage: count("token_usage"),
+            token_rate: float("token_rate"),
+            response_time_ms: float("response_time_ms"),
+            throughput: float("throughput"),
         })
     }
 
@@ -621,15 +593,15 @@ impl McpTcpClient {
             task_queue_size: meta
                 .get("task_queue_size")
                 .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+                .map(|v| v as u32),
             error_count: meta
                 .get("error_count")
                 .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+                .map(|v| v as u32),
             warning_count: meta
                 .get("warning_count")
                 .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+                .map(|v| v as u32),
             tags,
         })
     }
@@ -651,30 +623,27 @@ impl McpTcpClient {
                 model_size: neural_data
                     .get("model_size")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("medium")
+                    .unwrap_or("unknown")
                     .to_string(),
                 training_status: neural_data
                     .get("training_status")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("idle")
+                    .unwrap_or("unknown")
                     .to_string(),
                 cognitive_pattern: neural_data
                     .get("cognitive_pattern")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("default")
+                    .unwrap_or("unknown")
                     .to_string(),
                 learning_rate: neural_data
                     .get("learning_rate")
                     .and_then(|v| v.as_f64())
-                    .unwrap_or(0.01) as f32,
+                    .map(|v| v as f32),
                 adaptation_score: neural_data
                     .get("adaptation_score")
                     .and_then(|v| v.as_f64())
-                    .unwrap_or(0.5) as f32,
-                memory_capacity: neural_data
-                    .get("memory_capacity")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1024000),
+                    .map(|v| v as f32),
+                memory_capacity: neural_data.get("memory_capacity").and_then(|v| v.as_u64()),
                 knowledge_domains: neural_data
                     .get("knowledge_domains")
                     .and_then(|v| v.as_array())
@@ -695,23 +664,23 @@ impl McpTcpClient {
         let topology_type = response
             .get("topology_type")
             .and_then(|v| v.as_str())
-            .unwrap_or("mesh")
+            .unwrap_or("unknown")
             .to_string();
 
         let total_agents = response
             .get("total_agents")
             .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
+            .map(|v| v as u32);
 
         let coordination_layers = response
             .get("coordination_layers")
             .and_then(|v| v.as_u64())
-            .unwrap_or(1) as u32;
+            .map(|v| v as u32);
 
         let efficiency_score = response
             .get("efficiency_score")
             .and_then(|v| v.as_f64())
-            .unwrap_or(0.85) as f32;
+            .map(|v| v as f32);
 
         Ok(SwarmTopologyData {
             topology_type,
@@ -859,6 +828,22 @@ impl McpConnectionPool {
     }
 }
 
+/// A time the server told under one of `keys`, in Unix seconds: RFC 3339, or a number of seconds or
+/// milliseconds. `None` when it told none that can be: the time of the poll is not the agent's.
+fn told_time(data: &Value, keys: [&str; 2]) -> Option<i64> {
+    /// As seconds this is the year 5138, as milliseconds 1973.
+    const FIRST_MILLIS: i64 = 100_000_000_000;
+    let read = |value: &Value| match value.as_f64() {
+        Some(t) if t as i64 >= FIRST_MILLIS => Some(t as i64 / 1000),
+        Some(t) => Some(t as i64),
+        None => chrono::DateTime::parse_from_rfc3339(value.as_str()?)
+            .ok()
+            .map(|t| t.timestamp()),
+    };
+    keys.iter()
+        .find_map(|k| read(data.get(k)?).and_then(plausible_time))
+}
+
 pub fn create_mcp_client(server_type: &McpServerType, host: &str, port: u16) -> McpTcpClient {
     info!(
         "Creating MCP TCP client for {:?} at {}:{}",
@@ -905,4 +890,123 @@ pub async fn test_mcp_connectivity(
     }
 
     results
+}
+
+#[cfg(test)]
+mod told_figures {
+    use super::*;
+    use crate::services::bots_client::Agent;
+
+    fn read(agent: Value) -> MultiMcpAgentStatus {
+        McpTcpClient::new("mcp.test".to_string(), 1)
+            .parse_agent_list_response(&json!({ "agents": [agent] }))
+            .unwrap()
+            .remove(0)
+    }
+
+    #[test]
+    fn an_agent_that_tells_nothing_has_no_figures_and_no_age() {
+        let agent = read(json!({ "id": "a" }));
+        let said = serde_json::to_value(&agent).unwrap();
+        let performance = said["performance"].as_object().unwrap();
+        assert_eq!(performance.len(), 12);
+        assert!(performance.values().all(Value::is_null), "{said}");
+        assert!(
+            said["created_at"].is_null() && said["last_active"].is_null(),
+            "{said}"
+        );
+        let agent = Agent::from(agent);
+        assert_eq!(
+            (agent.age, agent.created_at, agent.health),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn what_an_agent_tells_is_passed_on() {
+        let agent = Agent::from(read(json!({
+            "id": "a",
+            "created_at": "2026-12-01T00:00:00Z",
+            "performance": { "cpu_usage": 25.0, "health_score": 0, "activity_level": 50, "token_usage": 9 },
+        })));
+        assert_eq!((agent.cpu_usage, agent.memory_usage), (Some(25.0), None));
+        assert_eq!((agent.health, agent.workload), (Some(0.0), Some(0.5)));
+        assert_eq!(agent.tokens, Some(9));
+        assert!(agent.created_at.unwrap().starts_with("2026-12-01T00:00:00"));
+        assert!(agent.age.unwrap() > 0);
+    }
+
+    #[test]
+    fn a_time_is_read_in_every_spelling_and_never_made_up() {
+        const T: i64 = 1_796_083_200;
+        for (told, read) in [
+            (json!(T), Some(T)),
+            (json!(T * 1000), Some(T)),
+            (json!("2026-12-01T00:00:00Z"), Some(T)),
+            (json!("yesterday"), None),
+            (json!(0), None),
+            (json!(-T), None),
+            (json!(null), None),
+            // Microseconds, and a year that has not come.
+            (json!(T * 1_000_000), None),
+            (json!("2926-12-01T00:00:00Z"), None),
+        ] {
+            assert_eq!(
+                told_time(&json!({ "createdAt": told }), ["created_at", "createdAt"]),
+                read,
+                "{told}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_that_tells_no_time_does_not_hide_the_other() {
+        let when = "2026-12-01T00:00:00Z";
+        for told in [json!(null), json!("yesterday"), json!(0)] {
+            let agent = read(json!({ "id": "a", "created_at": told, "createdAt": when }));
+            assert_eq!(agent.created_at, Some(1_796_083_200), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_percentage_out_of_range_is_unknown() {
+        const KEYS: [&str; 5] = [
+            "cpu_usage",
+            "memory_usage",
+            "health_score",
+            "activity_level",
+            "success_rate",
+        ];
+        for (told, known) in [(-0.5, false), (0.0, true), (100.0, true), (100.5, false)] {
+            let performance: Value = KEYS.iter().map(|k| (k.to_string(), json!(told))).collect();
+            let agent = read(json!({ "id": "a", "performance": performance }));
+            let said = serde_json::to_value(&agent.performance).unwrap();
+            for key in KEYS {
+                assert_eq!(!said[key].is_null(), known, "{key} {told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+        let client = McpTcpClient::new("mcp.test".to_string(), 1);
+        let read = |agents: Value| {
+            let list = client.parse_agent_list_response(&json!({ "agents": agents }));
+            list.map(|agents| agents.len()).ok()
+        };
+        assert_eq!(read(json!([])), Some(0));
+        assert_eq!(read(json!([{ "id": 7 }])), None);
+        assert_eq!(read(json!([{ "id": 7 }, { "id": "a" }])), Some(1));
+    }
+
+    #[test]
+    fn a_swarm_that_tells_no_score_has_none() {
+        let client = McpTcpClient::new("mcp.test".to_string(), 1);
+        let swarm = client.parse_swarm_topology_response(&json!({})).unwrap();
+        assert_eq!(swarm.efficiency_score, None);
+        assert_eq!(
+            (swarm.total_agents, swarm.topology_type.as_str()),
+            (None, "unknown")
+        );
+    }
 }

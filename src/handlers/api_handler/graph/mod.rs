@@ -206,6 +206,8 @@ pub struct PhysicsStateSummary {
     pub settlement_state: SettlementState,
     pub telemetry_live: bool,
     pub physics_running: bool,
+    /// There is no engine, as without a graphics card: stopped, and not because somebody paused it.
+    pub engine_missing: bool,
 }
 
 pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> PhysicsStateSummary {
@@ -214,6 +216,7 @@ pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> Physics
         settlement_state: build_settlement_state(settlement, physics_running),
         telemetry_live: settlement.is_some(),
         physics_running,
+        engine_missing: settlement.is_some_and(|s| s.engine_missing),
     }
 }
 
@@ -2364,6 +2367,7 @@ mod physics_state_summary_tests {
             kinetic_energy: 0.207,
             physics_running: true,
             iterations: 0,
+            engine_missing: false,
         };
         let s = physics_state_summary(Some(&snap));
         assert!(s.telemetry_live && s.physics_running);
@@ -2389,11 +2393,18 @@ mod physics_state_summary_tests {
             kinetic_energy: 0.0,
             physics_running: false,
             iterations: 0,
+            engine_missing: false,
         };
         let paused = physics_state_summary(Some(&paused_snap));
         assert!(
             paused.telemetry_live && !paused.physics_running && paused.settlement_state.is_settled
         );
+        assert!(!paused.engine_missing);
+        let no_card = SettlementSnapshot {
+            engine_missing: true,
+            ..paused_snap
+        };
+        assert!(physics_state_summary(Some(&no_card)).engine_missing);
     }
 
     #[test]
@@ -2402,7 +2413,8 @@ mod physics_state_summary_tests {
         assert!(
             j.get("settlementState").is_some()
                 && j.get("telemetryLive").is_some()
-                && j.get("physicsRunning").is_some(),
+                && j.get("physicsRunning").is_some()
+                && j["engineMissing"] == false,
             "{j}"
         );
         assert!(j["settlementState"].get("kineticEnergy").is_some());

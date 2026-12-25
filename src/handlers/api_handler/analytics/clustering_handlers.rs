@@ -67,12 +67,6 @@ pub async fn get_clustering_status(
     if let Some(task_id) = task_id {
         let tasks = CLUSTERING_TASKS.lock().await;
         if let Some(task) = tasks.get(task_id) {
-            let estimated_completion = if task.status == "running" {
-                Some(chrono::Utc::now().timestamp() as u64 + 30)
-            } else {
-                None
-            };
-
             return ok_json!(ClusteringStatusResponse {
                 success: true,
                 task_id: Some(task.task_id.clone()),
@@ -80,7 +74,7 @@ pub async fn get_clustering_status(
                 progress: task.progress,
                 method: Some(task.method.clone()),
                 started_at: Some(task.started_at.to_string()),
-                estimated_completion: estimated_completion.map(|t| t.to_string()),
+                estimated_completion: None, // Nobody can tell.
                 error: task.error.clone(),
             });
         }
@@ -431,6 +425,29 @@ mod focus_tests {
 #[cfg(test)]
 mod status_verdict_tests {
     use super::*;
+
+    #[actix_rt::test]
+    async fn a_running_task_promises_no_time() {
+        let task_id = "status-running-task".to_string();
+        let task = ClusteringTask {
+            task_id: task_id.clone(),
+            method: "dbscan".into(),
+            status: "running".into(),
+            progress: 0.0,
+            started_at: 0,
+            numbering: 0,
+            clusters: None,
+            error: None,
+        };
+        CLUSTERING_TASKS.lock().await.insert(task_id.clone(), task);
+        let query = HashMap::from([("task_id".to_string(), task_id.clone())]);
+        let reply = get_clustering_status(web::Query(query)).await.unwrap();
+        CLUSTERING_TASKS.lock().await.remove(&task_id);
+        let body = actix_web::body::to_bytes(reply.into_body()).await.unwrap();
+        let said: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(said["data"]["status"], "running");
+        assert!(said["data"]["estimatedCompletion"].is_null(), "{said}");
+    }
 
     #[actix_rt::test]
     async fn status_reply_never_carries_the_stored_cluster_members() {

@@ -69,8 +69,8 @@ pub use ontology_actor::{
 pub use optimized_settings_actor::OptimizedSettingsActor;
 pub use physics_orchestrator_actor::PhysicsOrchestratorActor;
 pub use task_orchestrator_actor::{
-    CreateTask, GetSystemStatus, GetTaskStatus, InterruptAgentTask, InterruptError,
-    ListActiveTasks, StopTask, SystemStatusInfo, TaskOrchestratorActor, TaskState,
+    CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError,
+    ListActiveTasks, StopTask, TaskOrchestratorActor, TaskState,
 };
 pub use voice_commands::{SwarmIntent, SwarmVoiceResponse, VoiceCommand, VoicePreamble};
 

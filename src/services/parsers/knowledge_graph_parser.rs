@@ -189,8 +189,12 @@ impl KnowledgeGraphParser {
         // Pages carrying a class IRI are reclassified as ontology nodes downstream
         // (graph_state_actor.classify_node treats owl_class_iri.is_some() as ontology).
         let owl_class_iri = meta.owl_class.clone();
-        if let Some(ref dom) = meta.source_domain {
-            metadata.insert("source_domain".to_string(), dom.clone());
+        // The vocabulary's key is `domain`; older pages have `source-domain`.
+        let named = [meta.extra.get("domain"), meta.source_domain.as_ref()];
+        if let Some(domain) =
+            vault_core::domains::written_domain(named.map(|d| d.map(String::as_str)))
+        {
+            metadata.insert("source_domain".to_string(), domain);
         }
 
         // Authored quality/maturity from the frontmatter — the signals the
