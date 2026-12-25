@@ -1053,4 +1053,20 @@ Its parts together; no decision changed.
 
 Pauses and counts only; no decision changed.
 
+## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
+
+Decisions are plain functions now and drags are tested against the engine; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
+
+The settings file and tests; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`48e882542`, Steady decisions)
+
+The settings file and tests; no decision changed.
+
 **The decision holds.**

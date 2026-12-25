@@ -58,7 +58,7 @@ pub struct ClusteringActor {
     last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
     /// The settings that found the communities on the wire, if Leiden or Louvain did: the next run
     /// with the same settings starts from these communities. Shared by the clones of the actor.
-    last_search: Arc<std::sync::Mutex<Option<Search>>>,
+    last_search: Arc<std::sync::Mutex<LastSearch>>,
     /// One run at a time, of whatever method. A community run lets go of the engine before its
     /// search, so without this runs pile up, and an older one can finish last and take down what a
     /// newer one shows.
@@ -273,7 +273,7 @@ impl ClusteringActor {
         let seed = params.seed.unwrap_or(42);
         let resolution = params.resolution.unwrap_or(1.0);
         let search = Search::of(&params.algorithm, resolution);
-        let go_on = search.is_some() && *lock(&self.last_search) == search;
+        let go_on = lock(&self.last_search).leads_to(search);
 
         // Move blocking GPU operations to dedicated blocking thread pool
         // This prevents std::sync::Mutex::lock() from blocking Tokio worker threads
@@ -417,10 +417,7 @@ impl ClusteringActor {
             true => stable_numbers(&node_ids, &ranks),
             false => HashMap::new(),
         };
-        let labels: Vec<i32> = ranks
-            .iter()
-            .map(|rank| numbers.get(rank).map_or(-1, |&number| number as i32 - 1))
-            .collect();
+        let labels = labels_on_the_wire(&ranks, &numbers);
         // ADR-2206: the registry records the run as the wire now carries it, so communities keep
         // a stable identity and clients can tell runs apart. A rejected run leaves the wire, and
         // so the generation, as they were.
@@ -457,13 +454,13 @@ impl ClusteringActor {
                 false
             }
         };
+        lock(&self.last_search).finished(search, accepted);
         if accepted {
             for (rank, community) in communities.iter_mut().enumerate() {
                 if let Some(number) = numbers.get(&(rank as i32)) {
                     community.id = number.to_string();
                 }
             }
-            *lock(&self.last_search) = search;
             info!(
                 "ClusteringActor: Populated node_analytics with community assignments for {} nodes (modularity {:.4})",
                 node_labels.len(), modularity
@@ -1003,6 +1000,35 @@ fn stable_numbers(node_ids: &[u32], ranks: &[i32]) -> HashMap<i32, u32> {
         .into_iter()
         .map(|(community, stable)| (community as i32 - 1, stable as u32))
         .collect()
+}
+
+/// What the analytics table gets for each slot, counted from 0: the stable id of its community and
+/// not its rank, which changes with the sizes. -1 is in no community.
+fn labels_on_the_wire(ranks: &[i32], numbers: &HashMap<i32, u32>) -> Vec<i32> {
+    ranks
+        .iter()
+        .map(|rank| numbers.get(rank).map_or(-1, |&number| number as i32 - 1))
+        .collect()
+}
+
+/// The search that found the communities on the wire; `None` inside if no search did that can be
+/// gone on from.
+#[derive(Debug, Default)]
+struct LastSearch(Option<Search>);
+
+impl LastSearch {
+    /// Whether a new search starts from the communities on the wire. Those of another method or
+    /// resolution would hold it to groups it does not look for.
+    fn leads_to(&self, search: Option<Search>) -> bool {
+        search.is_some() && self.0 == search
+    }
+
+    /// A rejected run leaves the communities on the wire as they were, and so this.
+    fn finished(&mut self, search: Option<Search>, accepted: bool) {
+        if accepted {
+            self.0 = search;
+        }
+    }
 }
 
 /// The settings of a community search that can start from the communities of an earlier one.
@@ -1560,6 +1586,54 @@ mod numbering_tests {
         assert_eq!(rank_by_size(&[4, 4, 1, 1]), vec![0, 0, 1, 1]);
     }
 
+    #[test]
+    fn a_community_goes_out_under_its_stable_id_and_not_its_rank() {
+        let numbers = HashMap::from([(0, 7), (1, 2)]);
+        assert_eq!(
+            labels_on_the_wire(&[1, 0, -1, 0, 2], &numbers),
+            [1, 6, -1, 6, -1]
+        );
+        // The table counts from 1, so it holds the stable ids themselves.
+        let mut table = HashMap::new();
+        let labels = labels_on_the_wire(&[1, 0, -1], &numbers);
+        assert!(apply_modularity_gate(
+            &mut table,
+            &[10, 11, 12],
+            &labels,
+            0.9,
+            ClusterIds::Clear
+        ));
+        let shown = [10, 11, 12].map(|id| table[&id].community_id);
+        assert_eq!(shown, [2, 7, 0]);
+    }
+
+    #[test]
+    fn only_the_same_search_goes_on_from_the_communities_on_the_wire() {
+        use CommunityDetectionAlgorithm::{LabelPropagation, Leiden, Louvain};
+        let leiden = Search::of(&Leiden, 1.0);
+        let others = [
+            Search::of(&Louvain, 1.0),
+            Search::of(&Leiden, 1.5),
+            Search::of(&LabelPropagation, 1.0),
+        ];
+        let mut last = LastSearch::default();
+        assert!(!last.leads_to(leiden), "nothing is on the wire yet");
+        assert!(!last.leads_to(None));
+
+        last.finished(leiden, true);
+        assert!(last.leads_to(leiden));
+        for other in others {
+            assert!(!last.leads_to(other), "{other:?}");
+            last.finished(other, false);
+            assert!(last.leads_to(leiden), "{other:?} was rejected");
+        }
+        for other in others {
+            last.finished(other, true);
+            assert!(!last.leads_to(leiden), "{other:?} is on the wire now");
+            assert_eq!(last.leads_to(other), other.is_some());
+        }
+    }
+
     /// Slots hold nodes 10, 11, 20, 21, 30; slots 2, 3 and 4 form the larger group.
     fn layout() -> SlotLayout {
         SlotLayout {
@@ -1919,6 +1993,63 @@ mod gpu_tests {
         assert!(gpu.unified_compute.try_lock().is_ok());
         drop(first);
         assert_eq!(second.await.expect("its turn").num_communities, 2);
+    }
+
+    /// Node 121 can be in either of two groups. After a run in which it had links to one of them only,
+    /// the same search leaves it there, and another search does not know of it. A rejected run
+    /// changes nothing in that.
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn the_same_search_goes_on_from_the_groups_on_the_wire() {
+        let gpu = |links: &[std::ops::Range<usize>]| {
+            let ids: Vec<u32> = (101..=121).collect();
+            let points: Vec<[f32; 3]> = (0..21).map(|i| [i as f32 * 10.0, 0.0, 0.0]).collect();
+            let groups = (0..20).flat_map(|a| (a + 1..20).map(move |b| (a, b)));
+            let mut pairs: Vec<_> = groups.filter(|(a, b)| a / 10 == b / 10).collect();
+            pairs.extend(links.iter().cloned().flatten().map(|a| (a, 20)));
+            context(&ids, &points, &pairs)
+        };
+        // The resolution of the run before, whether one is rejected in between, and the row that
+        // node 121 is with at the end, by the row that it was with before.
+        let mut ends = Vec::new();
+        for (before, rejected) in [(1.0, false), (1.0, true), (1.1, false)] {
+            for row in [0, 1] {
+                let table = (101..=121).map(|id| (id, shown(0, 0)));
+                let table: SharedNodeAnalytics = Arc::new(std::sync::RwLock::new(
+                    std::collections::HashMap::from_iter(table).into(),
+                ));
+                let mut actor = ClusteringActor::new();
+                actor.node_analytics = Some(Arc::clone(&table));
+                let search = |resolution| CommunityDetectionParams {
+                    algorithm: CommunityDetectionAlgorithm::Leiden,
+                    max_iterations: None,
+                    convergence_tolerance: None,
+                    synchronous: None,
+                    seed: None,
+                    resolution: Some(resolution),
+                };
+                let mut runs = vec![(gpu(&[row * 10..row * 10 + 5]), before)];
+                if rejected {
+                    runs.push((two_blobs(false), 1.1));
+                }
+                runs.push((gpu(&[0..3, 10..13]), 1.0));
+                for (engine, resolution) in runs {
+                    actor.shared_context = Some(engine);
+                    let run =
+                        actor.perform_community_detection(search(resolution), ClusterIds::Clear);
+                    run.await.expect("a run");
+                }
+                let table = table.read().unwrap();
+                let community = |id: u32| table[&id].community_id;
+                assert_ne!(community(101), community(111));
+                let with = [101, 111].map(|id| community(id) == community(121));
+                ends.push((before, rejected, row, with));
+            }
+        }
+        for &(before, rejected, row, with) in &ends[..4] {
+            assert_eq!(with, [row == 0, row == 1], "{before} {rejected}");
+        }
+        assert_eq!(ends[4].3, ends[5].3, "another search begins from nothing");
     }
 
     /// Between a load that gave numbers to other pages and the upload of its graph, the engine still
