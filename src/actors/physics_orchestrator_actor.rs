@@ -152,7 +152,7 @@ pub struct PhysicsOrchestratorActor {
 /// Consecutive GPU-failure threshold after which the physics pipeline stops
 /// rescheduling and enters an explicit degraded/paused state instead of looping
 /// forever broadcasting `f64::MAX`.  Mirrors `CudaErrorHandler::fallback_threshold`.
-const MAX_CONSECUTIVE_GPU_FAILURES: u32 = 5;
+pub(crate) const MAX_CONSECUTIVE_GPU_FAILURES: u32 = 5;
 
 #[derive(Debug, Default, Clone)]
 pub struct PhysicsPerformanceMetrics {
@@ -1478,6 +1478,9 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // A frozen layout keeps the new values and uses them once it is switched on.
             if self.simulation_params.is_physics_paused && !self.is_frozen() {
                 self.simulation_params.is_physics_paused = false;
+                // After failed steps this is the new attempt; with the mark left it ends after one step.
+                self.gpu_degraded = false;
+                self.consecutive_gpu_failures = 0;
                 self.broadcast_physics_resumed();
                 info!("PhysicsOrchestratorActor: Unpausing physics for new settle cycle");
             }
@@ -2947,6 +2950,28 @@ mod freeze_switch_tests {
         .unwrap();
         assert!(steps_over_a_while(&addr).await > 0, "carried on");
         assert!(!settled().await);
+    }
+
+    /// A changed force is a new attempt after failed steps, and not one of a single step.
+    #[actix::test]
+    async fn a_changed_force_starts_a_failed_layout_again() {
+        use crate::actors::messages::PhysicsStepCompleted;
+        let addr = start(params(true, 100.0)).await;
+        let step = |kinetic_energy| PhysicsStepCompleted {
+            step_duration_ms: 0.0,
+            nodes_broadcast: 0,
+            iteration: 0,
+            kinetic_energy,
+            skipped: false,
+        };
+        for _ in 0..MAX_CONSECUTIVE_GPU_FAILURES {
+            addr.send(step(f64::MAX)).await.unwrap();
+        }
+        assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+        set(&addr, params(true, 250.0)).await;
+        for _ in 0..3 {
+            assert!(steps_over_a_while(&addr).await > 0);
+        }
     }
 
     /// A settle mode only paces the steps of an initial layout: its damping override keeps the

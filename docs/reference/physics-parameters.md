@@ -232,6 +232,10 @@ is true and the desktop's status says "No graphics engine". The server tries aga
 one line when an engine is there; each later attempt leaves a few lines at level info. A card that appears later may still need a restart of the server: that a running one
 takes it up was not tested. An engine built this way serves the layout only, not the analytics.
 
+**An engine that stops.** After five failed steps in a row, or when the layout runs away (coordinates that
+are not finite, energy that explodes), the server stops stepping. `engineFailed` is then true and
+`physicsRunning` false, and the desktop's status says "Layout stopped". A changed force tries again.
+
 ---
 
 ## Degree-weighted gravity and isolated nodes

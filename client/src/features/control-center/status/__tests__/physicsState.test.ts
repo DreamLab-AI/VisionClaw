@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { describePhysicsState, parsePhysicsState } from '../physicsState';
 
-const live = { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false };
+const live = { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false, engineFailed: false };
 
 describe('parsePhysicsState', () => {
   it('reads the flat camelCase endpoint body', () => {
     const p = parsePhysicsState({ settlementState: { isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207 }, telemetryLive: true, physicsRunning: true });
-    expect(p).toEqual({ isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false });
+    expect(p).toEqual({ isSettled: false, stableFrameCount: 3, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false, engineFailed: false });
   });
 
   it('accepts an enveloped body and rejects garbage', () => {
@@ -44,6 +44,13 @@ describe('describePhysicsState', () => {
     expect(d.label).toBe('No graphics engine');
     expect(d.detail).toContain('stands still');
     expect(d.tone).toBe('unknown');
+  });
+
+  it('tells a layout that broke from one that is settled or paused', () => {
+    const broke = parsePhysicsState({ settlementState: { isSettled: true }, telemetryLive: true, engineFailed: true });
+    const d = describePhysicsState(broke);
+    expect(d.label).toBe('Layout stopped');
+    expect(d.detail).toContain('changing a force');
   });
 
   it('is explicit when the endpoint itself is unreachable', () => {

@@ -11,6 +11,7 @@ use super::hold_registry::{HoldRegistry, Release};
 use super::saved_layout::{self, Places, SavedLayout};
 use super::shared::{GPUOperation, GPUState, SharedGPUContext};
 use crate::actors::messages::*;
+use crate::actors::physics_orchestrator_actor::MAX_CONSECUTIVE_GPU_FAILURES;
 use crate::models::simulation_params::{SimulationParams, ToSimParams};
 use crate::telemetry::agent_telemetry::{
     get_telemetry_logger, CorrelationId, LogLevel, TelemetryEvent,
@@ -246,6 +247,9 @@ pub struct ForceComputeActor {
     /// (recovery) before stepping resumes.
     simulation_halted: bool,
 
+    /// Steps the engine failed in a row. A step that runs sets it to 0.
+    failed_steps: u32,
+
     /// Last frame whose positions were finite and bounded. Reused as the
     /// broadcast payload when the current frame is bad, so clients never see
     /// infinity. Stored as (node_id, position, velocity-zeroed-on-recovery).
@@ -378,6 +382,7 @@ impl ForceComputeActor {
             gpu_self_init_last_attempt: None,
             consecutive_bad_frames: 0,
             simulation_halted: false,
+            failed_steps: 0,
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
             laid_out: false,
@@ -578,6 +583,11 @@ impl ForceComputeActor {
     /// Called when a step has finished; `ran` is false if it failed. Ends the initial layout when
     /// the graph is at rest, at the step bound, or when the divergence breaker has stopped it.
     fn after_step(&mut self, ran: bool) {
+        self.failed_steps = if ran {
+            0
+        } else {
+            self.failed_steps.saturating_add(1)
+        };
         if self.is_frozen() {
             // The switch went off while this step was in flight.
             self.freeze();
@@ -761,6 +771,12 @@ impl ForceComputeActor {
             .collect())
     }
 
+    /// The engine is there and has stopped: too many failed steps in a row, on which the orchestrator
+    /// asks for no more, or a layout that ran away.
+    fn has_failed(&self) -> bool {
+        self.simulation_halted || self.failed_steps >= MAX_CONSECUTIVE_GPU_FAILURES
+    }
+
     /// Build the live settlement telemetry snapshot from tracked state.
     fn settlement_snapshot(&self) -> crate::actors::messages::SettlementSnapshot {
         // A frozen layout is at rest whatever the latch says: at start-up the orchestrator resumes
@@ -777,9 +793,11 @@ impl ForceComputeActor {
             kinetic_energy: self.last_mean_kinetic_energy,
             physics_running: self.gpu_state.is_initialized
                 && self.gpu_state.num_nodes > 0
-                && !resting,
+                && !resting
+                && !self.has_failed(),
             iterations: u64::from(self.gpu_state.iteration_count),
             engine_missing: self.is_without_engine(),
+            engine_failed: self.has_failed(),
         }
     }
 
@@ -7726,6 +7744,30 @@ mod freeze_tests {
         actor.simulation_halted = true;
         actor.after_step(true);
         assert!(actor.is_frozen(), "the breaker tripped");
+    }
+
+    /// An engine that stopped after errors is neither running nor merely paused, until a step runs.
+    #[test]
+    fn an_engine_that_keeps_failing_is_told() {
+        let told = |a: &ForceComputeActor| {
+            let s = a.settlement_snapshot();
+            (s.physics_running, s.engine_failed)
+        };
+        let mut actor = moving();
+        actor.gpu_state.is_initialized = true;
+        for _ in 1..MAX_CONSECUTIVE_GPU_FAILURES {
+            actor.after_step(false);
+        }
+        assert_eq!(told(&actor), (true, false), "a few may pass");
+        actor.after_step(false);
+        assert_eq!(told(&actor), (false, true));
+        actor.after_step(true);
+        assert_eq!(told(&actor), (true, false), "it runs again");
+
+        actor.simulation_halted = true;
+        assert_eq!(told(&actor), (false, true), "it ran away");
+        actor.clear_divergence_state();
+        assert_eq!(told(&actor), (true, false));
     }
 
     /// The switch wins at once: on carries on as normal running, and off then freezes there.

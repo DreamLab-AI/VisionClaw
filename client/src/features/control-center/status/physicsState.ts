@@ -17,6 +17,8 @@ export interface PhysicsState {
   physicsRunning: boolean;
   /** The server found no usable graphics card. A server from before this field says nothing: false. */
   engineMissing: boolean;
+  /** The engine stopped after errors. Also false from an older server. */
+  engineFailed: boolean;
 }
 
 export type PhysicsTone = 'moving' | 'settled' | 'paused' | 'unknown';
@@ -31,7 +33,7 @@ const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Numb
 
 export function parsePhysicsState(raw: unknown): PhysicsState | null {
   const body = (raw as { data?: unknown } | null)?.data ?? raw;
-  const b = body as { settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown; engineMissing?: unknown } | null;
+  const b = body as { settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown; engineMissing?: unknown; engineFailed?: unknown } | null;
   const s = b?.settlementState;
   if (!s || typeof s !== 'object') return null;
   return {
@@ -41,6 +43,7 @@ export function parsePhysicsState(raw: unknown): PhysicsState | null {
     telemetryLive: b?.telemetryLive === true,
     physicsRunning: b?.physicsRunning === true,
     engineMissing: b?.engineMissing === true,
+    engineFailed: b?.engineFailed === true,
   };
 }
 
@@ -51,6 +54,9 @@ export function describePhysicsState(p: PhysicsState | null): PhysicsDescription
   }
   if (p.engineMissing) {
     return { label: 'No graphics engine', detail: 'it did not start, so the layout stands still', tone: 'unknown' };
+  }
+  if (p.engineFailed) {
+    return { label: 'Layout stopped', detail: 'the graphics engine had errors; changing a force tries again', tone: 'unknown' };
   }
   if (!p.physicsRunning) return { label: 'Paused', detail: 'physics loop stopped', tone: 'paused' };
   if (p.isSettled) return { label: 'Settled', detail: `${p.stableFrameCount} stable frames`, tone: 'settled' };
