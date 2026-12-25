@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
+verified_commit: b53b1db1d03d7601c41dc242646a538233456429
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -369,3 +369,9 @@ The two merges leave what these records decide unchanged.
 A re-export and the error type in one test changed. No supervision came back.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
+
+Steer says what it does.
+
+**The decision holds.**

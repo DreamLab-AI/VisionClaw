@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 23297be8c32d01507c0c94022e47015e33890bfb
+verified_commit: b53b1db1d03d7601c41dc242646a538233456429
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1154,3 +1154,9 @@ Checked by reading the diff.
 The task orchestrator has a typed error for a creation, exported beside its messages, and tries again only where no connection was made. No crate boundary moved.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
+
+Steer says what it does.
+
+**The decision holds.**
