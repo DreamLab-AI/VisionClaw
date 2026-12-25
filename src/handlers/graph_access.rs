@@ -129,8 +129,7 @@ pub fn gate_for_graph_with(
     pubkey: Option<&str>,
     filter_on: bool,
 ) -> Option<CallerGate> {
-    use visionclaw_domain::utils::visibility_filter::node_is_visible;
-    if !filter_on || graph.nodes.iter().all(|n| node_is_visible(n, pubkey)) {
+    if !visionclaw_domain::utils::visibility_filter::hides_nodes(graph, pubkey, filter_on) {
         return None;
     }
     let ids = VisibleIds::of(graph, pubkey, filter_on);
