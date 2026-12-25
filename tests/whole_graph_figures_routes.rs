@@ -30,7 +30,7 @@ use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphReposito
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::ontology_query_service::OntologyQueryService;
-use visionclaw_server::services::owl_validator::PropertyGraph;
+use visionclaw_server::services::owl_validator::{GraphEdge, PropertyGraph};
 use visionclaw_server::services::schema_service::SchemaService;
 use visionclaw_server::utils::nip98::{generate_nip98_token, Nip98Config};
 
@@ -43,6 +43,8 @@ const EDGES: [(u32, u32); 3] = [(1, 2), (2, 3), (3, 4)];
 const PUBLIC_EDGES: u32 = 1;
 /// A page that was not published.
 const NOTE: &str = "Unpublished note";
+/// The IRI that a relation to it gets.
+const NOTE_CLASS: &str = "urn:ngm:class:unpublished-note";
 /// The ontology class of the private pages.
 const PRIVATE_CLASS: &str = "urn:t:PrivateClass";
 /// Clusters of a finished run over the whole graph.
@@ -226,6 +228,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         ..OwlClass::default()
     };
     let store = state.ontology_repository.clone();
+    let ontologies = store.clone();
     store.add_owl_class(&class).await.unwrap();
     let agents_reader = web::Data::new(Arc::new(OntologyQueryService::new(
         store,
@@ -454,6 +457,52 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             (200, sees),
             "{found}"
         );
+    }
+
+    // A public class names the note, so the store has an IRI made of the note's name. A report that
+    // names it is told without that, to everybody: the note is nobody's to see.
+    let named = OwlClass {
+        iri: "urn:t:Class".into(),
+        parent_classes: vec![NOTE_CLASS.into()],
+        ..OwlClass::default()
+    };
+    ontologies.add_owl_class(&named).await.unwrap();
+    let employs = |target: &str| GraphEdge {
+        id: format!("employs {target}"),
+        source: "urn:t:Class".into(),
+        target: target.into(),
+        relationship_type: "http://example.org/employs".into(),
+        properties: Default::default(),
+    };
+    let job = ValidateOntology {
+        ontology_id: ontology.clone(),
+        graph_data: PropertyGraph {
+            nodes: Vec::new(),
+            edges: vec![employs(NOTE_CLASS), employs("urn:t:Other")],
+            metadata: Default::default(),
+        },
+        mode: ValidationMode::Full,
+        job_id: Some("naming".into()),
+    };
+    validator.send(job).await.unwrap().expect("a job");
+    for socket in &mut listening {
+        next(socket, |m| m["jobId"] == "naming").await;
+    }
+    for path in [
+        "/api/ontology/report?jobId=naming",
+        "/api/ontology/reports/naming",
+    ] {
+        for who in [None, Some(&stranger), Some(&owner)] {
+            let report = ask(path, who).await;
+            let inferred = report["inferred_triples"].as_array().unwrap();
+            assert_eq!(inferred.len(), 1, "{path}: {report}");
+            assert_eq!(inferred[0]["subject"], "urn:t:Other", "{path}: {report}");
+            assert!(!report.to_string().contains(NOTE_CLASS), "{path}: {report}");
+        }
+    }
+    for socket in &mut listening {
+        let told = validation_told(socket, "naming").await;
+        assert_eq!(told["inferredTriples"], 1, "{told}");
     }
 
     // Without a page nothing is hidden from anybody, as before the graph is loaded. Then nobody is
