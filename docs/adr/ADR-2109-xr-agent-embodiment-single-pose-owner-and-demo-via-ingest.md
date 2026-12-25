@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
+verified_commit: 1f4fa7b12c4b2986f23c949f1f0882f68cd01b6d
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -547,3 +547,9 @@ engine-breaks e59177741 and spoken-replies e20b6edd2
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582, headset-eight 5b63fba11
+
+**The decision holds.**
