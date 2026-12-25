@@ -4159,13 +4159,14 @@ impl Handler<GetGPUMetrics> for ForceComputeActor {
         use serde_json::json;
 
         Ok(json!({
-            "memory_usage_mb": 0.0,
-            "gpu_utilization": 0.0,
-            "temperature_c": 0.0,
-            "power_usage_w": 0.0,
-            "compute_units": 0,
-            "max_threads": 0,
-            "clock_speed_mhz": 0,
+            // Nobody measures these.
+            "memory_usage_mb": null,
+            "gpu_utilization": null,
+            "temperature_c": null,
+            "power_usage_w": null,
+            "compute_units": null,
+            "max_threads": null,
+            "clock_speed_mhz": null,
         }))
     }
 }

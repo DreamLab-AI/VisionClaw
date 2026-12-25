@@ -923,7 +923,7 @@ pub async fn get_inferences(
                 "inferred_count": report.inferred_triples.len(),
                 "inferences": report.inferred_triples,
                 "generated_at": report.timestamp,
-                "inference_depth": 3,
+                "inference_depth": null, // Nobody counts it.
                 "timestamp": Utc::now()
             });
 

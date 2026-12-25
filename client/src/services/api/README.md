@@ -129,7 +129,6 @@ const result = await unifiedApiClient.postData('/endpoint', data);
 - `src/api/exportApi.ts` - Graph export functionality
 - `src/services/nostrAuthService.ts` - Nostr authentication
 - `src/hooks/useHybridSystemStatus.ts` - System status monitoring
-- `src/hooks/useAutoBalanceNotifications.ts` - Auto-balance notifications
 - Various bots-related services and utilities
 
 ## Benefits

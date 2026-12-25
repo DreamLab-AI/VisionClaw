@@ -160,7 +160,7 @@ decision. The paths that exist, and what each one checks:
 | `POST /api/ingest/writeback`, `POST /api/decisions/record` | Off (403 `unsigned_write_disabled`) unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`; then Admin or Owner, and Editor or above | None |
 | `/api/ontology`: `POST /graph`; `POST`, `PUT`, `DELETE` on classes; `POST`, `PUT` on properties; `POST`, `DELETE` on axioms; `POST /inference` | Off (403 `unsigned_write_disabled`) unless the same variable is `1` (ADR-2245); then Admin or Owner | None |
 | `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | Off in the same way (ADR-2245); then Admin or Owner; `:summary` and `:observed` only (ADR-2015) | None for the first; the second replays stored decisions |
-| Corpus sync: at boot, `POST /api/admin/sync`, `/api/files/process`, `/api/files/update_graph`, `/api/graph/update` | Admin or Owner for the routes | Not checked here: the store takes what the corpus says |
+| Corpus sync: at boot, `POST /api/admin/sync`, `/api/files/process`, `/api/files/update_graph`, `/api/graph/update` | Admin or Owner for the routes | Not enforced here: the store takes what the corpus says, and the sync reports what each page's decision stamp claims (ADR-2267) |
 
 Every write in the rows without a verified decision, and every corpus sync asked
 for through a route, leaves a record that power users read at

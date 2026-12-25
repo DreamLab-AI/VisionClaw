@@ -121,21 +121,22 @@ pub struct StatsResponse {
     pub error: Option<String>,
 }
 
+/// `None` is for what nobody measures.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemMetrics {
-    pub fps: f32,
-    pub frame_time_ms: f32,
-    pub gpu_utilization: f32,
-    pub memory_usage_mb: f32,
+    pub fps: Option<f32>,
+    pub frame_time_ms: Option<f32>,
+    pub gpu_utilization: Option<f32>,
+    pub memory_usage_mb: Option<f32>,
     pub active_nodes: u32,
     pub active_edges: u32,
-    pub render_time_ms: f32,
-    pub network_cost_per_mb: f32,
-    pub total_network_cost: f32,
-    pub bandwidth_usage_mbps: f32,
-    pub data_transfer_mb: f32,
-    pub network_latency_ms: f32,
+    pub render_time_ms: Option<f32>,
+    pub network_cost_per_mb: Option<f32>,
+    pub total_network_cost: Option<f32>,
+    pub bandwidth_usage_mbps: Option<f32>,
+    pub data_transfer_mb: Option<f32>,
+    pub network_latency_ms: Option<f32>,
 }
 
 #[derive(Debug, Deserialize)]

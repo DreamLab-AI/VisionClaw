@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 4237fed0b5ba6c0ed79d85c97c8a37aeb2f54361
+verified_commit: 69ff58e4df0fe8ac23a5360c1b12de3c61296dc4
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -197,5 +197,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
 Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
+
+Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
 **The decision holds.**

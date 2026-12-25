@@ -401,7 +401,7 @@ Additional read routes registered in the same live scope (`src/handlers/api_hand
 | GET | `/api/graph/data` | Optional | Full graph (see above) |
 | GET | `/api/graph/data/paginated` | Optional | Paginated graph data |
 | GET | `/api/graph/positions` | Optional | Current node positions only |
-| GET | `/api/graph/auto-balance-notifications` | Optional | Auto-balance event notifications |
+| GET | `/api/graph/auto-balance-notifications` | Optional | Always an empty list: nothing produces these notices, and the web client no longer asks |
 | POST | `/api/graph/update` | `power_user` | Sync the corpus into the store and reload the graph, as `POST /api/admin/sync` does |
 | GET | `/api/graph/download/{id}` | `authenticated` | Fetch an export (see [Export and Sharing](#export-and-sharing)) |
 | POST | `/api/graph/refresh` | `authenticated` | Read-back of current graph state (no mutation) |
@@ -948,7 +948,7 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/pathfinding/sssp` \| `/apsp` \| `/path` \| `/connected-components` | Yes | Pathfinding computations (see below) |
 | GET | `/api/analytics/pathfinding/stats/sssp` \| `/stats/components` | No | Pathfinding stats |
 | GET | `/api/analytics/params` \| `/constraints` \| `/stats` | No | Read back current params/constraints/performance stats |
-| GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | GPU telemetry |
+| GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | Engine state, which algorithms ran on the GPU or the CPU, features |
 | GET | `/api/analytics/clustering/status` | No | Clustering status |
 | GET | `/api/analytics/community/statistics` | No | Community detection statistics |
 | GET | `/api/analytics/anomaly/current` \| `/anomaly/config` | No | Current anomalies / anomaly config |
@@ -962,6 +962,9 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 Where `/stats`, `/gpu-status` or the socket tells the number of nodes or edges, a caller from whom a page is hidden gets that
 of the nodes and edges they see, not that of the layout. The socket's `clustersFound` is then `null`. Without a readable graph
 `/stats` and `/gpu-status` answer 503.
+
+Nobody measures the GPU's use, memory, temperature or power, the frame time or the network. Those fields of `/stats`,
+`/gpu-status`, `/gpu-metrics` and the socket are `null`.
 
 ### POST /api/analytics/pathfinding/path
 
@@ -1179,6 +1182,21 @@ Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 
 Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists the paths of public files that come out at one node: two files of one identity (`Ns/Page.md` and `Ns___Page.md`), names that differ only in case or punctuation (`C` and `C++`), or a hash collision. A `knowledge/` page and its `working/` twin are not listed. Only one file of each group is in the graph: a `knowledge/` page before others, then the one that is there already, then the first by path; rename the others. Files that are not public are not named; the server's log has them at debug level.
 
+`statistics.approvals` (optional, ADR-2267) counts the published pages this run read, by what the offline check of their decision stamp says:
+
+```json
+"approvals": { "approval_claimed": 1, "approval_mismatch": 1, "never_approved": 17, "unconfirmed": 1 }
+```
+
+- An incremental run counts only the pages it read; `?force_full=true` counts them all.
+- Pages that are not published are left out, so the counts do not reveal them.
+- `approval_claimed`, shown as "approval claimed, not verified": the stamp matches the page's text and names a human of the roster. The check reads no signature; `vault verify` does. The stamp binds neither file name nor identity, so a copied or renamed page keeps it.
+- `approval_mismatch`, shown as "does not match its approval stamp": the stamp names a human of the roster but not this text. The page may have been edited, or only its line ends, or it was never approved and the stamp was typed by hand or pasted from another page.
+- `unconfirmed` is a stamp that is malformed or names no human of `ontology/attribution.yaml`. A GitHub corpus supplies no roster, so every stamped page is `unconfirmed` there.
+- The field is absent when the roster exists but does not load.
+
+Each page's own state is the node metadata key `approval_state`. A page stored before this field existed gets one at the next sync, and after a change of the roster the next sync reads every page again. Neither clears the graph. The check refuses and hides nothing.
+
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 
 `GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. An edited page is 404 until a sync has read it; the sync then puts its new text in the mirror. A page the mirror lacks because it failed at the first fill comes with the next sync that reads it: after an edit, or a full sync.
@@ -1193,9 +1211,9 @@ When GitHub cuts its listing short, or the fallback listing is used, a page that
 
 Set `FORCE_FULL_SYNC=1` environment variable to bypass SHA1 incremental filtering for a single run, then reset to 0.
 
-**Sync flow**: `GitHubSyncService::sync_graphs()` → `EnhancedContentAPI::list_markdown_files("")` → `KnowledgeGraphParser::parse()` → embedded Oxigraph store.
+**Sync flow**: `GitHubSyncService::sync_graphs()` → `CorpusSource::list_pages()` (the local vault, or GitHub with `CORPUS_SOURCE=github`) → page parser and publication gate → embedded Oxigraph store. This is the only path that builds the graph from the corpus; an empty store stays empty until it has run (ADR-2267).
 
-Only files tagged `public:: true` become knowledge graph page nodes. Ontology data is extracted from all files with `### OntologyBlock`, regardless of `public:: true` status.
+Which pages enter the graph, and which of them are public, is decided by their frontmatter: see [`VAULT-corpus-format.md`](../VAULT-corpus-format.md) §V4 and §V10.
 
 ---
 

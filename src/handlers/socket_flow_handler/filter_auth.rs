@@ -501,7 +501,8 @@ pub(crate) fn handle_ontology_validation(
         let supervisor = act.app_state.graph_service_addr.clone();
         let ontology = act.app_state.ontology_repository.clone();
         let pubkey = act.pubkey.clone();
-        let fut = async move {
+        let whole = act.app_state.ontology_repository.clone();
+        let reply = async move {
             use crate::actors::messages::GetOntologyReport;
             use crate::handlers::graph_access::report_reader;
             let (hidden, sees_all) =
@@ -530,6 +531,17 @@ pub(crate) fn handle_ontology_validation(
                 }
                 _ => report_unavailable(),
             }
+        };
+        let fut = async move {
+            use crate::middleware::classes_of_one_moment::unless_overtaken;
+            let (reply, good) = unless_overtaken(whole.as_ref(), reply).await;
+            if let Err(why) = good {
+                warn!("[WebSocket] The validation report is withheld: {why}");
+                let mut told = report_unavailable();
+                told["message"] = "The classes changed during this read; ask again".into();
+                return told;
+            }
+            reply
         };
 
         let fut = actix::fut::wrap_future::<_, SocketFlowServer>(fut);

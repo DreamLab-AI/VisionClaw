@@ -585,6 +585,9 @@ const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDiges
 const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
 /// Beside those records: a random text, another one after each change to them.
 const P_CORPUS_CLASSES_REVISION: &str = "https://narrativegoldmine.com/ns/v1#corpusClassesRevision";
+/// The same, after each change that can have added one. A sync makes at most one of those, and one
+/// change of the other kind for every page that leaves.
+const P_CORPUS_CLASSES_ADDITION: &str = "https://narrativegoldmine.com/ns/v1#corpusClassesAddition";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -755,6 +758,16 @@ impl OxigraphOntologyRepository {
     }
 
     /// The corpus classes this store was given at some time, deleted ones included.
+    async fn record_text(&self, predicate: &'static str) -> RepoResult<Option<String>> {
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || {
+            let text = corpus_record(&store, predicate).next().transpose()?;
+            Ok(text.map(|text| text.to_string()))
+        })
+        .await
+        .map_err(|e| db_err(format!("join error: {e}")))?
+    }
+
     async fn corpus_classes_given(&self) -> RepoResult<HashSet<String>> {
         self.select_iris(format!(
             "{PROLOGUE}\
@@ -800,7 +813,7 @@ impl OxigraphOntologyRepository {
              <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }} }} ;\n\
              INSERT DATA {{\n{given}}} ;\n{}",
             replace_assert_graph(graph),
-            new_corpus_revision()
+            new_corpus_addition()
         ))
         .await
     }
@@ -831,6 +844,10 @@ impl OxigraphOntologyRepository {
         let iris: Vec<String> = graph.nodes.iter().map(node_class_iri).collect();
         let first = given.is_empty();
         if iris.iter().all(|iri| given.contains(iri)) {
+            // A record from before there were revisions is read anew by every request.
+            if !first && self.record_text(P_CORPUS_CLASSES_REVISION).await?.is_none() {
+                self.run_update(new_corpus_revision()).await?;
+            }
             return Ok(CorpusClassesAdded { classes: 0, first });
         }
         let held = self
@@ -877,7 +894,7 @@ impl OxigraphOntologyRepository {
             iris.into_iter().filter(|iri| !given.contains(iri)),
         ));
         update.push_str("} ;\n");
-        update.push_str(&new_corpus_revision());
+        update.push_str(&new_corpus_addition());
         self.run_update(update).await?;
         Ok(CorpusClassesAdded {
             classes: new.len(),
@@ -1705,7 +1722,7 @@ impl OxigraphOntologyRepository {
         // Vec<String> semantic-relationship fields. Targets stay as
         // string-literals when they don't look like IRIs (callers often
         // pass `[[wikilink]]`-style labels); the resolution back to
-        // OntologyClass IRIs happens in the OntologyMutationService.
+        // OntologyClass IRIs is left to the reader.
         let vec_predicates: [(&str, &Vec<String>); 8] = [
             (P_HAS_PART, &c.has_part),
             (P_IS_PART_OF, &c.is_part_of),
@@ -1849,6 +1866,10 @@ impl OxigraphOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for OxigraphOntologyRepository {
+    async fn last_corpus_addition(&self) -> RepoResult<Option<String>> {
+        self.record_text(P_CORPUS_CLASSES_ADDITION).await
+    }
+
     async fn corpus_classes_but(&self, known: HashSet<String>) -> RepoResult<HashSet<String>> {
         let store = Arc::clone(&self.store);
         let read = Arc::clone(&self.given);
@@ -2096,8 +2117,8 @@ impl OntologyRepository for OxigraphOntologyRepository {
         }
 
         // Materialise edges. Drop those whose target IRI was never seen
-        // in the assert graph — they are dangling references (resolved
-        // by name in OntologyMutationService at higher level).
+        // in the assert graph — they are dangling references and are
+        // left out.
         let mut edges: Vec<Edge> = Vec::with_capacity(pending_edges.len());
         for (src, tgt, etype) in pending_edges {
             let src_id = node_ids.get(&src).copied();
@@ -3518,13 +3539,38 @@ fn remove_class_operations(iri: &str) -> String {
 
 /// The operation that ends every change to the record of corpus classes.
 fn new_corpus_revision() -> String {
-    let revision = format!("<{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_REVISION}>");
+    new_text_at(P_CORPUS_CLASSES_REVISION)
+}
+
+/// The operations that end a change by which the record can have more classes than before.
+fn new_corpus_addition() -> String {
+    let addition = new_text_at(P_CORPUS_CLASSES_ADDITION);
+    format!("{} ;\n{addition}", new_corpus_revision())
+}
+
+/// Replace what the record says under `predicate` by a random text.
+fn new_text_at(predicate: &str) -> String {
+    let text = format!("<{GRAPH_ONTOLOGY}> <{predicate}>");
     format!(
-        "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?old }} }}\n\
-         INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?new }} }}\n\
+        "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {text} ?old }} }}\n\
+         INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {text} ?new }} }}\n\
          WHERE {{ BIND(STRUUID() AS ?new)\n\
-           OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?old }} }} }}\n"
+           OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {text} ?old }} }} }}\n"
     )
+}
+
+/// What the record of corpus classes says under `predicate`.
+fn corpus_record<'a>(
+    store: &'a Store,
+    predicate: &'a str,
+) -> impl Iterator<Item = RepoResult<Term>> + 'a {
+    let quads = store.quads_for_pattern(
+        Some(NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY).into()),
+        Some(NamedNodeRef::new_unchecked(predicate)),
+        None,
+        Some(NamedNodeRef::new_unchecked(GRAPH_MIGRATIONS).into()),
+    );
+    quads.map(|quad| quad.map(|quad| quad.object).map_err(db_err))
 }
 
 /// The recorded corpus classes. To read tens of thousands takes a tenth of a second, and every
@@ -3534,17 +3580,10 @@ fn corpus_classes_now(
     store: &Store,
     kept: &std::sync::Mutex<Option<(Term, Arc<HashSet<String>>)>>,
 ) -> RepoResult<Arc<HashSet<String>>> {
-    let objects = |predicate| {
-        let quads = store.quads_for_pattern(
-            Some(NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY).into()),
-            Some(NamedNodeRef::new_unchecked(predicate)),
-            None,
-            Some(NamedNodeRef::new_unchecked(GRAPH_MIGRATIONS).into()),
-        );
-        quads.map(|quad| quad.map(|quad| quad.object).map_err(db_err))
-    };
     // Before the classes: if they change in between, the next caller finds another revision.
-    let revision = objects(P_CORPUS_CLASSES_REVISION).next().transpose()?;
+    let revision = corpus_record(store, P_CORPUS_CLASSES_REVISION)
+        .next()
+        .transpose()?;
     let kept_now = || kept.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((of, classes)) = kept_now().as_ref() {
         if Some(of) == revision.as_ref() {
@@ -3552,7 +3591,7 @@ fn corpus_classes_now(
         }
     }
     let mut classes = HashSet::new();
-    for object in objects(P_CORPUS_CLASS_GIVEN) {
+    for object in corpus_record(store, P_CORPUS_CLASS_GIVEN) {
         if let Term::NamedNode(iri) = object? {
             classes.insert(iri.into_string());
         }
@@ -3722,6 +3761,44 @@ mod tests {
         let more = pages(&[c, b, "urn:t:D"]);
         writer.add_new_corpus_classes(&more).await.unwrap();
         assert_eq!(read(&[]).await, [b, c, "urn:t:D"]);
+
+        // A record without a revision gets one from an ordinary sync that adds nothing, and an empty
+        // store none.
+        let before = writer.record_text(P_CORPUS_CLASSES_REVISION).await.unwrap();
+        writer.add_new_corpus_classes(&more).await.unwrap();
+        assert_eq!(
+            reader.record_text(P_CORPUS_CLASSES_REVISION).await.unwrap(),
+            before
+        );
+        let revision = format!("<{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_REVISION}>");
+        let gone = format!("DELETE WHERE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?r }} }}");
+        writer.run_update(gone).await.unwrap();
+        assert_eq!(
+            reader.record_text(P_CORPUS_CLASSES_REVISION).await.unwrap(),
+            None
+        );
+        writer.add_new_corpus_classes(&more).await.unwrap();
+        let after = reader.record_text(P_CORPUS_CLASSES_REVISION).await.unwrap();
+        assert!(after.is_some() && after != before);
+        assert_eq!(read(&[]).await, [b, c, "urn:t:D"]);
+
+        // Only what can add a class counts as an addition.
+        let added = reader.last_corpus_addition().await.unwrap();
+        assert!(added.is_some());
+        writer.withdraw_corpus_class(b).await.unwrap();
+        writer.add_new_corpus_classes(&pages(&[c])).await.unwrap();
+        assert_eq!(reader.last_corpus_addition().await.unwrap(), added);
+        writer.add_new_corpus_classes(&more).await.unwrap();
+        let again = reader.last_corpus_addition().await.unwrap();
+        assert_ne!(again, added);
+        writer.rebuild_from_corpus(&more).await.unwrap();
+        assert_ne!(reader.last_corpus_addition().await.unwrap(), again);
+        let empty = in_memory_repo();
+        empty.add_new_corpus_classes(&pages(&[])).await.unwrap();
+        assert_eq!(
+            empty.record_text(P_CORPUS_CLASSES_REVISION).await.unwrap(),
+            None
+        );
     }
 
     // ---- WS-1: real SHACL shape loading ----------------------------------

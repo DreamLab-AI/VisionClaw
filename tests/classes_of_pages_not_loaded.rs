@@ -13,6 +13,7 @@ use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::handlers::graph_access::{caller_hidden_classes, report_reader};
+use visionclaw_server::middleware::classes_of_one_moment::classes_of_one_moment;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
@@ -126,6 +127,75 @@ async fn they_are_nobodys_until_their_pages_are_loaded() {
     load(&[BEFORE]).await;
     let known = these(&[BEFORE], false);
     assert_eq!(seen().await, [known.clone(), known.clone(), known]);
+
+    // A sync that writes between the moment a request is judged and the moment it reads.
+    ontology
+        .rebuild_from_corpus(&pages(&[BEFORE]))
+        .await
+        .unwrap();
+    // `leaves`: the classes whose pages it finds gone, each withdrawn by itself.
+    let read = |leaves: &'static [&'static str], sync: Option<GraphData>| {
+        let state = state.clone();
+        async move {
+            let route = move |state: web::Data<AppState>| {
+                let sync = sync.clone();
+                async move {
+                    let graph = &state.graph_service_addr;
+                    let ontology = &state.ontology_repository;
+                    let visitor = OptionalAuth(None);
+                    let hidden = caller_hidden_classes(graph, &**ontology, &visitor).await?;
+                    for iri in leaves {
+                        ontology.withdraw_corpus_class(iri).await.unwrap();
+                    }
+                    if let Some(pages) = sync {
+                        ontology.add_new_corpus_classes(&pages).await.unwrap();
+                    }
+                    let classes = hidden.classes(ontology.list_owl_classes().await.unwrap());
+                    let classes: Vec<String> = classes.into_iter().map(|c| c.iri).collect();
+                    Ok::<_, actix_web::Error>(web::Json(classes))
+                }
+            };
+            let app = actix_web::App::new().app_data(state).service(
+                web::scope("/api")
+                    .wrap(actix_web::middleware::from_fn(classes_of_one_moment))
+                    .route("/classes/{of}", web::get().to(route)),
+            );
+            let app = actix_web::test::init_service(app).await;
+            let request = actix_web::test::TestRequest::get().uri("/api/classes/all");
+            let answer = actix_web::test::call_service(&app, request.to_request()).await;
+            let status = answer.status().as_u16();
+            let body = actix_web::test::read_body(answer).await;
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    let quiet = (200, format!("[\"{BEFORE}\"]"));
+    assert_eq!(read(&[], None).await, quiet);
+    // One that adds nothing does not disturb a reader, however many pages have left.
+    let many: Vec<&str> = (0..50)
+        .map(|i| &*format!("urn:t:Leaves{i}").leak())
+        .collect();
+    let many: &[&str] = many.leak();
+    let all = pages(&[&[BEFORE], many].concat());
+    ontology.rebuild_from_corpus(&all).await.unwrap();
+    assert_eq!(read(many, Some(pages(&[BEFORE]))).await, quiet);
+    // A page that leaves its class for a new one, which it is given at the end of the sync.
+    ontology.add_new_corpus_classes(&all).await.unwrap();
+    let left = many.split_at(1).0;
+    let (status, body) = read(left, Some(pages(&[BEFORE, PRIVATE]))).await;
+    assert_eq!(status, 503, "{body}");
+    assert!(!body.contains(PRIVATE), "{body}");
+    ontology
+        .rebuild_from_corpus(&pages(&[BEFORE]))
+        .await
+        .unwrap();
+
+    let (status, body) = read(&[], Some(now)).await;
+    assert_eq!(status, 503, "{body}");
+    assert!(
+        body.contains("graph_loading") && !body.contains(PRIVATE),
+        "{body}"
+    );
+    assert_eq!(read(&[], None).await, quiet);
 }
 
 /// Not a check, a measurement: how long it takes to find the classes without a loaded page.

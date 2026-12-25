@@ -375,7 +375,26 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             assert_eq!(*count, edges, "{name}: {stats}");
         }
 
+        let system = &stats["systemMetrics"];
+        for unmeasured in [
+            "fps",
+            "gpuUtilization",
+            "networkLatencyMs",
+            "totalNetworkCost",
+        ] {
+            let told = system.get(unmeasured);
+            assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {stats}");
+        }
+
+        let engine = ask("/api/analytics/gpu-metrics", who).await;
+        for unmeasured in ["gpu_utilization", "memory_usage_mb", "temperature_c"] {
+            let told = engine["metrics"].get(unmeasured);
+            assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {engine}");
+        }
+
         let status = ask("/api/analytics/gpu-status", who).await;
+        let told = status["performance"].get("temperature");
+        assert_eq!(told, Some(&Value::Null), "{name}: {status}");
         assert_eq!(
             status["compute"]["nodes_processed"], nodes,
             "{name}: {status}"
@@ -434,6 +453,10 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
                 );
             }
         }
+        let inferences = ask("/api/ontology/inferences?ontology_id=job", who).await;
+        assert_eq!(inferences["report_id"], "job", "{name}: {inferences}");
+        let depth = inferences.get("inference_depth");
+        assert_eq!(depth, Some(&Value::Null), "{name}: {inferences}");
         let trust = ask("/api/ontology-physics/trust-status", who).await;
         assert!(trust["shacl"]["shapesLoaded"].is_u64(), "{name}: {trust}");
         assert_eq!(
@@ -445,6 +468,16 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         if let Some(keys) = who {
             let (metrics, progress) = told_by_the_socket(port, keys).await;
             assert_eq!(metrics["computeEdges"], edges, "{name}: {metrics}");
+            assert_eq!(metrics["computeNodes"], nodes, "{name}: {metrics}");
+            for unmeasured in [
+                "gpuUtilization",
+                "memoryUsagePercent",
+                "temperature",
+                "powerDraw",
+            ] {
+                let told = metrics.get(unmeasured);
+                assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {metrics}");
+            }
             let found = if everything {
                 json!(CLUSTERS)
             } else {

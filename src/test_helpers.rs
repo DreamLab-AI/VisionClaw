@@ -52,6 +52,9 @@ pub struct MockOntologyRepository {
     pub next_axiom_id: RwLock<u64>,
     pub graph: RwLock<Option<GraphData>>,
     pub inference_results: RwLock<Option<InferenceResults>>,
+    /// A sync adds a class right after each reading of the record of corpus classes.
+    pub sync_after_each_reading: bool,
+    pub additions: std::sync::atomic::AtomicUsize,
 }
 
 impl MockOntologyRepository {
@@ -63,6 +66,8 @@ impl MockOntologyRepository {
             next_axiom_id: RwLock::new(1),
             graph: RwLock::new(None),
             inference_results: RwLock::new(None),
+            sync_after_each_reading: false,
+            additions: Default::default(),
         }
     }
 }
@@ -75,10 +80,19 @@ impl Default for MockOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for MockOntologyRepository {
+    async fn last_corpus_addition(&self) -> OntResult<Option<String>> {
+        let additions = self.additions.load(std::sync::atomic::Ordering::SeqCst);
+        Ok((additions > 0).then(|| additions.to_string()))
+    }
+
     async fn corpus_classes_but(
         &self,
         _: std::collections::HashSet<String>,
     ) -> OntResult<std::collections::HashSet<String>> {
+        if self.sync_after_each_reading {
+            let one = std::sync::atomic::Ordering::SeqCst;
+            self.additions.fetch_add(1, one);
+        }
         Ok(Default::default())
     }
 

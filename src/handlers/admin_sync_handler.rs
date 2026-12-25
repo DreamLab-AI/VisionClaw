@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::sync::Arc;
 
 use crate::actors::messages::ReloadGraphFromDatabase;
-use crate::services::github_sync_service::{GitHubSyncService, SyncStatistics};
+use crate::services::github_sync_service::{ApprovalCounts, GitHubSyncService, SyncStatistics};
 use crate::AppState;
 
 #[derive(Serialize)]
@@ -40,6 +40,10 @@ pub struct SyncStatisticsDto {
     pub total_edges: usize,
     /// Public files with one node id: only one file of each group is in the graph.
     pub pages_sharing_a_node: Vec<Vec<String>>,
+    /// The published pages this sync read, by what the offline check of their
+    /// approval stamp says (ADR-2267). A claim: no signature is checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<ApprovalCounts>,
     /// Pages no sync could ever read. While there are any, every view leaves out the links to pages
     /// that nobody can see, because one of them may be such a page.
     pub unread_pages: usize,
@@ -57,6 +61,7 @@ impl From<SyncStatistics> for SyncStatisticsDto {
             total_nodes: stats.total_nodes,
             total_edges: stats.total_edges,
             pages_sharing_a_node: stats.pages_sharing_a_node,
+            approvals: stats.approvals,
             unread_pages: stats.unread_pages,
         }
     }
