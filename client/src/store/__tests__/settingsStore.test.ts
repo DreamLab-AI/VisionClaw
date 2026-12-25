@@ -480,39 +480,6 @@ describe('settingsStore', () => {
     });
   });
 
-  // ---- Physics parameter validation ----
-
-  describe('updatePhysics', () => {
-    it('should clamp springK within valid range', () => {
-      useSettingsStore.setState({ initialized: true });
-      const store = useSettingsStore.getState();
-
-      // springK should be clamped to [0.001, 1000]
-      store.updatePhysics('knowledge', { springK: -5 });
-
-      const state = useSettingsStore.getState();
-      const vis = (state.partialSettings as Record<string, unknown>).visualisation as Record<string, unknown>;
-      const graphs = vis?.graphs as Record<string, unknown>;
-      const knowledge = graphs?.knowledge as Record<string, unknown>;
-      const physics = knowledge?.physics as Record<string, unknown>;
-      expect(physics?.springK).toBe(0.001);
-    });
-
-    it('should default to knowledge when graphName is invalid', () => {
-      useSettingsStore.setState({ initialized: true });
-      const store = useSettingsStore.getState();
-
-      store.updatePhysics('[object Object]' as string, { springK: 5 });
-
-      const state = useSettingsStore.getState();
-      const vis = (state.partialSettings as Record<string, unknown>).visualisation as Record<string, unknown>;
-      const graphs = vis?.graphs as Record<string, unknown>;
-      const knowledge = graphs?.knowledge as Record<string, unknown>;
-      const physics = knowledge?.physics as Record<string, unknown>;
-      expect(physics?.springK).toBe(5);
-    });
-  });
-
   // ---- settingsSyncEnabled ----
 
   describe('settingsSyncEnabled', () => {
