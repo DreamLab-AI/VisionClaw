@@ -3360,3 +3360,101 @@ async fn failures_are_told_to_the_speaker_as_notices_and_quote_nothing() {
     let logged = LOGGED.lock().unwrap().join("\n");
     assert!(!logged.contains("secret"), "{logged}");
 }
+
+// ---- 9. Spoken replies (ADR-2262) -------------------------------------------
+
+fn speak(id: u64, text: &str) -> M {
+    M::Text(json!({"type": "speak", "id": id, "text": text}).to_string())
+}
+
+/// What reply `id` sounded like, and how it ended. Fails on a piece of any other.
+async fn spoken(ws: &mut Ws, id: u64) -> (String, Value) {
+    let end = tokio::time::Instant::now() + PATIENT;
+    let mut sound = Vec::new();
+    while let Some(m) = next_frame(ws, end).await {
+        let M::Text(t) = m else { continue };
+        let v: Value = serde_json::from_str(&t).unwrap_or_default();
+        if v["type"] != "spoken" {
+            continue;
+        }
+        assert_eq!(v["id"], id, "a piece of another reply");
+        match v["audio"].as_str() {
+            Some(b64) => sound.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .unwrap(),
+            ),
+            None => return (String::from_utf8(sound).unwrap(), v),
+        }
+    }
+    panic!("reply {id} never ended");
+}
+
+#[actix_web::test]
+async fn a_reply_is_spoken_to_the_socket_that_asked_and_to_no_other() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut same_user = w.speech_as(&w.editor).await;
+    ws.send(M::Text(r#"{"type":"utterance_status"}"#.into()))
+        .await
+        .unwrap();
+    let status = wait_text(&mut ws, "utterance_status").await;
+    assert!(status.contains("\"speaks\":true"), "{status}");
+    ws.send(speak(1, "Going to the violet gate."))
+        .await
+        .unwrap();
+    let (sound, end) = spoken(&mut ws, 1).await;
+    assert_eq!(sound, "audio of: Going to the violet gate");
+    assert_eq!(end["state"], "end");
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut same_user, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+        assert!(!matches!(m, M::Binary(_)));
+    }
+    // The service repeats the sentence in its refusal, and nobody hears of that.
+    ws.send(speak(2, "refuse the violet gate")).await.unwrap();
+    let (sound, end) = spoken(&mut ws, 2).await;
+    assert_eq!((sound.as_str(), &end["state"]), ("", &json!("failed")));
+    assert_eq!(end["code"], "unusable");
+    let logged = LOGGED.lock().unwrap().join("\n").to_lowercase();
+    assert!(!logged.contains("violet"), "the sentence was logged");
+}
+
+#[actix_web::test]
+async fn another_reply_or_a_stop_ends_the_one_before() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(speak(1, "in two parts")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    ws.send(speak(2, "brief.")).await.unwrap();
+    // `spoken` fails on any piece of the first; its second part would come in 4 s.
+    assert_eq!(spoken(&mut ws, 2).await.0, "audio of: brief.");
+    ws.send(speak(3, "in two parts")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    ws.send(M::Text(r#"{"type":"speak_stop","id":3}"#.into()))
+        .await
+        .unwrap();
+    let end = tokio::time::Instant::now() + Duration::from_secs(6);
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+    }
+}
+
+#[actix_web::test]
+async fn a_reader_has_nothing_spoken() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    w.roles
+        .set(&w.editor.public_key().to_hex(), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    let _ = ws.send(speak(1, "Hello.")).await;
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+    }
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+}

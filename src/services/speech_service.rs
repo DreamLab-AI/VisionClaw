@@ -13,9 +13,12 @@ use tungstenite::http::Request;
 // use crate::config::Settings;
 use crate::actors::voice_commands::{SwarmIntent, VoiceCommand};
 use crate::errors::{SpeechError as VisionSpeechError, VisionClawError, VisionClawResult};
-use crate::services::integration_config::{process_env, speech_recogniser_url};
+use crate::services::integration_config::{
+    process_env, speech_recogniser_url, speech_voice, SpeechVoice,
+};
 use crate::services::speech_recogniser::{Patience, Recogniser};
 use crate::services::speech_upload;
+use crate::services::spoken_reply::{self, Silent, MAX_REPLY_TIME};
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
     TranscriptionOptions,
@@ -348,18 +351,24 @@ impl SpeechService {
                         match provider {
                             TTSProvider::PocketTts => {
                                 info!("Processing TextToSpeech command with PocketTts provider");
-                                let config =
-                                    settings.read().await.pocket_tts.clone().unwrap_or_default();
-                                let base = config
-                                    .api_url
-                                    .filter(|url| !url.is_empty())
+                                let service = speech_voice(
+                                    process_env,
+                                    settings.read().await.pocket_tts.as_ref(),
+                                );
+                                let base = service
+                                    .url
                                     .unwrap_or_else(|| "http://pocket-tts:8000".to_string());
+                                let voice = if options.voice.is_empty() {
+                                    service.voice
+                                } else {
+                                    options.voice
+                                };
                                 let request = http_client
-                                    .post(format!("{}/v1/audio/speech", base.trim_end_matches('/')))
+                                    .post(format!("{base}/v1/audio/speech"))
                                     .json(&json!({
                                         "model": "pocket-tts",
                                         "input": text,
-                                        "voice": options.voice,
+                                        "voice": voice,
                                         "response_format": "pcm",
                                         "speed": 1.0,
                                         "stream": true
@@ -600,6 +609,24 @@ impl SpeechService {
     /// never onto the transcript stream, whose listeners act on what they read.
     pub fn recogniser(&self) -> &Recogniser {
         &self.recogniser
+    }
+
+    /// The speech service as it is configured now.
+    pub async fn voice(&self) -> SpeechVoice {
+        speech_voice(process_env, self.settings.read().await.pocket_tts.as_ref())
+    }
+
+    /// Have `text` said for one listener ([`spoken_reply::speak`]).
+    pub async fn reply(
+        &self,
+        text: &str,
+        piece: impl AsyncFnMut(Vec<u8>) -> bool,
+    ) -> Result<(), Silent> {
+        let voice = self.voice().await;
+        let said = spoken_reply::speak(&self.http_client, &voice, text, piece);
+        tokio::time::timeout(MAX_REPLY_TIME, said)
+            .await
+            .unwrap_or(Err(Silent::Unusable))
     }
 
     pub async fn initialize(&self) -> VisionClawResult<()> {

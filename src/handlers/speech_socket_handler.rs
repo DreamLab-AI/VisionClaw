@@ -6,12 +6,15 @@ use crate::services::nostr_service::NostrService;
 use crate::services::speech_recogniser::{
     Permit, Unheard, MAX_UTTERANCE, MAX_UTTERANCE_BYTES, SAMPLE_RATE,
 };
+use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
 use actix::prelude::*;
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -113,6 +116,15 @@ struct UtteranceRequest {
     sample_rate: Option<usize>,
 }
 
+/// Asks for a sentence as speech, for this socket alone, or stops it (ADR-2262).
+#[derive(Debug, Deserialize)]
+struct SpeakRequest {
+    /// The client's own number for it, given back with every piece.
+    id: u64,
+    #[serde(default)]
+    text: String,
+}
+
 /// Held speech of which the end has not come. Dropping it frees its user to begin again.
 struct OpenUtterance {
     id: u64,
@@ -190,6 +202,8 @@ pub struct SpeechSocket {
     utterance: Option<OpenUtterance>,
     /// The utterance being recognised, which its id cancels.
     recognising: Option<(u64, SpawnHandle)>,
+    /// The reply being spoken; another takes its place.
+    speaking: Option<SpawnHandle>,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
@@ -224,6 +238,7 @@ impl SpeechSocket {
             holds_to_talk: false,
             utterance: None,
             recognising: None,
+            speaking: None,
             connection_url,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
@@ -467,6 +482,45 @@ impl SpeechSocket {
             ctx.cancel_future(task);
         }
         Self::answer_utterance(ctx, id, "cancelled");
+    }
+
+    /// Have a sentence spoken to this socket and no other of its user.
+    fn speak(&mut self, asked: SpeakRequest, ctx: &mut ws::WebsocketContext<Self>) {
+        self.stop_speaking(ctx);
+        let id = asked.id;
+        let speech = self.app_state.speech_service.clone();
+        let socket = ctx.address();
+        let task = ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                let Some(speech) = speech else {
+                    return Err(Silent::NotConfigured);
+                };
+                speech
+                    .reply(&asked.text, async |pcm| {
+                        socket.send(SpokenPiece { id, pcm }).await.is_ok()
+                    })
+                    .await
+            })
+            .map(move |said, act, ctx| {
+                act.speaking = None;
+                ctx.text(
+                    match said {
+                        Ok(()) => json!({"type": "spoken", "id": id, "state": "end"}),
+                        Err(why) => json!({
+                            "type": "spoken", "id": id, "state": "failed", "code": why.code()
+                        }),
+                    }
+                    .to_string(),
+                );
+            }),
+        );
+        self.speaking = Some(task);
+    }
+
+    fn stop_speaking(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        if let Some(task) = self.speaking.take() {
+            ctx.cancel_future(task);
+        }
     }
 
     /// Handle one command frame from a signed-in speaker.
@@ -724,16 +778,29 @@ impl SpeechSocket {
             }
             // Whether holding to talk can work here, for a client to say beforehand.
             Some("utterance_status") => {
-                let speech = self.app_state.speech_service.as_ref();
-                ctx.text(
-                    json!({
-                        "type": "utterance_status",
-                        "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
-                        "maxSeconds": MAX_UTTERANCE.as_secs()
+                let speech = self.app_state.speech_service.clone();
+                ctx.spawn(
+                    actix::fut::wrap_future::<_, Self>(async move {
+                        let speaks = match speech.as_ref() {
+                            Some(speech) => speech.voice().await.url.is_some(),
+                            None => false,
+                        };
+                        json!({
+                            "type": "utterance_status",
+                            "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
+                            "speaks": speaks,
+                            "maxSeconds": MAX_UTTERANCE.as_secs()
+                        })
                     })
-                    .to_string(),
+                    .map(|status, _, ctx| ctx.text(status.to_string())),
                 );
             }
+            Some("speak") => match serde_json::from_value::<SpeakRequest>(msg) {
+                Ok(asked) => self.speak(asked, ctx),
+                Err(_) => ctx
+                    .text(json!({"type": "error", "message": "Invalid speak format"}).to_string()),
+            },
+            Some("speak_stop") => self.stop_speaking(ctx),
             Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
                 let kind = kind.to_string();
                 match serde_json::from_value::<UtteranceRequest>(msg) {
@@ -887,16 +954,13 @@ impl SpeechSocket {
                 .map_err(|e| format!("Failed to get settings: {}", e))?;
             let pocket_tts_config = settings.pocket_tts.as_ref();
 
-            let default_voice = pocket_tts_config
-                .and_then(|k| k.default_voice.clone())
-                .unwrap_or_else(|| "alba".to_string());
             let default_speed = pocket_tts_config
                 .and_then(|k| k.default_speed)
                 .unwrap_or(1.0);
             let default_stream = pocket_tts_config.and_then(|k| k.stream).unwrap_or(true);
 
             let options = SpeechOptions {
-                voice: req.voice.unwrap_or(default_voice),
+                voice: req.voice.unwrap_or_default(),
                 speed: req.speed.unwrap_or(default_speed),
                 stream: req.stream.unwrap_or(default_stream),
                 format: "opus".to_string(),
@@ -1150,6 +1214,31 @@ impl Handler<Streamed<Transcript>> for SpeechSocket {
             }
         });
         ctx.text(message.to_string());
+    }
+}
+
+/// A fifth of a second of a spoken reply. Tagged text and not a binary frame, for those
+/// carry what every socket of the user is sent.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct SpokenPiece {
+    id: u64,
+    pcm: Vec<u8>,
+}
+
+impl Handler<SpokenPiece> for SpeechSocket {
+    type Result = ();
+
+    fn handle(&mut self, piece: SpokenPiece, ctx: &mut Self::Context) {
+        ctx.text(
+            json!({
+                "type": "spoken",
+                "id": piece.id,
+                "state": "audio",
+                "audio": BASE64.encode(piece.pcm)
+            })
+            .to_string(),
+        );
     }
 }
 

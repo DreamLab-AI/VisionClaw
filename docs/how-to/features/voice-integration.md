@@ -8,7 +8,9 @@ The headset uses this socket for *hold to talk* ([ADR-2262](../../adr/ADR-2262-h
 ## Before you start
 
 - The caller needs the Editor role. Speaking uses the transcription and speech services, which counts as a write.
-- Text to speech uses Pocket TTS; its voice and speed are the `pocketTts` settings.
+- Text to speech calls `POST /v1/audio/speech` at `VISIONCLAW_TTS_URL`, in the voice `VISIONCLAW_TTS_VOICE`. Without
+  them the settings `pocketTts.apiUrl` and `pocketTts.defaultVoice` count. Pocket TTS and the Piper service both take
+  that request.
 - Speech to text (`stt`) calls the service at the `whisper.apiUrl` setting. Nothing in this repository starts one.
 - Held speech (`utterance_*`) calls the recogniser at `VISIONCLAW_ASR_URL`. It has no default.
 
@@ -26,6 +28,7 @@ may hold up to 1 MB.
 | `cancel_tts` | | Stops the caller's playback |
 | `stt` | `action`: `start` or `stop`; optionally `language`, `model` | Starts or stops transcription; send audio as binary frames between the two |
 | `utterance_status`, `utterance_start`, `utterance_end`, `utterance_cancel` | see the [protocol registry](../../PROTOCOL-registry.md) | Held speech: recognised after `utterance_end`, and only returned to the sender |
+| `speak`, `speak_stop` | see the [protocol registry](../../PROTOCOL-registry.md) | Speaks a sentence to this socket alone, or stops it |
 | `set_ptt` | `active`, optionally `actorDid` | Push to talk, bound to an agent |
 | `voice_command` | `text`, `actorDid`, optionally `sessionId`, `confidence` | Sends a signed request to that agent |
 
@@ -40,6 +43,7 @@ refused with an `error` that says so, and nothing is done.
 | `stt_started`, `stt_stopped` | Transcription state |
 | `transcription` | Recognised text |
 | `utterance`, `utterance_status` | The state of held speech, and its words |
+| `spoken` | A piece of the sound that `speak` asked for, or its end |
 | `speech_notice` | Something the server has to say, such as a failed transcription; never the user's words |
 | `voice_response` | The agent accepted the command; the text is also spoken |
 | `voice_clarification` | The command was unclear and was not sent; answer the question |
