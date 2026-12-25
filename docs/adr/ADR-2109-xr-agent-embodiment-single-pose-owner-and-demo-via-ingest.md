@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
+verified_commit: 968e831b4fef1f6bfb83323f72128f7224455ca1
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -503,3 +503,9 @@ The two merges leave what these records decide unchanged.
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. Agents and people are placed as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
+
+Checked by reading the diff.
+
+**The decision holds.**

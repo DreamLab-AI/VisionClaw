@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
+verified_commit: 968e831b4fef1f6bfb83323f72128f7224455ca1
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -395,3 +395,9 @@ The two merges leave what these records decide unchanged.
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
+
+Checked by reading the diff.
+
+**The decision holds.**
