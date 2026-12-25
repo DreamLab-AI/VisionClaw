@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -525,3 +525,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`app_state.rs`: before the start replaces a physics row the simulation refuses, the row as it was goes to an archive key in the same SQLite store. Which store owns what is unchanged.
+
+**The decision holds.** Checked by reading the diff.

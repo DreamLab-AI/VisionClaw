@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
+verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -71,3 +71,9 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 `useGraphSelection.ts`: a page that the server no longer gives is deselected, one that a filter may hide stays chosen without its name, and search hits are found again in a new graph. What the overview draws and how it fits is the same.
 
 **The decision holds.** Checked by reading the diff; the client suite passed.
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+The overview lines have an opacity of their own (`graphView.overviewEdges.opacity`, 0 to 1), filled from the old curve; the density rule is worked out for its shipped value, as before. The fit reads the cloud's `radiusInGraphs`.
+
+**The decision holds.** Checked by reading the diff.

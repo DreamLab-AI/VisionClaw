@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
+verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -188,3 +188,9 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. `physics_config.rs`: comments only. No force is learned at run time, as decided.
+
+**The decision holds.** Checked by reading the diff.
