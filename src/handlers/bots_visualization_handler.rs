@@ -1,5 +1,5 @@
 use actix::{Actor, ActorContext, AsyncContext, Handler, Message, StreamHandler};
-use actix_web::{web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse};
 use actix_web_actors::ws;
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
@@ -37,26 +37,11 @@ impl AgentVisualizationWs {
         }
     }
 
-    /// Sends the initialisation frame.
-    ///
-    /// ADR-2066 addendum: this still reports an EMPTY roster, and that is now
-    /// explicit rather than disguised. The dead `get_real_agent_data()` helper
-    /// that pretended to be a source (it returned `vec![]` unconditionally) has
-    /// been removed. A real roster is reachable — `AppState.bots_client`
-    /// (`app_state.rs:382`) exposes `get_agents_snapshot() -> Result<Vec<Agent>>`
-    /// (`bots_client.rs:231`) — but wiring it needs two things this change does
-    /// not invent: an async fetch spawned into the actor context, and an
-    /// `Agent -> AgentStatus` mapping that does not exist. `AgentStatus`
-    /// (`crates/visionclaw-domain/src/types/claude_flow.rs:19`) requires
-    /// `profile: AgentProfile`, `active/completed/failed_tasks_count`,
-    /// `success_rate` and a `timestamp` that `Agent` (`bots_client.rs:16`) does
-    /// not carry, so a faithful conversion needs a decided contract rather than
-    /// invented defaults. Tracked as PROPOSED work, not silently faked here.
+    /// Sends the initialisation frame, with an empty roster: the agents of the moment come from
+    /// `GET /visualization/agents/snapshot` (ADR-2066 addendum).
     fn send_init_state(&self, ctx: &mut ws::WebsocketContext<Self>) {
-        let agents: Vec<visionclaw_domain::types::claude_flow::AgentStatus> = Vec::new();
-
         let init_json =
-            AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", agents);
+            AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", vec![]);
 
         let agent_count = init_json.matches("agentId").count();
         ctx.text(init_json);
@@ -218,78 +203,23 @@ pub async fn agent_visualization_ws(
     admission.start(AgentVisualizationWs::new(app_state), &req, stream)
 }
 
-pub async fn get_agent_visualization_snapshot(app_state: web::Data<AppState>) -> impl Responder {
-    let agents = get_real_agents_from_app_state(&app_state).await;
+pub async fn get_agent_visualization_snapshot(
+    app_state: web::Data<AppState>,
+) -> Result<HttpResponse, actix_web::Error> {
+    let agents = match app_state.bots_client.get_agents_snapshot().await {
+        Ok(agents) => agents,
+        Err(e) => {
+            warn!("No agent snapshot: {}", e);
+            return crate::service_unavailable!("The agent roster is not available");
+        }
+    };
 
-    let agent_statuses: Vec<visionclaw_domain::types::claude_flow::AgentStatus> = agents
-        .into_iter()
-        .map(
-            |update| visionclaw_domain::types::claude_flow::AgentStatus {
-                agent_id: update.id.clone(),
-                profile: visionclaw_domain::types::claude_flow::AgentProfile {
-                    name: update.id.clone(),
-                    agent_type: visionclaw_domain::types::claude_flow::AgentType::Generic,
-                    capabilities: vec!["general".to_string()],
-                    description: Some("Agent".to_string()),
-                    version: "1.0".to_string(),
-                    tags: vec![],
-                },
-                status: update.status.unwrap_or_else(|| "active".to_string()),
-                active_tasks_count: update.tasks_active.unwrap_or(0),
-                completed_tasks_count: 0,
-                failed_tasks_count: 0,
-                success_rate: 1.0,
-                timestamp: chrono::Utc::now(),
-                current_task: update.current_task.as_ref().map(|task| {
-                    visionclaw_domain::types::claude_flow::TaskReference {
-                        task_id: "current".to_string(),
-                        description: task.clone(),
-                        priority: visionclaw_domain::types::claude_flow::TaskPriority::Medium,
-                    }
-                }),
+    let init_json =
+        AgentVisualizationProtocol::create_init_message("swarm-001", "hierarchical", agents);
 
-                agent_type: "generic".to_string(),
-                current_task_description: update.current_task.clone(),
-                capabilities: vec!["general".to_string()],
-                position: None,
-                cpu_usage: update.cpu.unwrap_or(0.0),
-                memory_usage: update.memory.unwrap_or(0.0),
-                health: update.health.unwrap_or(1.0),
-                activity: update.activity.unwrap_or(0.0),
-                tasks_active: update.tasks_active.unwrap_or(0),
-                tasks_completed: 0,
-                success_rate_normalized: 1.0,
-                tokens: 0,
-                token_rate: 0.0,
-                created_at: chrono::Utc::now().to_rfc3339(),
-                age: 0,
-                workload: Some(0.5),
-
-                performance_metrics: visionclaw_domain::types::claude_flow::PerformanceMetrics {
-                    tasks_completed: 0,
-                    success_rate: 1.0,
-                },
-                token_usage: visionclaw_domain::types::claude_flow::TokenUsage {
-                    total: 0,
-                    token_rate: 0.0,
-                },
-                swarm_id: None,
-                agent_mode: Some("agent".to_string()),
-                parent_queen_id: None,
-                processing_logs: None,
-            },
-        )
-        .collect();
-
-    let init_json = AgentVisualizationProtocol::create_init_message(
-        "swarm-001",
-        "hierarchical",
-        agent_statuses,
-    );
-
-    HttpResponse::Ok()
+    Ok(HttpResponse::Ok()
         .content_type("application/json")
-        .body(init_json)
+        .body(init_json))
 }
 
 #[derive(Deserialize)]
@@ -351,7 +281,8 @@ struct MockAgentResult {
 ///
 /// Inject mock agents into the live 3D graph. Each agent is placed on a golden
 /// angle spiral (radius ~30 units) and connected to 3-5 random knowledge nodes
-/// with relationship edges ("reads", "modifies", "monitors").
+/// with relationship edges ("reads", "modifies", "monitors"). Its name says that it is a mock,
+/// on every client, and it has no figures.
 pub async fn inject_mock_agents(
     auth: crate::settings::auth_extractor::AuthenticatedUser,
     req: web::Json<MockAgentsRequest>,
@@ -410,27 +341,21 @@ pub async fn inject_mock_agents(
         let y = (y_norm * scale) as f32;
         let z = (radius_at_y * theta.sin() * scale) as f32;
 
-        let workload = match def.status.as_str() {
-            "active" => 0.7,
-            "thinking" => 0.9,
-            "idle" => 0.2,
-            _ => 0.5,
-        };
-
         agents.push(Agent {
             id: def.id.clone(),
-            name: def.label.clone(),
+            name: format!("{} (mock)", def.label),
             agent_type: def.agent_type.clone(),
             status: def.status.clone(),
             x,
             y,
             z,
-            cpu_usage: 15.0 + (i as f32 * 7.3) % 40.0,
-            memory_usage: 128.0 + (i as f32 * 23.7) % 256.0,
-            health: 95.0,
-            workload,
+            cpu_usage: None,
+            memory_usage: None,
+            health: None,
+            workload: None,
+            tokens: None,
             created_at: Some(chrono::Utc::now().to_rfc3339()),
-            age: Some(i as u64 * 12_000),
+            age: Some(0),
             did_nostr: None,
         });
 
@@ -494,39 +419,4 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     // Mock agent injection — outside /visualization scope, under /bots (no /api prefix;
     // this configure_routes is called inside the /api scope in main.rs)
     cfg.route("/bots/mock-agents", web::post().to(inject_mock_agents));
-}
-
-async fn get_real_agents_from_app_state(
-    app_state: &AppState,
-) -> Vec<crate::services::agent_visualization_protocol::AgentStateUpdate> {
-    if let Ok(agents) = app_state.bots_client.get_agents_snapshot().await {
-        return agents
-            .into_iter()
-            .map(
-                |agent| crate::services::agent_visualization_protocol::AgentStateUpdate {
-                    id: agent.id,
-                    status: Some(agent.status),
-                    health: Some(agent.health),
-                    cpu: Some(agent.cpu_usage),
-                    memory: Some(agent.memory_usage),
-                    activity: Some(agent.workload),
-                    tasks_active: Some(1),
-                    current_task: Some("Agent running".to_string()),
-                },
-            )
-            .collect();
-    }
-
-    vec![
-        crate::services::agent_visualization_protocol::AgentStateUpdate {
-            id: "system-coordinator".to_string(),
-            status: Some("active".to_string()),
-            health: Some(100.0),
-            cpu: Some(15.0),
-            memory: Some(128.0),
-            activity: Some(0.1),
-            tasks_active: Some(1),
-            current_task: Some("System coordination and monitoring".to_string()),
-        },
-    ]
 }

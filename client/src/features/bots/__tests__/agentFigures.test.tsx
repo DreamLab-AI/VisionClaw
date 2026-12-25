@@ -1,5 +1,4 @@
-// What the Rust producers really send: constants in place of measurements, container-wide telemetry and
-// `{:?}` task states. None of it may reach the analyst as an agent's own figure.
+// What the Rust producers really send: only the figures their source told, and `{:?}` task states.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
@@ -14,6 +13,7 @@ import { transformAgentData } from '../hooks/useAgentPolling';
 import { buildAgentRows, isActiveState } from '../agentRows';
 import { AgentDetailPanel } from '../components/AgentDetailPanel';
 import { AgentList } from '../components/AgentList';
+import { SystemHealthPanel } from '../components/SystemHealthPanel';
 
 const WIRE = 0x82000005;
 const agent = (metadata: Record<string, string>) => transformAgentData({
@@ -29,38 +29,43 @@ const row = (metadata: Record<string, string>, state?: 'working' | 'done') =>
 describe('figures from the real producers', () => {
   afterEach(cleanup);
 
-  it('Management API: health and workload are constants, CPU and memory are the container\'s', () => {
-    const a = agent({ status: 'Running', health: '1', workload: '0.8', cpu_usage: '42.5', memory_usage: '2048' });
-    expect([a.health, a.workload]).toEqual([undefined, undefined]);
+  it('a Management API task has an age and no other figure', () => {
+    const a = agent({ status: 'Running', age: '61000', created_at: '2026-12-25T07:00:00Z' });
+    expect([a.cpuUsage, a.memoryUsage, a.health, a.workload, a.tokens]).toEqual(Array(5).fill(undefined));
     ctx.agents = [a];
-    render(<AgentDetailPanel />);
-    expect(screen.queryByText('Health')).toBeNull();
-    expect(screen.queryByText('CPU Usage')).toBeNull();
-    expect(screen.getByText('Container CPU').parentElement).toHaveTextContent('42.5%');
-    expect(screen.getByText('Container Memory').parentElement).toHaveTextContent('2048.0 MB');
+    render(<><AgentDetailPanel /><AgentList rows={[row({ status: 'Running' }, 'working')]} /></>);
+    for (const label of ['Health', 'Success Rate', 'CPU Usage', 'Memory Usage', 'Token Usage']) {
+      expect(screen.queryByText(label), label).toBeNull();
+    }
+    expect(document.body.textContent).toMatch(/Agent Age: 1m/);
+    expect(document.body.textContent).not.toMatch(/%|NaN|undefined|null/);
   });
 
-  it.each([
-    ['MCP', { cpu_usage: '25', memory_usage: '35', health: '100', workload: '0.5' }],
-    ['REST', { cpu_usage: '50', memory_usage: '30', health: '90', workload: '0.7' }],
-  ])('%s: the defaults for an agent that reported nothing are dropped', (_, figures) => {
-    const a = agent(figures);
-    expect([a.cpuUsage, a.memoryUsage, a.health, a.workload]).toEqual([undefined, undefined, undefined, undefined]);
+  it.each([[25, 35, 100, 0.5], [50, 30, 90, 0.7], [0, 0, 1, 0.8]])('a figure that was told is shown, whatever it is: %s %s %s %s', (cpu, memory, health, workload) => {
+    const a = agent({ cpu_usage: `${cpu}`, memory_usage: `${memory}`, health: `${health}`, workload: `${workload}`, tokens: '12' });
+    expect([a.cpuUsage, a.memoryUsage, a.health, a.workload, a.tokens]).toEqual([cpu, memory, health, workload, 12]);
   });
 
-  it('keeps figures that were measured', () => {
-    const a = agent({ cpu_usage: '12', memory_usage: '35', health: '100', workload: '0.5' });
-    expect([a.cpuUsage, a.memoryUsage, a.health, a.workload]).toEqual([12, 35, 100, 0.5]);
-  });
-
-  it('drops the zero age MCP agents get from being stamped at every poll', () => {
-    const a = agent({ age: '0', created_at: '2026-12-23T00:00:00Z' });
-    expect([a.age, a.createdAt]).toEqual([undefined, undefined]);
+  it('a new agent has an age of zero, one nobody dated has none', () => {
+    expect(agent({ age: '0', created_at: '2026-12-23T00:00:00Z' })).toMatchObject({ age: 0, createdAt: '2026-12-23T00:00:00Z' });
+    expect([agent({}).age, agent({}).createdAt]).toEqual([undefined, undefined]);
   });
 
   it('shows workload, a 0-1 fraction on the wire, as a percentage', () => {
     render(<AgentList rows={[row({ cpu_usage: '12', workload: '0.6' }, 'working')]} />);
     expect(screen.getByTestId('agent-row')).toHaveTextContent('workload 60%');
+  });
+});
+
+describe('the averages of the health panel', () => {
+  afterEach(cleanup);
+  const text = (agents: unknown[]) => { ctx.agents = agents; render(<SystemHealthPanel />); return document.body.textContent; };
+
+  it('are unknown when no agent told the figure', () => {
+    expect(text([agent({})])).toMatch(/Overall HealthunknownCPU UsageunknownMemory Usageunknown/);
+  });
+  it('are over the agents that told it', () => {
+    expect(text([agent({}), agent({ health: '80' })])).toMatch(/Overall Health80\.0%/);
   });
 });
 

@@ -127,97 +127,84 @@ pub(crate) async fn start_anomaly_detection() {
         let mut detected_anomalies = Vec::new();
 
         for agent in &agents {
-            if agent.performance.cpu_usage > 90.0 {
+            if let Some(cpu) = agent.performance.cpu_usage.filter(|v| *v > 90.0) {
                 detected_anomalies.push(Anomaly {
                     id: Uuid::new_v4().to_string(),
                     node_id: agent.agent_id.clone(),
                     r#type: "high_cpu".to_string(),
-                    severity: if agent.performance.cpu_usage > 95.0 {
-                        "critical"
-                    } else {
-                        "high"
-                    }
-                    .to_string(),
-                    score: agent.performance.cpu_usage / 100.0,
+                    severity: if cpu > 95.0 { "critical" } else { "high" }.to_string(),
+                    score: cpu / 100.0,
                     description: format!(
                         "Agent {} has critically high CPU usage: {:.1}%",
-                        agent.name, agent.performance.cpu_usage
+                        agent.name, cpu
                     ),
                     timestamp: chrono::Utc::now().timestamp() as u64,
                     metadata: Some(serde_json::json!({
                         "agent_name": agent.name,
                         "agent_type": agent.agent_type,
-                        "cpu_usage": agent.performance.cpu_usage,
+                        "cpu_usage": cpu,
                         "memory_usage": agent.performance.memory_usage
                     })),
                 });
             }
 
-            if agent.performance.memory_usage > 85.0 {
+            if let Some(memory) = agent.performance.memory_usage.filter(|v| *v > 85.0) {
                 detected_anomalies.push(Anomaly {
                     id: Uuid::new_v4().to_string(),
                     node_id: agent.agent_id.clone(),
                     r#type: "high_memory".to_string(),
-                    severity: if agent.performance.memory_usage > 95.0 {
-                        "critical"
-                    } else {
-                        "medium"
-                    }
-                    .to_string(),
-                    score: agent.performance.memory_usage / 100.0,
+                    severity: if memory > 95.0 { "critical" } else { "medium" }.to_string(),
+                    score: memory / 100.0,
                     description: format!(
                         "Agent {} has high memory usage: {:.1}%",
-                        agent.name, agent.performance.memory_usage
+                        agent.name, memory
                     ),
                     timestamp: chrono::Utc::now().timestamp() as u64,
                     metadata: Some(serde_json::json!({
                         "agent_name": agent.name,
-                        "memory_usage": agent.performance.memory_usage
+                        "memory_usage": memory
                     })),
                 });
             }
 
-            if agent.performance.health_score < 50.0 {
+            if let Some(health) = agent.performance.health_score.filter(|v| *v < 50.0) {
                 detected_anomalies.push(Anomaly {
                     id: Uuid::new_v4().to_string(),
                     node_id: agent.agent_id.clone(),
                     r#type: "low_health".to_string(),
-                    severity: if agent.performance.health_score < 25.0 {
-                        "critical"
-                    } else {
-                        "high"
-                    }
-                    .to_string(),
-                    score: 1.0 - (agent.performance.health_score / 100.0),
+                    severity: if health < 25.0 { "critical" } else { "high" }.to_string(),
+                    score: 1.0 - (health / 100.0),
                     description: format!(
                         "Agent {} has critically low health score: {:.1}",
-                        agent.name, agent.performance.health_score
+                        agent.name, health
                     ),
                     timestamp: chrono::Utc::now().timestamp() as u64,
                     metadata: Some(serde_json::json!({
                         "agent_name": agent.name,
-                        "health_score": agent.performance.health_score,
+                        "health_score": health,
                         "error_count": agent.metadata.error_count
                     })),
                 });
             }
 
-            if agent.performance.success_rate < 70.0 && agent.performance.tasks_completed > 5 {
+            let success = agent.performance.success_rate.filter(|v| *v < 70.0);
+            let finished = agent.performance.tasks_completed.filter(|n| *n > 5);
+            if let (Some(success_rate), Some(tasks_completed)) = (success, finished) {
                 detected_anomalies.push(Anomaly {
                     id: Uuid::new_v4().to_string(),
                     node_id: agent.agent_id.clone(),
                     r#type: "low_success_rate".to_string(),
                     severity: "medium".to_string(),
-                    score: 1.0 - (agent.performance.success_rate / 100.0),
+                    score: 1.0 - (success_rate / 100.0),
                     description: format!(
                         "Agent {} has low task success rate: {:.1}%",
-                        agent.name, agent.performance.success_rate
+                        agent.name, success_rate
                     ),
                     timestamp: chrono::Utc::now().timestamp() as u64,
                     metadata: Some(serde_json::json!({
                         "agent_name": agent.name,
-                        "success_rate": agent.performance.success_rate,
-                        "tasks_completed": agent.performance.tasks_completed,
+                        "success_rate": success_rate,
+                        "tasks_completed": tasks_completed,
                         "tasks_failed": agent.performance.tasks_failed
                     })),
                 });

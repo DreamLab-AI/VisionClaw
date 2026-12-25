@@ -1,5 +1,6 @@
 import React from 'react';
 import { useBotsData } from '../contexts/BotsDataContext';
+import { mean } from '../swarmObservability';
 import { Card } from '../../design-system/components/Card';
 import { createLogger } from '../../../utils/loggerConfig';
 
@@ -27,11 +28,10 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({ className 
   const totalAgents = botsData.agents.length;
   const activeAgents = botsData.agents.filter(a => a.status === 'active' || a.status === 'busy').length;
   const errorAgents = botsData.agents.filter(a => a.status === 'error').length;
-  const avgHealth = botsData.agents.reduce((sum, a) => sum + (a.health || 0), 0) / totalAgents;
-  const avgCpuUsage = botsData.agents.reduce((sum, a) => sum + (a.cpuUsage || 0), 0) / totalAgents;
-  const avgMemoryUsage = botsData.agents.reduce((sum, a) => sum + (a.memoryUsage || 0), 0) / totalAgents;
+  const avgHealth = mean(botsData.agents.map(a => a.health));
+  const avgCpuUsage = mean(botsData.agents.map(a => a.cpuUsage));
+  const avgMemoryUsage = mean(botsData.agents.map(a => a.memoryUsage));
 
-  
   const multiAgentMetrics = botsData.multiAgentMetrics;
 
   const getHealthColor = (value: number) => {
@@ -72,12 +72,12 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({ className 
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>Overall Health</span>
-              <span className={getHealthColor(avgHealth)}>{avgHealth.toFixed(1)}%</span>
+              <span className={avgHealth === undefined ? 'text-gray-500' : getHealthColor(avgHealth)}>{avgHealth === undefined ? 'unknown' : `${avgHealth.toFixed(1)}%`}</span>
             </div>
             <div className="w-full bg-gray-200 rounded-full h-2">
               <div
                 className="bg-gradient-to-r from-green-400 to-green-600 h-2 rounded-full transition-all duration-500"
-                style={{ width: `${avgHealth}%` }}
+                style={{ width: `${avgHealth ?? 0}%` }}
               />
             </div>
           </div>
@@ -85,12 +85,12 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({ className 
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>CPU Usage</span>
-              <span className={getUsageColor(avgCpuUsage)}>{avgCpuUsage.toFixed(1)}%</span>
+              <span className={avgCpuUsage === undefined ? 'text-gray-500' : getUsageColor(avgCpuUsage)}>{avgCpuUsage === undefined ? 'unknown' : `${avgCpuUsage.toFixed(1)}%`}</span>
             </div>
             <div className="w-full bg-gray-200 rounded-full h-2">
               <div
                 className="bg-gradient-to-r from-blue-400 to-blue-600 h-2 rounded-full transition-all duration-500"
-                style={{ width: `${avgCpuUsage}%` }}
+                style={{ width: `${avgCpuUsage ?? 0}%` }}
               />
             </div>
           </div>
@@ -98,12 +98,12 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({ className 
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>Memory Usage</span>
-              <span className={getUsageColor(avgMemoryUsage)}>{avgMemoryUsage.toFixed(1)}%</span>
+              <span className={avgMemoryUsage === undefined ? 'text-gray-500' : getUsageColor(avgMemoryUsage)}>{avgMemoryUsage === undefined ? 'unknown' : `${avgMemoryUsage.toFixed(1)}%`}</span>
             </div>
             <div className="w-full bg-gray-200 rounded-full h-2">
               <div
                 className="bg-gradient-to-r from-purple-400 to-purple-600 h-2 rounded-full transition-all duration-500"
-                style={{ width: `${avgMemoryUsage}%` }}
+                style={{ width: `${avgMemoryUsage ?? 0}%` }}
               />
             </div>
           </div>

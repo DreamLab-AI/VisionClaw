@@ -4,6 +4,7 @@ use log::{debug, error, info, warn};
 use crate::actors::gpu::force_compute_actor::PhysicsStats;
 use crate::actors::messages::{GetGPUStatus, GetPhysicsStats};
 use crate::handlers::graph_access::caller_pubkey;
+use crate::utils::unified_gpu_compute::ComputeMode;
 use crate::AppState;
 use crate::{ok_json, service_unavailable};
 
@@ -186,6 +187,16 @@ pub async fn get_gpu_metrics(
     }
 }
 
+/// The mode by the name `POST /kernel-mode` takes for it. No request sets `Constraints`.
+fn kernel_mode_name(mode: ComputeMode) -> &'static str {
+    match mode {
+        ComputeMode::Basic => "legacy",
+        ComputeMode::DualGraph => "dual_graph",
+        ComputeMode::Advanced => "advanced",
+        ComputeMode::Constraints => "constraints",
+    }
+}
+
 pub async fn get_gpu_status(
     app_state: web::Data<AppState>,
     caller: crate::settings::OptionalAuth,
@@ -211,7 +222,7 @@ pub async fn get_gpu_status(
                     "gpu_available": true,
                     "status": "active",
                     "compute": {
-                        "kernel_mode": "advanced",
+                        "kernel_mode": kernel_mode_name(stats.compute_mode),
                         "nodes_processed": stats.nodes_count,
                         "edges_processed": edge_count(&stats),
                         "iteration_count": stats.iteration_count
@@ -385,6 +396,18 @@ pub(super) fn physics_stats_fixture(nodes: u32, entries: u32) -> PhysicsStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// By the names that `set_kernel_mode` takes.
+    #[test]
+    fn the_kernel_mode_is_the_one_that_was_set() {
+        let told = [
+            ComputeMode::Basic,
+            ComputeMode::DualGraph,
+            ComputeMode::Advanced,
+        ]
+        .map(kernel_mode_name);
+        assert_eq!(told, ["legacy", "dual_graph", "advanced"]);
+    }
 
     #[test]
     fn stats_carry_the_measured_counts_and_name_what_was_not_measured() {

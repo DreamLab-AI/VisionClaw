@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+/// One agent of a roster. A figure is `None` when its producer did not tell it: unknown, not zero.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
     pub id: String,
@@ -25,14 +26,12 @@ pub struct Agent {
     pub y: f32,
     #[serde(default)]
     pub z: f32,
-    #[serde(default = "default_cpu_usage")]
-    pub cpu_usage: f32,
-    #[serde(default = "default_health")]
-    pub health: f32,
-    #[serde(default = "default_workload")]
-    pub workload: f32,
-    #[serde(default = "default_memory_usage")]
-    pub memory_usage: f32,
+    pub cpu_usage: Option<f32>,
+    pub health: Option<f32>,
+    pub workload: Option<f32>,
+    pub memory_usage: Option<f32>,
+    /// Tokens used so far.
+    pub tokens: Option<u64>,
     #[serde(rename = "createdAt", skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -64,17 +63,9 @@ pub(crate) fn validate_did_nostr(claimed: &str) -> Option<String> {
     }
 }
 
-fn default_cpu_usage() -> f32 {
-    50.0
-}
-fn default_health() -> f32 {
-    90.0
-}
-fn default_workload() -> f32 {
-    0.7
-}
-fn default_memory_usage() -> f32 {
-    30.0
+/// Milliseconds since `created_at` (Unix seconds); 0 when the producer's clock is ahead.
+pub(crate) fn age_ms(created_at: i64) -> u64 {
+    (time::timestamp_seconds() - created_at).max(0) as u64 * 1000
 }
 
 impl From<MultiMcpAgentStatus> for Agent {
@@ -89,14 +80,14 @@ impl From<MultiMcpAgentStatus> for Agent {
             z: 0.0,
             cpu_usage: mcp_agent.performance.cpu_usage,
             health: mcp_agent.performance.health_score,
-            workload: mcp_agent.performance.activity_level / 100.0,
+            workload: mcp_agent.performance.activity_level.map(|a| a / 100.0),
             memory_usage: mcp_agent.performance.memory_usage,
-            created_at: Some(
-                chrono::DateTime::from_timestamp(mcp_agent.created_at, 0)
-                    .map(|dt| dt.to_rfc3339())
-                    .unwrap_or_default(),
-            ),
-            age: Some((time::timestamp_seconds() - mcp_agent.created_at) as u64 * 1000),
+            tokens: mcp_agent.performance.token_usage,
+            created_at: mcp_agent
+                .created_at
+                .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                .map(|dt| dt.to_rfc3339()),
+            age: mcp_agent.created_at.map(age_ms),
             // Carry the agentbox-minted DID onto the trusted Agent form, gated on
             // a uri::did_nostr() round-trip (WP-1). Absent/malformed → None.
             did_nostr: mcp_agent.did_nostr.as_deref().and_then(validate_did_nostr),
@@ -328,6 +319,18 @@ impl Default for BotsClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A roster sent without figures (`POST /api/bots/update`) stays without: null, and the keys
+    /// are there.
+    #[test]
+    fn figures_a_producer_leaves_out_are_null() {
+        let sent = serde_json::json!({ "id": "a", "name": "A", "type": "coder", "status": "idle" });
+        let agent: Agent = serde_json::from_value(sent).unwrap();
+        let said = serde_json::to_value(&agent).unwrap();
+        for key in ["cpu_usage", "memory_usage", "health", "workload", "tokens"] {
+            assert_eq!(said.get(key), Some(&serde_json::Value::Null), "{key}");
+        }
+    }
 
     /// ADR-2088: `get_status()` must report the client's resolved host/port,
     /// never the old hardcoded "agentic-workstation":9090 literal.

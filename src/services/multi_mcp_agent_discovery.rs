@@ -16,7 +16,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use crate::services::agent_visualization_protocol::{
-    GlobalPerformanceMetrics, McpServerInfo, McpServerType, MultiMcpAgentStatus, SwarmTopologyData,
+    McpServerInfo, McpServerType, MultiMcpAgentStatus, SwarmTopologyData,
 };
 use crate::utils::mcp_tcp_client::create_mcp_client;
 use crate::utils::time;
@@ -788,85 +788,6 @@ impl MultiMcpAgentDiscovery {
 
     pub async fn get_topology_data(&self) -> HashMap<String, SwarmTopologyData> {
         self.topology_data.read().await.clone()
-    }
-
-    pub async fn get_global_performance_metrics(&self) -> GlobalPerformanceMetrics {
-        let agents = self.discovered_agents.read().await;
-        let agent_list: Vec<&MultiMcpAgentStatus> = agents.values().collect();
-
-        if agent_list.is_empty() {
-            return GlobalPerformanceMetrics {
-                total_throughput: 0.0,
-                average_latency: 0.0,
-                system_efficiency: 0.0,
-                resource_utilization: 0.0,
-                error_rate: 0.0,
-                coordination_overhead: 0.0,
-            };
-        }
-
-        let total_throughput: f32 = agent_list.iter().map(|a| a.performance.throughput).sum();
-        let average_latency: f32 = agent_list
-            .iter()
-            .map(|a| a.performance.response_time_ms)
-            .sum::<f32>()
-            / agent_list.len() as f32;
-        let resource_utilization: f32 = agent_list
-            .iter()
-            .map(|a| (a.performance.cpu_usage + a.performance.memory_usage) / 2.0)
-            .sum::<f32>()
-            / agent_list.len() as f32;
-
-        let total_tasks: u32 = agent_list
-            .iter()
-            .map(|a| a.performance.tasks_completed + a.performance.tasks_failed)
-            .sum();
-        let failed_tasks: u32 = agent_list.iter().map(|a| a.performance.tasks_failed).sum();
-        let error_rate = if total_tasks > 0 {
-            failed_tasks as f32 / total_tasks as f32
-        } else {
-            0.0
-        };
-
-        GlobalPerformanceMetrics {
-            total_throughput,
-            average_latency,
-            system_efficiency: (total_throughput / agent_list.len() as f32).min(1.0),
-            resource_utilization,
-            error_rate,
-            coordination_overhead: self.calculate_coordination_overhead(&agent_list),
-        }
-    }
-
-    fn calculate_coordination_overhead(&self, agents: &[&MultiMcpAgentStatus]) -> f32 {
-        if agents.is_empty() {
-            return 0.0;
-        }
-
-        let agent_count = agents.len() as f32;
-        let avg_queue_size = agents
-            .iter()
-            .map(|a| a.metadata.task_queue_size as f32)
-            .sum::<f32>()
-            / agent_count;
-
-        let mut server_types = std::collections::HashSet::new();
-        for agent in agents {
-            server_types.insert(std::mem::discriminant(&agent.server_source));
-        }
-        let server_diversity = server_types.len() as f32;
-
-        let base_overhead = (agent_count.ln() / 10.0).min(0.3);
-
-        let queue_overhead = (avg_queue_size / 10.0).min(0.2);
-
-        let cross_server_overhead = if server_diversity > 1.0 {
-            (server_diversity - 1.0) * 0.05
-        } else {
-            0.0
-        };
-
-        (base_overhead + queue_overhead + cross_server_overhead).min(0.8)
     }
 
     pub async fn is_any_server_online(&self) -> bool {

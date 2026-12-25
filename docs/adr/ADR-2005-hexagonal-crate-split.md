@@ -1092,3 +1092,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
+
+The Management API monitor and the roster feed stay in `src/actors/`; they changed what they say of an agent's figures, not where they live.
+
+**The decision holds.** Checked by reading the diff.
