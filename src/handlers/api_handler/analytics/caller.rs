@@ -4,14 +4,18 @@
 //! and the GPU routes instead of the whole `AppState`, so that a test can change the graph while
 //! the run is under way.
 
+use std::cell::RefCell;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use futures_util::future::LocalBoxFuture;
 
-use crate::handlers::graph_access::{current_graph, whole_or_view, CallerGate};
+use crate::handlers::graph_access::{
+    current_graph, partial_size, whole_or_view, CallerGate, ViewSize,
+};
 use crate::AppState;
 use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::utils::visibility_filter::filter_enabled;
 
 /// The caller's gate over a graph, by their pubkey: `gate_for_graph` or `node_gate_for_graph`.
 type GateFor = fn(&Arc<GraphData>, Option<&str>) -> Option<CallerGate>;
@@ -19,11 +23,16 @@ type GateFor = fn(&Arc<GraphData>, Option<&str>) -> Option<CallerGate>;
 /// The present graph, or why it cannot be read.
 type GraphReader = dyn Fn() -> LocalBoxFuture<'static, Result<Arc<GraphData>, String>>;
 
-/// One caller of one route.
+/// One caller of one route, or of one socket for as long as it is open.
 pub(crate) struct Caller {
     graph: Box<GraphReader>,
     pubkey: Option<String>,
     gate: GateFor,
+    filter_on: bool,
+    /// The last answer of [`Self::partial_size`] and the graph it is about. A graph that changes
+    /// becomes another allocation while this points to it (`Arc::make_mut`), and its address is
+    /// not used again, so the same pointer is the same graph.
+    size: RefCell<(Weak<GraphData>, Option<ViewSize>)>,
 }
 
 impl Caller {
@@ -37,6 +46,8 @@ impl Caller {
             }),
             pubkey: pubkey.map(str::to_owned),
             gate,
+            filter_on: filter_enabled(),
+            size: RefCell::default(),
         }
     }
 
@@ -45,21 +56,21 @@ impl Caller {
         (self.graph)().await
     }
 
-    /// What this caller sees now, if that is not everything.
-    ///
-    /// The supervisor answers with an empty graph when it cannot reach the graph actor, so an empty
-    /// graph never counts as everything.
-    pub async fn partial_view(&self) -> Result<Option<Arc<GraphData>>, String> {
+    /// The size of what this caller sees now, if that is not everything
+    /// ([`graph_access::partial_size`](partial_size)). Counted once for each state of the graph.
+    pub async fn partial_size(&self) -> Result<Option<ViewSize>, String> {
         let graph = self.graph().await?;
-        Ok(match (self.gate)(&graph, self.pubkey.as_deref()) {
-            Some(gate) => Some(gate.view().clone()),
-            None => graph.nodes.is_empty().then_some(graph),
-        })
+        let mut last = self.size.borrow_mut();
+        if !std::ptr::eq(last.0.as_ptr(), Arc::as_ptr(&graph)) {
+            let size = partial_size(&graph, self.pubkey.as_deref(), self.filter_on);
+            *last = (Arc::downgrade(&graph), size);
+        }
+        Ok(last.1)
     }
 
     /// Whether nothing is hidden from this caller now.
     pub async fn sees_everything(&self) -> Result<bool, String> {
-        Ok(self.partial_view().await?.is_none())
+        Ok(self.partial_size().await?.is_none())
     }
 
     /// [`whole_or_view`] for this caller.
@@ -76,7 +87,7 @@ impl Caller {
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
     //! Every route, with a page hidden or the numbers changed while its run is under way.
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
     use std::rc::Rc;
 
     use actix::Actor;
@@ -180,6 +191,8 @@ mod tests {
             graph: Box::new(move || Box::pin(std::future::ready(Ok(now.borrow().clone())))),
             pubkey: None,
             gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+            filter_on: true,
+            size: RefCell::default(),
         };
         let response = route(&caller, Some(&routes(&stub))).await.expect("a reply");
         let body = actix_web::body::to_bytes(response.into_body())
@@ -273,6 +286,8 @@ mod tests {
             }),
             pubkey: None,
             gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+            filter_on: true,
+            size: RefCell::default(),
         };
         let stub = gpu(|| ()).start();
         let response = path::answer_path_by_sssp(&caller, Some(&routes(&stub)), &r).await;
@@ -285,6 +300,8 @@ mod tests {
             graph: Box::new(move || Box::pin(std::future::ready(Ok(graph.clone())))),
             pubkey: None,
             gate: |graph, pubkey| node_gate_for_graph_with(graph, pubkey, true),
+            filter_on: true,
+            size: RefCell::default(),
         }
     }
 
@@ -312,6 +329,101 @@ mod tests {
             );
             assert_eq!(told.iteration_count, 412, "not a size: as the engine says");
         }
+    }
+
+    /// A socket asks at every tick: the size is counted again exactly when the graph changed, also
+    /// if it changed in place, as the graph actor does it.
+    #[actix_rt::test]
+    async fn the_size_is_counted_once_for_each_state_of_the_graph() {
+        let now = Rc::new(RefCell::new(two(1, true)));
+        let caller = Caller {
+            graph: {
+                let now = now.clone();
+                Box::new(move || Box::pin(std::future::ready(Ok(now.borrow().clone()))))
+            },
+            ..anyone_on(Arc::default())
+        };
+        let size = |nodes| Some(ViewSize { nodes, edges: 0 });
+        assert_eq!(caller.partial_size().await, Ok(size(1)));
+        // An answer nobody would count shows that the same graph is not counted again.
+        caller.size.borrow_mut().1 = size(77);
+        assert_eq!(caller.partial_size().await, Ok(size(77)));
+
+        Arc::make_mut(&mut *now.borrow_mut()).nodes[1]
+            .metadata
+            .insert("public".into(), "true".into());
+        assert_eq!(caller.partial_size().await, Ok(None));
+        Arc::make_mut(&mut *now.borrow_mut()).nodes[0]
+            .metadata
+            .insert("public".into(), "false".into());
+        assert_eq!(caller.partial_size().await, Ok(size(1)));
+    }
+
+    /// Counting is a second reading of the rule; it must agree with the view that is served.
+    #[actix_rt::test]
+    async fn the_size_is_that_of_the_view() {
+        let mut graph = GraphData::default();
+        for id in 0..60u32 {
+            let mut n = Node::new_with_id(format!("n{id}"), None);
+            n.id = id;
+            n.metadata
+                .insert("public".into(), (id % 3 != 0).to_string());
+            if id % 6 == 0 {
+                n.metadata.insert("owner_pubkey".into(), "aa".repeat(32));
+            }
+            graph.nodes.push(n);
+            graph.edges.push(Edge::new(id, (id * 7 + 1) % 60, 1.0));
+        }
+        // The same with other numbers than those of the positions.
+        let mut elsewhere = graph.clone();
+        elsewhere.nodes.reverse();
+        let owner = "aa".repeat(32);
+        for graph in [Arc::new(graph), Arc::new(elsewhere)] {
+            for (who, on) in [(None, true), (Some(owner.as_str()), true), (None, false)] {
+                let gate = node_gate_for_graph_with(&graph, who, on);
+                let view = gate.map(|g| (g.view().nodes.len(), g.view().edges.len()));
+                let size = partial_size(&graph, who, on).map(|s| (s.nodes, s.edges));
+                assert_eq!(size, view, "{who:?}, {on}");
+                assert_eq!(size.is_some(), on);
+            }
+        }
+    }
+
+    /// What a tick of the analytics socket costs a restricted caller:
+    /// `cargo test --lib what_a_tick_costs -- --ignored --nocapture`.
+    #[actix_rt::test]
+    #[ignore = "measures"]
+    async fn what_a_tick_costs() {
+        let mut graph = GraphData::default();
+        for id in 0..10_000u32 {
+            let mut n = Node::new_with_id(format!("page {id}"), None);
+            n.id = id;
+            n.metadata
+                .insert("public".into(), (id % 5 != 0).to_string());
+            graph.nodes.push(n);
+        }
+        let ends = (0..180_000u32).map(|i| (i % 10_000, (i * 7919 + 13) % 10_000));
+        graph.edges = ends.map(|(a, b)| Edge::new(a, b, 1.0)).collect();
+        let caller = anyone_on(Arc::new(graph));
+        let took = |runs: u32, start: std::time::Instant| start.elapsed() / runs;
+
+        let graph = caller.graph().await.unwrap();
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box((caller.gate)(&graph, None));
+        }
+        println!("a view: {:?}", took(20, start));
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(partial_size(&graph, None, true));
+        }
+        println!("its size: {:?}", took(20, start));
+        caller.partial_size().await.unwrap();
+        let start = std::time::Instant::now();
+        for _ in 0..20_000 {
+            std::hint::black_box(caller.partial_size().await).unwrap();
+        }
+        println!("the size, graph unchanged: {:?}", took(20_000, start));
     }
 
     #[actix_rt::test]

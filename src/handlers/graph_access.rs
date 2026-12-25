@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::messages::GetGraphData;
+use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 
 /// The part of `graph` the caller may see: the ADR-060 policy the `/wss` `initialGraphLoad`
@@ -154,14 +155,14 @@ pub fn gate_for_graph_with(
 }
 
 /// Whether no page of the present graph is hidden from this caller, so that a figure about the
-/// whole graph or store tells them nothing. An empty graph is no proof of that: the supervisor
-/// also answers with one when it cannot reach the graph actor.
+/// whole graph or store tells them nothing ([`partial_size`]).
 pub async fn sees_every_page(
     supervisor: &Addr<GraphServiceSupervisor>,
     pubkey: Option<&str>,
 ) -> Result<bool, String> {
     let graph = current_graph(supervisor).await?;
-    Ok(!graph.nodes.is_empty() && node_gate_for_graph(&graph, pubkey).is_none())
+    let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
+    Ok(partial_size(&graph, pubkey, filter_on).is_none())
 }
 
 /// [`gate_for_graph`] over the current graph. `Ok(None)` means nothing is hidden from this
@@ -328,6 +329,50 @@ pub fn visible_counts(
         edges: view.edges.len(),
         metadata: view.metadata.len(),
     }
+}
+
+/// The size of what a caller sees, if that is not everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewSize {
+    /// Visible nodes.
+    pub nodes: usize,
+    /// Edges with both ends visible.
+    pub edges: usize,
+}
+
+/// The size of the caller's view, `None` when no node is hidden from them. It counts what
+/// [`caller_view_for`] would keep without building it, for what is asked often.
+///
+/// The supervisor answers with an empty graph when it cannot reach the graph actor, so an empty
+/// graph never counts as everything.
+pub fn partial_size(graph: &GraphData, pubkey: Option<&str>, filter_on: bool) -> Option<ViewSize> {
+    use visionclaw_domain::utils::visibility_filter::node_is_visible;
+    if graph.nodes.is_empty() {
+        return Some(ViewSize { nodes: 0, edges: 0 });
+    }
+    let shown: Vec<bool> = graph
+        .nodes
+        .iter()
+        .map(|n| !filter_on || node_is_visible(n, pubkey))
+        .collect();
+    let nodes = shown.iter().filter(|shown| **shown).count();
+    if nodes == shown.len() {
+        return None;
+    }
+    // The graph actor gives each node the number of its position, which spares hashing both ends of
+    // every edge.
+    let mut numbered = graph.nodes.iter().map(|n| n.id as usize).enumerate();
+    let edges = if numbered.all(|(position, id)| position == id) {
+        let seen = |id: u32| shown.get(id as usize).copied().unwrap_or(false);
+        let both = |e: &&Edge| seen(e.source) && seen(e.target);
+        graph.edges.iter().filter(both).count()
+    } else {
+        let visible = graph.nodes.iter().zip(&shown).filter(|(_, shown)| **shown);
+        let ids: HashSet<u32> = visible.map(|(n, _)| n.id).collect();
+        let both = |e: &&Edge| ids.contains(&e.source) && ids.contains(&e.target);
+        graph.edges.iter().filter(both).count()
+    };
+    Some(ViewSize { nodes, edges })
 }
 
 /// Fetch the current graph, or a message saying why it is unavailable.

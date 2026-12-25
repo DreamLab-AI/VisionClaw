@@ -3,6 +3,7 @@ use actix_web_actors::ws;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::rc::Rc;
 use std::time::Instant;
 
 use crate::app_state::AppState;
@@ -10,7 +11,7 @@ use crate::handlers::api_handler::analytics::{ANOMALY_STATE, CLUSTERING_TASKS};
 use crate::handlers::graph_access::node_gate_for_graph;
 
 use super::caller::Caller;
-use super::performance_handlers::stats_for;
+use super::performance_handlers::{edge_count, stats_for};
 
 const MIN_UPDATE_INTERVAL_MS: u64 = 100;
 const MAX_UPDATE_INTERVAL_MS: u64 = 60_000;
@@ -99,8 +100,8 @@ impl Default for SubscriptionPreferences {
 pub struct GpuAnalyticsWebSocket {
     client_id: String,
     app_state: actix_web::web::Data<AppState>,
-    /// Who opened the socket; `None` is anonymous.
-    pubkey: Option<String>,
+    /// Who opened the socket, for what a message may tell them.
+    caller: Rc<Caller>,
     subscription_prefs: SubscriptionPreferences,
     last_gpu_metrics: Option<GpuMetricsUpdate>,
     heartbeat: Instant,
@@ -108,19 +109,15 @@ pub struct GpuAnalyticsWebSocket {
 
 impl GpuAnalyticsWebSocket {
     pub fn new(app_state: actix_web::web::Data<AppState>, pubkey: Option<String>) -> Self {
+        let caller = Caller::of(&app_state, pubkey.as_deref(), node_gate_for_graph);
         Self {
             client_id: uuid::Uuid::new_v4().to_string(),
             app_state,
-            pubkey,
+            caller: Rc::new(caller),
             subscription_prefs: SubscriptionPreferences::default(),
             last_gpu_metrics: None,
             heartbeat: Instant::now(),
         }
-    }
-
-    /// The caller, for what a message may tell them.
-    fn caller(&self) -> Caller {
-        Caller::of(&self.app_state, self.pubkey.as_deref(), node_gate_for_graph)
     }
 
     fn send_message(
@@ -140,7 +137,7 @@ impl GpuAnalyticsWebSocket {
 
         let app_state = self.app_state.clone();
         let client_id = self.client_id.clone();
-        let caller = self.caller();
+        let caller = self.caller.clone();
 
         let fut = async move {
             // GPU compute address is now Arc<RwLock<Option<...>>> - use async accessor
@@ -158,7 +155,7 @@ impl GpuAnalyticsWebSocket {
                             power_draw: 120.0,
                             active_kernels: 3,
                             compute_nodes: 1000,
-                            compute_edges: stats.num_edges,
+                            compute_edges: edge_count(&stats),
                             fps: None,
                             frame_time_ms: None,
                         };
@@ -194,34 +191,34 @@ impl GpuAnalyticsWebSocket {
         }
 
         let client_id = self.client_id.clone();
-        let caller = self.caller();
+        let caller = self.caller.clone();
 
         let fut = async move {
-            // A run covers the whole graph, so its number of clusters counts hidden ones too.
-            let sees_everything = caller.sees_everything().await.unwrap_or(false);
-            let tasks = CLUSTERING_TASKS.lock().await;
-            let mut progress_updates = Vec::new();
-
-            for task in tasks.values() {
-                if task.status != "pending" {
-                    let progress = ClusteringProgress {
+            let mut progress_updates: Vec<ClusteringProgress> = {
+                let tasks = CLUSTERING_TASKS.lock().await;
+                let begun = tasks.values().filter(|task| task.status != "pending");
+                begun
+                    .map(|task| ClusteringProgress {
                         task_id: task.task_id.clone(),
                         method: task.method.clone(),
                         progress: task.progress,
                         status: task.status.clone(),
-                        clusters_found: task
-                            .clusters
-                            .as_ref()
-                            .filter(|_| sees_everything)
-                            .map(|c| c.len()),
+                        clusters_found: task.clusters.as_ref().map(|c| c.len()),
                         estimated_completion: if task.status == "running" {
                             Some(chrono::Utc::now().timestamp_millis() as u64 + 30000)
                         } else {
                             None
                         },
                         error: task.error.clone(),
-                    };
-                    progress_updates.push(progress);
+                    })
+                    .collect()
+            };
+            // A run covers the whole graph, so its number of clusters counts hidden ones too.
+            if progress_updates.iter().any(|p| p.clusters_found.is_some())
+                && !caller.sees_everything().await.unwrap_or(false)
+            {
+                for progress in &mut progress_updates {
+                    progress.clusters_found = None;
                 }
             }
 

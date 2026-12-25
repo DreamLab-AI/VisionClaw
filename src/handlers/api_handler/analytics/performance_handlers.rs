@@ -13,7 +13,7 @@ use super::types::{GPUPhysicsStats, StatsResponse, StressMajorizationStats, Syst
 
 /// Edges in the layout. The force actor counts entries of its adjacency, which holds every edge
 /// from both ends.
-fn edge_count(stats: &PhysicsStats) -> u32 {
+pub(super) fn edge_count(stats: &PhysicsStats) -> u32 {
     stats.edges_count / 2
 }
 
@@ -23,10 +23,10 @@ pub(super) async fn stats_for(
     caller: &Caller,
     mut stats: PhysicsStats,
 ) -> std::result::Result<PhysicsStats, String> {
-    if let Some(view) = caller.partial_view().await? {
-        stats.nodes_count = view.nodes.len() as u32;
+    if let Some(view) = caller.partial_size().await? {
+        stats.nodes_count = view.nodes as u32;
         // Adjacency entries, as the engine counts.
-        stats.edges_count = 2 * view.edges.len() as u32;
+        stats.edges_count = 2 * view.edges as u32;
         stats.num_edges = stats.edges_count;
     }
     Ok(stats)
