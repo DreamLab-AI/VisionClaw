@@ -321,13 +321,23 @@ async fn a_sync_leaves_nothing_that_only_the_log_holds() {
     assert!(!h.kg_repo.is_empty().await.unwrap());
     let written = h.onto_repo.store().len().unwrap();
 
-    let tables = tempfile::tempdir().unwrap();
-    for entry in std::fs::read_dir(h._dir.path().join("oxigraph")).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "log") {
-            std::fs::copy(&path, tables.path().join(path.file_name().unwrap())).unwrap();
+    // The store tidies its files up in the background: copy anew if one goes meanwhile.
+    let copy = || -> std::io::Result<tempfile::TempDir> {
+        let tables = tempfile::tempdir()?;
+        for entry in std::fs::read_dir(h._dir.path().join("oxigraph"))? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "log") {
+                std::fs::copy(&path, tables.path().join(path.file_name().unwrap()))?;
+            }
         }
-    }
+        Ok(tables)
+    };
+    let tables = (0..20)
+        .find_map(|_| match copy() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            copied => Some(copied.unwrap()),
+        })
+        .expect("a copy of the tables");
     let reopened = oxigraph::store::Store::open(tables.path()).unwrap();
     assert_eq!(reopened.len().unwrap(), written);
 }
