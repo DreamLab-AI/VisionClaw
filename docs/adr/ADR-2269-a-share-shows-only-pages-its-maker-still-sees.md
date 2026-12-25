@@ -55,3 +55,9 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 `src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**

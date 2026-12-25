@@ -676,6 +676,17 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
 **The decision holds.**
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
