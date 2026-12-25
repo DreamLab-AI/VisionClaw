@@ -73,3 +73,5 @@ to the force; without a card it says that it was skipped. It has not run on one 
 `semantic_dag` and `semantic_production` in `crates/visionclaw-gpu/tests/force_kernel_baseline` are of the
 former kernel and have to be recorded anew on a card, after the reference on the processor agrees.
 `semantic_force_magnitudes_against_the_live_force_field` prints the time of each force.
+`a_step_with_and_without_the_hierarchy_levels` measures a whole step at the live graph size, with levels as
+large as those of `knowledge/`; it has not run yet either.
