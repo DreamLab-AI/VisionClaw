@@ -1,7 +1,7 @@
 /**
  * Shell smoke test (jsdom). Verifies the WP2 composition:
  *  - the dock renders at rest,
- *  - hotkey '4' opens the Layout section (ADR-2189); its 82 controls are all in the DOM once unfolded,
+ *  - hotkey '4' opens the Layout section (ADR-2189); its 80 controls are all in the DOM once unfolded,
  *  - opening a group triggers ensureLoaded(group.loadPaths),
  *  - Esc closes the panel,
  *  - a `controlcenter:reveal` event opens the group and focuses the target control.
@@ -82,7 +82,7 @@ describe('ControlCenter shell', () => {
     expect(countSettings()).toBe(0);
   });
 
-  it('hotkey "4" opens Layout and renders its 82 controls, ensureLoaded fired for its paths', async () => {
+  it('hotkey "4" opens Layout and renders its 80 controls, ensureLoaded fired for its paths', async () => {
     render(<ControlCenter />);
 
     act(() => {
@@ -91,14 +91,14 @@ describe('ControlCenter shell', () => {
 
     // Advanced subsections start folded; unfolding them all shows every control.
     await waitFor(() => expect(countSettings()).toBe(LAYOUT_BASIC));
-    expect(LAYOUT_BASIC).toBe(23);
+    expect(LAYOUT_BASIC).toBe(28); // the hierarchy's five more are not folded, so that its notice is seen (ADR-2272)
     act(() => {
       for (const name of ADVANCED_SUBSECTIONS.layout ?? []) {
         useControlCenterUI.getState().setSubsectionUnfolded(subsectionKey('layout', name), true);
       }
     });
     await waitFor(() => expect(countSettings()).toBe(LAYOUT.fields.length));
-    expect(LAYOUT.fields.length).toBe(82); // + the two ontology-constraint keys (ADR-2192)
+    expect(LAYOUT.fields.length).toBe(80); // + the two ontology-constraint keys (ADR-2192)
     expect(useControlCenterUI.getState().activeGroup).toBe('layout');
     expect(ensureSpy).toHaveBeenCalledWith(LAYOUT.loadPaths);
   });

@@ -6,6 +6,7 @@ const XRTheme := preload("res://scripts/xr_theme.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 const FORCE_ROWS := 4
 
 var mode: StateButton = null
@@ -16,6 +17,7 @@ var fold_minus: Button = null
 var reset: Button = null
 var physics: Label = null
 var hierarchy: StateButton = null
+var shells: HBoxContainer = null
 var shells_value: Label = null
 var planes: StateButton = null
 var gap_value: Label = null
@@ -65,9 +67,9 @@ func _arrange() -> Control:
 func _shape() -> Control:
 	var p := _w.page()
 	p.add_child(_shared())
-	hierarchy = _w.state("Hierarchy", "hierarchy_toggle", "Draws parents inwards and children outwards, in shells")
+	hierarchy = _w.state(PhysicsFields.label("dagBiasK").get_slice(":", 0), "hierarchy_toggle", PhysicsFields.description("dagBiasK"))
 	p.add_child(hierarchy)
-	var shells := _w.stepper("ShellsRow", "shells", "Space between shells", "How far apart the shells of the hierarchy are")
+	shells = _w.stepper("ShellsRow", "shells", PhysicsFields.label("dagLevelDistance"), PhysicsFields.description("dagLevelDistance"))
 	shells_value = shells.get_node("Value")
 	p.add_child(shells)
 	planes = _w.state("Planes", "planes_toggle", "Sets each kind of node on a plane of its own")
@@ -128,15 +130,24 @@ func set_mode(text: String) -> void:
 	mode.show_value(text)
 
 
-func set_states(hierarchy_on: bool, is_flat: bool, planes_on: bool) -> void:
-	hierarchy.show_on(hierarchy_on)
+## `by_mode`: the layout mode itself asks for the spheres, so the switch cannot take them away.
+func set_states(hierarchy_on: bool, is_flat: bool, planes_on: bool, by_mode: bool = false) -> void:
+	hierarchy.show_on(hierarchy_on or by_mode, "On, by the layout mode" if by_mode else "")
 	planes.show_on(planes_on)
 	flat.show_value("Flat" if is_flat else "3D")
 
 
-func set_values(spread: float, shells: float, gap: float, physics_text: String) -> void:
-	spread_value.text = "%d" % roundi(spread)
-	shells_value.text = "%d" % roundi(shells)
+## `note` says that the row does not act now; "" while it does. The row stays usable: its value is stored.
+func _show_idle(row: Control, name_l: Label, text: String, note: String) -> void:
+	name_l.text = text + note
+	row.modulate.a = 1.0 if note == "" else 0.55
+
+
+func set_values(spread: float, shells_apart: float, gap: float, physics_text: String, shells_act: bool = true) -> void:
+	# The repulsion in force: some hundreds, or a ratio around 0.1 in LinLog mode.
+	spread_value.text = "%d" % roundi(spread) if spread >= 10.0 else "%.2f" % spread
+	shells_value.text = "%d" % roundi(shells_apart)
+	_show_idle(shells, shells.get_child(0) as Label, PhysicsFields.label("dagLevelDistance"), "" if shells_act else "\nIdle while %s is off" % hierarchy.text)
 	gap_value.text = "%d" % roundi(gap)
 	physics.text = "" if physics_text == "" else "Physics: %s" % physics_text
 
@@ -155,11 +166,13 @@ func show_force(group: String, index: int, total: int, enabled: Variant, rows: A
 		force.show_value("not read yet")
 	else:
 		force.show_on(bool(enabled))
+	# One line for four idle rows: which switch they wait for is this one, right above them.
 	for i: int in FORCE_ROWS:
 		var r: Dictionary = force_rows[i]
 		(r["box"] as Control).visible = i < rows.size()
 		if i < rows.size():
-			(r["name"] as Label).text = str(rows[i]["label"])
+			_show_idle(r["box"] as Control, r["name"] as Label, str(rows[i]["label"]),
+				"  (idle)" if str(rows[i].get("idle", "")) != "" else "")
 			(r["value"] as Label).text = str(rows[i]["value"])
 			for part: String in ["name", "minus", "plus"]:
 				(r[part] as Control).set_meta(Widgets.HINT_META, str(rows[i].get("hint", "")))

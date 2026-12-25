@@ -800,20 +800,6 @@
               "scope": "shared"
             },
             {
-              "key": "dagBiasK",
-              "label": "Hierarchy shell force",
-              "path": "visualisation.graphs.knowledge.physics.dagBiasK",
-              "control": "slider",
-              "scope": "shared"
-            },
-            {
-              "key": "dagLevelDistance",
-              "label": "Hierarchy shell spacing",
-              "path": "visualisation.graphs.knowledge.physics.dagLevelDistance",
-              "control": "slider",
-              "scope": "shared"
-            },
-            {
               "key": "planeBiasK",
               "label": "Plane Bias (type strata)",
               "path": "visualisation.graphs.knowledge.physics.planeBiasK",
@@ -826,58 +812,72 @@
               "path": "visualisation.graphs.knowledge.physics.planeSpacing",
               "control": "slider",
               "scope": "shared"
+            }
+          ],
+          "panels": []
+        },
+        {
+          "label": "Hierarchy",
+          "fields": [
+            {
+              "key": "dagBiasK",
+              "label": "Spheres: pull",
+              "path": "visualisation.graphs.knowledge.physics.dagBiasK",
+              "control": "slider",
+              "scope": "shared"
+            },
+            {
+              "key": "dagLevelDistance",
+              "label": "Spheres: distance between them",
+              "path": "visualisation.graphs.knowledge.physics.dagLevelDistance",
+              "control": "slider",
+              "scope": "shared"
             },
             {
               "key": "layerBiasK",
-              "label": "Sugiyama layer force",
+              "label": "Floors: pull",
               "path": "visualisation.graphs.knowledge.physics.layerBiasK",
               "control": "slider",
               "scope": "shared"
             },
             {
               "key": "layerSpacing",
-              "label": "Sugiyama layer spacing",
+              "label": "Floors: height between them",
               "path": "visualisation.graphs.knowledge.physics.layerSpacing",
               "control": "slider",
               "scope": "shared"
-            }
-          ],
-          "panels": []
-        },
-        {
-          "label": "Semantic forces › DAG Layering",
-          "fields": [
+            },
             {
               "key": "semantic.dag.enabled",
-              "label": "DAG Layering",
+              "label": "Levels",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.enabled",
               "control": "toggle",
               "scope": "shared"
             },
             {
               "key": "semantic.dag.verticalSpacing",
-              "label": "Level Spacing",
+              "label": "Levels: height between them",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.verticalSpacing",
               "control": "slider",
               "scope": "shared"
             },
             {
               "key": "semantic.dag.horizontalSpacing",
-              "label": "Sibling Spacing",
+              "label": "Levels: room between neighbours",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.horizontalSpacing",
               "control": "slider",
               "scope": "shared"
             },
             {
               "key": "semantic.dag.levelAttraction",
-              "label": "Level Attraction",
+              "label": "Levels: pull",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.levelAttraction",
               "control": "slider",
               "scope": "shared"
             },
             {
               "key": "semantic.dag.siblingRepulsion",
-              "label": "Sibling Repulsion",
+              "label": "Levels: push between neighbours",
               "path": "visualisation.graphs.knowledge.physics.semantic.dag.siblingRepulsion",
               "control": "slider",
               "scope": "shared"
@@ -1073,13 +1073,6 @@
               "scope": "shared"
             },
             {
-              "key": "semantic.maturityLayout.verticalSpacing",
-              "label": "Stage Spacing",
-              "path": "visualisation.graphs.knowledge.physics.semantic.maturityLayout.verticalSpacing",
-              "control": "slider",
-              "scope": "shared"
-            },
-            {
               "key": "semantic.maturityLayout.levelAttraction",
               "label": "Stage Attraction",
               "path": "visualisation.graphs.knowledge.physics.semantic.maturityLayout.levelAttraction",
@@ -1165,13 +1158,6 @@
               "key": "dt",
               "label": "Time Step",
               "path": "visualisation.graphs.knowledge.physics.dt",
-              "control": "slider",
-              "scope": "shared"
-            },
-            {
-              "key": "iterations",
-              "label": "Iterations",
-              "path": "visualisation.graphs.knowledge.physics.iterations",
               "control": "slider",
               "scope": "shared"
             },
@@ -1303,13 +1289,6 @@
               "key": "gemClearcoatRoughness",
               "label": "Clearcoat Rough",
               "path": "visualisation.gemMaterial.clearcoatRoughness",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "gemEmissiveIntensity",
-              "label": "Gem Emissive",
-              "path": "visualisation.gemMaterial.emissiveIntensity",
               "control": "slider",
               "scope": "server"
             },

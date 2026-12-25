@@ -73,7 +73,28 @@ This amends ADR-2140 and extends its first decision to all settings.
    for something else (`edges.opacity`) no longer moves the new one.
 6. **A cap on a stored value is its validated range, not a second one in the kernel's caller**: the clamp
    and the 0.0001 threshold on `clusterStrength` are gone (0 is off).
-7. **Left as they are**: the route glow in the memory explorer sets eight strengths, each with an offset
+7. **A control that moves nothing is taken off the panels; its stored value stays.** `physics.iterations`
+   (no solver reads it), `gemMaterial.emissiveIntensity` (no gem that is drawn reads it; Gem Glow does it) and
+   `semantic.maturityLayout.verticalSpacing` (the kernel spaces stages by `stageSeparation`). With them went
+   the desktop store's `updatePhysics` and `GPUPhysicsParams`, a second way to write physics with ranges of
+   its own that nothing called; last present in `eb2da94bd`, `client/src/store/settings/physicsSlice.ts`.
+   Glow Threshold stays and says that it is read only while the whole scene glows.
+8. **0 still means the layout mode's default (ADR-2140); the panels show the number that acts.** The
+   table's `zeroIs` is emitted from `resolve_mode_defaults` itself.
+9. **The hierarchy's shapes stand together under Layout › Hierarchy, named for what one sees**: *Spheres*
+   around the middle (`dagBiasK`, `dagLevelDistance`), flat *Floors* (`layerBiasK`, `layerSpacing`) and flat
+   *Levels* whose nodes push each other apart (`semantic.dag`). The words come from the table, so the desktop
+   and the headset say the same (the headset has no Floors; its *Rings* are another thing, the radial
+   constraint). Each distance names the switch that makes it act and is shown idle while that is off; the
+   layout mode's own pull counts as on. The three use the same ranks and pull against each other; with two on, the
+   panel says so and offers a button for each that keeps it alone. Nothing is switched unasked. None is
+   removed here. **`layerBiasK` should survive `semantic.dag`**: both draw a node to rank x spacing on the
+   y axis, but `layerBiasK` is what the hierarchical layout modes set, and it needs no level computation of
+   its own. What only `semantic.dag` has is the repulsion between nodes of one level; that would have to
+   move first.
+10. **The headset's Spread moves what the desktop's Spread dial moves**: with LinLog on, the scaling ratio
+   and the centre pull; `repelK`, which it moved before, is not read then.
+11. **Left as they are**: the route glow in the memory explorer sets eight strengths, each with an offset
    of its own, and has no single value to take them up; the pulse depth of the edge tubes is the shape of
    the animation; the 0.5 floor of a memory point keeps it visible.
 
@@ -84,6 +105,8 @@ tab** still finds its keys and draws its last picture; what it writes to a retir
 drew. The Glow dial also writes the gems' two values, so it does what it did. Asked in the chat for an
 edge opacity of 50 %, both sliders go to their middle; before, that number went through the tubes' slider
 and drew the lines at 60 %.
+
+An export or an old tab may still carry the values of item 7; they are stored and move nothing, as before.
 
 A new physics number needs one row; tests fail when a panel's copy, the reference page or the client's
 defaults depart from it. Widened sliders reach values that were only possible through the API.

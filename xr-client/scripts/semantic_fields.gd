@@ -53,6 +53,17 @@ func sliders_for(group: String) -> Array:
 	return rows_for(group).filter(func(r: Dictionary) -> bool: return r["kind"] == "slider")
 
 
+## The label of the switch that `row` acts with, while that is off; "" while it acts or none is known.
+func idle_for(row: Dictionary, values: Dictionary) -> String:
+	var with: String = String(row.get("actsWhile", ""))
+	if with == "" or values.get(with, true):
+		return ""
+	for r: Dictionary in rows:
+		if r["path"] == with:
+			return String(r["label"])
+	return with
+
+
 ## path -> default, for every row.
 func defaults() -> Dictionary:
 	var d := {}

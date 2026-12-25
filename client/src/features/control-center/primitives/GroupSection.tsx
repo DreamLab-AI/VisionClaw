@@ -13,6 +13,7 @@
 import React, { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { RegistryField, RegistryGroup } from '../registry/types';
+import { HierarchyNotice } from './HierarchyNotice';
 import { SettingRow, testIdFor } from './SettingRow';
 import { isAdvancedSubsection, subsectionKey } from '../registry/advancedSubsections';
 import { useControlCenterUI } from '../state/useControlCenterUI';
@@ -99,6 +100,7 @@ export const GroupSection: React.FC<GroupSectionProps> = ({
                   {!open && <span>{visibleFields.filter((f) => f.subgroup === subgroup).length} hidden</span>}
                 </button>
               )}
+              {showDivider && subgroup === 'Hierarchy' && <HierarchyNotice />}
               {open && (
                 <SettingRow
                   field={field}

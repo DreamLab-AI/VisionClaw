@@ -20,8 +20,8 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
-  motion: 86, // + the two stored ontology-constraint keys (ADR-2192)
-  look: 26, // + knowledge node size, Gem Glow and Gem Pulse (ADR-2272)
+  motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
+  look: 25, // + knowledge node size, Gem Glow and Gem Pulse; - Gem Emissive, which nothing drawn reads (ADR-2272)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 32,
@@ -37,8 +37,8 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   layers: 17, // + Community Labels and Highlight Bridges (ADR-2206)
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
-  layout: 82, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 54,
+  layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
+  look: 53,
   agents: 30,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
@@ -110,9 +110,11 @@ const LAYOUT_MODE_PATHS: string[] = ['visualisation.graphs.knowledge.physics.lay
  */
 /** The semantic-force controls: the physics `semantic` group, defined once in Rust and emitted as
  *  semanticFields.json. They post-date the WP5 baseline, so (c) excludes them and (c6) asserts them. */
-const SEMANTIC_PATHS: string[] = (semanticDoc as { fields: { path: string }[] }).fields.map(
-  (f) => `visualisation.graphs.knowledge.physics.semantic.${f.path}`,
-);
+const semanticPaths = (shown: boolean): string[] =>
+  (semanticDoc as { fields: { path: string; kind: string }[] }).fields
+    .filter((f) => (f.kind !== 'stored') === shown)
+    .map((f) => `visualisation.graphs.knowledge.physics.semantic.${f.path}`);
+const SEMANTIC_PATHS = semanticPaths(true);
 
 /**
  * The graph-view overview contract (ADR-2179..2186). Post-dates the WP5 baseline;
@@ -163,6 +165,9 @@ const RETIRED_PATHS: string[] = [
   'qualityGates.dagSiblingRepulsion',
   'qualityGates.typeClusterAttraction',
   'qualityGates.typeClusterRadius',
+  // Stored, but read by nothing that computes or draws (ADR-2272)
+  'visualisation.graphs.knowledge.physics.iterations',
+  'visualisation.gemMaterial.emissiveIntensity',
 ];
 
 /** ADR-2189 deletions from the frozen legacy baseline (the Agents/Decisions deletions are post-baseline). */
@@ -518,7 +523,10 @@ describe('control-center settings registry', () => {
     const byPath = new Map(motion.fields.map((f) => [f.path, f]));
     const rows = (semanticDoc as { fields: { path: string; kind: string; label: string; min?: number; max?: number; step?: number }[] }).fields;
     expect(rows).toHaveLength(35);
-    for (const row of rows) {
+    // what is stored and read by nothing is not a control
+    expect(semanticPaths(false)).toEqual(['visualisation.graphs.knowledge.physics.semantic.maturityLayout.verticalSpacing']);
+    for (const p of semanticPaths(false)) expect(ALL_PATHS).not.toContain(p);
+    for (const row of rows.filter((r) => r.kind !== 'stored')) {
       const f = byPath.get(`visualisation.graphs.knowledge.physics.semantic.${row.path}`);
       expect(f, row.path).toBeDefined();
       expect(f!.type).toBe(row.kind);

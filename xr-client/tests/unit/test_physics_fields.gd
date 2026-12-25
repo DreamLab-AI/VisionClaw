@@ -43,3 +43,43 @@ func test_every_layout_mode_of_the_server_has_a_name_on_the_button() -> void:
 	for m: String in modes:
 		assert_true(GraphScene.LAYOUT_MODE_LABELS.has(m), m)
 	assert_eq(GraphScene.LAYOUT_MODE_LABELS.size(), modes.size())
+
+
+func test_spread_in_linlog_mode_walks_the_desktop_dial() -> void:
+	var up: Dictionary = PhysicsFields.spread_step(PhysicsFields.default_of("scalingRatio"), 1)
+	# macros.ts at t = 0.6: 0.01 * 100^0.6 and 0.4 - 0.6 * 0.3
+	assert_almost_eq(float(up["scalingRatio"]), 0.1585, 0.0001)
+	assert_almost_eq(float(up["centerGravityK"]), 0.22, 0.0001)
+	var back: Dictionary = PhysicsFields.spread_step(float(up["scalingRatio"]), -1)
+	assert_almost_eq(float(back["scalingRatio"]), 0.1, 0.0002)
+	assert_almost_eq(float(PhysicsFields.spread_step(1.0, 1)["scalingRatio"]), 1.0, 0.0001, "the dial's end")
+	assert_almost_eq(float(PhysicsFields.spread_step(0.01, -1)["scalingRatio"]), 0.01, 0.0001)
+	assert_almost_eq(float(PhysicsFields.spread_step(20.0, 1)["scalingRatio"]), 20.0, 0.01, "stored beyond it: not thrown back")
+	assert_lt(float(PhysicsFields.spread_step(20.0, -1)["scalingRatio"]), 20.0)
+
+
+func test_a_spread_press_writes_what_acts_in_the_mode() -> void:
+	for lin_log: bool in [true, false]:
+		var scene: SpreadScene = SpreadScene.new()
+		scene._lin_log = lin_log
+		scene._request_spread(1.2, 1.15)
+		var keys: Array = scene.sent.keys()
+		keys.sort()
+		assert_eq(keys, ["centerGravityK", "scalingRatio"] if lin_log else ["repelK", "restLength"])
+		assert_gt(float(scene.sent["scalingRatio" if lin_log else "repelK"]), PhysicsFields.default_of("scalingRatio" if lin_log else "repelK"))
+		scene.free()
+
+
+class SpreadScene:
+	extends "res://scripts/graph_scene.gd"
+	var sent: Dictionary = {}
+
+	func _put_physics_body(body: Dictionary) -> bool:
+		sent = body
+		return true
+
+
+func test_a_stored_zero_shows_what_acts_in_the_mode() -> void:
+	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "radial"), 60.0, 0.001)
+	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "forceDirected"), 0.0, 0.001)
+	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 35.0, "radial"), 35.0, 0.001)

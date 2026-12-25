@@ -541,6 +541,34 @@ impl SimulationParams {
         }
     }
 
+    /// What [`Self::resolve_mode_defaults`] makes of a stored 0 in `mode`, by wire name. The panels
+    /// show these numbers, so that a 0 on a slider does not read as "off" where it is not.
+    pub fn numbers_for_a_stored_zero(mode: LayoutMode) -> Vec<(&'static str, f32)> {
+        let p = Self::from(&PhysicsSettings {
+            layout_mode: mode,
+            dag_bias_k: 0.0,
+            dag_level_distance: 0.0,
+            layer_bias_k: 0.0,
+            layer_spacing: 0.0,
+            center_gravity_k: 0.0,
+            sssp_alpha: 0.0,
+            cluster_strength: 0.0,
+            ..PhysicsSettings::default()
+        });
+        [
+            ("dagBiasK", p.dag_bias_k),
+            ("dagLevelDistance", p.dag_level_distance),
+            ("layerBiasK", p.layer_bias_k),
+            ("layerSpacing", p.layer_spacing),
+            ("centerGravityK", p.center_gravity_k),
+            ("ssspAlpha", p.sssp_alpha.unwrap_or(0.0)),
+            ("clusterStrength", p.cluster_strength),
+        ]
+        .into_iter()
+        .filter(|(_, v)| *v > 0.0)
+        .collect()
+    }
+
     /// Field-for-field copy of the stored document, before mode defaults.
     fn from_stored(physics: &PhysicsSettings) -> Self {
         Self {
@@ -758,6 +786,34 @@ mod layout_mode_resolution_tests {
         assert_eq!(
             SimulationParams::from(&stored(LayoutMode::ForceDirected)).cluster_strength,
             0.0
+        );
+    }
+
+    #[test]
+    fn the_numbers_shown_for_a_stored_zero_are_those_that_act() {
+        let shown = SimulationParams::numbers_for_a_stored_zero;
+        assert!(shown(LayoutMode::ForceDirected).is_empty());
+        assert_eq!(
+            shown(LayoutMode::Radial),
+            [
+                ("dagBiasK", 1.0),
+                ("dagLevelDistance", 60.0),
+                ("centerGravityK", 0.1),
+                ("ssspAlpha", 0.5)
+            ]
+        );
+        assert_eq!(
+            shown(LayoutMode::Hierarchical),
+            [
+                ("layerBiasK", 1.0),
+                ("layerSpacing", 60.0),
+                ("centerGravityK", 0.1),
+                ("ssspAlpha", 0.5)
+            ]
+        );
+        assert_eq!(
+            shown(LayoutMode::TypeClustering),
+            [("clusterStrength", 0.01)]
         );
     }
 

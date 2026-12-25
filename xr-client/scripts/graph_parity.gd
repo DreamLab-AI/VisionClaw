@@ -1,4 +1,5 @@
 extends Node
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 
 ## XR ↔ desktop parity wiring (WP1 domain colour, WP2 settings/filter sync,
@@ -40,6 +41,7 @@ const HANDLED_TYPES: Array[String] = ["settingsUpdated", "filter_update_success"
 const PHYSICS_FIELDS: Dictionary = {
 	"repel_k": "_repel_k",
 	"rest_length": "_rest_length",
+	"scaling_ratio": "_scaling_ratio",
 	"dag_level_distance": "_dag_level_distance",
 	"plane_bias_k": "_plane_bias_k",
 	"plane_spacing": "_plane_spacing",
@@ -392,9 +394,11 @@ func apply_physics_body(text: String) -> Dictionary:
 			_set_scene(PHYSICS_FIELDS[k], float(view[k]))
 	if view.has("dag_bias_k"):
 		_set_scene("_dag_bias_on", float(view["dag_bias_k"]) > 0.0)
+	_read_forces(text)
+	if view.has("lin_log_mode"):
+		_set_scene("_lin_log", float(view["lin_log_mode"]) > 0.0)
 	if not view.is_empty() and _scene != null and _scene.has_method("_refresh_controls_status"):
 		_scene._refresh_controls_status()
-	_read_forces(text)
 	return view
 
 
@@ -410,7 +414,7 @@ func _current_group() -> String:
 	return String(_fields_ref().groups[_forces_group])
 
 
-## Take the `semantic` group out of a GET /api/settings/physics body (flat or enveloped).
+## Take the layout mode and the `semantic` group out of a GET /api/settings/physics body (flat or enveloped).
 func _read_forces(text: String) -> void:
 	var json := JSON.new()
 	if json.parse(text) != OK or typeof(json.data) != TYPE_DICTIONARY:
@@ -418,6 +422,10 @@ func _read_forces(text: String) -> void:
 	var body: Dictionary = json.data
 	if body.has("data") and typeof(body["data"]) == TYPE_DICTIONARY:
 		body = body["data"]
+	# The mode the server runs, so that the button does not start from the first one.
+	var mode: int = PhysicsFields.layout_modes().find(str(body.get("layoutMode", "")))
+	if mode >= 0:
+		_set_scene("_layout_mode_idx", mode)
 	var read: Dictionary = _fields_ref().read_view(body)
 	if read.is_empty():
 		return
@@ -434,6 +442,7 @@ func _render_forces() -> void:
 	for r: Dictionary in f.sliders_for(group):
 		var known: bool = _forces_values.has(r["path"])
 		rows.append({
+			"idle": f.idle_for(r, _forces_values),
 			"label": String(r["label"]),
 			"value": f.format_value(r, _forces_values[r["path"]]) if known else "…",
 			"hint": String(r["description"]),

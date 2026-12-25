@@ -134,7 +134,12 @@
       "min": 0.0,
       "path": "centerGravityK",
       "step": 0.01,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "dagLeftRight": 0.1,
+        "hierarchical": 0.1,
+        "radial": 0.1
+      }
     },
     {
       "accepts": {
@@ -189,11 +194,7 @@
         "min": 0.0
       },
       "default": 50.0,
-      "max": 1000.0,
-      "min": 0.0,
       "path": "iterations",
-      "step": 10.0,
-      "track": "linear",
       "whole": true
     },
     {
@@ -337,7 +338,12 @@
       "min": 0.0,
       "path": "ssspAlpha",
       "step": 0.1,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "dagLeftRight": 0.5,
+        "hierarchical": 0.5,
+        "radial": 0.5
+      }
     },
     {
       "accepts": {},
@@ -351,21 +357,32 @@
     {
       "accepts": {},
       "default": 0.0,
+      "description": "A sphere around the middle for each depth of the hierarchy. 0 is off, except in the radial mode",
+      "label": "Spheres: pull",
       "max": 2.0,
       "min": 0.0,
       "on": 0.6,
       "path": "dagBiasK",
       "step": 0.05,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "radial": 1.0
+      }
     },
     {
       "accepts": {},
+      "actsWhile": "dagBiasK",
       "default": 60.0,
+      "description": "From one sphere to the next. Acts while Spheres: pull is above 0 or the mode is radial",
+      "label": "Spheres: distance between them",
       "max": 200.0,
       "min": 10.0,
       "path": "dagLevelDistance",
       "step": 10.0,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "radial": 60.0
+      }
     },
     {
       "accepts": {},
@@ -389,20 +406,33 @@
     {
       "accepts": {},
       "default": 0.0,
+      "description": "A flat floor for each depth of the hierarchy, one above the other. 0 is off, except in the hierarchical modes",
+      "label": "Floors: pull",
       "max": 2.0,
       "min": 0.0,
       "path": "layerBiasK",
       "step": 0.05,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "dagLeftRight": 1.0,
+        "hierarchical": 1.0
+      }
     },
     {
       "accepts": {},
+      "actsWhile": "layerBiasK",
       "default": 60.0,
+      "description": "From one floor to the next. Acts while Floors: pull is above 0 or the mode is hierarchical",
+      "label": "Floors: height between them",
       "max": 200.0,
       "min": 10.0,
       "path": "layerSpacing",
       "step": 10.0,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "dagLeftRight": 60.0,
+        "hierarchical": 60.0
+      }
     },
     {
       "accepts": {},
@@ -484,7 +514,10 @@
       "min": 0.0,
       "path": "clusterStrength",
       "step": 0.0005,
-      "track": "linear"
+      "track": "linear",
+      "zeroIs": {
+        "typeClustering": 0.01
+      }
     },
     {
       "accepts": {

@@ -13,7 +13,10 @@ interface SemanticFieldRow {
   group: string;
   label: string;
   description: string;
-  kind: 'slider' | 'toggle';
+  /** `stored`: kept in the document, read by nothing, so not shown */
+  kind: 'slider' | 'toggle' | 'stored';
+  /** the switch that must be on for this row to act */
+  actsWhile?: string;
   default: number | boolean;
   min?: number;
   max?: number;
@@ -24,13 +27,23 @@ const P = 'visualisation.graphs.knowledge.physics.semantic.';
 
 export const SEMANTIC_FIELD_ROWS = (fieldsDoc as { fields: SemanticFieldRow[] }).fields;
 
-export const semanticFields: RegistryField[] = SEMANTIC_FIELD_ROWS.map((row) => {
+export const semanticFields: RegistryField[] = SEMANTIC_FIELD_ROWS.filter((row) => row.kind !== 'stored').map((row) => {
   const base = {
     key: `semantic.${row.path}`,
     subgroup: `Semantic: ${row.group}`,
     label: row.label,
     path: `${P}${row.path}`,
     description: row.description,
+    ...(row.actsWhile
+      ? {
+          actsWhen: {
+            path: `${P}${row.actsWhile}`,
+            equals: true,
+            shipped: SEMANTIC_FIELD_ROWS.find((r) => r.path === row.actsWhile)!.default === true,
+            otherwise: `Idle while "${SEMANTIC_FIELD_ROWS.find((r) => r.path === row.actsWhile)!.label}" is off`,
+          },
+        }
+      : {}),
   };
   return row.kind === 'toggle'
     ? { ...base, type: 'toggle' as const }

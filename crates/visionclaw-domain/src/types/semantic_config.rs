@@ -400,7 +400,8 @@ pub struct FieldSpec {
     pub group: &'static str,
     pub label: &'static str,
     pub description: &'static str,
-    /// `slider` or `toggle`.
+    /// `slider`, `toggle`, or `stored`: a number that is kept but that nothing reads, so no
+    /// panel shows it.
     pub kind: &'static str,
     pub min: f32,
     pub max: f32,
@@ -427,6 +428,18 @@ const fn slider(
         step,
     }
 }
+const fn stored(path: &'static str, group: &'static str, min: f32, max: f32) -> FieldSpec {
+    FieldSpec {
+        path,
+        group,
+        label: "",
+        description: "Kept for older documents; no force reads it",
+        kind: "stored",
+        min,
+        max,
+        step: 0.0,
+    }
+}
 const fn toggle(
     path: &'static str,
     group: &'static str,
@@ -446,11 +459,11 @@ const fn toggle(
 }
 
 pub const FIELDS: &[FieldSpec] = &[
-    toggle("dag.enabled", "DAG Layering", "DAG Layering", "Pull nodes onto the plane for their hierarchy level. Imposes layers: meaningful only for hierarchical corpora"),
-    slider("dag.verticalSpacing", "DAG Layering", "Level Spacing", "Distance between hierarchy levels", 10.0, 1000.0, 10.0),
-    slider("dag.horizontalSpacing", "DAG Layering", "Sibling Spacing", "Minimum separation between siblings on one level", 10.0, 1000.0, 10.0),
-    slider("dag.levelAttraction", "DAG Layering", "Level Attraction", "Pull toward the level plane", 0.0, 1.0, 0.005),
-    slider("dag.siblingRepulsion", "DAG Layering", "Sibling Repulsion", "Push between same-level nodes closer than the sibling spacing", 0.0, 5.0, 0.01),
+    toggle("dag.enabled", "Levels", "Levels", "Arranges the hierarchy as flat levels one above the other, and pushes the nodes of a level apart. Meaningful only for hierarchical corpora"),
+    slider("dag.verticalSpacing", "Levels", "Levels: height between them", "From one level to the next. Acts while Levels is on", 10.0, 1000.0, 10.0),
+    slider("dag.horizontalSpacing", "Levels", "Levels: room between neighbours", "Nodes of one level closer than this are pushed apart. Acts while Levels is on", 10.0, 1000.0, 10.0),
+    slider("dag.levelAttraction", "Levels", "Levels: pull", "How strongly a node is drawn to its level. Acts while Levels is on", 0.0, 1.0, 0.005),
+    slider("dag.siblingRepulsion", "Levels", "Levels: push between neighbours", "How strongly the nodes of one level push each other apart. Acts while Levels is on", 0.0, 5.0, 0.01),
     toggle("typeCluster.enabled", "Type Clustering", "Type Clustering", "Gather nodes of the same ontology type around the type centroid"),
     slider("typeCluster.clusterAttraction", "Type Clustering", "Attraction", "Pull toward the type centroid beyond the cluster radius", 0.0, 2.0, 0.01),
     slider("typeCluster.clusterRadius", "Type Clustering", "Cluster Radius", "Distance within which no pull applies", 10.0, 1000.0, 10.0),
@@ -473,7 +486,7 @@ pub const FIELDS: &[FieldSpec] = &[
     slider("roleCluster.clusterRadius", "Role Clustering", "Cluster Radius", "Distance within which no pull applies", 10.0, 1000.0, 10.0),
     slider("roleCluster.interRoleRepulsion", "Role Clustering", "Inter-Cluster Repulsion", "Push away from nodes of another role", 0.0, 50.0, 0.1),
     toggle("maturityLayout.enabled", "Maturity Layering", "Maturity Layering", "Layer nodes along Z by maturity stage. Imposes layers: off unless wanted"),
-    slider("maturityLayout.verticalSpacing", "Maturity Layering", "Stage Spacing", "Spacing between maturity stages", 10.0, 1000.0, 10.0),
+    stored("maturityLayout.verticalSpacing", "Maturity Layering", 10.0, 1000.0),
     slider("maturityLayout.levelAttraction", "Maturity Layering", "Stage Attraction", "Pull toward the stage plane", 0.0, 1.0, 0.005),
     slider("maturityLayout.stageSeparation", "Maturity Layering", "Stage Separation", "Z distance between adjacent stages", 0.0, 1000.0, 10.0),
     toggle("crossDomain.enabled", "Cross-Domain Links", "Cross-Domain Links", "Strengthen links that cross ontology domains"),
@@ -511,6 +524,10 @@ pub fn fields_json() -> serde_json::Value {
                 "description": f.description, "kind": f.kind, "default": default,
             });
             if f.kind == "slider" {
+                // The kernel leaves out the levels altogether while their switch is off.
+                if f.path.starts_with("dag.") {
+                    row["actsWhile"] = "dag.enabled".into();
+                }
                 row["min"] = clean(f.min);
                 row["max"] = clean(f.max);
                 row["step"] = clean(f.step);

@@ -58,7 +58,7 @@ export const SECTION_DEFS: SectionDef[] = [
       'Forces › Advanced',
       'Forces › Communities & constraints',
       'Shape',
-      'Semantic forces › DAG Layering',
+      'Hierarchy',
       'Semantic forces › Type Clustering',
       'Semantic forces › Collision',
       'Semantic forces › Weighted Springs',
@@ -116,6 +116,8 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'motion|Simulation': ['layout', 'Simulation'],
   'motion|Bounds': ['layout', 'Simulation › Bounds'],
   'motion|Layout Forces': ['layout', 'Shape'],
+  'motion|Hierarchy': ['layout', 'Hierarchy'],
+  'motion|Semantic: Levels': ['layout', 'Hierarchy'],
   'motion|Layout': ['layout', 'Mode'],
   'motion|Smooth Movement': ['look', 'Motion smoothing'],
 
@@ -212,11 +214,10 @@ export const PANEL_PLACEMENT: Record<string, Placement> = {
 /** Where a field is shown. Throws for an unmapped field so nothing drops out of the menus. */
 export function placeField(sourceGroup: string, field: RegistryField): { section: SectionId; subsection: string } {
   const byPath = field.path ? PATH_PLACEMENT[field.path] : undefined;
-  let placement: Placement | undefined = byPath;
+  let placement: Placement | undefined = byPath ?? SUBGROUP_PLACEMENT[`${sourceGroup}|${field.subgroup ?? ''}`];
   if (!placement && sourceGroup === 'motion' && field.subgroup?.startsWith('Semantic: ')) {
     placement = ['layout', `Semantic forces › ${field.subgroup.slice('Semantic: '.length)}`];
   }
-  placement ??= SUBGROUP_PLACEMENT[`${sourceGroup}|${field.subgroup ?? ''}`];
   if (!placement) {
     throw new Error(`placement: no section for ${sourceGroup}|${field.subgroup ?? ''} (${field.path ?? field.key})`);
   }

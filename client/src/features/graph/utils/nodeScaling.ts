@@ -6,8 +6,7 @@ import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../api/settings/defaults';
 // The shipped defaults, for when settings are not loaded yet or a field is missing.
 const KG_DEFAULTS = DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph;
 // Ontology coefficients. The ontology branch is now feature-driven (no global
-// multiplier): scale is composed from real, available signals so it lands in the
-// same world-unit ballpark as the KG branch (~2.5–19) without any magic factor.
+// multiplier): scale is composed from real, available signals.
 //   - connectionInfluence  → weight on sqrt(degree); degree is universal (works
 //                            for owl_class which carries no file_size).
 //   - sizeInfluence        → weight on log(file_size+1) volume term (page /
@@ -50,8 +49,7 @@ export const computeNodeScale = (
     //   + sqrt(degree)   * connInfluence   (universal — every node has a degree)
     //   + log(fileSize+1)* sizeInfluence   (page / ontology_node carry file_size)
     // then optionally refined (multiplicatively) by depth and instanceCount when
-    // those signals are actually present (>0). This lands ontology nodes in the
-    // same ~2.5–19 ballpark as the KG branch without any magic factor.
+    // those signals are actually present (>0).
     const cfg = visuals?.ontology;
     const connInfl = (cfg as { connectionInfluence?: number } | undefined)?.connectionInfluence
       ?? ONTO_DEFAULTS.connectionInfluence;

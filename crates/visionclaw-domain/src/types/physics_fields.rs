@@ -10,6 +10,7 @@
 
 use super::layout::LayoutMode;
 use super::physics_config::PhysicsSettings;
+use crate::models::simulation_params::SimulationParams;
 
 /// `(MIN, MAX)` pair for a single validated physics field.
 pub type Bound = (f32, f32);
@@ -149,6 +150,16 @@ pub struct Control {
     pub on: Option<f32>,
 }
 
+/// The words of a setting that both panels show, so that it has one name on the desktop and on the
+/// headset. Three forces give the hierarchy a shape; the first word of each label tells them apart.
+#[derive(Debug, Clone, Copy)]
+pub struct Words {
+    pub label: &'static str,
+    pub description: &'static str,
+    /// The field that must act (be above 0) for this one to act.
+    pub acts_while: Option<&'static str>,
+}
+
 /// One numeric field of the stored physics settings.
 #[derive(Clone, Copy)]
 pub struct PhysicsField {
@@ -160,6 +171,8 @@ pub struct PhysicsField {
     pub accepts: Bound,
     /// What a control offers, or `None` for a field without one.
     pub control: Option<Control>,
+    /// Set where both panels show the field; the desktop has its own words for the others.
+    pub words: Option<Words>,
     /// The stored value.
     pub get: fn(&PhysicsSettings) -> f32,
 }
@@ -203,9 +216,28 @@ macro_rules! field {
             name: stringify!($name),
             accepts: $accepts,
             control: $control,
+            words: None,
             get: |p| p.$name as f32,
         }
     };
+    ($path:literal, $name:ident, $accepts:expr, $control:expr, $words:expr) => {
+        PhysicsField {
+            words: Some($words),
+            ..field!($path, $name, $accepts, $control)
+        }
+    };
+}
+
+const fn words(
+    label: &'static str,
+    acts_while: Option<&'static str>,
+    description: &'static str,
+) -> Words {
+    Words {
+        label,
+        description,
+        acts_while,
+    }
 }
 
 /// Every numeric field at the top level of [`PhysicsSettings`]; the semantic forces have their
@@ -223,7 +255,8 @@ pub const PHYSICS_FIELDS: &[PhysicsField] = &[
     field!("maxForce", max_force, MAX_FORCE, even(1.0, 2000.0, 1.0)),
     field!("maxVelocity", max_velocity, MAX_VELOCITY, even(1.0, 500.0, 1.0)),
     field!("dt", dt, DT, whole(DT, 0.001)),
-    field!("iterations", iterations, NOT_NEGATIVE, even(0.0, 1000.0, 10.0)),
+    // Stored, but nothing on the way to the GPU reads it: no control.
+    field!("iterations", iterations, NOT_NEGATIVE, None),
     field!("warmupIterations", warmup_iterations, NOT_NEGATIVE, even(0.0, 500.0, 10.0)),
     field!("coolingRate", cooling_rate, COOLING_RATE, even(0.0, 0.01, 0.0001)),
     field!("globalSpeed", global_speed, ANY, even(0.0, 5.0, 0.01)),
@@ -238,12 +271,16 @@ pub const PHYSICS_FIELDS: &[PhysicsField] = &[
     field!("scalingRatio", scaling_ratio, ANY, ratio(0.01, 100.0, 0.01)),
     field!("ssspAlpha", sssp_alpha, SSSP_ALPHA, whole(SSSP_ALPHA, 0.1)),
     field!("axisCompressionZ", axis_compression_z, ANY, even(0.05, 1.0, 0.05)),
-    field!("dagBiasK", dag_bias_k, ANY, switched(0.0, 2.0, 0.05, 0.6)),
-    field!("dagLevelDistance", dag_level_distance, ANY, even(10.0, 200.0, 10.0)),
+    field!("dagBiasK", dag_bias_k, ANY, switched(0.0, 2.0, 0.05, 0.6),
+        words("Spheres: pull", None, "A sphere around the middle for each depth of the hierarchy. 0 is off, except in the radial mode")),
+    field!("dagLevelDistance", dag_level_distance, ANY, even(10.0, 200.0, 10.0),
+        words("Spheres: distance between them", Some("dagBiasK"), "From one sphere to the next. Acts while Spheres: pull is above 0 or the mode is radial")),
     field!("planeBiasK", plane_bias_k, ANY, switched(0.0, 2.0, 0.05, 1.0)),
     field!("planeSpacing", plane_spacing, ANY, even(0.0, 200.0, 10.0)),
-    field!("layerBiasK", layer_bias_k, ANY, even(0.0, 2.0, 0.05)),
-    field!("layerSpacing", layer_spacing, ANY, even(10.0, 200.0, 10.0)),
+    field!("layerBiasK", layer_bias_k, ANY, even(0.0, 2.0, 0.05),
+        words("Floors: pull", None, "A flat floor for each depth of the hierarchy, one above the other. 0 is off, except in the hierarchical modes")),
+    field!("layerSpacing", layer_spacing, ANY, even(10.0, 200.0, 10.0),
+        words("Floors: height between them", Some("layerBiasK"), "From one floor to the next. Acts while Floors: pull is above 0 or the mode is hierarchical")),
     field!("alignmentStrength", alignment_strength, ANY, None),
     field!("constraintRampFrames", constraint_ramp_frames, NOT_NEGATIVE, even(0.0, 300.0, 5.0)),
     field!("constraintMaxForcePerNode", constraint_max_force_per_node, ANY, even(0.0, 500.0, 5.0)),
@@ -313,6 +350,27 @@ pub fn physics_fields_json() -> serde_json::Value {
                 accepts.insert("max".into(), clean(f.accepts.1));
             }
             row["accepts"] = accepts.into();
+            if let Some(w) = f.words {
+                row["label"] = w.label.into();
+                row["description"] = w.description.into();
+                if let Some(other) = w.acts_while {
+                    row["actsWhile"] = other.into();
+                }
+            }
+            // What a stored 0 stands for, by layout mode.
+            let zero: serde_json::Map<String, serde_json::Value> = LayoutMode::ALL
+                .iter()
+                .filter_map(|&mode| {
+                    let (_, v) = SimulationParams::numbers_for_a_stored_zero(mode)
+                        .into_iter()
+                        .find(|(path, _)| *path == f.path)?;
+                    let name = serde_json::to_value(mode).ok()?;
+                    Some((name.as_str()?.to_string(), clean(v)))
+                })
+                .collect();
+            if !zero.is_empty() {
+                row["zeroIs"] = zero.into();
+            }
             if document[f.path].is_u64() {
                 row["whole"] = true.into();
             }

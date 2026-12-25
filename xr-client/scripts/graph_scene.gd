@@ -1155,6 +1155,9 @@ var _worn: bool = true
 # never shows numbers the GPU is not running. Mutated by Spread+/- presses.
 var _repel_k: float = PhysicsFields.default_of("repelK")
 var _rest_length: float = PhysicsFields.default_of("restLength")
+# In LinLog mode the scaling ratio is the repulsion; repelK and restLength do nothing.
+var _lin_log: bool = PhysicsFields.ships_on("linLogMode")
+var _scaling_ratio: float = PhysicsFields.default_of("scalingRatio")
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -3125,14 +3128,16 @@ func _refresh_controls_status() -> void:
 		# Drawn against every node the server sent, so that a graph shown in part is never
 		# mistaken for the whole.
 		hud.set_control_values({
-			"spread": _repel_k, "shells": _dag_level_distance, "gap": _plane_spacing,
+			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": PhysicsFields.acting("dagLevelDistance", _dag_level_distance, PhysicsFields.layout_modes()[_layout_mode_idx]), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
 			"node_size": _node_size_factor, "edge_share": _edge_share,
-			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, repulsion %.0f, rest length %.0f, depth %.2f%s" % [
-				_known_nodes(), _node_budget, doing, _repel_k, _rest_length, _z_compression, err]})
+			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
+				_known_nodes(), _node_budget, doing,
+				"repulsion %.2f" % _scaling_ratio if _lin_log else "repulsion %.0f, rest length %.0f" % [_repel_k, _rest_length],
+				_z_compression, err]})
 	# Press-only, no per-frame cost.
 	if hud.has_method("set_control_states"):
-		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k))
+		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k), _spheres_act() and not _dag_bias_on)
 	if hud.has_method("set_layout_mode_label"):
 		var mode: String = PhysicsFields.layout_modes()[_layout_mode_idx]
 		hud.set_layout_mode_label(String(LAYOUT_MODE_LABELS.get(mode, mode)))
@@ -3297,6 +3302,11 @@ func _on_cycles_completed(result: int, response_code: int, _headers: PackedStrin
 	_refresh_controls_status()
 
 
+# Whether the hierarchy's spheres act: switched on, or asked for by the layout mode itself.
+func _spheres_act() -> bool:
+	return _dag_bias_on or PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
+
+
 # Hierarchy toggle: PUT dagBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
 # commit-only-on-dispatch discipline as Spread, so a busy/failed PUT never drifts
 # the tracked toggle state away from what the server last received.
@@ -3410,12 +3420,18 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Spread ±: compute the candidate params, and only COMMIT the tracked values if the
+# Spread ±: writes the repulsion that acts in the current mode, as the desktop's dial does.
+# Compute the candidate params, and only COMMIT the tracked values if the
 # PUT actually dispatched — a busy/failed request must not drift repelK/restLength
 # away from what the server last received.
 func _request_spread(repel_mul: float, rest_mul: float) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
+		return
+	if _lin_log:
+		var step: Dictionary = PhysicsFields.spread_step(_scaling_ratio, 1 if repel_mul > 1.0 else -1)
+		if _put_physics_body(step):
+			_physics_staged = {"_scaling_ratio": step["scalingRatio"]}
 		return
 	var rk := PhysicsFields.held("repelK", _repel_k * repel_mul, _repel_k)
 	var rl := PhysicsFields.held("restLength", _rest_length * rest_mul, _rest_length)

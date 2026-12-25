@@ -13,6 +13,8 @@ export interface PhysicsFieldRow {
   default: number;
   /** what the server takes; a missing end is open */
   accepts: Accepts;
+  /** what a stored 0 stands for, by layout mode (SimulationParams::resolve_mode_defaults) */
+  zeroIs?: Record<string, number>;
   /** stored as an integer */
   whole?: boolean;
   /** what the slider spans: the range one normally moves in */
@@ -20,6 +22,11 @@ export interface PhysicsFieldRow {
   max?: number;
   step?: number;
   track?: 'linear' | 'log';
+  /** the words of a setting that the headset shows too; the others have theirs where they are placed */
+  label?: string;
+  description?: string;
+  /** the number that must act (be above 0) for this one to act */
+  actsWhile?: string;
   /** what a plain on/off button stores for "on" */
   on?: number;
 }
@@ -32,6 +39,16 @@ const byPath = new Map(PHYSICS_FIELD_ROWS.map((r) => [r.path, r]));
 /** Every plain default of the stored document, numbers, switches and choices. */
 export const PHYSICS_FIELD_DEFAULTS = doc.defaults as Record<string, number | boolean | string>;
 
+/** `actsWhen.equals` of a number that acts while another is above 0. */
+export const ABOVE_0 = 'above0';
+
+export const LAYOUT_MODE_PATH = `${PHYSICS_PREFIX}layoutMode`;
+
+/** The number that acts for the stored one: in some layout modes a 0 stands for the mode's own. */
+export function actingValue(zeroIs: Record<string, number> | undefined, stored: number, mode: unknown): number {
+  return stored <= 0 && typeof mode === 'string' ? (zeroIs?.[mode] ?? stored) : stored;
+}
+
 /** The layout modes the server stores, in panel order. */
 export const LAYOUT_MODES = doc.layoutModes as string[];
 
@@ -41,19 +58,26 @@ export function physicsField(name: string): PhysicsFieldRow {
   return row;
 }
 
-type SliderText = Omit<RegistryField, 'type' | 'path' | 'min' | 'max' | 'step' | 'track' | 'default' | 'accepts' | 'whole'>;
+type SliderText = { label?: string } & Omit<RegistryField, 'label' | 'type' | 'path' | 'min' | 'max' | 'step' | 'track' | 'default' | 'accepts' | 'whole' | 'zeroIs'>;
 
-/** A slider for the physics field `text.key`: only its words are written by hand. */
+/** A slider for the physics field `text.key`: only its words are written by hand, where the table has none. */
 export function physicsSlider(text: SliderText): RegistryField {
   const row = physicsField(text.key);
-  const words = (text.description ?? '').replace(/\.$/, '');
+  const words = (row.description ?? text.description ?? '').replace(/\.$/, '');
+  const label = row.label ?? text.label;
+  if (!label) throw new Error(`physics field ${text.key} has no label`);
   return {
     ...text,
+    label,
+    ...(row.actsWhile
+      ? { actsWhen: { path: `${PHYSICS_PREFIX}${row.actsWhile}`, equals: ABOVE_0, otherwise: `Idle while "${physicsField(row.actsWhile).label}" is 0` } }
+      : {}),
     type: 'slider',
     min: row.min,
     max: row.max,
     step: row.step,
     accepts: row.accepts,
+    ...(row.zeroIs ? { zeroIs: row.zeroIs } : {}),
     ...(row.whole ? { whole: true } : {}),
     ...(row.track === 'log' ? { track: 'log' as const } : {}),
     path: `${PHYSICS_PREFIX}${row.path}`,

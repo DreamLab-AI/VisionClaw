@@ -61,9 +61,12 @@ export interface RegistryField {
   isPowerUserOnly?: boolean;
   /**
    * The setting that must hold for this value to act, and the short reason the row
-   * shows when it does not. The control stays usable: the value is still stored.
+   * shows when it does not. The control stays usable: the value is still stored. A number holds
+   * while what acts of it is above 0 (`equals: 'above0'`; see `zeroIs`). `shipped` stands for a switch not read yet; without it, on.
    */
-  actsWhen?: { path: string; equals: boolean; otherwise: string };
+  actsWhen?: { path: string; equals: boolean | string; otherwise: string; shipped?: boolean };
+  /** what a stored 0 stands for, by layout mode; the row shows the number that acts */
+  zeroIs?: Record<string, number>;
   /** id of a macro that co-drives this path (dims the row while macro active) */
   macro?: string;
   /**

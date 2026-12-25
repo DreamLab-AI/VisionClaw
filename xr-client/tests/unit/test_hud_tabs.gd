@@ -481,3 +481,29 @@ func test_find_types_a_name_and_goes_to_what_is_pressed() -> void:
 	assert_signal_emitted_with_parameters(hud, "control_pressed", ["find_go:7"])
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+# ---- the hierarchy's distances say which switch makes them act -----------------------------
+
+func test_a_distance_without_its_shape_is_shown_idle() -> void:
+	var hud: Node3D = await _make_hud()
+	var p: RefCounted = hud.layout_pages
+	var name_l: Label = p.shells.get_child(0)
+	var show := func(act: bool, by_mode: bool) -> void:
+		hud.set_control_states(act and not by_mode, false, false, by_mode)
+		p.set_values(120.0, 60.0, 0.0, "", act)
+	show.call(false, false)
+	assert_eq(name_l.text, "Spheres: distance between them\nIdle while Spheres is off")
+	assert_lt(p.shells.modulate.a, 1.0)
+	assert_false(p.shells_value.text.is_empty(), "the stored number stays in view")
+	show.call(true, false)
+	assert_eq(name_l.text, "Spheres: distance between them")
+	assert_eq(p.shells.modulate.a, 1.0)
+	show.call(true, true)
+	assert_string_contains(p.hierarchy.get_node("State").text, "by the layout mode")
+	hud.render_forces("Levels", 0, 8, false, [{"label": "Levels: pull", "value": "0.030", "idle": "Levels"}])
+	assert_eq((p.force_rows[0]["name"] as Label).text, "Levels: pull  (idle)")
+	hud.render_forces("Levels", 0, 8, true, [{"label": "Levels: pull", "value": "0.030", "idle": ""}])
+	assert_eq((p.force_rows[0]["name"] as Label).text, "Levels: pull")
+	hud.queue_free()
+	await get_tree().process_frame

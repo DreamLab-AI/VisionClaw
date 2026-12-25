@@ -328,3 +328,9 @@
   border-color: rgb(245 158 11 / 0.7);
   color: rgb(251 191 36);
 }
+
+/* A setting that does not act at present: quiet, but still legible and usable. */
+.cc-row[data-idle] > .cc-row-header,
+.cc-row[data-idle] > .cc-row-header + * {
+  opacity: 0.55;
+}

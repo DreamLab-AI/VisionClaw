@@ -93,7 +93,7 @@ apart.
 | Max Force | `maxForce` | f32 | 0.1 – 5000 | **150** | Per-node force cap. Lower prevents explosion on high-degree hubs |
 | Temperature | `temperature` | f32 | 0 – 1 | **0** | Simulated-annealing energy injected per step. 0 = no random jitter (deterministic) |
 | Cooling Rate | `coolingRate` | f32 | 0 – 1 | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
-| Iterations | `iterations` | u32 | 0 – 2000 | **50** | Solver iterations per frame in batched modes |
+| Iterations | `iterations` | u32 | 0 – 2000 | **50** | Stored only: nothing reads it, and no panel shows it (ADR-2272) |
 | Warmup Iterations | `warmupIterations` | u32 | 0 – 500 | **100** | Initial stabilisation steps before convergence is checked, so residual reheat energy does not trigger false early termination |
 
 The runtime also holds a **stability-warmup window** in `ForceComputeActor` independent of
@@ -274,7 +274,7 @@ planes (`dag`, `maturityLayout`) ship **off**.
 | `attributeSpring` | on | `baseSpringK` 0.01, `weightMultiplier` 0.5, `restLengthMin` 30, `restLengthMax` 200 |
 | `physicalityCluster` | on | `clusterAttraction` 0.5, `clusterRadius` 180, `interPhysicalityRepulsion` 0.25 |
 | `roleCluster` | on | `clusterAttraction` 0.45, `clusterRadius` 160, `interRoleRepulsion` 0.2 |
-| `maturityLayout` | **off** | `verticalSpacing` 150, `levelAttraction` 0.08, `stageSeparation` 100 |
+| `maturityLayout` | **off** | `levelAttraction` 0.08, `stageSeparation` 100 (`verticalSpacing` 150 is stored and not read) |
 | `crossDomain` | on | `baseStrength` 0.3, `linkCountMultiplier` 0.1, `maxStrengthBoost` 2.0, `restLength` 200 |
 
 Validated ranges live beside each field in `semantic_config.rs` (`#[validate(range(...))]`); a
