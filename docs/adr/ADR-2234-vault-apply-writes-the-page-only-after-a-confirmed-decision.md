@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2b18d556ce26fa4878d1f778fd0ecb4af5ef4e52
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -287,3 +287,9 @@ The .env reader, two argument checks and the help of the vault commands changed;
 The offline stamp check moved from `vault verify` to `vault_core::apply::check_latest_stamp`, in the same order, so that the sync can use it. `vault apply` writes as before. The message for a stamp that does not match no longer says that the page was edited, which the check cannot know.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The state table gained the wait of an approved application; `vault apply` still writes only after a confirmed decision.
+
+**The decision holds.** Checked by reading the diff.

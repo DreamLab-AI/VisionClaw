@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9326305c2d90405c4595013d5fc40871ccf3c026
+verified_commit: 2b18d556ce26fa4878d1f778fd0ecb4af5ef4e52
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -336,3 +336,9 @@ One rule for the values of a page changed. What this record decides does not tou
 All seven reviewed branches are in.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The filter gained a list of hidden names in a given spelling; relation laws are not touched.
+
+**The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7969cf7082b33bcf8ff76cd65c4712f5eb935b07
+verified_commit: 2b18d556ce26fa4878d1f778fd0ecb4af5ef4e52
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -107,5 +107,11 @@ Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a
 ## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
 
 The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The filter gained a list of hidden names in a given spelling; what a share shows did not change.
 
 **The decision holds.** Checked by reading the diff.
