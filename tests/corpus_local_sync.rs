@@ -1533,11 +1533,19 @@ async fn a_page_has_the_domain_its_author_wrote() {
             "domain: distributed-collaboration\n".to_string(),
         ),
         ("Drone ethics", "source-domain: blockchain\n".to_string()),
+        (
+            "Kite ethics",
+            "domain: robotics\nsource-domain: blockchain\n".to_string(),
+        ),
         ("Motor ethics", String::new()),
         ("Plain ethics", String::new()),
         ("Asking ethics", "domain: \"which one?\"\n".to_string()),
         ("Wheel", format!("{class}wheel\ndomain: robotics\n")),
         ("Cog", format!("{class}cog\nsource-domain: robotics\n")),
+        (
+            "Axle",
+            format!("{class}axle\ndomain: robotics\nsource-domain: blockchain\n"),
+        ),
         ("Cam", format!("{class}cam\ndomain: \"which one?\"\n")),
     ] {
         write_page(
@@ -1551,11 +1559,13 @@ async fn a_page_has_the_domain_its_author_wrote() {
     for (title, domain) in [
         ("Sensor ethics", Some("distributed-collaboration")),
         ("Drone ethics", Some("blockchain")),
+        ("Kite ethics", Some("robotics")), // `domain` before `source-domain`
         ("Motor ethics", Some("robotics")),
         ("Plain ethics", None),
         ("Asking ethics", None), // not a plain name
         ("Wheel", Some("robotics")),
         ("Cog", Some("robotics")),
+        ("Axle", Some("robotics")),
         ("Cam", None),
     ] {
         let node = graph.nodes.iter().find(|n| n.label == title).unwrap();
