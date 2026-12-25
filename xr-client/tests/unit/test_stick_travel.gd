@@ -172,6 +172,8 @@ func test_how_far_a_teleport_reaches() -> void:
 	assert_true((at.call(1.0, -11.0) as Vector3).is_finite(), "about five metres")
 	assert_false((at.call(1.0, -8.0) as Vector3).is_finite(), "about seven")
 	assert_false((at.call(0.1, -2.0) as Vector3).is_finite(), "too flat to aim with, however near")
+	assert_false(StickTravel._floor_point(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-0.2)), Vector3(0.0, 0.1, 0.0)), 0.0, 60.0).is_finite(),
+			"in a large room too, only ten times flatter")
 	assert_false((at.call(-0.5, -45.0) as Vector3).is_finite(), "from under the floor")
 
 

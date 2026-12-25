@@ -661,13 +661,17 @@ pub enum Travel {
 pub const TELEPORT_ARM_S: f32 = 0.25;
 /// How far a teleport reaches until the scene says otherwise (`RoomSize.hop_reach`).
 pub const TELEPORT_REACH_M: f32 = 6.0;
+/// The least a ray falls, as part of its length, to mean the floor. A flatter one is no aim, however
+/// near the floor is: a hand held low, say. Where a teleport goes further than
+/// [`TELEPORT_REACH_M`] a ray may be as much flatter.
+pub const LEAST_FALL: f32 = 0.05;
 /// Hand travel for one turn, and the size of a turn.
 pub const TURN_PULL_M: f32 = 0.12;
 pub const TURN_DEG: f32 = 30.0;
 
 /// Where a ray meets the floor (y = 0), if it does so within `reach` metres.
 pub fn floor_point(origin: V3, dir: V3, reach: f32) -> Option<V3> {
-    if dir.y >= 0.0 || origin.y <= 0.0 {
+    if dir.y > -LEAST_FALL * (TELEPORT_REACH_M / reach).min(1.0) || origin.y <= 0.0 {
         return None;
     }
     let at = origin - dir * (origin.y / dir.y);
@@ -679,7 +683,7 @@ impl Travel {
     pub fn begin(origin: V3, dir: V3, reach: f32) -> Self {
         // A ray at the floor but out of reach still means the floor. In a large room one flatter
         // than that reaches it too.
-        if dir.y <= -0.05 || floor_point(origin, dir, reach).is_some() {
+        if dir.y <= -LEAST_FALL || floor_point(origin, dir, reach).is_some() {
             Travel::Teleport {
                 held: 0.0,
                 to: None,
@@ -1610,6 +1614,10 @@ mod tests {
                 assert!((to.z + metres).abs() < 0.01);
             }
         }
+        let low = V3::new(0.0, 0.1, 0.0);
+        let flat = V3::new(0.0, -0.035, -1.0).normalize();
+        assert_eq!(floor_point(low, flat, TELEPORT_REACH_M), None, "3 m off, but no aim");
+        assert_eq!(floor_point(low, V3::new(0.0, -0.004, -1.0).normalize(), 60.0), None);
         for level in [-V3::z(), V3::new(0.0, 0.02, -1.0).normalize()] {
             assert_eq!(Travel::begin(from, level, 60.0), Travel::Turn { from });
         }

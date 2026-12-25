@@ -17,6 +17,9 @@ const THUMBSTICKS: Array[String] = [
 ]
 const PUSH: float = 0.7
 const REST: float = 0.35
+const RoomSize := preload("res://scripts/room_size.gd")
+## The least a ray falls, as part of its length, to mean the floor (== hand_gesture.rs LEAST_FALL).
+const LEAST_FALL: float = 0.05
 ## The floor point aimed at, or not finite.
 var target := Vector3.INF
 # "", "turn" or "aim": what this push is for, until the stick rests again.
@@ -60,10 +63,11 @@ func hold(stick: Vector2) -> void:
 		_use = "none"
 
 
-# The reach alone says how flat a ray may be. A level one, or one from below the floor, meets none.
+# A ray too flat to aim with meets no floor, however near: a wand held low, say. The further one may
+# go, the flatter it may be, as the same height is a smaller angle there.
 static func _floor_point(aim: Transform3D, floor_y: float, reach: float) -> Vector3:
 	var dir: Vector3 = -aim.basis.z.normalized()
-	if dir.y >= 0.0 or aim.origin.y <= floor_y:
+	if dir.y > -LEAST_FALL * minf(1.0, RoomSize.HOP_M / reach) or aim.origin.y <= floor_y:
 		return Vector3.INF
 	var at: Vector3 = aim.origin + dir * ((floor_y - aim.origin.y) / dir.y)
 	return at if Vector2(at.x - aim.origin.x, at.z - aim.origin.z).length() <= reach else Vector3.INF
