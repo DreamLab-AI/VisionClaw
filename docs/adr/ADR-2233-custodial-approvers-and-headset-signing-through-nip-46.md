@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
+verified_commit: b9c407c9c26e5370b07cf762d13172bdc04fa5f5
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -885,5 +885,14 @@ All seven reviewed branches are in.
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
+
+A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
+does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
+meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
+most. The tests hold the lock from a second connection; without the cure both fail.
 
 **The decision holds.**

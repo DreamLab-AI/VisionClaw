@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
+verified_commit: b9c407c9c26e5370b07cf762d13172bdc04fa5f5
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -517,5 +517,14 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
+
+A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
+does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
+meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
+most. The tests hold the lock from a second connection; without the cure both fail.
 
 **The decision holds.**
