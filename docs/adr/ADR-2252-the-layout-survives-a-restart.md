@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 4237fed0b5ba6c0ed79d85c97c8a37aeb2f54361
+verified_commit: 4c186ac6efb9d358773ebb5973172086bbeb39df
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -319,5 +319,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
 Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
+
+They answer 503 while no page is loaded; no decision changed.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 62ac012046af6a1f846bd8f0757f7bfa68207989
+verified_commit: 4c186ac6efb9d358773ebb5973172086bbeb39df
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -460,5 +460,11 @@ Totals over the whole ontology store go to those who see all of it.
 ## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
 
 Reports are refused while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
+
+They answer 503 while no page is loaded; no decision changed.
 
 **The decision holds.**
