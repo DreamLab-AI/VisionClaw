@@ -147,7 +147,7 @@ func test_a_read_names_no_body() -> void:
 
 # A write added later is signed with the text it sends, or this says so.
 func test_no_script_sends_a_write_signed_without_its_body() -> void:
-	var writes := RegEx.create_from_string("(_auth_headers|nip98_header|_auth\\.call)\\(url, \"(POST|PUT|PATCH|DELETE)\"\\)")
+	var writes := RegEx.create_from_string("(_auth_headers|nip98_header|auth\\.call)\\([^,()]*(\\(\\))?, *\"(POST|PUT|PATCH|DELETE)\" *(\\)|, *\"\")")
 	for file: String in DirAccess.get_files_at("res://scripts"):
 		if file.ends_with(".gd"):
 			assert_null(writes.search(FileAccess.get_file_as_string("res://scripts/" + file)), file)

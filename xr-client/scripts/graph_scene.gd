@@ -3183,7 +3183,7 @@ func _request_fold(delta: int) -> void:
 	var url := "%s/api/graph/fold?level=%d" % [_http_base(), target]
 	if pinned_csv != "":
 		url += "&pinned=" + pinned_csv
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _fold_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: fold GET failed to start (%d)" % err)
@@ -3275,7 +3275,7 @@ func _fetch_cycles() -> void:
 	if not _gate_for_volume(_focused_volume, BackendCaps.CYCLES, "cycle analysis"):
 		return
 	var url := "%s/api/analytics/cycles" % _http_base()
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _cycles_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: cycles GET failed to start (%d)" % err)
@@ -3468,8 +3468,8 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # the legacy dev bearer (which the server takes as its own dev user) only when no
 # real secret was supplied — the dev flow. In release builds the dev bearer
 # 401s, so a real secret is mandatory there.
-## A write is signed for the text of its body, which must then be sent as it is.
-func _auth_headers(url: String, method: String, body: String = "") -> PackedStringArray:
+## A write is signed for the text of its body, which must then be sent as it is; a read has "".
+func _auth_headers(url: String, method: String, body: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
 		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method, body)))
@@ -6561,7 +6561,7 @@ func _request_node_relations(node_id: int) -> void:
 	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node relations", true):
 		return
 	var url := "%s/api/graph/node/%d/relations" % [_http_base(), node_id]
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	_relations_http.cancel_request()  # supersede any in-flight fetch for a prior node
 	var err := _relations_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:

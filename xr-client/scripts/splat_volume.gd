@@ -706,7 +706,7 @@ func _http_get(url: String, timeout: float, done: Callable) -> void:
 		done.call(code if result == HTTPRequest.RESULT_SUCCESS else 0, body))
 	var headers := PackedStringArray()
 	if auth.is_valid():
-		headers = auth.call(url, "GET")
+		headers = auth.call(url, "GET", "")
 	var err := req.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		req.queue_free()

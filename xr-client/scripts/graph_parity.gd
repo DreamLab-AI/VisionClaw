@@ -364,7 +364,7 @@ func _maybe_fetch_physics() -> void:
 		_physics_wanted = false
 		return
 	var url: String = "%s%s" % [_scene._http_base(), PHYSICS_PATH]
-	var headers: PackedStringArray = _scene._auth_headers(url, "GET")
+	var headers: PackedStringArray = _scene._auth_headers(url, "GET", "")
 	if _physics_get.request(url, headers, HTTPClient.METHOD_GET) != OK:
 		return   # retry next frame
 	_physics_wanted = false
@@ -519,7 +519,7 @@ func _poll_demo(delta: float) -> void:
 	if not _scene.has_method("_http_base") or not _scene.has_method("_auth_headers"):
 		return
 	var url: String = "%s%s" % [_scene._http_base(), DEMO_PATH]
-	if _demo_get.request(url, _scene._auth_headers(url, "GET"), HTTPClient.METHOD_GET) != OK:
+	if _demo_get.request(url, _scene._auth_headers(url, "GET", ""), HTTPClient.METHOD_GET) != OK:
 		_demo_timer = DEMO_POLL_SEC
 		return
 	_demo_inflight = true
@@ -577,7 +577,7 @@ func _poll_settlement(delta: float) -> void:
 	if not _scene.has_method("_http_base") or not _scene.has_method("_auth_headers"):
 		return
 	var url: String = "%s%s" % [_scene._http_base(), SETTLE_PATH]
-	var headers: PackedStringArray = _scene._auth_headers(url, "GET")
+	var headers: PackedStringArray = _scene._auth_headers(url, "GET", "")
 	if _settle_get.request(url, headers, HTTPClient.METHOD_GET) != OK:
 		_settle_timer = SETTLE_POLL_SEC
 		return

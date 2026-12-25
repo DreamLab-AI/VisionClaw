@@ -38,7 +38,7 @@ class StubScene:
 		return demo_accepts
 	func _http_base() -> String:
 		return "http://127.0.0.1:9"
-	func _auth_headers(_url: String, _method: String, _body: String = "") -> PackedStringArray:
+	func _auth_headers(_url: String, _method: String, _body: String) -> PackedStringArray:
 		return PackedStringArray()
 
 
