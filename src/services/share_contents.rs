@@ -955,6 +955,39 @@ mod tests {
         }
     }
 
+    /// The share was made without the links to a page that is hidden from its maker, and today's page
+    /// has them. That is no difference: the tokens are lost, and the share stays whole.
+    #[test]
+    fn a_page_that_differs_only_by_the_links_cut_from_it_stays() {
+        let pages = |token: &str| {
+            graph(
+                vec![
+                    from_file(0, "Stays", token, "See [[Hidden|that]] and [[Kept]]."),
+                    from_file(1, "Kept", &format!("{token}1"), "Words."),
+                    owned(2, "Hidden", "somebody"),
+                ],
+                &[(0, 1)],
+            )
+        };
+        let made = subgraph_without(
+            &Arc::new(pages("a")),
+            |node| node.id != 2,
+            withheld_names_ever(),
+        );
+        let today = pages("b");
+        assert_ne!(
+            made.nodes[0].metadata["definition"], today.nodes[0].metadata["definition"],
+            "a link was cut"
+        );
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let seen = open_new(&made, format.clone(), &today);
+            assert_eq!(seen.left_out, 0, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(text.contains("The Stays") && text.contains("The Kept"));
+            assert!(!text.contains("Hidden"), "{format}: {text}");
+        }
+    }
+
     /// A share made before nodes had a token cannot say which file it is from. A page stays if it
     /// says nothing that today's page does not say, and so does a link.
     #[test]

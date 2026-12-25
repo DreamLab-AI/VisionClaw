@@ -2,6 +2,7 @@
 //! signed out, somebody signed in from whom a page is hidden, and the owner of that page. The two
 //! who are signed in ask over the analytics socket as well.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,18 +65,27 @@ fn token_for(keys: &Keys, method: &str, url: String) -> String {
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// Open the socket at `path` as `who`.
-async fn dial(port: u16, path: &str, who: &Keys) -> Socket {
+/// Open the socket at `path` as `who`, or be refused.
+async fn try_dial(
+    port: u16,
+    path: &str,
+    who: Option<&Keys>,
+) -> Result<Socket, tokio_tungstenite::tungstenite::Error> {
     let at = format!("127.0.0.1:{port}");
     let mut request = format!("ws://{at}{path}").into_client_request().unwrap();
-    for (name, value) in [
-        ("Origin", format!("http://{at}")),
-        ("Authorization", token(who, format!("http://{at}{path}"))),
-    ] {
-        request.headers_mut().insert(name, value.parse().unwrap());
+    let headers = request.headers_mut();
+    headers.insert("Origin", format!("http://{at}").parse().unwrap());
+    if let Some(who) = who {
+        let token = token(who, format!("http://{at}{path}"));
+        headers.insert("Authorization", token.parse().unwrap());
     }
-    let opened = tokio_tungstenite::connect_async(request).await;
-    opened.expect("the socket opens").0
+    let (socket, _) = tokio_tungstenite::connect_async(request).await?;
+    Ok(socket)
+}
+
+async fn dial(port: u16, path: &str, who: &Keys) -> Socket {
+    let opened = try_dial(port, path, Some(who)).await;
+    opened.expect("the socket opens")
 }
 
 /// The next message on `socket` that `wanted` says yes to.
@@ -460,7 +470,8 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     }
 
     // A public class names the note, so the store has an IRI made of the note's name. A report that
-    // names it is told without that, to everybody: the note is nobody's to see.
+    // names it is told without that, to everybody: the note is nobody's to see. The class of the
+    // private pages is told to their owner alone.
     let named = OwlClass {
         iri: "urn:t:Class".into(),
         parent_classes: vec![NOTE_CLASS.into()],
@@ -478,7 +489,9 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         ontology_id: ontology.clone(),
         graph_data: PropertyGraph {
             nodes: Vec::new(),
-            edges: vec![employs(NOTE_CLASS), employs("urn:t:Other")],
+            edges: [NOTE_CLASS, "urn:t:Other", PRIVATE_CLASS]
+                .map(employs)
+                .into(),
             metadata: Default::default(),
         },
         mode: ValidationMode::Full,
@@ -492,17 +505,39 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         "/api/ontology/report?jobId=naming",
         "/api/ontology/reports/naming",
     ] {
-        for who in [None, Some(&stranger), Some(&owner)] {
+        for (who, sees) in [
+            (None, false),
+            (Some(&stranger), false),
+            (Some(&owner), true),
+        ] {
             let report = ask(path, who).await;
             let inferred = report["inferred_triples"].as_array().unwrap();
-            assert_eq!(inferred.len(), 1, "{path}: {report}");
-            assert_eq!(inferred[0]["subject"], "urn:t:Other", "{path}: {report}");
-            assert!(!report.to_string().contains(NOTE_CLASS), "{path}: {report}");
+            let about: BTreeSet<_> = inferred
+                .iter()
+                .filter_map(|t| t["subject"].as_str())
+                .collect();
+            let mut expected = BTreeSet::from(["urn:t:Other"]);
+            expected.extend(sees.then_some(PRIVATE_CLASS));
+            assert_eq!(
+                (inferred.len(), about),
+                (expected.len(), expected),
+                "{path}"
+            );
+            let report = report.to_string();
+            assert!(!report.contains(NOTE_CLASS), "{path}: {report}");
+            assert_eq!(report.contains(PRIVATE_CLASS), sees, "{path}: {report}");
         }
     }
-    for socket in &mut listening {
+    // The stranger and the owner. A visitor cannot ask: the socket does not open for them.
+    for (socket, inferred) in listening.iter_mut().zip([1, 2]) {
         let told = validation_told(socket, "naming").await;
-        assert_eq!(told["inferredTriples"], 1, "{told}");
+        assert_eq!(told["inferredTriples"], inferred, "{told}");
+    }
+    match try_dial(port, "/wss", None).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(refused)) => {
+            assert_eq!(refused.status().as_u16(), 401)
+        }
+        other => panic!("a visitor's socket: {:?}", other.map(|_| "open")),
     }
 
     // Without a page nothing is hidden from anybody, as before the graph is loaded. Then nobody is
