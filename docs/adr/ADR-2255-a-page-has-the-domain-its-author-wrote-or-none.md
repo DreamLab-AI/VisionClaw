@@ -53,4 +53,5 @@ words. Without such a word the page has no domain: no line to a domain root, the
 
 ## Verification
 `a_page_has_the_domain_its_author_wrote` in `tests/corpus_local_sync.rs` (a real sync into a real
-store; class pages and others), `a_written_domain_is_a_plain_name` and `a_guess_needs_a_word_that_points_to_the_domain`.
+store; class pages and others), the five lines that left `tests/fixtures/relation_edges.golden` (plain pages
+without a domain that had a line to the Infrastructure root), `a_written_domain_is_a_plain_name` and `a_guess_needs_a_word_that_points_to_the_domain`.
