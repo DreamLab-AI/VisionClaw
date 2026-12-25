@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_export.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -150,3 +150,9 @@ The two header fields `evidence_class` and `acceptance_boundary` were added in t
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+
+`plan_history` also ends the open versions of a class whose history was closed, with closure records as for any other end, and opens new ones for what still holds. Versions carry no end, the state rule is the same, and nothing is deleted. Which of them a reader gets is decided outside the contract (ADR-2040).
+
+**The decision holds.** Checked by reading the diff.

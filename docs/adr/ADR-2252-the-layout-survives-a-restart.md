@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -339,5 +339,11 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+
+`src/services/github_sync_service.rs` closes the history of a class whose page was withdrawn, and reads every page again when the settings database and the history are of different times (ADR-2040). What this record decides is untouched.
 
 **The decision holds.** Checked by reading the diff.

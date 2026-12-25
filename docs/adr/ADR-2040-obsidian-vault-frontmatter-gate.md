@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -532,3 +532,9 @@ A class whose page was withdrawn can come back with another page. What the histo
 This errs on the closed side: if two pages give a class and one is withdrawn, the history up to then is closed although the other was public all along. Until the next full sync `state-at` does not list a class that came back. A page that replaces a deleted one in the same full sync counts as the same page moved, and keeps the history.
 
 Tests: `tests/history_of_a_withdrawn_class.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
+
+## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+
+The amendment on the history of a class that came back. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff.

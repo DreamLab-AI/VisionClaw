@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -476,5 +476,11 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+
+`src/services/github_sync_service.rs` closes the history of a class whose page was withdrawn, and reads every page again when the settings database and the history are of different times (ADR-2040). What this record decides is untouched.
 
 **The decision holds.** Checked by reading the diff.

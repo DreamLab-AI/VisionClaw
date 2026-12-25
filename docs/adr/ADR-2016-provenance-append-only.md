@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 38ae347de4c9c35b931343a00cb677022d8b49c5
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -367,5 +367,11 @@ Results carry the numbering they were worked out for; values move with their pag
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` has one more query that reads the provenance graph. Nothing new writes to it. A second new query reads which classes the ontology only names.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+
+A withdrawal notes on the class, in the migrations graph, up to which instant its history is closed. The only DELETE replaces that note. The provenance graph still gets inserts alone.
 
 **The decision holds.** Checked by reading the diff.
