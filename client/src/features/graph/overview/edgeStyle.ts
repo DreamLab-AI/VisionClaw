@@ -102,36 +102,6 @@ export function breatheAlphaWith<N, B>(o: ScalarOps<N, B>, alpha: N, depth: N, s
   return o.max(o.mul(alpha, o.sub(o.lit(1), o.mul(o.clamp01(depth), swell))), floor);
 }
 
-/** Overview line alpha at the shipped Edge Opacity default (ADR-2181 D2). */
-export const OVERVIEW_EDGE_BASE_OPACITY = 0.6;
-
-/** Top of the Edge Opacity slider (registry look.ts `edgeOpacity`). */
-export const EDGE_OPACITY_SLIDER_MAX = 0.3;
-
-/**
- * Overview line alpha from the one Edge Opacity setting
- * (`visualisation.graphs.knowledge.edges.opacity`, the same control that sets
- * the close-zoom glass tubes). Piecewise linear so the whole slider is live:
- * [0, default] → [0, OVERVIEW_EDGE_BASE_OPACITY] (the shipped look at the default)
- * and [default, settingMax] → [OVERVIEW_EDGE_BASE_OPACITY, 1]. A plain 4× scale
- * saturated at 1 a sixth of the way below the slider's top. Clamped to [0, 1]; a
- * missing or non-finite setting gives the base alpha.
- */
-export function overviewEdgeOpacity(
-  setting: number | undefined,
-  settingDefault: number,
-  settingMax: number = EDGE_OPACITY_SLIDER_MAX,
-): number {
-  if (typeof setting !== 'number' || !Number.isFinite(setting) || !(settingDefault > 0)) {
-    return OVERVIEW_EDGE_BASE_OPACITY;
-  }
-  const base = OVERVIEW_EDGE_BASE_OPACITY;
-  const a = setting <= settingDefault || !(settingMax > settingDefault)
-    ? (setting / settingDefault) * base
-    : base + ((setting - settingDefault) / (settingMax - settingDefault)) * (1 - base);
-  return a < 0 ? 0 : a > 1 ? 1 : a;
-}
-
 /** Weight at which an edge reaches `maxWidthPx` (the tube mapping's 2× cap, squared). */
 export const WEIGHT_AT_MAX_WIDTH = 4;
 

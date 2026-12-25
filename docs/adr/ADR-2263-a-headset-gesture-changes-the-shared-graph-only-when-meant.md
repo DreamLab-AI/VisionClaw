@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -145,6 +145,18 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That is the wearer's own view: nothing is sent. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` and `hud_decisions.gd` sign a write for the text of its body and send that text. When something is written is untouched.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Nothing is sent to the shared graph by it.
@@ -155,4 +167,32 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. Which gesture writes is unchanged.
+
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`graph_scene.gd`: a press on Spread moves the stored numbers by a ratio and the opposite press restores them; Spheres writes nothing in a layout mode that brings its own. Which gesture writes is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
+
+The one write that touches both rules, as cargo fmt wants it.
+
+**The decision holds.**

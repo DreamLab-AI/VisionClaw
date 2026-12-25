@@ -19,6 +19,7 @@ import { system } from './groups/system';
 import { agents } from './groups/agents';
 import { provenance } from './groups/provenance';
 import { graphView } from './groups/graphView';
+import { headset } from './groups/headset';
 
 /**
  * The source groups: where each field is DECLARED. They are not shown as menus;
@@ -35,6 +36,7 @@ export const GROUP_DATA: GroupData[] = [
   agents,
   provenance,
   graphView,
+  headset,
 ];
 
 /** The bespoke panels; each opens from a launcher inside its section (PANEL_PLACEMENT). */
@@ -174,6 +176,7 @@ export function buildManifest(): SettingsManifest {
       if (f.min !== undefined) entry.min = f.min;
       if (f.max !== undefined) entry.max = f.max;
       if (f.step !== undefined) entry.step = f.step;
+      if (f.track !== undefined) entry.track = f.track;
       if (f.action !== undefined) entry.action = f.action;
       settings.push(entry);
     }

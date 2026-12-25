@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 14608fccbe3fc888c328b2cab2f537664403e0f2
+verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -86,3 +86,15 @@ Without a card the attempts have a growing pause, the log stays quiet and the de
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`useCameraAutoFit.ts` reads the cloud's `radiusInGraphs` in place of `cloudScale`. When the layout is asked for is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. The governed files were changed on one side only.
+
+**The decision holds.** Checked by reading the diff.

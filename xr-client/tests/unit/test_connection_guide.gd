@@ -8,10 +8,12 @@ const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const TlsServer := preload("res://tests/fixtures/tls_server.gd")
 const Guide := preload("res://scripts/connection_guide.gd")
+const ConnectionPanel := preload("res://scripts/connection_panel.gd")
 
 var _servers: Array = []
 var _scene: Node3D = null
 var _env := {}
+var _now_ms: int = 0
 
 
 func before_each() -> void:
@@ -114,13 +116,24 @@ func _press(text: String) -> void:
 		b.pressed.emit()
 
 
+# From here on the panel goes by a clock that stands still, so that a machine that does the same
+# between two presses makes no second press of a bounce.
+func _hold_clock() -> void:
+	_now_ms = maxi(_now_ms, Time.get_ticks_msec())
+	_panel()._clock_ms = func() -> int: return _now_ms
+
+
 func _press_twice(text: String, again: String) -> void:
-	await _settle(0.9)
+	_hold_clock()
+	_now_ms += ConnectionPanel.SETTLE_MS
 	_press(text)
+	for sooner: int in [0, ConnectionPanel.CONFIRM_MIN_GAP_MS - 1]:
+		_now_ms += sooner
+		_press(again)
+		assert_not_null(_button(again), "a bounce is not a second press")
+	_now_ms += ConnectionPanel.CONFIRM_MIN_GAP_MS
 	_press(again)
-	assert_not_null(_button(again), "a bounce is not a second press")
-	await _settle(0.65)
-	_press(again)
+	assert_null(_button(again), "and one after the gap is")
 
 
 func _up() -> bool:
@@ -288,6 +301,67 @@ func test_choosing_a_server_moves_there_and_remembers_both() -> void:
 			"an address that never answered takes no place in the list")
 
 
+# What a room was turned to, and what was looked for, stand for all that use_server() forgets.
+func _leave_traces() -> void:
+	_scene._portals._by_hand["ontology+"] = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.0), Vector3.ZERO)
+	_scene._find_last = "find_name:mine"
+
+
+func _forgotten() -> bool:
+	return _scene._portals._by_hand.is_empty() and _scene._find_last != "find_name:mine"
+
+
+func test_the_same_server_chosen_again_forgets_nothing_and_dials_only_what_is_down() -> void:
+	var s: RefCounted = _server(false)
+	await _start("ws://127.0.0.1:%d" % s.port())
+	assert_true(await _until(_up))
+	_scene._guide._room_problem = {}
+	_leave_traces()
+	await _settle(0.5)
+	var streams: int = s.served.count("/wss")
+	_scene.hud.control_pressed.emit("server_address")
+	_panel()._set_typed("HTTP://127.0.0.1:%d/" % s.port())  # written another way
+	_press("Connect")
+	assert_false(_forgotten())
+	assert_false(_panel().visible, "there is nothing to wait for")
+	assert_string_contains(_scene.hud._notice_text, "Connected to 127.0.0.1:%d" % s.port())
+	await _settle(0.5)
+	assert_true(_up())
+	assert_eq(s.served.count("/wss"), streams, "the graph was not loaded anew")
+	# Down, it is a request to try again.
+	_scene._vc_conn.close()
+	_scene._guide._on_address_chosen("ws://127.0.0.1:%d" % s.port())
+	assert_eq(_panel().screen, "busy")
+	assert_true(await _until(_up))
+	assert_false(_forgotten())
+	assert_false(_panel().visible)
+
+
+func test_a_server_that_differs_in_anything_is_another_one() -> void:
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING  # nothing answers there
+	await _start("ws://127.0.0.1:9")
+	# Not one that only the settings spell in another way.
+	HeadsetConfig.chosen = {"XR_BACKEND_WS": "WS://127.0.0.1:9/"}
+	_leave_traces()
+	_scene._guide._on_address_chosen("ws://127.0.0.1:9")
+	assert_false(_forgotten())
+	for other: String in ["ws://127.0.0.1:8", "wss://127.0.0.1:8", "wss://127.0.0.1:8/kg"]:
+		_leave_traces()
+		_scene._guide._on_address_chosen(other)
+		assert_true(_forgotten(), other)
+	# The same socket, but its HTTP address is another now.
+	HeadsetConfig.chosen["XR_BACKEND_HTTP"] = "https://127.0.0.1:7"
+	_leave_traces()
+	_scene._guide._on_address_chosen("wss://127.0.0.1:8/kg")
+	assert_true(_forgotten())
+	# A headset that had none yet was dialling nothing, whatever the built-in address is.
+	HeadsetConfig.chosen = {}
+	_scene._guide.standalone = true
+	_leave_traces()
+	_scene._guide._on_address_chosen(_scene.DEFAULT_BACKEND_WS)
+	assert_true(_forgotten())
+
+
 func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
 	await _start("ws://127.0.0.1:9")
 	var chosen: Array[String] = []
@@ -297,7 +371,7 @@ func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
 	_panel()._set_typed("http://192.0.2.7:3001")
 	_press("Connect")
 	assert_eq(chosen, [] as Array[String])
-	assert_string_contains(_panel()._body.text, "not encrypted")
+	assert_string_contains(_panel()._body.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 	await _settle(0.65)
 	_press("Connect anyway")
 	assert_eq(chosen, ["ws://192.0.2.7:3001"] as Array[String])
@@ -447,10 +521,11 @@ func _question(authority: String = "h:1") -> Dictionary:
 
 func test_a_press_meant_for_the_screen_before_does_not_confirm() -> void:
 	await _start("ws://127.0.0.1:9")
+	_hold_clock()
 	_panel().show_first_use(_question())
 	_press("Trust this server")
 	assert_not_null(_button("Trust this server"), "it has only just appeared")
-	await _settle(0.9)
+	_now_ms += ConnectionPanel.SETTLE_MS
 	_press("Trust this server")
 	assert_not_null(_button("Press again to trust it"))
 
@@ -539,7 +614,7 @@ func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "http://192.0.2.7:3001")
 	await _start("wss://127.0.0.1:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 
 
 func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
@@ -548,7 +623,7 @@ func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "https://192.0.2.7:3001")
 	await _start("ws://192.0.2.7:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 
 
 func test_no_message_suggests_giving_up_encryption() -> void:

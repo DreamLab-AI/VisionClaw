@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -272,8 +272,8 @@ Two gaps named above are closed.
   accepts more), and refuses the request with 401 unless the hash matches; a larger body gets 413.
   With it, the third caller of the corpus also answers `payload-mismatch` as the corpus does.
 - **Still open, for the owner:** a request whose event has no `payload` tag is accepted, and nothing
-  then binds its body. First-party clients that send none: the headset for every write
-  (`xr-client/rust/src/signer.rs`, used by `hud.gd` and `graph_scene.gd`), and the web client when
+  then binds its body. First-party clients that send none: the headset for every write until 2026-12-25
+  (see the amendment of that day), and the web client when
   the body is not text (an upload). The web client tags text and JSON, and so do agentbox's
   `per-user-agent.js` and `nostr-bridge.js`.
 - **Address.** `urls_match` compares scheme, host, port, path and query exactly. It no longer ignores
@@ -480,3 +480,41 @@ Its parts together; no decision changed.
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
 **The decision holds.**
+
+## Amendment, 2026-12-25: the headset signs the body of every write
+
+Every signed POST and PUT of the headset names the SHA-256 of the body it is sent with, an empty one too (`nip98_http_authorization`, `xr-client/rust/src/signer.rs`). Its requests that only read name none. The server needed no change: `signed_body.rs` refuses a body that does not match on every route, and still lets a request without the tag pass, so headsets from before this keep working. A headset with this change works with an older server too, since a tag nobody compares is ignored.
+
+**Who still writes to the approval and task routes** (`/api/broker/…`, `/api/enrichment-proposals/…`, `/api/bots/…`) **without the tag:**
+
+| Caller | How it signs in | Tag |
+|---|---|---|
+| Headset from before this | NIP-98 | none |
+| Web client | NIP-98 | for text and JSON; none when there is no body (retry of a case, removing a pairing) |
+| agentbox (`broker-bridge.js`) | `X-Agent-Key` | does not apply: nothing is signed |
+| `scripts/activation/adr-2110-check.py`, deciding a case | NIP-98 | yes, since this amendment |
+| `scripts/dev/agent-beams-driver.cjs` | NIP-98 | yes |
+| Forum | does not call them | |
+
+**Open point, for the owner; not built.** The proposal is to refuse, on `/api/broker`, `/api/enrichment-proposals` and `/api/bots`, a signed write that has a body and no tag.
+
+- It would shut out headsets from before this, and nobody else in the table. So it is put to the owner once the new headset build is in use.
+- A request without a body stays allowed, since the web client sends no tag with one.
+- Requests with a session token or `X-Agent-Key` carry no signature and would stay as they are, their bodies uncovered.
+- The table comes from reading this repository, agentbox and the forum. Other programs that sign for these routes, if there are any, are not in it.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+The amendment of 2026-12-25 above; the replay cache and the freshness window are untouched. `docs/SECURITY-profiles.md` says who signs a body.
+
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
+
+An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. Single use, the cache and its limits are untouched. `SECURITY-profiles.md` says what such an answer is good for.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

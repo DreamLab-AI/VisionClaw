@@ -17,7 +17,7 @@
  *
  * Besides the first-data fit and explicit requests, the camera refits once
  * when the cloud's framing input settles (`createSettleTrigger` on
- * `cloudFitKey`): the cloud turning on, a new snapshot, or a new cloudScale.
+ * `cloudFitKey`): the cloud turning on, a new snapshot, or a new radiusInGraphs.
  */
 
 import { robustBounds, type RobustBounds } from '../../../utils/robustBounds';
@@ -30,8 +30,8 @@ export const CLOUD_SETTLE_MS = 900;
 export interface CloudFitInput {
   /** the cloud's own robust bounds (cloud-local), from its snapshot */
   bounds: RobustBounds;
-  /** `embeddingCloud.cloudScale` */
-  cloudScale: number;
+  /** `embeddingCloud.radiusInGraphs` */
+  radiusInGraphs: number;
 }
 
 interface Sphere {
@@ -181,7 +181,7 @@ export function sceneFitBounds(
     r: local.radius,
   }));
   if (cloud) {
-    const p = cloudPlacement(cloud.bounds, local, cloud.cloudScale);
+    const p = cloudPlacement(cloud.bounds, local, cloud.radiusInGraphs);
     spheres.push({ c: p.position, r: p.scale * cloud.bounds.radius });
   }
   return enclose(spheres);
@@ -191,8 +191,8 @@ export function sceneFitBounds(
  * What the cloud contributes to the fit, as one comparable key: empty while
  * the cloud is off or has no snapshot, else its snapshot and scale.
  */
-export function cloudFitKey(enabled: boolean, snapshotId: string | null | undefined, cloudScale: number): string {
-  return enabled && snapshotId ? `${snapshotId}|${cloudScale}` : '';
+export function cloudFitKey(enabled: boolean, snapshotId: string | null | undefined, radiusInGraphs: number): string {
+  return enabled && snapshotId ? `${snapshotId}|${radiusInGraphs}` : '';
 }
 
 /**

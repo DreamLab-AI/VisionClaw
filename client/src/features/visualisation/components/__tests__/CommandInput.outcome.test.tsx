@@ -38,10 +38,18 @@ beforeEach(() => {
 
 describe('CommandInput outcomes', () => {
   it('a 500 from the settings assistant never shows "Configuration applied", and says what the box can do', async () => {
-    post.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    post.mockRejectedValue(Object.assign(new Error('boom'), { status: 500, data: { started: false } }));
     await run('zorp the flibbertigibbet');
     expect(screen.getByText(/Settings assistant unavailable \(HTTP 500\)/)).toBeInTheDocument();
     expect(screen.getByText(/Nothing was changed\. This box understands/)).toBeInTheDocument();
+    expect(applied()).toBeNull();
+  });
+
+  it('a 500 that does not say whether it was handed on claims neither', async () => {
+    post.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    await run('zorp the flibbertigibbet');
+    expect(screen.getByText(/It is not known whether the settings assistant got the request\..* This box understands/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
     expect(applied()).toBeNull();
   });
 

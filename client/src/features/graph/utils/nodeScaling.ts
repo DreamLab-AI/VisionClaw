@@ -1,13 +1,13 @@
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import type { Node as GraphNode } from '../managers/graphDataManager';
-import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
+import type { GraphTypeVisualsSettings, NodeSettings } from '../../settings/config/settings';
+import { spritePopulation } from '../overview/gemLod';
+import { DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults';
 
-// Default scaling parameters matching the original hardcoded values.
-// These are used when settings are not yet loaded or fields are missing.
-const KG_DEFAULTS = { authorityScaleFactor: 0.5, connectionInfluence: 0.8, globalScaleMultiplier: 2.5 };
+// The shipped defaults, for when settings are not loaded yet or a field is missing.
+const KG_DEFAULTS = DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph;
 // Ontology coefficients. The ontology branch is now feature-driven (no global
-// multiplier): scale is composed from real, available signals so it lands in the
-// same world-unit ballpark as the KG branch (~2.5–19) without any magic factor.
+// multiplier): scale is composed from real, available signals.
 //   - connectionInfluence  → weight on sqrt(degree); degree is universal (works
 //                            for owl_class which carries no file_size).
 //   - sizeInfluence        → weight on log(file_size+1) volume term (page /
@@ -17,7 +17,7 @@ const KG_DEFAULTS = { authorityScaleFactor: 0.5, connectionInfluence: 0.8, globa
 //   - minScale             → floor on the depth refinement factor.
 const ONTO_DEFAULTS = {
   hierarchyScaleFactor: 0.15,
-  minScale: 0.75,
+  minScale: DEFAULT_GRAPH_TYPE_VISUALS.ontology.minScale,
   instanceCountInfluence: 0.1,
   connectionInfluence: 0.8,
   sizeInfluence: 0.9,
@@ -50,8 +50,7 @@ export const computeNodeScale = (
     //   + sqrt(degree)   * connInfluence   (universal — every node has a degree)
     //   + log(fileSize+1)* sizeInfluence   (page / ontology_node carry file_size)
     // then optionally refined (multiplicatively) by depth and instanceCount when
-    // those signals are actually present (>0). This lands ontology nodes in the
-    // same ~2.5–19 ballpark as the KG branch without any magic factor.
+    // those signals are actually present (>0).
     const cfg = visuals?.ontology;
     const connInfl = (cfg as { connectionInfluence?: number } | undefined)?.connectionInfluence
       ?? ONTO_DEFAULTS.connectionInfluence;
@@ -92,15 +91,72 @@ export const computeNodeScale = (
 
   // Knowledge graph (default)
   // Scaling uses sqrt for stronger size distinction between hubs and leaves:
-  //   degree 1  → scale ~2.5  (small)
-  //   degree 10 → scale ~5.8  (medium)
-  //   degree 50 → scale ~11.5 (large)
-  //   degree 149→ scale ~19.0 (very large, ~7.6x smallest)
+  //   degree 1 → 1.4, degree 10 → 2.3, degree 50 → 3.8, degree 149 → 5.9
   const cfg = visuals?.knowledgeGraph;
   const auth = node.metadata?.authority ?? node.metadata?.authorityScore ?? 0;
   const cc = connectionCountMap.get(id) || 0;
   const connInfl = cfg?.connectionInfluence ?? KG_DEFAULTS.connectionInfluence;
   const authFactor = cfg?.authorityScaleFactor ?? KG_DEFAULTS.authorityScaleFactor;
-  const globalMult = cfg?.globalScaleMultiplier ?? KG_DEFAULTS.globalScaleMultiplier;
-  return base * (1 + Math.sqrt(cc) * connInfl) * (1 + auth * authFactor) * globalMult;
+  return base * (1 + Math.sqrt(cc) * connInfl) * (1 + auth * authFactor);
+};
+
+/**
+ * The stored sizes of ontology and agent nodes. Both are the world size of the smallest one; which
+ * of them acts depends on the graph, because the largest set is sized by its links, as knowledge
+ * nodes are, and the others by links and content.
+ */
+export interface NodeSizes {
+  /** `nodes.nodeSize`: for a population that is not the largest set. */
+  shared: number;
+  /** `nodes.largestSetSize`: for the one that is. */
+  largestSet: number;
+  /** The largest set of the whole graph (`largestSetOf`), or null. */
+  largestMode: GraphVisualMode | null;
+}
+
+export const nodeSizesOf = (
+  nodes: Pick<Partial<NodeSettings>, 'nodeSize' | 'largestSetSize'> | undefined,
+  largestMode: GraphVisualMode | null,
+): NodeSizes => ({
+  shared: nodes?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize,
+  largestSet: nodes?.largestSetSize ?? DEFAULT_NODES_SETTINGS.largestSetSize,
+  largestMode,
+});
+
+/**
+ * The largest set of the whole graph, by the rule that picks the set drawn as dots. Taken from
+ * every node delivered, not from those shown, so that a filter never resizes what stays.
+ */
+export const largestSetOf = (modes: ReadonlyMap<string, GraphVisualMode>): GraphVisualMode | null => {
+  const counts = { knowledge_graph: 0, ontology: 0, agent: 0 };
+  for (const mode of modes.values()) counts[mode]++;
+  return spritePopulation([
+    { mode: 'knowledge_graph', count: counts.knowledge_graph },
+    { mode: 'ontology', count: counts.ontology },
+    { mode: 'agent', count: counts.agent },
+  ]);
+};
+
+/** The stored size that acts for a population. */
+export const nodeSizeOf = (
+  mode: GraphVisualMode, visuals: GraphTypeVisualsSettings | undefined, sizes: NodeSizes,
+): number => {
+  if (mode === 'knowledge_graph') return visuals?.knowledgeGraph?.nodeSize ?? KG_DEFAULTS.nodeSize;
+  return mode === sizes.largestMode ? sizes.largestSet : sizes.shared;
+};
+
+/**
+ * World-unit scale of a node, for its gem, its dot, the ends of its edges and its label alike:
+ * `computeNodeScale` times the stored size that acts.
+ */
+export const nodeWorldScale = (
+  node: GraphNode,
+  connectionCountMap: Map<string, number>,
+  graphMode: GraphVisualMode,
+  hierarchyMap: Map<string, any> | undefined,
+  visuals: GraphTypeVisualsSettings | undefined,
+  sizes: NodeSizes,
+): number => {
+  const formula = graphMode === sizes.largestMode ? 'knowledge_graph' : graphMode;
+  return computeNodeScale(node, connectionCountMap, formula, hierarchyMap, visuals) * nodeSizeOf(graphMode, visuals, sizes);
 };

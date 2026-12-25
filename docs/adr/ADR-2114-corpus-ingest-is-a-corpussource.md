@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
+verified_commit: ce2be27ac314e940cd4992213620302db38509e7
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -232,3 +232,27 @@ The port gains `roster()`, which the local source reads from the vault and GitHu
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+The projection for `load_ontology` gives a private page its own name in an IRI, however a link spells it (ADR-2040). Pages are read through the same source and parser as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
+
+A relation that may lead to a private page gets an IRI of its own if other folders stand before the name (ADR-2040). Pages are read through the same source and parser as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
+
+The projection returns the link targets it made IRIs of. What a corpus source is did not change.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
+
+The merge joins the page domains of main with the link targets the projection returns. They touch different places of the parser.
+
+**The decision holds.** Checked by reading the diff.

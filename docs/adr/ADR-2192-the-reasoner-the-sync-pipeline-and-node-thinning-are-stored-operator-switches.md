@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -712,5 +712,47 @@ Not run on a card yet.
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582, headset-eight 5b63fba11
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+The constraint strength's range, step and default are read from the server's table in both places that show it. The three switches, their keys and defaults are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`settings_routes.rs`: a physics write and a layout reset are refused when a row that was never archived cannot be archived first. The archive of the quality gates still precedes the migrated strength, and the three switches are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. The governed files were changed on one side only.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
+
+The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**

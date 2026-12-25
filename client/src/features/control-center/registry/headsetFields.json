@@ -1,0 +1,15 @@
+{
+  "fields": [
+    {
+      "default": 60,
+      "description": "How wide the graph is around somebody who has entered it in the headset, in metres; it is half as high. Everybody gets this size who has not chosen one in the headset",
+      "key": "roomWidthM",
+      "label": "Room Size (m)",
+      "max": 66,
+      "min": 6,
+      "step": 6,
+      "unit": "m"
+    }
+  ],
+  "generatedFrom": "visionclaw_domain::types::headset_config::FIELDS"
+}

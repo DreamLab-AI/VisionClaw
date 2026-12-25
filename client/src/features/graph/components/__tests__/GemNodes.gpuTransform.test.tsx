@@ -86,6 +86,7 @@ function props(nodes: GraphNode[], positionsRef: React.MutableRefObject<Float32A
   return {
     nodes, edgeCount: 0, graphMode: 'knowledge_graph' as const, forceMode: 'knowledge_graph' as const,
     perNodeVisualModeMap: new Map(), nodePositionsRef: positionsRef,
+    nodeSizes: { shared: 0.4, largestSet: 1, largestMode: null },
     connectionCountMap: new Map(), hierarchyMap: new Map(), nodeIdToIndexMap,
     settings: undefined, distances: null, selectedNodeId: null,
     onPointerDown: noop, onPointerMove: noop, onPointerUp: noop, onPointerMissed: noop, onDoubleClick: noop,

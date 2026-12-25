@@ -34,11 +34,13 @@ import { useInferredEdgesStore } from '../store/useInferredEdgesStore';
 import { resyncReasoning } from '../services/ontologyPhysicsService';
 import { useSettingField } from '@/features/control-center/hooks/useSettingField';
 import { useSettingsStore } from '@/store/settingsStore';
+import { DEFAULT_PHYSICS_SETTINGS } from '@/api/settings/defaults';
+import { physicsField } from '@/features/control-center/registry/physicsSettings';
 
 const PHYSICS = 'visualisation.graphs.knowledge.physics.';
-/** The stored defaults (crates/visionclaw-domain physics_config.rs), shown until settings load. */
-const DEFAULT_ENABLED = true;
-const DEFAULT_STRENGTH = 0.6;
+/** The stored defaults, shown until settings load. */
+const DEFAULT_ENABLED = DEFAULT_PHYSICS_SETTINGS.ontologyConstraintsEnabled ?? true;
+const STRENGTH = physicsField('ontologyConstraintStrength');
 /** Physics settings load lazily (per control-center section); this panel needs these two. */
 export const ONTOLOGY_POLICY_PATHS = [
   `${PHYSICS}ontologyConstraintsEnabled`,
@@ -73,7 +75,7 @@ export function OntologyForcesPanel() {
       });
   }, []);
   const enabled = storedEnabled ?? DEFAULT_ENABLED;
-  const strength = storedStrength ?? DEFAULT_STRENGTH;
+  const strength = storedStrength ?? STRENGTH.default;
   const [resyncState, setResyncState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
 
   const onToggle = useCallback((next: boolean) => {
@@ -137,9 +139,9 @@ export function OntologyForcesPanel() {
             </div>
             <Slider
               id="ontology-force-strength"
-              min={0}
-              max={1}
-              step={0.05}
+              min={STRENGTH.min}
+              max={STRENGTH.max}
+              step={STRENGTH.step}
               value={[strength]}
               onValueChange={(v) => onStrengthChange(v[0])}
               className="w-full"

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -405,7 +405,8 @@ be recorded anew because the force changed.
 
 At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
 fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
-Type-checked only: it needs a card and runs with the eighth bundle on the HP.
+It ran on the HP's GPU 0 at `4f3d8d33f`: 6.45 and 6.50 ms a step without the levels, 7.12 and 7.18 ms with
+them.
 
 **The decision holds.**
 
@@ -425,5 +426,48 @@ Not run on a card yet.
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
+
+The settings store has a table for these targets. No GPU buffer or default changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582
+
+## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
+
+A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
+does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
+meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
+most. The tests hold the lock from a second connection; without the cure both fail.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
+
+The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**

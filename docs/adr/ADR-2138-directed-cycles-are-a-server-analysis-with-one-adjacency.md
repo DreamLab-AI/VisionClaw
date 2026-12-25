@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -396,8 +396,50 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Cycles are untouched.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`settings_routes.rs`: ranges come from one table and old visual keys are converted. `hud.gd` passes on whether the hierarchy's spheres act. The cycle switch is untouched.
+
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`settings_routes.rs`: a physics write and a layout reset first archive a row that was never archived. The cycle route and the layout modes are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582, headset-eight 5b63fba11
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
+
+The one write that touches both rules, as cargo fmt wants it.
+
+**The decision holds.**

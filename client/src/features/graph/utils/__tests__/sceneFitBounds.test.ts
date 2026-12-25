@@ -37,7 +37,7 @@ function projected(): Float32Array {
 const inside = (b: { centre: [number, number, number]; radius: number }, c: Vec3, r: number) =>
   Math.hypot(c[0] - b.centre[0], c[1] - b.centre[1], c[2] - b.centre[2]) + r <= b.radius + 1e-3;
 
-const cloud = { bounds: { centre: [5, -3, 2] as [number, number, number], radius: 80 }, cloudScale: 5 };
+const cloud = { bounds: { centre: [5, -3, 2] as [number, number, number], radius: 80 }, radiusInGraphs: 10 };
 
 describe('sceneFitBounds', () => {
   it('frames both graphs and the ×10 cloud behind them', () => {
@@ -49,7 +49,7 @@ describe('sceneFitBounds', () => {
       expect(inside(fit, place(f, v, local.centre), local.radius), `graph ${v}`).toBe(true);
     }
     // the cloud: where cloudFrame puts it, at its placed radius
-    const p = cloudPlacement(cloud.bounds, local, cloud.cloudScale);
+    const p = cloudPlacement(cloud.bounds, local, cloud.radiusInGraphs);
     expect(inside(fit, p.position, p.scale * cloud.bounds.radius), 'cloud').toBe(true);
     // a graphs-only fit would leave the cloud out
     const old = robustBounds(pos, pos.length / 3)!;
@@ -60,7 +60,7 @@ describe('sceneFitBounds', () => {
     const pos = projected();
     const fit = sceneFitBounds(pos, pos.length / 3, cloud)!;
     const local = robustBounds(blob.flat(), blob.length)!;
-    const p = cloudPlacement(cloud.bounds, local, cloud.cloudScale);
+    const p = cloudPlacement(cloud.bounds, local, cloud.radiusInGraphs);
     const rc = p.scale * cloud.bounds.radius;
     // the farthest graph point and the cloud's far side bound the sphere;
     // when the closer cloud encloses both graphs (ADR-2135, 2026-10-08) the
@@ -208,7 +208,7 @@ const DOCK: Rect = { left: 163, top: 750, right: 1277, bottom: 845 };
 const LIVE_CLOUD = { centre: [8.75, 5.69, -0.81] as Vec3, half: [81.26, 64.25, 40.04] as Vec3 };
 const liveCloud: CloudFitInput = {
   bounds: { centre: LIVE_CLOUD.centre, radius: Math.hypot(...LIVE_CLOUD.half) },
-  cloudScale: 5,
+  radiusInGraphs: 10,
 };
 
 /** pixel position of a world point through a camera posed as `pose` */
@@ -226,7 +226,7 @@ function projector(pose: { position: Vec3; target: Vec3 }) {
 /** the 8 corners of the cloud's robust box where cloudFrame places it, at a yaw of the outer group */
 function cloudCorners(yaw: number): Vec3[] {
   const local = robustBounds(blob.flat(), blob.length)!;
-  const p = cloudPlacement(liveCloud.bounds, local, liveCloud.cloudScale);
+  const p = cloudPlacement(liveCloud.bounds, local, liveCloud.radiusInGraphs);
   const out: Vec3[] = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
     const c: Vec3 = [sx * LIVE_CLOUD.half[0], sy * LIVE_CLOUD.half[1], sz * LIVE_CLOUD.half[2]];

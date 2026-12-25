@@ -659,19 +659,20 @@ pub enum Travel {
 
 /// How long a pinch at the floor is held before it shows a target, so a stray one does nothing.
 pub const TELEPORT_ARM_S: f32 = 0.25;
+/// How far a teleport reaches until the scene says otherwise (`RoomSize.hop_reach`).
 pub const TELEPORT_REACH_M: f32 = 6.0;
 /// Hand travel for one turn, and the size of a turn.
 pub const TURN_PULL_M: f32 = 0.12;
 pub const TURN_DEG: f32 = 30.0;
 
-/// Where a ray meets the floor (y = 0), if it does so within reach.
-pub fn floor_point(origin: V3, dir: V3) -> Option<V3> {
+/// Where a ray meets the floor (y = 0), if it does so within `reach` metres.
+pub fn floor_point(origin: V3, dir: V3, reach: f32) -> Option<V3> {
     if dir.y > -0.05 || origin.y <= 0.0 {
         return None;
     }
     let at = origin - dir * (origin.y / dir.y);
     let flat = V3::new(at.x - origin.x, 0.0, at.z - origin.z).norm();
-    (flat <= TELEPORT_REACH_M).then_some(V3::new(at.x, 0.0, at.z))
+    (flat <= reach).then_some(V3::new(at.x, 0.0, at.z))
 }
 
 impl Travel {
@@ -688,13 +689,13 @@ impl Travel {
     }
 
     /// One held frame. `right` is the head's right, level. Returns turns to make now
-    /// (positive to the right).
-    pub fn hold(&mut self, origin: V3, dir: V3, right: V3, dt: f32) -> i32 {
+    /// (positive to the right). A teleport goes at most `reach` metres.
+    pub fn hold(&mut self, origin: V3, dir: V3, right: V3, reach: f32, dt: f32) -> i32 {
         match self {
             Travel::Idle => 0,
             Travel::Teleport { held, to } => {
                 *held += dt;
-                *to = floor_point(origin, dir).filter(|_| *held >= TELEPORT_ARM_S);
+                *to = floor_point(origin, dir, reach).filter(|_| *held >= TELEPORT_ARM_S);
                 0
             }
             Travel::Turn { from } => {
@@ -781,6 +782,7 @@ pub struct HandGestures {
     hands: [HandGesture; 2],
     switches: [SourceSwitch; 2],
     travel: [Travel; 2],
+    travel_reach: f32,
     out: [HandOut; 2],
     rows: [PackedFloat32Array; 2],
 }
@@ -822,6 +824,7 @@ impl HandGestures {
             hands: [HandGesture::new(Side::Left), HandGesture::new(Side::Right)],
             switches: Default::default(),
             travel: Default::default(),
+            travel_reach: TELEPORT_REACH_M,
             out: [HandOut::gone(); 2],
             rows: Default::default(),
         })
@@ -954,6 +957,12 @@ impl HandGestures {
         self.travel[h] = Travel::begin(self.out[h].aim_origin, self.out[h].aim_dir);
     }
 
+    /// How far a teleport may go, in metres.
+    #[func]
+    fn set_travel_reach(&mut self, reach: f32) {
+        self.travel_reach = reach;
+    }
+
     #[func]
     fn travelling(&self, hand: i32) -> bool {
         self.travel[slot(hand)] != Travel::Idle
@@ -964,7 +973,7 @@ impl HandGestures {
     fn travel_hold(&mut self, hand: i32, right: Vector3, dt: f32) -> i32 {
         let h = slot(hand);
         let (origin, dir) = (self.out[h].aim_origin, self.out[h].aim_dir);
-        self.travel[h].hold(origin, dir, from_godot(right), dt)
+        self.travel[h].hold(origin, dir, from_godot(right), self.travel_reach, dt)
     }
 
     /// The floor point the pinch would go to, or (NaN, NaN, NaN).
@@ -1550,32 +1559,36 @@ mod tests {
     fn a_pinch_at_the_floor_teleports_on_release_and_not_on_loss() {
         let (from, down) = (V3::new(0.0, 1.2, 0.0), V3::new(0.0, -1.0, -2.0).normalize());
         let mut t = Travel::begin(from, down);
-        t.hold(from, down, V3::x(), 0.1);
+        t.hold(from, down, V3::x(), TELEPORT_REACH_M, 0.1);
         assert_eq!(t.target(), None, "a quick pinch goes nowhere");
-        t.hold(from, down, V3::x(), 0.2);
+        t.hold(from, down, V3::x(), TELEPORT_REACH_M, 0.2);
         let to = t.target().expect("armed");
         assert!((to - V3::new(0.0, 0.0, -2.4)).norm() < 1.0e-4);
         assert_eq!(t.end(false), None);
         assert_eq!(t, Travel::Idle);
         let mut t = Travel::begin(from, down);
-        t.hold(from, down, V3::x(), 0.3);
+        t.hold(from, down, V3::x(), TELEPORT_REACH_M, 0.3);
         assert_eq!(t.end(true), Some(to));
         // Raised off the floor, the target goes away and so does the jump.
         let mut t = Travel::begin(from, down);
-        t.hold(from, down, V3::x(), 0.3);
-        t.hold(from, -V3::z(), V3::x(), 0.1);
+        t.hold(from, down, V3::x(), TELEPORT_REACH_M, 0.3);
+        t.hold(from, -V3::z(), V3::x(), TELEPORT_REACH_M, 0.1);
         assert_eq!(t.end(true), None);
     }
 
     #[test]
     fn the_floor_is_found_only_within_reach() {
         let from = V3::new(0.0, 1.2, 0.0);
-        assert_eq!(floor_point(from, -V3::z()), None);
+        assert_eq!(floor_point(from, -V3::z(), 6.0), None);
         assert_eq!(
-            floor_point(from, V3::new(0.0, -0.1, -1.0).normalize()),
+            floor_point(from, V3::new(0.0, -0.1, -1.0).normalize(), 6.0),
             None
         );
-        assert_eq!(floor_point(V3::new(0.0, -0.2, 0.0), -V3::y()), None);
+        assert!(
+            floor_point(from, V3::new(0.0, -0.1, -1.0).normalize(), 60.0).is_some(),
+            "12 m off, in a large room"
+        );
+        assert_eq!(floor_point(V3::new(0.0, -0.2, 0.0), -V3::y(), 6.0), None);
     }
 
     #[test]
@@ -1583,7 +1596,13 @@ mod tests {
         let mut t = Travel::begin(V3::zeros(), -V3::z());
         let mut steps = Vec::new();
         for x in [0.05, 0.11, 0.13, 0.2, 0.26, 0.2, 0.13] {
-            steps.push(t.hold(V3::new(x, 0.3, 0.0), -V3::z(), V3::x(), DT));
+            steps.push(t.hold(
+                V3::new(x, 0.3, 0.0),
+                -V3::z(),
+                V3::x(),
+                TELEPORT_REACH_M,
+                DT,
+            ));
         }
         assert_eq!(steps, [0, 0, 1, 0, 1, 0, -1]);
         assert_eq!(t.end(true), None);

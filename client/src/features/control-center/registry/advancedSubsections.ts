@@ -11,7 +11,6 @@ export const ADVANCED_SUBSECTIONS: Partial<Record<SectionId, readonly string[]>>
   layout: [
     'Forces › Advanced',
     'Forces › Communities & constraints',
-    'Semantic forces › DAG Layering',
     'Semantic forces › Type Clustering',
     'Semantic forces › Collision',
     'Semantic forces › Weighted Springs',

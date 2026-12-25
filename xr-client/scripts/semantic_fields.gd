@@ -29,7 +29,8 @@ func _load(text: String) -> void:
 		return
 	var doc: Dictionary = json.data
 	for r: Variant in doc.get("fields", []):
-		if typeof(r) != TYPE_DICTIONARY:
+		# `stored`: kept in the document, read by nothing, so not shown.
+		if typeof(r) != TYPE_DICTIONARY or r["kind"] == "stored":
 			continue
 		rows.append(r)
 		var g: String = String(r["group"])
@@ -51,6 +52,17 @@ func toggle_for(group: String) -> Dictionary:
 
 func sliders_for(group: String) -> Array:
 	return rows_for(group).filter(func(r: Dictionary) -> bool: return r["kind"] == "slider")
+
+
+## The label of the switch that `row` acts with, while that is off; "" while it acts or none is known.
+func idle_for(row: Dictionary, values: Dictionary) -> String:
+	var with: String = String(row.get("actsWhile", ""))
+	if with == "" or values.get(with, true):
+		return ""
+	for r: Dictionary in rows:
+		if r["path"] == with:
+			return String(r["label"])
+	return with
 
 
 ## path -> default, for every row.

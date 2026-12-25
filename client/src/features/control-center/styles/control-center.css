@@ -122,6 +122,22 @@
   color: hsl(var(--muted-foreground));
 }
 
+/* The number of a slider: reads like the plain figure until one points at it or types. */
+.cc-value-input {
+  margin-left: -4px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+}
+.cc-value-input:hover:enabled {
+  border-color: hsl(var(--border));
+}
+.cc-value-input:focus-visible {
+  border-color: hsl(var(--ring));
+  outline: none;
+}
+
 .cc-helper-text {
   font-size: 9px;
   color: hsl(var(--muted-foreground));
@@ -311,4 +327,10 @@
 .cc-scope-badge[data-scope='shared'] {
   border-color: rgb(245 158 11 / 0.7);
   color: rgb(251 191 36);
+}
+
+/* A setting that does not act at present: quiet, but still legible and usable. */
+.cc-row[data-idle] > .cc-row-header,
+.cc-row[data-idle] > .cc-row-header + * {
+  opacity: 0.55;
 }

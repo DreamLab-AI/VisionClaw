@@ -58,7 +58,7 @@ export const SECTION_DEFS: SectionDef[] = [
       'Forces › Advanced',
       'Forces › Communities & constraints',
       'Shape',
-      'Semantic forces › DAG Layering',
+      'Hierarchy',
       'Semantic forces › Type Clustering',
       'Semantic forces › Collision',
       'Semantic forces › Weighted Springs',
@@ -84,6 +84,7 @@ export const SECTION_DEFS: SectionDef[] = [
       'Ambience',
       'Animation',
       'Motion smoothing',
+      'Headset',
     ],
   },
   {
@@ -116,6 +117,8 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'motion|Simulation': ['layout', 'Simulation'],
   'motion|Bounds': ['layout', 'Simulation › Bounds'],
   'motion|Layout Forces': ['layout', 'Shape'],
+  'motion|Hierarchy': ['layout', 'Hierarchy'],
+  'motion|Semantic: Levels': ['layout', 'Hierarchy'],
   'motion|Layout': ['layout', 'Mode'],
   'motion|Smooth Movement': ['look', 'Motion smoothing'],
 
@@ -171,6 +174,7 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'graphView|Overview Nodes': ['look', 'Nodes'],
   'graphView|Explore': ['encode', 'Colour & size'],
   'graphView|Labels': ['encode', 'Labels'],
+  'headset|Room': ['look', 'Headset'],
 };
 
 const K = 'visualisation.graphs.knowledge.';
@@ -179,6 +183,7 @@ const K = 'visualisation.graphs.knowledge.';
 export const PATH_PLACEMENT: Record<string, Placement> = {
   // Look › Nodes held both encoding and rendering: node size is a render gain.
   [`${K}nodes.nodeSize`]: ['look', 'Nodes'],
+  'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize': ['look', 'Nodes'],
   // Lighting & Rendering held two performance budgets.
   'visualisation.rendering.maxEdgesCeiling': ['system', 'Performance'],
   'visualisation.rendering.softwareFallback': ['system', 'Performance'],
@@ -195,11 +200,11 @@ export const PATH_PLACEMENT: Record<string, Placement> = {
 
 /**
  * Within a subsection fields keep declaration order, except these: path → the path it is
- * shown immediately before. Edge Opacity (declared in look.ts) sits right before the
- * long-edge fade floor (graphView.ts), so the two opacity controls read as a pair.
+ * shown immediately before. The tubes' opacity (declared in look.ts) sits right before the
+ * switch that draws tubes at all (graphView.ts).
  */
 export const PATH_BEFORE: Record<string, string> = {
-  [`${K}edges.opacity`]: 'visualisation.graphView.overviewEdges.minOpacity',
+  [`${K}edges.opacity`]: 'visualisation.graphView.overviewEdges.glassAtCloseZoom',
 };
 
 /** Bespoke panels (not registry fields) and the section/subsection that hosts their launcher. */
@@ -211,11 +216,10 @@ export const PANEL_PLACEMENT: Record<string, Placement> = {
 /** Where a field is shown. Throws for an unmapped field so nothing drops out of the menus. */
 export function placeField(sourceGroup: string, field: RegistryField): { section: SectionId; subsection: string } {
   const byPath = field.path ? PATH_PLACEMENT[field.path] : undefined;
-  let placement: Placement | undefined = byPath;
+  let placement: Placement | undefined = byPath ?? SUBGROUP_PLACEMENT[`${sourceGroup}|${field.subgroup ?? ''}`];
   if (!placement && sourceGroup === 'motion' && field.subgroup?.startsWith('Semantic: ')) {
     placement = ['layout', `Semantic forces › ${field.subgroup.slice('Semantic: '.length)}`];
   }
-  placement ??= SUBGROUP_PLACEMENT[`${sourceGroup}|${field.subgroup ?? ''}`];
   if (!placement) {
     throw new Error(`placement: no section for ${sourceGroup}|${field.subgroup ?? ''} (${field.path ?? field.key})`);
   }

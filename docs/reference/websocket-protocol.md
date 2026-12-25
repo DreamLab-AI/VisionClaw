@@ -464,11 +464,17 @@ proves the key, and no role is asked for. An Editor who becomes a Viewer keeps `
 and each layout write is answered `layoutWriteRefused` with the role.
 
 **Speech (`/ws/speech`).** Without a credential the socket opens, but accepts nothing
-except `authenticate`, is sent nothing but the greeting, and is closed with code
+except `authenticate` and `challenge`, is sent nothing but the greeting and their answers, and is closed with code
 1008 after 10 seconds. The server confirms with `authenticate_success`. The role is
 read again for every frame. A connection receives only its own user's transcripts
 and speech. Limits: 1 MiB a frame (close code 1009); 200 frames or 4 MiB in 10
 seconds (1008).
+
+`{"type":"challenge"}` asks for a value (`challenge`, 64 hex) that the next `authenticate`
+event must repeat in a `challenge` tag. Such an event is good on that connection alone. A
+client without encryption should sign in this way ([ADR-2075](../adr/ADR-2075-ws-speech-post-upgrade-nip98-auth.md)).
+A connection signed in like that is good for held speech only: every other message is answered with an
+`error`, and it is sent no transcripts or speech from the user's other connections.
 
 A headset sends *held speech* here: `utterance_start`, binary 24 kHz mono 16-bit PCM,
 `utterance_end`, and is answered with `utterance` frames. At most 12 seconds, one at a

@@ -174,7 +174,7 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 	var room: String = _cannot_see(_room_problem)
 	if exposed() and not _warned:
 		_warned = true
-		var warning: String = "Not encrypted: others on the network can read and change what is sent. Use https if the server offers it."
+		var warning: String = NetTrust.EXPOSED + " Use https if the server offers it."
 		_hud.flash_notice((warning + " " + room).strip_edges(), 12.0)
 	elif _waiting:
 		if room == "":
@@ -276,11 +276,15 @@ func _on_address_chosen(base: String) -> void:
 	for e: Dictionary in NetTrust.recent():
 		if NetTrust.authority_of(str(e["ws"])) == NetTrust.authority_of(base) and str(e["ws"]) == base:
 			server = e  # with whatever else was set for it
+	var before: Array[String] = _addresses() if has_server() else ([] as Array[String])
 	HeadsetConfig.chosen = {
 		"XR_BACKEND_WS": base,
 		"XR_BACKEND_HTTP": str(server.get("http", "")),
 		"XR_CODESCAPE_WS": str(server.get("codescape", "")),
 	}
+	if before == _addresses():
+		_same_server()
+		return
 	_waiting = true
 	_asked = ""
 	_room_problem = {}
@@ -290,6 +294,26 @@ func _on_address_chosen(base: String) -> void:
 	panel.show_busy(_authority())
 	_scene.use_server()
 	trust_requests()
+
+
+# Where everything goes, however it was written.
+func _addresses() -> Array[String]:
+	var out: Array[String] = []
+	for url: String in [_scene._vc_base(), _scene._cs_base(), _scene._vc_conn.http_base()]:
+		out.append(str(ServerTrust.read_address(url).get("base", url)))
+	return out
+
+
+# The server in use was chosen again: nothing of it is forgotten, and only what is down is dialled.
+func _same_server() -> void:
+	if not _graph_up() or _awaiting_approval or not _room_problem.is_empty():
+		retry()
+		return
+	for conn: Node in _scene._conns.values():
+		conn.resume()
+	_keep()
+	_close()
+	_hud.flash_notice("Connected to %s" % _authority(), 6.0)
 
 
 func _on_trusted(problem: Dictionary) -> void:
@@ -371,7 +395,7 @@ func _typing() -> bool:
 
 func _line(text: String) -> void:
 	if _hud != null and _hud.has_method("set_server_line"):
-		_hud.set_server_line(text if text != "" else ("not encrypted" if exposed() else ""))
+		_hud.set_server_line(text if text != "" else (NetTrust.EXPOSED if exposed() else ""))
 
 
 func _opened(cue: String = "") -> void:

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1275,5 +1275,47 @@ Not run on a card yet.
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
+
+The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
+
+The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`physics_bounds.rs` re-exports the ranges from the domain crate, where they moved; `physics_restore.rs` repairs a refused row. The dependency runs downwards, as decided.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`physics_restore.rs`: what the start did with the physics row in `app_state.rs` is done there, still through the settings port. No layer gained a dependency.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. The governed files were changed on one side only.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
+
+The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**

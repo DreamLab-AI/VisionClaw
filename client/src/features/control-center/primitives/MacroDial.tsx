@@ -21,8 +21,10 @@ export interface MacroDialProps {
   /** Normalised dial position, 0..1. */
   value: number;
   onChange: (t: number) => void;
-  /** Fired once on drag release / keyup — not on every tick. */
+  /** Fired once on drag release / keyup, with the last position; not when nothing was moved. */
   onCommit?: (t: number) => void;
+  /** Takes the arrow keys' steps in place of onChange. */
+  onStep?: (by: number) => void;
   step?: number;
   disabled?: boolean;
   size?: number;
@@ -54,6 +56,7 @@ export const MacroDial: React.FC<MacroDialProps> = ({
   value,
   onChange,
   onCommit,
+  onStep,
   step = 0.05,
   disabled = false,
   size = 48,
@@ -68,7 +71,7 @@ export const MacroDial: React.FC<MacroDialProps> = ({
   const ariaValueText = `${pct}%${valueText ? ` — ${valueText}` : ''}${where ? `. ${where}` : ''}`;
   const title = `${label}: ${valueText ?? `${pct}%`}${where ? `\n${where}` : ''}`;
   const [dragging, setDragging] = useState(false);
-  const dragStartRef = useRef<{ y: number; startValue: number } | null>(null);
+  const dragStartRef = useRef<{ y: number; startValue: number; last?: number } | null>(null);
 
   const radius = size / 2 - 4;
   const circumference = (ARC_SWEEP_DEG / 360) * 2 * Math.PI * radius;
@@ -88,7 +91,9 @@ export const MacroDial: React.FC<MacroDialProps> = ({
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!dragging || !dragStartRef.current) return;
       const dy = dragStartRef.current.y - e.clientY;
+      if (dy === 0 && dragStartRef.current.last === undefined) return; // touched, not moved
       const next = CLAMP(dragStartRef.current.startValue + dy / DRAG_RANGE_PX);
+      dragStartRef.current.last = next;
       onChange(next);
     },
     [dragging, onChange]
@@ -99,15 +104,22 @@ export const MacroDial: React.FC<MacroDialProps> = ({
       if (!dragging) return;
       (e.target as Element).releasePointerCapture?.(e.pointerId);
       setDragging(false);
+      const last = dragStartRef.current?.last;
       dragStartRef.current = null;
-      onCommit?.(value);
+      if (last !== undefined) onCommit?.(last);
     },
-    [dragging, onCommit, value]
+    [dragging, onCommit]
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (disabled) return;
+      const by = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key];
+      if (onStep && by !== undefined) {
+        e.preventDefault();
+        onStep(by);
+        return;
+      }
       let next: number | null = null;
       switch (e.key) {
         case 'ArrowUp':
@@ -131,7 +143,7 @@ export const MacroDial: React.FC<MacroDialProps> = ({
       onChange(next);
       onCommit?.(next);
     },
-    [disabled, onChange, onCommit, step, value]
+    [disabled, onChange, onCommit, onStep, step, value]
   );
 
   return (

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -130,6 +130,10 @@ Its parts together; no decision changed.
 
 **The decision holds.**
 
+## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
+
+`speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
@@ -145,5 +149,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
 
 `speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.

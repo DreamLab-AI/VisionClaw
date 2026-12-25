@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
+verified_commit: 4484092e0b77cd5f52a4b26f9018ae5f6e7e208e
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -352,3 +352,39 @@ After five failed steps in a row, or a layout that ran away, the settlement answ
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
+
+How class IRIs are judged for a reader changed (ADR-2040). What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
+
+The search of a class IRI for names is limited by their length, with the same answers. What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
+
+An IRI is judged by the links it was made of. Nothing here reads or writes relation laws.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
+
+The merge joins two changes to how the text of a page is judged. Relation laws are not touched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

@@ -85,7 +85,7 @@ function fillTitle(atlas: GlyphAtlasResult, camera: THREE.Camera, text: string, 
   const cap = 256;
   const fontSize = FONT_PX * worldPerPx(camera, distance, VIEW.height);
   return layoutTextInline(
-    [{ text, color: '#ffffff', fontSize }], atlas, labelMaxWidth(DEFAULT_LABELS_SETTINGS.maxLabelWidth, fontSize),
+    [{ text, color: '#ffffff', fontSize }], atlas, labelMaxWidth(DEFAULT_LABELS_SETTINGS.maxWidthEm, fontSize),
     new Float32Array(cap * 2), new Float32Array(cap * 2), new Float32Array(cap * 4),
     new Float32Array(cap * 3), new Float32Array(cap), new Float32Array(cap * 3),
     0, 0, 0, 1, 0, cap, new THREE.Color() as unknown as { r: number; g: number; b: number; set(c: string): void },
@@ -133,7 +133,7 @@ describe('labels on the live overview scene (ADR-2186)', () => {
     expect(fillTitle(atlas, s.camera, 'Ontology', 2000)).toBe(8);
   });
 
-  it('a long title still truncates at the stored width (~12.5 em at the default 5.0)', () => {
+  it('a long title still truncates at the stored width (12.5 em as shipped)', () => {
     const long = 'Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz';
     const near = fillTitle(atlas, s.camera, long, 200);
     expect(near).toBe(fillTitle(atlas, s.camera, long, 2000));

@@ -56,7 +56,11 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 ## Consequences
 - An update leaves a layout with "DAG Layering" as it was. A server with "Maturity Layering" on gets a new
   layout: the force had an effect before and now reaches more pages. It is off by default.
-- To see the levels: Control Center, "DAG Layering", or `PUT /api/settings/physics` with
+- **Open since 25 December 2026:** on the live graph the levels do not form properly. With the pull at its largest
+  the upper ones lay close together and out of order. The engine alone, on a made-up graph of that size and with
+  those settings, brings every level to its place within 2,000 steps. The cause is not found: the live graph has
+  far larger hubs than the made-up one, and the running server does more than the engine alone.
+- To switch the levels on: Control Center, "DAG Layering", or `PUT /api/settings/physics` with
   `{"semantic":{"dag":{"enabled":true}}}`. Switching it off ends the pull; the graph then settles anew from
   where it is, and not into the places it had. Who wants those back keeps a copy of the saved layout.
 - The hierarchy in `knowledge/` has 19 levels. At the default spacing of 100 it reaches 900 up and down: that

@@ -2,51 +2,6 @@ import { Settings, SettingsPath, DeepPartial } from '../../features/settings/con
 
 export type { Settings, SettingsPath, DeepPartial }
 
-// GPU-specific interfaces for type safety
-export interface GPUPhysicsParams {
-  springK: number;
-  springKKnowledge: number;
-  springKOntology: number;
-  springKAgent: number;
-  streamChunkNodes: number;
-  streamMoveThreshold: number;
-  streamAckTimeoutMs: number;
-  repelK: number;
-  attractionK: number;
-  gravity: number;
-  dt: number;
-  maxVelocity: number;
-  damping: number;
-  temperature: number;
-  maxRepulsionDist: number;
-
-  restLength: number;
-  repulsionCutoff: number;
-  repulsionSofteningEpsilon: number;
-  centerGravityK: number;
-  gridCellSize: number;
-  featureFlags: number;
-
-  warmupIterations: number;
-  coolingRate: number;
-
-  enableBounds?: boolean;
-  boundsSize?: number;
-  boundaryDamping?: number;
-  collisionRadius?: number;
-
-  iterations?: number;
-  massScale?: number;
-  updateThreshold?: number;
-
-  boundaryExtremeMultiplier?: number;
-  boundaryExtremeForceMultiplier?: number;
-  boundaryVelocityDamping?: number;
-  maxForce?: number;
-  seed?: number;
-  iteration?: number;
-}
-
 export interface ConstraintConfig {
   id: string;
   name: string;
@@ -106,10 +61,7 @@ export interface SettingsState {
 
   updateComputeMode: (mode: string) => void;
   updateConstraints: (constraints: ConstraintConfig[]) => void;
-  updatePhysics: (graphName: string, params: Partial<GPUPhysicsParams>) => void;
   updateWarmupSettings: (settings: WarmupSettings) => void;
-
-  notifyPhysicsUpdate: (graphName: string, params: Partial<GPUPhysicsParams>) => void;
 
   updateTweening: (graphName: string, params: Partial<{ enabled: boolean; responseMs: number; snapThreshold: number; maxDivergence: number }>) => void;
   notifyTweeningUpdate: (params: Partial<{ enabled: boolean; responseMs: number; snapThreshold: number; maxDivergence: number }>) => void;

@@ -56,12 +56,27 @@ fn len(v: V3) -> f32 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
+/// Up to this far off a title has its own size (`LabelBudget.LABEL_FULL_M`).
+pub const FULL_SIZE_M: f32 = 1.0;
+
 /// The eye, and the size of text the wearer chose.
 pub struct View {
     pub eye: Xf,
     /// World space into the eye's.
     pub inv: Xf,
     pub text_scale: f32,
+    /// How many times wider than the smallest room the one is that the wearer stands in, 1 or
+    /// more (`RoomSize.grown`). A title may grow by as much.
+    pub grown: f32,
+}
+
+impl View {
+    /// How many times its own size a title is written for a node `dist` metres off. Past
+    /// [`FULL_SIZE_M`] it keeps the size it had there to the eye, until it is as many times
+    /// further as the room is wider: a name in a large room reads as in the smallest.
+    pub fn title_scale(&self, dist: f32) -> f32 {
+        self.text_scale * (dist / FULL_SIZE_M).clamp(1.0, self.grown.max(1.0))
+    }
 }
 
 /// A text's place in the view, in radians.
@@ -111,8 +126,8 @@ pub fn text_rect(view: &View, p: V3, letter: f32, wide: f32, tall: f32) -> Optio
 }
 
 /// Where a title stands so that its own sphere never covers it: above the drawn radius along
-/// the eye's up, and as far towards the eye as the sphere's near face.
-pub fn stand_off(view: &View, node: V3, radius: f32) -> V3 {
+/// the eye's up, and as far towards the eye as the sphere's near face. `scale` is the title's.
+pub fn stand_off(view: &View, node: V3, radius: f32, scale: f32) -> V3 {
     let e = &view.eye;
     let to_eye = [e[3] - node[0], e[7] - node[1], e[11] - node[2]];
     let dist = len(to_eye);
@@ -123,7 +138,7 @@ pub fn stand_off(view: &View, node: V3, radius: f32) -> V3 {
         0.0
     };
     let up = [e[1], e[5], e[9]];
-    let lift = (radius + STAND_OFF_GAP_M + TITLE_HALF_M * view.text_scale) / len(up).max(1e-6);
+    let lift = (radius + STAND_OFF_GAP_M + TITLE_HALF_M * scale) / len(up).max(1e-6);
     std::array::from_fn(|i| node[i] + to_eye[i] * forward + up[i] * lift)
 }
 
@@ -144,6 +159,8 @@ pub struct Title {
     pub id: u32,
     pub at: V3,
     pub pinned: bool,
+    /// How many times its own size it is written.
+    pub scale: f32,
 }
 
 /// What `pick` goes by besides the volumes. Nodes are (index of the volume, id).
@@ -161,12 +178,13 @@ pub struct Wish<'a> {
 
 /// The titles to show, the pinned ones first. `taken` are the places of other texts.
 pub fn pick(view: &View, volumes: &[Volume], wish: &Wish, mut taken: Vec<Rect>) -> Vec<Title> {
-    let place = |volume: usize, id: u32| -> (V3, Option<Rect>) {
+    let place = |volume: usize, id: u32| -> (V3, f32, Option<Rect>) {
         let v = &volumes[volume];
         let node = at(&v.xf, v.store.position_of(id));
         let radius = v.node_radius * v.store.drawn_scale_of(id, wish.sizes.0, wish.sizes.1);
-        let p = stand_off(view, node, radius);
-        let (chars, scale) = (v.store.label_of(id).chars().count(), view.text_scale);
+        let scale = view.title_scale(len(at(&view.inv, node)));
+        let p = stand_off(view, node, radius, scale);
+        let chars = v.store.label_of(id).chars().count();
         let wide = TITLE_CHAR_M * chars as f32 * scale;
         let rect = text_rect(
             view,
@@ -175,7 +193,7 @@ pub fn pick(view: &View, volumes: &[Volume], wish: &Wish, mut taken: Vec<Rect>) 
             wide,
             TITLE_HALF_M * 2.0 * scale,
         );
-        (p, rect)
+        (p, scale, rect)
     };
     let mut out: Vec<Title> = Vec::new();
     let mut used: HashSet<(usize, u32)> = HashSet::new();
@@ -184,13 +202,14 @@ pub fn pick(view: &View, volumes: &[Volume], wish: &Wish, mut taken: Vec<Rect>) 
             break;
         }
         if volume < volumes.len() && used.insert((volume, id)) {
-            let (p, rect) = place(volume, id);
+            let (p, scale, rect) = place(volume, id);
             taken.extend(rect);
             out.push(Title {
                 volume,
                 id,
                 at: p,
                 pinned: true,
+                scale,
             });
         }
     }
@@ -214,7 +233,7 @@ pub fn pick(view: &View, volumes: &[Volume], wish: &Wish, mut taken: Vec<Rect>) 
         if used.contains(&(volume, id)) {
             continue;
         }
-        let (p, Some(rect)) = place(volume, id) else {
+        let (p, scale, Some(rect)) = place(volume, id) else {
             continue;
         };
         if taken.iter().any(|t| t.covers(&rect)) {
@@ -227,6 +246,7 @@ pub fn pick(view: &View, volumes: &[Volume], wish: &Wish, mut taken: Vec<Rect>) 
             id,
             at: p,
             pinned: false,
+            scale,
         });
     }
     out
@@ -268,7 +288,8 @@ impl TitlePicker {
     /// `clients` has its `BinaryProtocolClient`, `xfs` its nodes' `Transform3D` into the world,
     /// `masks` its classes and `radii` its base node radius; `sizes` are the smallest and largest
     /// node as shares of that. `pinned` and `marked` hold two ints a node: index of the volume
-    /// and id. `reach` is how far from the eye a ranked node may be, in metres. `texts` are the
+    /// and id. `reach` is how far from the eye a ranked node may be, in metres, and `grown` how
+    /// many times wider than the smallest room the wearer's is ([`View::title_scale`]). `texts` are the
     /// other texts to keep clear of, six floats each: middle, height of a letter, width, height.
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -286,6 +307,7 @@ impl TitlePicker {
         reach: f32,
         eye: Transform3D,
         text_scale: f32,
+        grown: f32,
         texts: PackedFloat32Array,
     ) -> i64 {
         self.titles.clear();
@@ -293,6 +315,7 @@ impl TitlePicker {
             eye: crate::link_packer::rows12(&eye),
             inv: crate::link_packer::rows12(&eye.affine_inverse()),
             text_scale,
+            grown,
         };
         let owners: Vec<Option<Gd<BinaryProtocolClient>>> = clients
             .iter_shared()
@@ -356,6 +379,12 @@ impl TitlePicker {
             .collect()
     }
 
+    /// How many times its own size each title is written.
+    #[func]
+    fn scales(&self) -> PackedFloat32Array {
+        self.titles.iter().map(|t| t.scale).collect()
+    }
+
     /// How many are pinned: they are the first ones.
     #[func]
     fn pinned_count(&self) -> i64 {
@@ -379,6 +408,7 @@ mod tests {
         eye: ONE,
         inv: ONE,
         text_scale: 1.0,
+        grown: 1.0,
     };
 
     /// Nodes 1.. at these places, each named with twelve letters: about 12.6 cm by 2.5 cm.
@@ -468,7 +498,7 @@ mod tests {
         let s = store(&column(3));
         let v = [volume(&s, &[1, 2, 3])];
         let over = |id: u32| {
-            let p = stand_off(&VIEW, s.position_of(id), 0.01);
+            let p = stand_off(&VIEW, s.position_of(id), 0.01, 1.0);
             text_rect(&VIEW, p, 0.02, 0.1, 0.02).unwrap()
         };
         let taken = vec![over(1), over(2)];
@@ -527,13 +557,40 @@ mod tests {
     fn a_title_stands_clear_of_its_own_sphere_and_nearer_the_eye() {
         let node = [0.1, -0.1, -1.0];
         for r in [0.004, 0.03, 0.057] {
-            let p = stand_off(&VIEW, node, r);
+            let p = stand_off(&VIEW, node, r, 1.0);
             // The way towards the eye goes up a little too.
             assert!(p[1] - node[1] - TITLE_HALF_M > r, "radius {r}");
             assert!(len(p) < len(node));
         }
-        assert!(stand_off(&VIEW, [0.0; 3], 0.03)
+        assert!(stand_off(&VIEW, [0.0; 3], 0.03, 1.0)
             .iter()
             .all(|c| c.is_finite()));
+    }
+
+    #[test]
+    fn a_title_in_a_room_ten_times_wider_is_as_large_to_the_eye_as_in_the_smallest() {
+        let view = |grown: f32| View { grown, ..VIEW };
+        let seen = |v: &View, dist: f32| v.title_scale(dist) / dist;
+        for near in [0.2, 0.9, 1.0] {
+            assert_eq!(view(10.0).title_scale(near), 1.0, "near ones do not grow");
+        }
+        for far in [1.0, 2.0, 5.0, 10.0] {
+            assert!(
+                (seen(&view(10.0), far) - seen(&VIEW, 1.0)).abs() < 1e-5,
+                "{far} m"
+            );
+        }
+        assert!((seen(&view(10.0), 15.0) - seen(&VIEW, 1.5)).abs() < 1e-5);
+        assert_eq!(VIEW.title_scale(1.5), 1.0, "the smallest room is as it was");
+        assert_eq!(view(0.1).title_scale(1.5), 1.0);
+
+        // Two nodes 0.8 m apart, 10 m off: their titles, 1.3 m wide there, would overprint.
+        let s = store(&[[0.0, 0.0, -10.0], [0.8, 0.0, -10.0], [0.0, 1.0, -10.0]]);
+        let v = [volume(&s, &[1, 2, 3])];
+        let out = pick(&view(10.0), &v, &wish(&[], 8), Vec::new());
+        assert_eq!(chosen(&out), [(0, 1), (0, 3)]);
+        assert!((out[0].scale - 10.0).abs() < 1e-5);
+        // It stands as far above the sphere as its own half line.
+        assert!(out[0].at[1] > 0.01 + 10.0 * TITLE_HALF_M);
     }
 }

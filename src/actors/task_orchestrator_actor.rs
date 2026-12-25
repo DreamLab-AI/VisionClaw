@@ -25,8 +25,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::services::management_api_client::{
-    ManagementApiClient, ManagementApiError, TaskInfo, TaskResponse, TaskState as ApiTaskState,
-    TaskStatus as ApiTaskStatus,
+    ManagementApiClient, ManagementApiError, RefusedStop, TaskInfo, TaskResponse,
+    TaskState as ApiTaskState, TaskStatus as ApiTaskStatus,
 };
 use crate::utils::time;
 
@@ -284,6 +284,13 @@ pub enum InterruptError {
     /// More than one task was made for this agent id, so nobody can say which is meant. None was
     /// stopped.
     Ambiguous(String),
+    /// The task has ended. An earlier stop may have done it.
+    Ended(String),
+    /// The task is at work and could not be stopped.
+    StillRunning(String),
+    /// The task is not on the list any more. It may be at work all the same
+    /// ([`RefusedStop::NotListed`]).
+    NotListed(String),
     /// The id resolved to a `task_id` but the stop did not arrive or was refused.
     Stop(String),
     /// The stop may have arrived, so the task may have ended all the same.
@@ -296,6 +303,9 @@ impl std::fmt::Display for InterruptError {
             InterruptError::Unresolved(m)
             | InterruptError::Transport(m)
             | InterruptError::Ambiguous(m)
+            | InterruptError::Ended(m)
+            | InterruptError::StillRunning(m)
+            | InterruptError::NotListed(m)
             | InterruptError::StopUnknown(m)
             | InterruptError::Stop(m) => {
                 write!(f, "{m}")
@@ -543,12 +553,15 @@ impl Handler<InterruptAgentTask> for TaskOrchestratorActor {
             client
                 .stop_task(&resolved)
                 .await
-                .map(|()| resolved)
+                .map(|()| resolved.clone())
                 .map_err(|e| {
-                    if e.had_no_effect() {
-                        InterruptError::Stop(e.to_string())
-                    } else {
-                        InterruptError::StopUnknown(e.to_string())
+                    let why = e.to_string();
+                    match e.refused_stop(&resolved) {
+                        Some(RefusedStop::Ended) => InterruptError::Ended(why),
+                        Some(RefusedStop::StillRunning) => InterruptError::StillRunning(why),
+                        Some(RefusedStop::NotListed) => InterruptError::NotListed(why),
+                        None if e.had_no_effect() => InterruptError::Stop(why),
+                        None => InterruptError::StopUnknown(why),
                     }
                 })
         })

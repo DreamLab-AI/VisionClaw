@@ -3,6 +3,7 @@
 // Also houses the transform from flat API response to nested client structure
 
 import type { AllSettings, PhysicsSettings, ConstraintSettings, RenderingSettings, NodeFilterSettings } from './types';
+import { fillNewKeys } from './convertVisual';
 import { NODE_FILTER_DEFAULTS } from '../../features/graph/explore/nodeFilter';
 import {
   DEFAULT_GLOW_SETTINGS,
@@ -13,6 +14,7 @@ import {
   DEFAULT_CLUSTER_HULLS,
   DEFAULT_EMBEDDING_CLOUD,
   DEFAULT_GRAPH_VIEW,
+  DEFAULT_HEADSET,
   DEFAULT_ANIMATION_SETTINGS,
   DEFAULT_INTERACTION_SETTINGS,
   DEFAULT_NODES_SETTINGS,
@@ -53,7 +55,9 @@ export function deepMergeVisual(
 export function transformApiToClientSettings(
   apiResponse: AllSettings
 ): Record<string, unknown> {
-  const v = (apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
+  // Before the defaults go under it: a missing new key must be seen as missing.
+  const v = structuredClone(apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
+  fillNewKeys(v);
   const vGraphs = (v.graphs || {}) as Record<string, Record<string, unknown> | undefined>;
   // Paths under visual.graphs the client writes (toVisualKey keeps the graph segment for
   // anything outside nodes/edges/labels). The stale `logseq` subtree is not read.
@@ -77,6 +81,7 @@ export function transformApiToClientSettings(
       clusterHulls: deepMergeVisual(DEFAULT_CLUSTER_HULLS, v.clusterHulls || {}),
       embeddingCloud: deepMergeVisual(DEFAULT_EMBEDDING_CLOUD, v.embeddingCloud || {}),
       graphView: deepMergeVisual(DEFAULT_GRAPH_VIEW, v.graphView || {}),
+      headset: deepMergeVisual(DEFAULT_HEADSET, v.headset || {}),
       animations: deepMergeVisual(DEFAULT_ANIMATION_SETTINGS, v.animations || {}),
       interaction: deepMergeVisual(DEFAULT_INTERACTION_SETTINGS, v.interaction || {}),
       graphs: {

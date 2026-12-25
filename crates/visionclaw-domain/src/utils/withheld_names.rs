@@ -5,6 +5,7 @@
 //! The set is built once, when a sync changes the record, and shared by every view. It is never
 //! sent to anyone.
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -25,9 +26,11 @@ pub struct WithheldPage {
 }
 
 /// The names of all withheld pages.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WithheldNames {
     pub(super) names: Names,
+    /// Link targets by the slug that a class IRI was made of.
+    written: HashMap<String, Vec<String>>,
     complete: bool,
 }
 
@@ -59,8 +62,22 @@ impl WithheldNames {
         }
         Self {
             names,
-            complete: false,
+            ..Self::default()
         }
+    }
+
+    /// With the link targets that class IRIs in the store were made of. The slug of `TCP/IP` does
+    /// not tell that the link may lead to `IP`, so an IRI goes where the link would.
+    pub fn with_written(mut self, targets: impl IntoIterator<Item = String>) -> Self {
+        for target in targets {
+            let slug = vault_core::slug::slugify(&target);
+            self.written.entry(slug).or_default().push(target);
+        }
+        self
+    }
+
+    pub(super) fn written_as(&self, slug: &str) -> &[String] {
+        self.written.get(slug).map_or(&[], Vec::as_slice)
     }
 
     /// Whether a name that is not here is no withheld page's.

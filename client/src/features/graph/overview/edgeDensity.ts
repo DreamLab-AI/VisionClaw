@@ -20,9 +20,11 @@
  */
 import { robustBounds } from '../../../utils/robustBounds';
 import { isMerged, nearestGraphVertex, separatedFrame, Vertex, type Vec3 } from '../triLayout';
-import { OVERVIEW_EDGE_BASE_OPACITY } from './edgeStyle';
+import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 
 export const DENSITY_TARGET_COVERAGE = 0.35;
+/** The shipped opacity of the lines, which the density rule is worked out for. */
+const SHIPPED_OPACITY = DEFAULT_GRAPH_VIEW.overviewEdges.opacity;
 /** Faintest line the scale may produce: still visible against the dark backdrop. */
 export const DENSITY_MIN_ALPHA = 0.05;
 /** Edges sampled for the mean length. */
@@ -121,7 +123,7 @@ export function edgeDensityScale(stats: EdgeGeometryStats | null, view: EdgeDens
   const area = Math.PI * (stats.radius * pxPerUnit) ** 2;
   if (!(area > 0)) return 1;
   const exposure = (stats.edgeCount * stats.meanLength * pxPerUnit * view.widthPx) / area;
-  return densityAlphaScale(exposure, OVERVIEW_EDGE_BASE_OPACITY);
+  return densityAlphaScale(exposure, SHIPPED_OPACITY);
 }
 
 /** Distance from the camera to the nearest of the measured bodies. */
@@ -130,13 +132,12 @@ export function densityDistance(stats: EdgeGeometryStats, camera: { x: number; y
 }
 
 /**
- * A stored Edge Opacity keeps its meaning: at or below the default it scales
- * the density-aware alpha in proportion; raised above the default the density
- * scale gives way, so the top of the slider draws as strong as it always did.
+ * At or below the shipped opacity the lines keep the density-aware strength in proportion;
+ * raised above it the density rule gives way, so opacity 1 draws every line solid.
  */
-export function densityUserBlend(scale: number, setting: number | undefined, settingDefault: number, settingMax: number): number {
-  if (typeof setting !== 'number' || !(setting > settingDefault) || !(settingMax > settingDefault)) return scale;
-  const t = Math.min(1, (setting - settingDefault) / (settingMax - settingDefault));
+export function densityUserBlend(scale: number, opacity: number): number {
+  if (!(opacity > SHIPPED_OPACITY)) return scale;
+  const t = Math.min(1, (opacity - SHIPPED_OPACITY) / (1 - SHIPPED_OPACITY));
   return scale + (1 - scale) * t;
 }
 
@@ -153,10 +154,8 @@ export interface EdgeAlphaScales {
 
 export interface EdgeAlphaInput extends Omit<EdgeDensityView, 'distance'> {
   camera: { x: number; y: number; z: number };
-  /** The stored Edge Opacity, its default and the top of its slider. */
-  setting: number | undefined;
-  settingDefault: number;
-  settingMax: number;
+  /** The stored `overviewEdges.opacity`. */
+  opacity: number;
   /** A node is selected: its own links are drawn at full strength, the others step back. */
   selection: boolean;
 }
@@ -166,7 +165,7 @@ export function edgeAlphaScales(all: EdgeGeometryStats | null, lit: EdgeGeometry
   const scale = (stats: EdgeGeometryStats | null) => {
     if (!stats) return 1;
     const density = edgeDensityScale(stats, { ...v, distance: densityDistance(stats, v.camera) });
-    return densityUserBlend(density, v.setting, v.settingDefault, v.settingMax) * (v.selection ? SELECTION_BACKGROUND_SCALE : 1);
+    return densityUserBlend(density, v.opacity) * (v.selection ? SELECTION_BACKGROUND_SCALE : 1);
   };
   return { lit: scale(lit), grey: scale(all) };
 }

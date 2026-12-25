@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import {
   densityAlphaScale, edgeGeometryStats, edgeDensityScale, edgeAlphaScales, densityDistance, SELECTION_BACKGROUND_SCALE, DENSITY_MIN_ALPHA, DENSITY_TARGET_COVERAGE,
 } from '../edgeDensity';
-import { edgeOverdrawCoverage, OVERVIEW_EDGE_BASE_OPACITY } from '../edgeStyle';
+import { edgeOverdrawCoverage } from '../edgeStyle';
+import { DEFAULT_GRAPH_VIEW } from '../../../../api/settings/defaults';
 import { separatedFrame, place, Vertex } from '../../triLayout';
 
 // the shape of the live graph: 20,000 drawn edges, mean length ~49 units in a ~200-unit body
@@ -38,8 +39,8 @@ describe('edgeDensityScale', () => {
     const coverage = (alpha: number) => edgeOverdrawCoverage({
       edgeCount: live.edgeCount, areaPx: Math.PI * (200 * pxPerUnit) ** 2, meanLengthPx: 49 * pxPerUnit, widthPx: 1.2, alpha,
     });
-    expect(coverage(OVERVIEW_EDGE_BASE_OPACITY)).toBeGreaterThan(0.85);
-    expect(coverage(OVERVIEW_EDGE_BASE_OPACITY * scale)).toBeLessThan(DENSITY_TARGET_COVERAGE + 0.01);
+    expect(coverage(DEFAULT_GRAPH_VIEW.overviewEdges.opacity)).toBeGreaterThan(0.85);
+    expect(coverage(DEFAULT_GRAPH_VIEW.overviewEdges.opacity * scale)).toBeLessThan(DENSITY_TARGET_COVERAGE + 0.01);
   });
 
   it('strengthens as the camera comes closer and weakens with more edges', () => {
@@ -55,13 +56,12 @@ describe('edgeDensityScale', () => {
 });
 
 describe('densityUserBlend', () => {
-  it('gives the density scale at or below the default Edge Opacity and none at the top of the slider', async () => {
+  it('gives the density scale at or below the shipped opacity and none at 1', async () => {
     const { densityUserBlend } = await import('../edgeDensity');
-    expect(densityUserBlend(0.2, 0.15, 0.15, 0.3)).toBeCloseTo(0.2, 9);
-    expect(densityUserBlend(0.2, 0.05, 0.15, 0.3)).toBeCloseTo(0.2, 9);
-    expect(densityUserBlend(0.2, 0.3, 0.15, 0.3)).toBeCloseTo(1, 9);
-    expect(densityUserBlend(0.2, 0.225, 0.15, 0.3)).toBeCloseTo(0.6, 9);
-    expect(densityUserBlend(0.2, undefined, 0.15, 0.3)).toBeCloseTo(0.2, 9);
+    expect(densityUserBlend(0.2, 0.6)).toBeCloseTo(0.2, 9);
+    expect(densityUserBlend(0.2, 0.2)).toBeCloseTo(0.2, 9);
+    expect(densityUserBlend(0.2, 1)).toBeCloseTo(1, 9);
+    expect(densityUserBlend(0.2, 0.8)).toBeCloseTo(0.6, 9);
   });
 });
 
@@ -119,7 +119,7 @@ describe('edgeGeometryStats', () => {
 describe('edgeAlphaScales', () => {
   const input = {
     camera: { x: 0, y: 0, z: 430 }, fovDeg: 75, viewHeightPx: 1000, widthPx: 1.2,
-    setting: 0.15, settingDefault: 0.15, settingMax: 0.3, selection: false,
+    opacity: 0.6, selection: false,
   };
   const few = { ...live, edgeCount: 200 };
 

@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { REGISTRY, ALL_FIELDS, ALL_PATHS, SOURCE_GROUPS, testIdFor } from '../settingsRegistry';
 import { buildManifest, buildIa, serverBucketFor, scopeFor, scopeForField, PANELS } from '../manifest';
 import { SECTION_DEFS, placeField } from '../placement';
-import { ADR_2189_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS, RENAMED_PATHS } from '../../../../store/settings/retiredPaths';
+import { ADR_2189_REMOVED_PATHS, ALL_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS, RENAMED_PATHS } from '../../../../store/settings/retiredPaths';
 import { MACRO_PATHS, MACROS } from '../macros';
 import manifestJson from '../settings-manifest.json';
 // The SOURCE OF TRUTH for the frozen backend contract. Captured from the legacy
 // ControlPanel/unifiedSettingsConfig.ts (now deleted — WP5 cutover) before deletion.
 // Every registry path must equal one of these, and vice versa — zero drift.
 import legacyFixture from './legacy-paths.fixture.json';
+import { RETIRED_UNIT_PATHS } from '../../../../api/settings/convertVisual';
 import semanticDoc from '../semanticFields.json';
 
 // vite-node here cannot resolve static `fs`/`path` imports; take them from the runtime
@@ -19,25 +20,26 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
-  motion: 86, // + the two stored ontology-constraint keys (ADR-2192)
-  look: 23,
+  motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
+  look: 25, // + knowledge node size, Gem Glow and Gem Pulse; - Gem Emissive, which nothing drawn reads (ADR-2272)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
-  quality: 35, // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
+  quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 32,
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
   agents: 26,
   provenance: 4,
-  graphView: 22,
+  graphView: 23,
+  headset: 1,
 };
 
 /** Fields per SECTION (ADR-2189): what the rail, the dock and hotkeys 1..7 open. */
 const EXPECTED_SECTION_COUNTS: Record<string, number> = {
-  layers: 16, // + Community Labels and Highlight Bridges (ADR-2206)
+  layers: 17, // + Community Labels and Highlight Bridges (ADR-2206)
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
-  layout: 82, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 50,
+  layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
+  look: 54, // + Room Size of the headset (ADR-2271)
   agents: 30,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
@@ -109,9 +111,11 @@ const LAYOUT_MODE_PATHS: string[] = ['visualisation.graphs.knowledge.physics.lay
  */
 /** The semantic-force controls: the physics `semantic` group, defined once in Rust and emitted as
  *  semanticFields.json. They post-date the WP5 baseline, so (c) excludes them and (c6) asserts them. */
-const SEMANTIC_PATHS: string[] = (semanticDoc as { fields: { path: string }[] }).fields.map(
-  (f) => `visualisation.graphs.knowledge.physics.semantic.${f.path}`,
-);
+const semanticPaths = (shown: boolean): string[] =>
+  (semanticDoc as { fields: { path: string; kind: string }[] }).fields
+    .filter((f) => (f.kind !== 'stored') === shown)
+    .map((f) => `visualisation.graphs.knowledge.physics.semantic.${f.path}`);
+const SEMANTIC_PATHS = semanticPaths(true);
 
 /**
  * The graph-view overview contract (ADR-2179..2186). Post-dates the WP5 baseline;
@@ -120,7 +124,7 @@ const SEMANTIC_PATHS: string[] = (semanticDoc as { fields: { path: string }[] })
 const GRAPH_VIEW_PATHS: string[] = [
   'fitTarget',
   'overviewEdges.enabled', 'overviewEdges.widthPx', 'overviewEdges.maxWidthPx', 'overviewEdges.fadeNearPx',
-  'overviewEdges.fadeFarPx', 'overviewEdges.minOpacity', 'overviewEdges.glassAtCloseZoom', 'overviewEdges.capacity',
+  'overviewEdges.fadeFarPx', 'overviewEdges.opacity', 'overviewEdges.minOpacity', 'overviewEdges.glassAtCloseZoom', 'overviewEdges.capacity',
   'nodes.spriteSizePx', 'nodes.gemLodDistance', 'nodes.bloomScope',
   'explore.colorBy', 'explore.sizeBy', 'explore.showLegend', 'explore.hideFiltered', 'explore.greyoutOpacity', 'explore.greyoutMix',
   'labels.budget', 'labels.dynamicBudget', 'labels.selectedBudget', 'labels.fontPx',
@@ -162,6 +166,9 @@ const RETIRED_PATHS: string[] = [
   'qualityGates.dagSiblingRepulsion',
   'qualityGates.typeClusterAttraction',
   'qualityGates.typeClusterRadius',
+  // Stored, but read by nothing that computes or draws (ADR-2272)
+  'visualisation.graphs.knowledge.physics.iterations',
+  'visualisation.gemMaterial.emissiveIntensity',
 ];
 
 /** ADR-2189 deletions from the frozen legacy baseline (the Agents/Decisions deletions are post-baseline). */
@@ -182,10 +189,30 @@ const ADR_2206_PATHS: string[] = [
   'visualisation.clusterHulls.bridgesEnabled',
 ];
 
+/** ADR-2272: settings whose unit changed have a new path in place of the frozen one, */
+const NEW_UNIT_PATHS: string[] = [
+  'visualisation.graphs.knowledge.labels.maxWidthEm',
+  'visualisation.embeddingCloud.radiusInGraphs',
+  'visualisation.embeddingCloud.pointSizeInCloud',
+  'visualisation.embeddingCloud.rotationRate',
+  'visualisation.animations.waveRate',
+];
+/** and what one setting used to move through a formula is a setting of its own. */
+const OWN_VALUE_PATHS: string[] = [
+  'visualisation.clusterHulls.outlineOpacity',
+  'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize',
+  'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow',
+  'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse',
+];
+const ADR_2272_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS];
+
+const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
+  .map((q) => q.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.'));
+
 const TOTAL_FIELDS =
-  168 - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
+  168 + ADR_2272_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
-  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
+  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + 1 /* the headset's room size, ADR-2271 */ + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
 
 /**
@@ -250,7 +277,7 @@ function legacyPaths(): string[] {
     p.startsWith('visualisation.graphs.logseq.')
       ? p.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.')
       : p,
-  ).filter((p) => !RETIRED_PATHS.includes(p) && !ADR_2189_REMOVED_PATHS.includes(p));
+  ).filter((p) => !RETIRED_PATHS.includes(p) && !ALL_REMOVED_PATHS.includes(p));
 }
 
 /** Every field (path or localKey/action) declared in the legacy config. */
@@ -322,7 +349,7 @@ describe('control-center settings registry', () => {
       expect(ADR_2189_REMOVED_PATHS).toContain(from);
       expect(ALL_PATHS, to).toContain(to);
     }
-    for (const p of ADR_2189_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
+    for (const p of ALL_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
     // the empty groups went with them
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('xr');
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('decisions');
@@ -385,7 +412,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 
@@ -445,7 +472,7 @@ describe('control-center settings registry', () => {
     expect(ALL_PATHS).not.toContain('qualityGates.layoutMode');
     const field = REGISTRY.flatMap((g) => g.fields).find((f) => f.key === 'layoutMode')!;
     expect(field.options).toEqual([
-      'forceDirected', 'hierarchical', 'radial', 'dagLeftRight', 'typeClustering', 'spectral', 'clustered',
+      'forceDirected', 'hierarchical', 'radial', 'dagLeftRight', 'typeClustering', 'spectral', 'temporal', 'clustered',
     ]);
   });
 
@@ -497,7 +524,10 @@ describe('control-center settings registry', () => {
     const byPath = new Map(motion.fields.map((f) => [f.path, f]));
     const rows = (semanticDoc as { fields: { path: string; kind: string; label: string; min?: number; max?: number; step?: number }[] }).fields;
     expect(rows).toHaveLength(35);
-    for (const row of rows) {
+    // what is stored and read by nothing is not a control
+    expect(semanticPaths(false)).toEqual(['visualisation.graphs.knowledge.physics.semantic.maturityLayout.verticalSpacing']);
+    for (const p of semanticPaths(false)) expect(ALL_PATHS).not.toContain(p);
+    for (const row of rows.filter((r) => r.kind !== 'stored')) {
       const f = byPath.get(`visualisation.graphs.knowledge.physics.semantic.${row.path}`);
       expect(f, row.path).toBeDefined();
       expect(f!.type).toBe(row.kind);
@@ -548,7 +578,18 @@ describe('control-center settings registry', () => {
     }
   });
 
-  it('(c6b) the stream settings sit in System › Connection on the physics bucket with the validated ranges', () => {
+  it('(c8) the headset fields are the document the Rust definition emits, on the visual bucket', async () => {
+    const { DEFAULT_HEADSET } = await import('../../../../api/settings/defaults');
+    const doc = (await import('../headsetFields.json')).default;
+    const group = SOURCE_GROUPS.find((g) => g.id === 'headset')!;
+    expect(group.fields).toHaveLength(doc.fields.length);
+    const room = REGISTRY.find((g) => g.id === 'look')!.fields.find((f) => f.path === 'visualisation.headset.roomWidthM')!;
+    expect(room).toMatchObject({ type: 'slider', min: 6, max: 66, step: 6, subgroup: 'Headset' });
+    expect(DEFAULT_HEADSET.roomWidthM).toBe(60);
+    expect(serverBucketFor(room.path)).toBe('visual');
+  });
+
+  it('(c6b) the stream settings sit in System › Connection on the physics bucket and accept the validated ranges', () => {
     const legacySet = new Set(legacyPaths());
     const systemGroup = REGISTRY.find((g) => g.id === 'system')!;
     const byPath = (p: string) => systemGroup.fields.find((f) => f.path === p)!;
@@ -558,10 +599,10 @@ describe('control-center settings registry', () => {
       expect(f.subgroup).toBe('Connection');
       expect(f.type).toBe('slider');
     }
-    // the same ranges the server validates (physics_bounds::STREAM_*)
-    expect([chunk.min, chunk.max]).toEqual([100, 20000]);
-    expect([thr.min, thr.max]).toEqual([0, 100]);
-    expect([timeout.min, timeout.max]).toEqual([20, 10000]);
+    // the number fields take what the server validates (physics_bounds::STREAM_*)
+    expect(chunk.accepts).toEqual({ min: 100, max: 20000 });
+    expect(thr.accepts).toEqual({ min: 0, max: 100 });
+    expect(timeout.accepts).toEqual({ min: 20, max: 10000 });
     expect(NETWORK_PATHS.filter((p) => legacySet.has(p))).toEqual([]);
     for (const p of NETWORK_PATHS) expect(serverBucketFor(p)).toBe('physics');
     // the group loads the physics subtree, so the sliders show the live values
@@ -606,13 +647,6 @@ describe('control-center settings registry', () => {
   // Every slider's range must be an exact whole number of steps: (max - min) / step
   // must be integral, otherwise the max (and any default sitting on it) is off the
   // step grid and silently snaps on first touch/restore — the defect-3 class of bug.
-  // Known pre-existing off-grid sliders are whitelisted by path (out of defect-3
-  // scope; documented here so future drift on the FIXED fields is still caught).
-  const OFF_GRID_WHITELIST = new Set<string>([
-    'visualisation.graphs.knowledge.physics.maxForce',            // (2000-1)/5     = 399.8
-    'visualisation.graphs.knowledge.physics.constraintMaxForcePerNode', // (2000-1)/5 = 399.8
-  ]);
-
   it('(h) every slider range is a whole number of steps (no step-grid drift)', () => {
     const offenders: string[] = [];
     for (const f of ALL_FIELDS) {
@@ -621,7 +655,6 @@ describe('control-center settings registry', () => {
       expect(typeof f.min, `slider ${id} missing min`).toBe('number');
       expect(typeof f.max, `slider ${id} missing max`).toBe('number');
       expect(typeof f.step, `slider ${id} missing step`).toBe('number');
-      if (OFF_GRID_WHITELIST.has(f.path ?? '')) continue;
       const steps = ((f.max as number) - (f.min as number)) / (f.step as number);
       if (Math.abs(Math.round(steps) - steps) > 1e-6) {
         offenders.push(`${id} → (max-min)/step = ${steps}`);
@@ -656,7 +689,7 @@ describe('settings audit 2026-11-06: opacity, misfiled controls and dead control
     }
     return null;
   };
-  const EDGE_OPACITY = 'visualisation.graphs.knowledge.edges.opacity';
+  const EDGE_OPACITY = 'visualisation.graphView.overviewEdges.opacity';
   const LONG_EDGE = 'visualisation.graphView.overviewEdges.minOpacity';
 
   it('Edge Opacity sits next to the long-edge fade floor in Look › Edges', () => {

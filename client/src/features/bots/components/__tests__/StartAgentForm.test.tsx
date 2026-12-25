@@ -8,6 +8,7 @@ const ctx = vi.hoisted(() => ({ agents: [] as unknown[] }));
 vi.mock('../../contexts/BotsDataContext', () => ({ useBotsData: () => ({ botsData: { agents: ctx.agents } }) }));
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
 
+import { endSession } from '../../../../services/session';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
 const alpha = { id: 'task-1', name: 'Alpha', type: 'coder', status: 'active', swarmId: 'swarm-a' };
@@ -22,7 +23,7 @@ const start = async () => {
 };
 
 describe('starting an agent from the panel of another', () => {
-  beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); ctx.agents = [alpha]; });
+  beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); endSession(); ctx.agents = [alpha]; });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
   it('says that a new agent gets the text, and that the selected one does not', () => {

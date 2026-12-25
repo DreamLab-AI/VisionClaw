@@ -11,6 +11,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 import { endSession } from '../../../../services/session';
 import { useOwnRole } from '../../../../services/powerUserStatus';
 import { useSettingsStore } from '../../../../store/settingsStore';
+import { orderStart, setStartText } from '../../startOrder';
 import { orderStop } from '../../stopOrders';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
@@ -60,7 +61,32 @@ describe('when nobody knows what became of an order', () => {
     // The first may have done it: then there is no task by this id any more.
     api.post.mockRejectedValue({ status: 422, data: { resolution: 'unresolved' } });
     await pressStop();
-    expect(screen.getByRole('status')).toHaveTextContent('No running task is listed for Alpha any more');
+    expect(screen.getByRole('status')).toHaveTextContent('Alpha is no longer on the task list. It may still be running.');
+    expect(stopButton()).toBeEnabled();
+  });
+
+  it('does not call a second stop refused that found the task ended', async () => {
+    api.post.mockRejectedValue({ status: 504 });
+    render(<AgentDetailPanel />);
+    await pressStop();
+    api.post.mockRejectedValue({ status: 410, data: { stopped: false, resolution: 'ended' } });
+    await pressStop();
+    expect(screen.getByRole('status')).toHaveTextContent('Alpha is not at work any more, so there is nothing left to stop.');
+    expect(screen.queryByText(/was not stopped|More than one task/)).toBeNull();
+    expect(stopButton('Cannot be stopped from here')).toBeDisabled();
+  });
+
+  it.each([
+    ['could not be ended', { status: 500, data: { stopped: false, resolution: 'still_running' } }, 'Alpha could not be stopped. It is still at work.'],
+    ['is not on the list', { status: 404, data: { stopped: false, resolution: 'not_listed' } }, 'Alpha is no longer on the task list. It may still be running. You can ask again.'],
+  ])('does not call an agent stopped, and can be asked again, when its task %s', async (_, error, words) => {
+    api.post.mockRejectedValue(error);
+    render(<AgentDetailPanel />);
+    await pressStop();
+    expect(screen.getByRole('status')).toHaveTextContent(words);
+    expect(screen.getByRole('status')).not.toHaveTextContent(/not at work|nothing left/);
+    await pressStop();
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 
   it('says no where the server is certain', async () => {
@@ -154,6 +180,64 @@ describe('looking at another agent while an order is out', () => {
     await order.answer({ data: { success: true } });
     expect(stopButton()).toBeEnabled();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('closing the panel while a start is out', () => {
+  const reopen = () => { cleanup(); render(<AgentDetailPanel />); };
+
+  it('allows no second start, and keeps the answer', async () => {
+    const order = later();
+    render(<AgentDetailPanel />);
+    await pressStart();
+    reopen();
+    expect(within(form()).getByRole('button', { name: 'Starting…' })).toBeDisabled();
+    cleanup();
+    await order.answer({ data: { taskId: 't-9' } });
+    render(<AgentDetailPanel />);
+    expect(form()).toHaveTextContent('A new researcher has started on this task.');
+    expect(within(form()).getByRole('button', { name: 'The new agent is at work' })).toBeDisabled();
+    api.get.mockResolvedValue({ data: { status: 'completed' } });
+    await tick(2_000);
+    expect(form()).toHaveTextContent('The new agent has finished.');
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['certain', { status: 500, data: { started: false } }, 'No new agent was started.'],
+    ['not known', { status: 504 }, 'It is not known whether a new agent was started.'],
+  ])('keeps the text of one that may not have started: %s', async (_, error, words) => {
+    const order = later();
+    render(<AgentDetailPanel />);
+    await pressStart();
+    cleanup();
+    await order.fail(error);
+    render(<AgentDetailPanel />);
+    expect(form()).toHaveTextContent(words);
+    expect(screen.getByRole('textbox', { name: 'Task for the new agent' })).toHaveValue('sort');
+  });
+
+  it('starts one, also if it is asked for again before the button is drawn anew', async () => {
+    const order = later();
+    setStartText('sort');
+    void orderStart();
+    void orderStart();
+    await order.answer({ data: { taskId: 't-9' } });
+    await orderStart();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the next person nothing of it', async () => {
+    const order = later();
+    render(<AgentDetailPanel />);
+    await pressStart();
+    act(() => endSession());
+    await order.answer({ data: { taskId: 't-9' } });
+    expect(form()).not.toHaveTextContent('has started');
+    expect(screen.getByRole('textbox', { name: 'Task for the new agent' })).toHaveValue('');
+    await tick(4_000);
+    expect(api.get).not.toHaveBeenCalled();
   });
 });
 

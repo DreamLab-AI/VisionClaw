@@ -60,13 +60,8 @@ describe('direction of the LinLog and adaptive writes', () => {
     expect(valueOf('less damping', 'globalSpeed', get)).toBe(2);
   });
 
-  it('with both flags off the stored values are those written before', () => {
+  it('with both flags off, tight and damp write what they did', () => {
     const off = settings(false, false);
-    expect(MACROS_BY_ID.density.apply(0.5, off)).toEqual([
-      { path: `${P}repelK`, value: 220 },
-      { path: `${P}restLength`, value: 70 },
-      { path: `${P}centerGravityK`, value: 0.25 },
-    ]);
     expect(valueOf('make it tight', 'springK', off)).toBe(5);
     expect(valueOf('damp the motion', 'damping', off)).toBe(0.3);
   });

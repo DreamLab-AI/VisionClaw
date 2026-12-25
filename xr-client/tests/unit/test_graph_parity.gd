@@ -7,6 +7,7 @@ const BackendCaps := preload("res://scripts/backend_caps.gd")
 # need the native library built for this host (see xr-client/README.md).
 
 const ParityScript := preload("res://scripts/graph_parity.gd")
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 const TABS := "HudViewport/HudControl/Root/Tabs"
 
 
@@ -17,6 +18,10 @@ class StubScene:
 	var _physics_pending: bool = false
 	var _repel_k: float = 120.0
 	var _rest_length: float = 50.0
+	var _scaling_ratio: float = 0.1
+	var _lin_log: bool = true
+	var _center_gravity_k: float = NAN
+	var _layout_mode_idx: int = 0
 	var _dag_bias_on: bool = false
 	var _dag_level_distance: float = 60.0
 	var _plane_bias_k: float = 0.0
@@ -38,7 +43,7 @@ class StubScene:
 		return demo_accepts
 	func _http_base() -> String:
 		return "http://127.0.0.1:9"
-	func _auth_headers(_url: String, _method: String) -> PackedStringArray:
+	func _auth_headers(_url: String, _method: String, _body: String) -> PackedStringArray:
 		return PackedStringArray()
 
 
@@ -189,8 +194,12 @@ func test_physics_category_queues_a_read_and_the_body_syncs_hud_state() -> void:
 	assert_eq(parity.physics_refetches, 1, "GET dispatched once the gate clears")
 	# The response body maps onto the tracked HUD state; nothing is written back.
 	var view: Dictionary = parity.apply_physics_body(
-		"{\"repelK\":320.0,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
-	assert_eq(view.size(), 5, "a retired graphSeparationX is ignored (ADR-2135, 2026-10-08)")
+		"{\"layoutMode\":\"radial\",\"linLogMode\":false,\"scalingRatio\":0.4,\"repelK\":320.0,\"centerGravityK\":0.13,\"restLength\":70.0,\"dagBiasK\":0.6,\"dagLevelDistance\":100.0,\"axisCompressionZ\":0.3,\"graphSeparationX\":250.0}")
+	assert_false(scene._lin_log)
+	assert_eq(PhysicsFields.layout_modes()[scene._layout_mode_idx], "radial", "the button starts from the server's mode")
+	assert_almost_eq(scene._scaling_ratio, 0.4, 0.001)
+	assert_almost_eq(scene._center_gravity_k, 0.13, 1e-9)
+	assert_eq(view.size(), 7, "a retired graphSeparationX is ignored (ADR-2135, 2026-10-08)")
 	assert_almost_eq(scene._repel_k, 320.0, 0.001)
 	assert_almost_eq(scene._rest_length, 70.0, 0.001)
 	assert_true(scene._dag_bias_on)
@@ -384,6 +393,94 @@ func test_physics_state_text_is_honest_about_what_it_knows() -> void:
 	assert_eq(ParityScript.describe_physics_state("{\"data\":" + settled + "}"), "settled")
 
 
+func test_a_layout_that_stands_still_without_a_pause_says_why() -> void:
+	var said := func(more: Dictionary) -> String:
+		var body := {"settlementState": {"isSettled": true, "stableFrameCount": 0, "kineticEnergy": 0.0}, "telemetryLive": true, "physicsRunning": false}
+		return ParityScript.describe_physics_state(JSON.stringify(body.merged(more, true)))
+	assert_string_contains(said.call({"engineMissing": true, "engineFailed": false}), "no graphics engine")
+	assert_string_contains(said.call({"engineMissing": false, "engineFailed": true}), "the graphics engine had errors")
+	assert_string_contains(said.call({"engineMissing": false, "engineFailed": true, "physicsRunning": true}), "had errors")
+	assert_eq(said.call({"engineMissing": false, "engineFailed": false}), "paused")
+	assert_eq(said.call({}), "paused", "an older server gives neither")
+	assert_eq(said.call({"engineMissing": null, "engineFailed": "no"}), "paused")
+	assert_eq(said.call({"telemetryLive": false, "engineMissing": true}), "GPU not reporting", "nobody answered for it")
+
+
+func test_a_silent_source_is_said_in_the_desktops_words() -> void:
+	var now: float = Time.get_unix_time_from_datetime_string("2026-12-25T12:00:00")
+	var said := func(silent: Variant, bias: int = 0) -> String:
+		return ParityScript.describe_silence(JSON.stringify({"success": true, "nodes": [], "sourceSilent": silent}), now, bias)
+	var at := "2026-12-25T10:02:41.123456789Z"
+	assert_eq(said.call({"lastAnswer": at, "everySource": true}), "Agents as of 10:02, source not answering")
+	assert_eq(said.call({"lastAnswer": at, "everySource": false}), "One agent source not answering since 10:02")
+	assert_eq(said.call({"lastAnswer": "2026-12-25T10:02:41Z", "everySource": true}, 90), "Agents as of 11:32, source not answering", "by the wearer's clock")
+	assert_eq(said.call({"lastAnswer": "2026-12-01T00:00:00Z", "everySource": true}), "Agents as of 2026-12-01 00:00, source not answering")
+	assert_eq(said.call({"lastAnswer": "2026-12-24T23:30:00Z", "everySource": true}, 60), "Agents as of 00:30, source not answering", "today is the wearer's day")
+	assert_eq(said.call({"lastAnswer": "soon", "everySource": true}), "Agent source not answering")
+	assert_eq(said.call({"lastAnswer": 5, "everySource": "yes"}), "One agent source not answering", "of a kind not known")
+	assert_eq(said.call({"everySource": false}), "One agent source not answering")
+	assert_eq(said.call(null), "")
+	for older: String in ["{\"success\":true,\"nodes\":[]}", "", "not json", "[]"]:
+		assert_eq(ParityScript.describe_silence(older, now, 0), "", older)
+	assert_eq(ParityScript.describe_silence("{\"data\":{\"sourceSilent\":{\"everySource\":true}}}", now, 0), "Agent source not answering", "enveloped")
+
+
+# Answers GET /api/bots/data in the production scene, and nothing else.
+func test_the_silence_is_asked_for_only_while_the_agents_are_listed() -> void:
+	var listener := TCPServer.new()
+	assert_eq(listener.listen(0, "127.0.0.1"), OK)
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child_autofree(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	var parity: Node = scene._parity
+	parity.set_process(false)
+	scene._vc_conn.close()
+	scene._vc_conn.ws_base = "ws://127.0.0.1:%d" % listener.get_local_port()
+	scene._vc_conn._connected = true
+	scene.hud.visible = true
+	var asked := []
+	var answer := {"body": "{\"sourceSilent\":{\"everySource\":true}}", "code": 200}
+	var peers := []
+	var run := func(sec: float) -> void:
+		parity._poll_roster(sec)
+		for i: int in 40:
+			await get_tree().process_frame
+			OS.delay_msec(2)
+			while listener.is_connection_available():
+				peers.append(listener.take_connection())
+			for p: StreamPeerTCP in peers.duplicate():
+				p.poll()
+				if p.get_available_bytes() > 0:
+					asked.append(p.get_utf8_string(p.get_available_bytes()).get_slice(" ", 1))
+					p.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % [answer["code"], answer["body"].length(), answer["body"]]).to_utf8_buffer())
+					peers.erase(p)
+	var notice: Label = scene.hud.agents_pages.notice
+	scene.hud.show_page("layout")
+	await run.call(60.0)
+	assert_eq(asked, [], "the agents are not listed")
+	scene.hud.show_page("agents")
+	await run.call(0.1)
+	assert_eq(asked, ["/api/bots/data"], "at once when they are")
+	assert_eq(notice.text, "Agent source not answering")
+	assert_true(notice.is_visible_in_tree())
+	await run.call(5.0)
+	assert_eq(asked.size(), 1, "and then every ten seconds")
+	answer.merge({"code": 503, "body": "{\"error\":\"no roster\"}"}, true)
+	await run.call(6.0)
+	assert_eq(asked.size(), 2)
+	assert_true(notice.visible, "a poll that failed is no news of the source")
+	answer.merge({"code": 200, "body": "{\"sourceSilent\":null}"}, true)
+	await run.call(11.0)
+	assert_false(notice.visible, "it answers again")
+	parity.apply_roster_body("{\"sourceSilent\":{\"everySource\":true}}")
+	assert_true(notice.visible)
+	scene._vc_conn._connected = false
+	parity._process(0.01)
+	assert_false(notice.visible, "without the server there are no agents to speak of")
+	listener.stop()
+
+
 func test_settlement_body_updates_the_hud_state() -> void:
 	var p: Array = _parity_with(_client())
 	var parity: Node = p[0]
@@ -420,12 +517,13 @@ func test_a_server_body_fills_the_page_and_stepping_puts_one_nested_field() -> v
 	var hud: StubHud = p[2]
 	parity.apply_physics_body('{"semantic":{"dag":{"verticalSpacing":100,"horizontalSpacing":50,"levelAttraction":0.03,"siblingRepulsion":0.05,"enabled":false}}}')
 	var shown: Dictionary = hud.forces.back()
-	assert_eq(shown["group"], "DAG Layering")
+	assert_eq(shown["group"], "Levels")
 	assert_eq(shown["enabled"], false)
-	assert_eq(shown["rows"][2]["label"], "Level Attraction")
+	assert_eq(shown["rows"][2]["label"], "Levels: pull")
+	assert_eq(shown["rows"][2]["idle"], "Levels", "off: the row says which switch makes it act")
 	assert_eq(shown["rows"][2]["value"], "0.030")
 
-	# "+" on Level Attraction: one step of 0.005, sent as a nested single-field patch
+	# "+" on the pull: one step of 0.005, sent as a nested single-field patch
 	assert_true(parity.handle_control("forces_step:2:1"))
 	assert_eq(scene.put_bodies.size(), 1)
 	assert_eq(scene.put_bodies[0], {"semantic": {"dag": {"levelAttraction": 0.035}}})
@@ -445,6 +543,7 @@ func test_the_toggle_flips_enabled_only_and_a_refused_put_changes_nothing() -> v
 	scene.put_accepts = true
 	parity.handle_control("forces_toggle")
 	assert_eq(hud.forces.back()["enabled"], true)
+	assert_eq(hud.forces.back()["rows"][2]["idle"], "")
 
 
 func test_stepping_a_value_not_yet_read_does_nothing() -> void:
@@ -464,7 +563,7 @@ func test_group_navigation_wraps_and_names_each_force() -> void:
 		parity.handle_control("forces_next")
 		seen.append(hud.forces.back()["group"])
 	assert_eq(seen.size(), 8)
-	assert_eq(hud.forces.back()["group"], "DAG Layering", "eight steps forward wrap to the first force")
+	assert_eq(hud.forces.back()["group"], "Levels", "eight steps forward wrap to the first force")
 	parity.handle_control("forces_prev")
 	assert_eq(hud.forces.back()["index"], 7)
 

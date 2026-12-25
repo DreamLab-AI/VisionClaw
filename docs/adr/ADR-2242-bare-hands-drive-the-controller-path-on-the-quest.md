@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -92,5 +92,11 @@ An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta p
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `hand_input.gd`: the palm gauge is drawn in the app's font, with a small dot for a step still to come. The gesture and its time are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+In a room wider than 6 m a pinch at the floor teleports further (ADR-2271). The gestures and what guards them are untouched.
 
 **The decision holds.** Checked by reading the diff.

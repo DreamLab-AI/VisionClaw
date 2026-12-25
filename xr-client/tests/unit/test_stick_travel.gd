@@ -73,6 +73,21 @@ func test_forward_aims_and_letting_go_teleports() -> void:
 	assert_false(scene._travel_marker.visible)
 
 
+func test_in_a_large_room_a_push_forward_aims_further() -> void:
+	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
+	_tracker.set_pose(&"aim", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3(0.0, 1.2, 0.0)),
+			Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	_push(scene, Vector2(0.0, 0.9))
+	assert_false(scene._stick.target.is_finite(), "11 m off, outside a room")
+	_push(scene, Vector2.ZERO)
+	scene.set_server_room_width(60.0)
+	scene._vc_conn._connected = true
+	assert_true(scene.enter_volume_space(&"knowledge"))
+	_tracker.set_input(&"primary", Vector2(0.0, 0.9))
+	scene._update_stick()
+	assert_almost_eq(scene._stick.target.length(), 11.4, 0.1)
+
+
 func test_a_vive_trackpad_flies_as_before_and_never_turns() -> void:
 	var scene: Node3D = await _make("/interaction_profiles/htc/vive_controller")
 	_push(scene, Vector2(0.95, 0.0), 20)
@@ -133,27 +148,27 @@ func test_losing_the_headset_while_aiming_goes_nowhere() -> void:
 func test_a_stick_must_be_pushed_well_over_and_rest_near_the_middle() -> void:
 	var stick := StickTravel.new()
 	var aim := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-45.0)), Vector3(0.0, 1.2, 0.0))
-	assert_eq(stick.step(Vector2(0.5, 0.0), aim, 0.0), {}, "half way is not a push")
-	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0), {"turn": 1})
-	stick.step(Vector2(0.25, 0.0), aim, 0.0)
-	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0), {"turn": 1}, "0.25 is rest")
+	assert_eq(stick.step(Vector2(0.5, 0.0), aim, 0.0, 6.0), {}, "half way is not a push")
+	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0, 6.0), {"turn": 1})
+	stick.step(Vector2(0.25, 0.0), aim, 0.0, 6.0)
+	assert_eq(stick.step(Vector2(0.8, 0.0), aim, 0.0, 6.0), {"turn": 1}, "0.25 is rest")
 	stick.stop()
-	stick.step(Vector2(0.6, 0.8), aim, 0.0)
+	stick.step(Vector2(0.6, 0.8), aim, 0.0, 6.0)
 	assert_true(stick.target.is_finite(), "more forward than sideways aims")
 	stick.stop()
-	stick.step(Vector2(0.0, -0.9), aim, 0.0)
+	stick.step(Vector2(0.0, -0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "backwards aims at nothing")
-	stick.step(Vector2(0.0, 0.9), aim, 0.0)
+	stick.step(Vector2(0.0, 0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "nor does rolling on from there")
 	stick.stop()
-	stick.step(Vector2(0.9, 0.0), aim, 0.0)
-	stick.step(Vector2(0.0, 0.9), aim, 0.0)
+	stick.step(Vector2(0.9, 0.0), aim, 0.0, 6.0)
+	stick.step(Vector2(0.0, 0.9), aim, 0.0, 6.0)
 	assert_false(stick.target.is_finite(), "a turn does not become an aim")
 
 
 func test_how_far_a_teleport_reaches() -> void:
 	var at := func(height: float, pitch: float) -> Vector3:
-		return StickTravel._floor_point(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(pitch)), Vector3(0.0, height, 0.0)), 0.0)
+		return StickTravel._floor_point(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(pitch)), Vector3(0.0, height, 0.0)), 0.0, 6.0)
 	assert_true((at.call(1.0, -11.0) as Vector3).is_finite(), "about five metres")
 	assert_false((at.call(1.0, -8.0) as Vector3).is_finite(), "about seven")
 	assert_false((at.call(0.1, -2.0) as Vector3).is_finite(), "too flat to aim with, however near")
@@ -175,6 +190,6 @@ func test_the_list_is_the_controllers_whose_main_input_is_a_stick() -> void:
 
 func test_a_ray_at_the_ceiling_or_far_away_is_no_place_to_go() -> void:
 	var up := Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(0.0, 1.0, 0.0))
-	assert_false(StickTravel._floor_point(up, 0.0).is_finite())
+	assert_false(StickTravel._floor_point(up, 0.0, 6.0).is_finite())
 	var far := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Vector3(0.0, 1.2, 0.0))
-	assert_false(StickTravel._floor_point(far, 0.0).is_finite())
+	assert_false(StickTravel._floor_point(far, 0.0, 6.0).is_finite())

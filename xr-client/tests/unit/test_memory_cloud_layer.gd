@@ -563,10 +563,9 @@ func test_cloud_is_framed_on_the_graph_centre_and_radius() -> void:
 	# the cloud's own centre lands on the placement position
 	var core_world: Vector3 = l.cloud_root().global_transform * Vector3(cb[0], cb[1], cb[2])
 	assert_true(core_world.is_equal_approx(l.global_transform * pos), "%s" % core_world)
-	# the user's scale setting keeps its meaning
-	l.cloud_scale = 2.5
+	l.radius_in_graphs = 5.0
 	l._process(0.016)
-	assert_almost_eq(float(l.placement()["scale"]) * cb[3], 1500.0, 0.1, "2.5 = five graph radii")
+	assert_almost_eq(float(l.placement()["scale"]) * cb[3], 1500.0, 0.1, "five graph radii")
 	l.queue_free()
 
 

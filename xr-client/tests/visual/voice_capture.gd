@@ -2,6 +2,7 @@ extends SceneTree
 ## Screenshots of hold to talk (ADR-2262) in the real GraphScene: listening, what was heard,
 ## the choice list, the help, the Headset page and Mute. No headset and no microphone: the samples
 ## and the server's answers are given here. Run as connection_capture.gd is; output: CAP_OUT.
+## CAP_BASE is the server's address, encrypted if it is not given.
 const DT := 1.0 / 90.0
 
 
@@ -10,10 +11,15 @@ class Mic:
 	func granted() -> bool: return true
 	func start() -> bool: return true
 	func stop() -> void: pass
+	var clock := 0
+	var gives := 533
 	func rate() -> float: return 48000.0
+	func room() -> int: return 4096
+	func now_usec() -> int: return clock
 	func read() -> PackedVector2Array:
+		clock += 11104
 		var out := PackedVector2Array()
-		out.resize(533)
+		out.resize(gives)
 		return out
 
 
@@ -81,7 +87,8 @@ func capture() -> void:
 	for l: Node3D in scene._offline_labels.values():
 		l.visible = false
 	scene._nostr_secret_present = true
-	scene._vc_conn.ws_base = "wss://server.local:3001"
+	var base: String = OS.get_environment("CAP_BASE")
+	scene._vc_conn.ws_base = base if base != "" else "wss://server.local:3001"
 	scene._vc_conn._connected = true
 	_graph()
 	var knowledge: Node3D = scene._volumes[&"knowledge"]
@@ -108,6 +115,11 @@ func capture() -> void:
 	await _shot("3-unknown")
 	await _hear("Help.")
 	await _shot("4-help")
+	voice.mic.gives = 304
+	await _step(120, true)
+	await _hear("Go to violent gale.")
+	await _shot("4b-microphone-losing-sound")
+	voice.mic.gives = 533
 	await _hear("Go to violet gate.")
 	await _step(150)
 	await _shot("5-gone-to")

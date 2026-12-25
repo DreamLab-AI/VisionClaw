@@ -10,7 +10,7 @@ extends Node3D
 ##   * placement (desktop cloudFrame.ts, Rust CloudFrame): this node sits under
 ##     GraphRoot (server space). CloudRoot (outer) sits at the graph's robust
 ##     centre and scales the cloud's robust radius to the graph's, times
-##     cloud_scale / 5; CloudCore (inner) shifts the cloud so its own robust
+##     radius_in_graphs; CloudCore (inner) shifts the cloud so its own robust
 ##     centre is the pivot. The graph extent is re-read at 1 Hz and the cloud
 ##     glides to it (snaps under reduced motion), so physics never jitters it;
 ##   * route: a `memoryRoute` frame relayed from the desktop draws the winning
@@ -78,10 +78,9 @@ var pointer: Node3D = null
 ## always-separated layout out so the bounds are one graph's). Unset or empty
 ## → the cloud is placed for a live-sized graph.
 var graph_bounds_source: Callable = Callable()
-## The desktop `embeddingCloud.cloudScale`: 5 makes the cloud's radius ten
-## times the graph's (MEMORY_BODY_SCALE, ADR-2135); linear from there. The
+## The desktop's `embeddingCloud.radiusInGraphs`: the cloud's radius in graph radii. The
 ## cloud sits behind the graphs on the memory vertex's ray, clear of both.
-var cloud_scale: float = 5.0
+var radius_in_graphs: float = 10.0
 
 var _cloud: RefCounted = null   # Rust MemoryCloud
 var _route: RefCounted = null   # Rust MemoryRoute
@@ -116,7 +115,7 @@ var _sprite: float = 1.0
 const XR_OPACITY := 0.3
 const XR_DIM_OFF_ROUTE := 0.5
 var _opacity: float = XR_OPACITY
-var _rotation_per_sec: float = 0.03
+var _rotation_rate: float = 0.03  # rad/s, from Rust MemoryCloud
 var _hover_accum: float = 0.0
 var _hover_row: int = -1
 var _stats_line: String = ""
@@ -135,6 +134,7 @@ func _ready() -> void:
 	_frame = CloudFrame.create()
 	if _cloud != null:
 		_sprite = _cloud.sprite_local_size()
+		_rotation_rate = _cloud.rotation_rate()
 	_build_nodes()
 	_http = HTTPRequest.new()
 	_http.name = "MemoryCloudHttp"
@@ -147,8 +147,6 @@ func _ready() -> void:
 func _build_nodes() -> void:
 	_cloud_root = Node3D.new()
 	_cloud_root.name = "CloudRoot"
-	var cs: float = _cloud.cloud_scale() if _cloud != null else 5.0
-	_cloud_root.scale = Vector3(cs, cs, cs)
 	add_child(_cloud_root)
 	_cloud_core = Node3D.new()
 	_cloud_core.name = "CloudCore"
@@ -223,7 +221,7 @@ func _build_nodes() -> void:
 
 # --- configuration -----------------------------------------------------------
 
-## `headers` is GraphScene._auth_headers: (url, method) -> PackedStringArray.
+## `headers` is GraphScene._auth_headers: (url, method, body) -> PackedStringArray.
 func configure(http_base: String, headers: Callable) -> void:
 	_http_base = http_base.rstrip("/")
 	_auth = headers
@@ -305,7 +303,7 @@ func reload() -> void:
 	var url := "%s%s" % [_http_base, ENDPOINT]
 	var headers := PackedStringArray()
 	if _auth.is_valid():
-		headers = _auth.call(url, "GET")
+		headers = _auth.call(url, "GET", "")
 	_requests_sent += 1
 	_set_state("loading", "")
 	if _http_base.is_empty():
@@ -700,7 +698,7 @@ func _process(delta: float) -> void:
 	# Desktop turns the cloud slowly unless a route is shown; comfort default
 	# (reduced motion) keeps it still.
 	if not reduced_motion and not route_active():
-		_cloud_root.rotate_y(_rotation_per_sec * delta)
+		_cloud_root.rotate_y(_rotation_rate * delta)
 	_step_dim(delta)
 	if _buffer_dirty:
 		_rebuild_points()
@@ -723,7 +721,7 @@ func _apply_placement(delta: float) -> void:
 		if graph_bounds_source.is_valid():
 			b = graph_bounds_source.call()
 		_frame.set_graph_bounds(b)
-	var p: Dictionary = _frame.step(delta, cloud_scale, reduced_motion)
+	var p: Dictionary = _frame.step(delta, radius_in_graphs, reduced_motion)
 	_cloud_root.position = p["position"]
 	var s: float = float(p["scale"])
 	_cloud_root.scale = Vector3(s, s, s)

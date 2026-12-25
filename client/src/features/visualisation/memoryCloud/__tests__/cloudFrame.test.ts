@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cloudPlacement, discSpritePixels, createRouteFramer, cloudPointSize, cloudPointWorldSize, MIN_POINT_PX, DEFAULT_CLOUD_SCALE, graphBoundsFor } from '../cloudFrame';
+import { cloudPlacement, discSpritePixels, createRouteFramer, cloudPointSize, cloudPointWorldSize, MIN_POINT_PX, DEFAULT_RADIUS_IN_GRAPHS, graphBoundsFor } from '../cloudFrame';
 import { separatedFrame, memoryCentre, memoryClearDistance, MEMORY_DISTANCE_FACTOR, place, Vertex, LIVE_GRAPH_RADIUS, MEMORY_BODY_SCALE } from '../../../graph/triLayout';
 import { robustBounds } from '@/utils/robustBounds';
 
@@ -10,21 +10,21 @@ const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b
 
 describe('cloudPlacement', () => {
   it('sits the cloud behind the graphs on the memory ray, its dense core at the pivot', () => {
-    const p = cloudPlacement(cloud, graph, DEFAULT_CLOUD_SCALE);
+    const p = cloudPlacement(cloud, graph, DEFAULT_RADIUS_IN_GRAPHS);
     const m = memoryCentre(separatedFrame(), graph.radius, p.scale * cloud.radius);
     p.position.forEach((x, k) => expect(x).toBeCloseTo(graph.centre[k] + m[k], 4));
     expect(p.position[2]).toBeLessThan(graph.centre[2] + separatedFrame().vertices[Vertex.Memory][2]);
     expect(p.offset).toEqual([10, -20, 15]);
   });
 
-  it('at the default scale the cloud is MEMORY_BODY_SCALE graphs wide', () => {
-    const p = cloudPlacement(cloud, graph, DEFAULT_CLOUD_SCALE);
+  it('as shipped the cloud is MEMORY_BODY_SCALE graphs wide', () => {
+    const p = cloudPlacement(cloud, graph, DEFAULT_RADIUS_IN_GRAPHS);
     expect(MEMORY_BODY_SCALE).toBe(10);
     expect(p.scale * cloud.radius).toBeCloseTo(MEMORY_BODY_SCALE * graph.radius);
   });
 
-  it('cloudScale stays a linear multiplier relative to that fit', () => {
-    const p = cloudPlacement(cloud, graph, DEFAULT_CLOUD_SCALE * 2);
+  it('twice the stored radius is twice the cloud', () => {
+    const p = cloudPlacement(cloud, graph, DEFAULT_RADIUS_IN_GRAPHS * 2);
     expect(p.scale * cloud.radius).toBeCloseTo(2 * MEMORY_BODY_SCALE * graph.radius);
   });
 
@@ -34,7 +34,7 @@ describe('cloudPlacement', () => {
     const f = separatedFrame();
     for (const r of [20, 93, 152, 300]) {
       const g = { centre: [0, 0, 0] as [number, number, number], radius: r };
-      for (const k of [DEFAULT_CLOUD_SCALE, DEFAULT_CLOUD_SCALE * 2]) {
+      for (const k of [DEFAULT_RADIUS_IN_GRAPHS, DEFAULT_RADIUS_IN_GRAPHS * 2]) {
         const p = cloudPlacement(cloud, g, k);
         const rc = p.scale * cloud.radius;
         expect(dist(p.position, [0, 0, 0]), `r=${r} k=${k}`).toBeCloseTo(
@@ -45,14 +45,14 @@ describe('cloudPlacement', () => {
     }
   });
 
-  it('without a graph keeps the cloudScale size rule at the memory centre for a live-sized graph', () => {
-    const p = cloudPlacement(cloud, null, 5);
+  it('without a graph it has a fixed size at the memory centre for a live-sized graph', () => {
+    const p = cloudPlacement(cloud, null, 10);
     expect(p.scale).toBe(5 * MEMORY_BODY_SCALE);
     const m = memoryCentre(separatedFrame(), LIVE_GRAPH_RADIUS, p.scale * cloud.radius);
     p.position.forEach((x, k) => expect(x).toBeCloseTo(m[k], 4));
     expect(p.offset).toEqual([10, -20, 15]);
     // no cloud yet: MEMORY_DISTANCE_FACTOR of the way out to the memory vertex
-    const bare = cloudPlacement(null, null, 5);
+    const bare = cloudPlacement(null, null, 10);
     bare.position.forEach((x, k) =>
       expect(x).toBeCloseTo(MEMORY_DISTANCE_FACTOR * separatedFrame().vertices[Vertex.Memory][k], 4),
     );
@@ -149,32 +149,31 @@ describe('createRouteFramer', () => {
 });
 
 describe('cloudPointSize', () => {
-  it('keeps the pointSize setting at its legacy look: points scale with the cloud', () => {
-    // the old fixed placement was ×5 (the default cloudScale)
-    expect(cloudPointSize(7.5, DEFAULT_CLOUD_SCALE)).toBeCloseTo(7.5);
-    expect(cloudPointSize(7.5, DEFAULT_CLOUD_SCALE / 5)).toBeCloseTo(1.5);
-    expect(cloudPointSize(15, 2)).toBeCloseTo(2 * cloudPointSize(7.5, 2));
+  it('is the stored size in the cloud\'s own units, brought to the world by the placement', () => {
+    expect(cloudPointSize(1.5, 5)).toBeCloseTo(7.5);
+    expect(cloudPointSize(1.5, 1)).toBeCloseTo(1.5);
+    expect(cloudPointSize(3, 2)).toBeCloseTo(2 * cloudPointSize(1.5, 2));
   });
   it('never collapses a point below a visible floor', () => {
-    expect(cloudPointSize(7.5, 0.001)).toBeGreaterThanOrEqual(0.5);
+    expect(cloudPointSize(1.5, 0.001)).toBeGreaterThanOrEqual(0.5);
   });
 });
 
 describe('cloudPointWorldSize', () => {
-  it('is the pointSize setting relative to the cloud while points are big enough on screen', () => {
+  it('is the stored size relative to the cloud while points are big enough on screen', () => {
     // live fit: placement ×9.06, camera ~2,000 from the cloud, 450 px half-height
-    expect(cloudPointWorldSize(7.5, 9.06, 2000, 450)).toBeCloseTo(cloudPointSize(7.5, 9.06));
+    expect(cloudPointWorldSize(1.5, 9.06, 2000, 450)).toBeCloseTo(cloudPointSize(1.5, 9.06));
   });
   it('holds a screen-size floor when the camera is far: a point never drops under MIN_POINT_PX', () => {
     const far = 40000;
-    const world = cloudPointWorldSize(7.5, 9.06, far, 450);
+    const world = cloudPointWorldSize(1.5, 9.06, far, 450);
     expect((world * 450) / far).toBeCloseTo(MIN_POINT_PX);
   });
-  it('keeps pointSize and cloudScale relative: doubling pointSize doubles the size above the floor', () => {
-    expect(cloudPointWorldSize(15, 9.06, 2000, 450)).toBeCloseTo(2 * cloudPointWorldSize(7.5, 9.06, 2000, 450));
+  it('doubling the stored size doubles the size above the floor', () => {
+    expect(cloudPointWorldSize(3, 9.06, 2000, 450)).toBeCloseTo(2 * cloudPointWorldSize(1.5, 9.06, 2000, 450));
   });
   it('bad camera input falls back to the world size', () => {
-    expect(cloudPointWorldSize(7.5, 9.06, NaN, 450)).toBeCloseTo(cloudPointSize(7.5, 9.06));
-    expect(cloudPointWorldSize(7.5, 9.06, 2000, 0)).toBeCloseTo(cloudPointSize(7.5, 9.06));
+    expect(cloudPointWorldSize(1.5, 9.06, NaN, 450)).toBeCloseTo(cloudPointSize(1.5, 9.06));
+    expect(cloudPointWorldSize(1.5, 9.06, 2000, 0)).toBeCloseTo(cloudPointSize(1.5, 9.06));
   });
 });

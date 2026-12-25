@@ -12,6 +12,7 @@ signal retry_pressed()
 signal closed()
 
 const XRTheme := preload("res://scripts/xr_theme.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._:"]
 const SNIPPETS: Array[String] = ["https://", ".local", "/", "[", "]"]
 const MAX_CHARS: int = 200
@@ -40,6 +41,7 @@ var _armed: Button = null
 var _armed_text: String = ""
 var _armed_ms: int = 0
 var _opened_ms: int = 0
+var _clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
 var _timer: Timer
 
 
@@ -255,8 +257,7 @@ func _submit() -> void:
 		return
 	var button := _buttons.get_child(-1) as Button
 	if not bool(a["secure"]) and not bool(a["loopback"]) and not _twice(button, "Connect anyway"):
-		_say("http:// is not encrypted: anybody on the way can read and change what you see and send. "
-				+ "Use https:// if the server offers it.", ALARM)
+		_say(NetTrust.EXPOSED + " Use https:// if the server offers it.", ALARM)
 		return
 	address_chosen.emit(str(a["base"]))
 
@@ -266,15 +267,15 @@ func _submit() -> void:
 # True on the second press of `button`; the first one relabels it `again`.
 func _twice(button: Button, again: String) -> bool:
 	if _armed == button:
-		if Time.get_ticks_msec() - _armed_ms < CONFIRM_MIN_GAP_MS:
-			_armed_ms = Time.get_ticks_msec()
+		if _clock_ms.call() - _armed_ms < CONFIRM_MIN_GAP_MS:
+			_armed_ms = _clock_ms.call()
 			return false
 		disarm()
 		return true
 	disarm()
 	_armed = button
 	_armed_text = button.text
-	_armed_ms = Time.get_ticks_msec()
+	_armed_ms = _clock_ms.call()
 	button.text = again
 	_timer.start(CONFIRM_SECONDS)
 	return false
@@ -294,7 +295,7 @@ func disarm() -> void:
 func _open(what: String, title: String, colour: Color) -> void:
 	disarm()
 	screen = what
-	_opened_ms = Time.get_ticks_msec()
+	_opened_ms = _clock_ms.call()
 	problem = {}
 	for box: Container in [_content, _buttons]:
 		for c: Node in box.get_children():
@@ -340,7 +341,7 @@ func _button(text: String, act: Callable, main: bool = false) -> Button:
 func _confirm(text: String, again: String, act: Callable) -> void:
 	var b: Button = _button(text, func() -> void: pass)
 	b.pressed.connect(func() -> void:
-		if Time.get_ticks_msec() - _opened_ms >= SETTLE_MS and _twice(b, again):
+		if _clock_ms.call() - _opened_ms >= SETTLE_MS and _twice(b, again):
 			act.call())
 
 

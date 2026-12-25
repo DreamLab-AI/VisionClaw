@@ -13,6 +13,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import type { GraphData } from '../managers/graphDataManager'
 import type { GlassEdgesHandle } from '../components/GlassEdges'
 import type { GraphVisualMode } from './useGraphVisualState'
+import type { NodeSizes } from '../utils/nodeScaling'
 import {
   buildEdgePlan, relationCounts, createEdgeFrameBuffers, fillEdgeFrame, fillHighlightFrame,
   EdgeFrameGate, type EdgeFrameBuffers, type EdgePlan,
@@ -44,7 +45,7 @@ export interface EdgeBufferComputationOptions {
    *  never leave dangling edges. Single source of truth shared with the meshes. */
   visibleNodeIds: Set<string>
   graphTypeVisuals: any
-  nodeSize: number
+  nodeSizes: NodeSizes
   selectedNodeId: string | null
   edgeFlowRef: React.RefObject<GlassEdgesHandle | null>
   highlightEdgeFlowRef: React.RefObject<GlassEdgesHandle | null>
@@ -69,7 +70,7 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
   const {
     graphData, nodePositionsRef, nodeIdToIndexMap, connectionCountMap,
     perNodeVisualModeMap, hierarchyMap, graphMode, visibleNodeIds,
-    graphTypeVisuals, nodeSize, selectedNodeId,
+    graphTypeVisuals, nodeSizes, selectedNodeId,
     edgeFlowRef, highlightEdgeFlowRef, highlightEdgePoints,
     setEdgePoints, setHighlightEdgePoints, tubeLod = null,
   } = opts
@@ -82,10 +83,10 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
   const plan = useMemo(
     () => buildEdgePlan({
       nodes: graphData.nodes, edges: graphData.edges, nodeIdToIndexMap, connectionCountMap,
-      perNodeVisualModeMap, hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSize,
+      perNodeVisualModeMap, hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSizes,
     }),
     [graphData, nodeIdToIndexMap, connectionCountMap, perNodeVisualModeMap, hierarchyMap,
-      graphMode, visibleNodeIds, graphTypeVisuals, nodeSize],
+      graphMode, visibleNodeIds, graphTypeVisuals, nodeSizes],
   )
 
   // The legend lists the relation types of exactly the edges drawn.

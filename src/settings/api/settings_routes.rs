@@ -20,6 +20,7 @@ use crate::settings::models::{
     AllSettings, ConstraintSettings, NodeFilterSettings, QualityGateSettings,
 };
 use crate::utils::unified_gpu_compute::ComputeMode;
+use visionclaw_domain::types::visual_conversions;
 /// Placeholder for the per-user filter record. Full SQLite migration in Phase 2.
 // Persisted per-user via the `settings` table's owner layer (ADR-11 §D5) —
 // see `update_user_filter` / `get_user_filter`, keyed by `USER_FILTER_KEY`.
@@ -144,124 +145,20 @@ pub fn validate_for_gpu(
 }
 
 pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), String> {
-    let mut errors = Vec::new();
+    validate_physics_change(settings, None)
+}
 
-    // Helper closure: check finite
-    let check_finite = |val: f32, name: &str, errs: &mut Vec<String>| {
-        if !val.is_finite() {
-            errs.push(format!(
-                "{} must be a finite number (not NaN or Infinity)",
-                name
-            ));
-        }
-    };
-
-    // Helper closure: check range (inclusive)
-    let check_range = |val: f32, name: &str, min: f32, max: f32, errs: &mut Vec<String>| {
-        if !val.is_finite() {
-            errs.push(format!(
-                "{} must be a finite number (not NaN or Infinity)",
-                name
-            ));
-        } else if val < min || val > max {
-            errs.push(format!(
-                "{} must be between {} and {} (got {})",
-                name, min, max, val
-            ));
-        }
-    };
-
-    // Range-checked fields read their (MIN, MAX) from the single source of
-    // truth, `crate::actors::gpu::physics_bounds`, so this route validator can
-    // never diverge from the OptimizedSettingsActor path-pattern caps or the
-    // canonical client defaults again (T4 ceiling-consistency fix, 2026-06-03).
+/// The same check for a write on top of `stored`: a number out of its range that is already
+/// stored is no reason to refuse the change of another setting, even when a client sends the whole
+/// document back.
+pub fn validate_physics_change(
+    settings: &PhysicsSettings,
+    stored: Option<&PhysicsSettings>,
+) -> Result<(), String> {
     use crate::actors::gpu::physics_bounds as bounds;
 
-    check_range(
-        settings.gravity,
-        "gravity",
-        bounds::GRAVITY.0,
-        bounds::GRAVITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.damping,
-        "damping",
-        bounds::DAMPING.0,
-        bounds::DAMPING.1,
-        &mut errors,
-    );
-    check_range(
-        settings.spring_k,
-        "spring_k",
-        bounds::SPRING_K.0,
-        bounds::SPRING_K.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_velocity,
-        "max_velocity",
-        bounds::MAX_VELOCITY.0,
-        bounds::MAX_VELOCITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_force,
-        "max_force",
-        bounds::MAX_FORCE.0,
-        bounds::MAX_FORCE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.dt,
-        "timestep (dt)",
-        bounds::DT.0,
-        bounds::DT.1,
-        &mut errors,
-    );
-    check_range(
-        settings.max_repulsion_dist,
-        "max_repulsion_dist",
-        bounds::MAX_REPULSION_DIST.0,
-        bounds::MAX_REPULSION_DIST.1,
-        &mut errors,
-    );
-    check_range(
-        settings.cooling_rate,
-        "cooling_rate",
-        bounds::COOLING_RATE.0,
-        bounds::COOLING_RATE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.boundary_damping,
-        "boundary_damping",
-        bounds::BOUNDARY_DAMPING.0,
-        bounds::BOUNDARY_DAMPING.1,
-        &mut errors,
-    );
-    // cluster_strength is the raw kernel coefficient (no scale factor applied).
-    check_range(
-        settings.cluster_strength,
-        "cluster_strength",
-        bounds::CLUSTER_STRENGTH.0,
-        bounds::CLUSTER_STRENGTH.1,
-        &mut errors,
-    );
-    check_range(
-        settings.clustering_resolution,
-        "clustering_resolution",
-        bounds::CLUSTERING_RESOLUTION.0,
-        bounds::CLUSTERING_RESOLUTION.1,
-        &mut errors,
-    );
-    check_range(
-        settings.clustering_iterations as f32,
-        "clustering_iterations",
-        bounds::CLUSTERING_ITERATIONS.0,
-        bounds::CLUSTERING_ITERATIONS.1,
-        &mut errors,
-    );
+    // Every number is checked against the one table both panels are built from.
+    let mut errors = bounds::out_of_range(settings, stored);
     if bounds::detector(&settings.clustering_algorithm).is_none() {
         errors.push(format!(
             "clustering_algorithm must be one of {} (got \"{}\")",
@@ -269,109 +166,6 @@ pub fn validate_physics_settings(settings: &PhysicsSettings) -> Result<(), Strin
             settings.clustering_algorithm
         ));
     }
-    check_range(
-        settings.sssp_alpha,
-        "sssp_alpha",
-        bounds::SSSP_ALPHA.0,
-        bounds::SSSP_ALPHA.1,
-        &mut errors,
-    );
-    // repel_k now has a bounded range from the shared source of truth (was
-    // previously finite-only here, while the actor capped it at 100 — the exact
-    // divergence this fix resolves).
-    check_range(
-        settings.repel_k,
-        "repel_k",
-        bounds::REPEL_K.0,
-        bounds::REPEL_K.1,
-        &mut errors,
-    );
-    check_range(
-        settings.bounds_size,
-        "bounds_size",
-        bounds::BOUNDS_SIZE.0,
-        bounds::BOUNDS_SIZE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.temperature,
-        "temperature",
-        bounds::TEMPERATURE.0,
-        bounds::TEMPERATURE.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_chunk_nodes as f32,
-        "stream_chunk_nodes",
-        bounds::STREAM_CHUNK_NODES.0,
-        bounds::STREAM_CHUNK_NODES.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_move_threshold,
-        "stream_move_threshold",
-        bounds::STREAM_MOVE_THRESHOLD.0,
-        bounds::STREAM_MOVE_THRESHOLD.1,
-        &mut errors,
-    );
-    check_range(
-        settings.stream_ack_timeout_ms as f32,
-        "stream_ack_timeout_ms",
-        bounds::STREAM_ACK_TIMEOUT_MS.0,
-        bounds::STREAM_ACK_TIMEOUT_MS.1,
-        &mut errors,
-    );
-    check_range(
-        settings.hierarchy_affinity,
-        "hierarchy_affinity",
-        bounds::HIERARCHY_AFFINITY.0,
-        bounds::HIERARCHY_AFFINITY.1,
-        &mut errors,
-    );
-    check_range(
-        settings.hub_damping,
-        "hub_damping",
-        bounds::HUB_DAMPING.0,
-        bounds::HUB_DAMPING.1,
-        &mut errors,
-    );
-    check_range(
-        settings.weight_min,
-        "weight_min",
-        bounds::WEIGHT_MIN.0,
-        bounds::WEIGHT_MIN.1,
-        &mut errors,
-    );
-    check_range(
-        settings.weight_max,
-        "weight_max",
-        bounds::WEIGHT_MAX.0,
-        bounds::WEIGHT_MAX.1,
-        &mut errors,
-    );
-    check_range(
-        settings.ontology_constraint_strength,
-        "ontology_constraint_strength",
-        bounds::ONTOLOGY_CONSTRAINT_STRENGTH.0,
-        bounds::ONTOLOGY_CONSTRAINT_STRENGTH.1,
-        &mut errors,
-    );
-
-    // All other f32 fields: reject NaN/Infinity
-    check_finite(settings.separation_radius, "separation_radius", &mut errors);
-    check_finite(settings.rest_length, "rest_length", &mut errors);
-    check_finite(
-        settings.repulsion_softening_epsilon,
-        "repulsion_softening_epsilon",
-        &mut errors,
-    );
-    check_finite(settings.center_gravity_k, "center_gravity_k", &mut errors);
-    check_finite(settings.grid_cell_size, "grid_cell_size", &mut errors);
-    check_finite(
-        settings.constraint_max_force_per_node,
-        "constraint_max_force_per_node",
-        &mut errors,
-    );
 
     if errors.is_empty() {
         Ok(())
@@ -705,21 +499,13 @@ async fn apply_ontology_constraint_policy(
     }
 }
 
-/// `patch` on top of the stored settings, not yet validated. Detector settings that were stored
-/// before the route refused bad ones become what the engine runs for them. Otherwise they would
-/// make every later edit of another setting fail validation.
+/// `patch` on top of the stored settings, not yet validated. Stored values that could not be run
+/// become what is run instead; otherwise they would make every later edit of another setting fail.
 fn patched_physics(
-    mut stored: PhysicsSettings,
+    stored: PhysicsSettings,
     patch: serde_json::Value,
 ) -> Result<PhysicsSettings, serde_json::Error> {
-    let (algorithm, resolution, iterations) = crate::actors::gpu::physics_bounds::usable_detector(
-        &stored.clustering_algorithm,
-        stored.clustering_resolution,
-        stored.clustering_iterations,
-    );
-    stored.clustering_algorithm = algorithm.to_string();
-    stored.clustering_resolution = resolution;
-    stored.clustering_iterations = iterations;
+    let (stored, _) = crate::actors::gpu::physics_restore::usable_physics(stored);
     let merged = merge_physics_patch(serde_json::to_value(&stored).unwrap_or_default(), patch)?;
     Ok(merged.unwrap_or(stored))
 }
@@ -762,7 +548,7 @@ pub(crate) async fn apply_physics_patch(
     let stored = full_settings.visualisation.graphs.knowledge.physics.clone();
     let asks_for_policy = patch_touches_ontology_policy(&patch);
 
-    let new_physics = match patched_physics(stored, patch) {
+    let new_physics = match patched_physics(stored.clone(), patch) {
         Ok(merged) => merged,
         Err(e) => {
             warn!("Physics settings merge failed: {}", e);
@@ -774,7 +560,7 @@ pub(crate) async fn apply_physics_patch(
     };
 
     // Validate before applying
-    if let Err(validation_err) = validate_physics_settings(&new_physics) {
+    if let Err(validation_err) = validate_physics_change(&new_physics, Some(&stored)) {
         warn!("Physics settings validation failed: {}", validation_err);
         return Err(PhysicsPatchError::BadRequest(format!(
             "Validation failed: {}",
@@ -790,6 +576,17 @@ pub(crate) async fn apply_physics_patch(
             "Validation failed: {}",
             e
         )));
+    }
+
+    // ADR-2272: a row the start could not archive is not written over unarchived.
+    if let Err(e) =
+        crate::actors::gpu::physics_restore::keep_row_before_write(settings_repo.as_ref()).await
+    {
+        error!("Physics settings not changed, the stored ones could not be archived: {e}");
+        return Err(PhysicsPatchError::Internal(
+            "Nothing was changed: the stored physics settings could not be archived first"
+                .to_string(),
+        ));
     }
 
     // Apply merged physics to the same snapshot and write back atomically
@@ -1615,6 +1412,39 @@ pub(crate) fn merge_physics_patch(
     serde_json::from_value::<PhysicsSettings>(base).map(Some)
 }
 
+/// The visual document as stored, with the keys whose unit changed (ADR-2272) filled from the old
+/// ones where they are missing. An absent or unreadable document is an empty one.
+async fn stored_visual(settings_repo: &SqliteSettingsRepository) -> serde_json::Value {
+    let mut visual = match settings_repo.get_setting("visual").await {
+        Ok(Some(SettingValue::Json(json))) if json.is_object() => json,
+        Ok(_) => serde_json::json!({}),
+        Err(e) => {
+            warn!("Failed to load visual settings from repository: {}", e);
+            serde_json::json!({})
+        }
+    };
+    visual_conversions::fill_new_keys(&mut visual);
+    visual
+}
+
+/// Merge a write into the stored visual document. The document is otherwise opaque: a key this
+/// server does not know is stored as it is. The headset's settings have their range held here
+/// (ADR-2271); a refused write changes nothing. Keys that no longer count are left out (ADR-2272),
+/// so an older browser tab cannot change what they once meant.
+fn merge_visual_patch(
+    current: &mut serde_json::Value,
+    mut patch: serde_json::Value,
+) -> Result<(), String> {
+    visionclaw_domain::types::headset_config::check_visual_patch(&patch)?;
+    let dropped = visual_conversions::drop_old_keys(&mut patch);
+    if !dropped.is_empty() {
+        info!("Visual settings write from an older client: {dropped:?} no longer count");
+    }
+    visual_conversions::ready_for_patch(current, &patch);
+    deep_merge_json(current, patch);
+    Ok(())
+}
+
 /// GET /api/settings/visual
 /// Returns the stored visual settings blob (glow, hologram, graphTypeVisuals,
 /// gemMaterial, sceneEffects, clusterHulls, animations, interaction, nodes, edges, labels).
@@ -1624,14 +1454,7 @@ pub async fn get_visual_settings(
     settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
     _auth: OptionalAuth,
 ) -> impl Responder {
-    match settings_repo.get_setting("visual").await {
-        Ok(Some(SettingValue::Json(json))) => HttpResponse::Ok().json(json),
-        Ok(_) => HttpResponse::Ok().json(serde_json::json!({})),
-        Err(e) => {
-            warn!("Failed to load visual settings from repository: {}", e);
-            HttpResponse::Ok().json(serde_json::json!({}))
-        }
-    }
+    HttpResponse::Ok().json(stored_visual(&settings_repo).await)
 }
 
 /// PUT /api/settings/visual
@@ -1653,13 +1476,10 @@ pub async fn update_visual_settings(
     }
 
     // Load current stored settings as merge base
-    let mut current = match settings_repo.get_setting("visual").await {
-        Ok(Some(SettingValue::Json(json))) if json.is_object() => json,
-        _ => serde_json::json!({}),
-    };
-
-    // Deep merge patch into current
-    deep_merge_json(&mut current, patch);
+    let mut current = stored_visual(&settings_repo).await;
+    if let Err(error) = merge_visual_patch(&mut current, patch) {
+        return HttpResponse::BadRequest().json(ErrorResponse { error });
+    }
 
     // Persist merged result to SQLite
     if let Err(e) = settings_repo.set_setting(
@@ -1755,10 +1575,7 @@ async fn get_all_from_actor(
                 _ => QualityGateSettings::default(),
             };
 
-            let visual = match settings_repo.get_setting("visual").await {
-                Ok(Some(SettingValue::Json(json))) => json,
-                _ => serde_json::json!({}),
-            };
+            let visual = stored_visual(&settings_repo).await;
 
             let all = AllSettings {
                 physics,
@@ -2011,6 +1828,18 @@ pub async fn reset_layout(
 ) -> impl Responder {
     info!("Reset layout requested — sending ResetPositions + canonical physics defaults");
 
+    // ADR-2272: a row the start could not archive is not written over unarchived.
+    if let Err(e) =
+        crate::actors::gpu::physics_restore::keep_row_before_write(settings_repo.get_ref().as_ref())
+            .await
+    {
+        error!("Layout not reset, the stored physics settings could not be archived: {e}");
+        return HttpResponse::InternalServerError().json(ErrorResponse {
+            error: "Nothing was changed: the stored physics settings could not be archived first"
+                .to_string(),
+        });
+    }
+
     // 1. Re-apply the canonical physics defaults (the single source of truth)
     // before re-randomizing positions. No hand-coded literals: PhysicsSettings::
     // default() carries enable_dual_disc_layout=false
@@ -2166,6 +1995,68 @@ mod tests {
 
     use super::*;
 
+    /// ADR-2272: an older browser tab still writes the old keys. They are left out, a key the
+    /// server never heard of is stored, and what is served for the new keys does not move.
+    #[test]
+    fn a_visual_write_from_an_old_tab_does_not_change_the_new_values() {
+        let mut stored = serde_json::json!({
+            "embeddingCloud": {"cloudScale": 8.0}, "edges": {"opacity": 0.075}
+        });
+        merge_visual_patch(
+            &mut stored,
+            serde_json::json!({
+                "embeddingCloud": {"cloudScale": 1.0, "opacity": 0.3},
+                "edges": {"opacity": 0.3},
+                "neverHeardOf": {"x": 1}
+            }),
+        )
+        .unwrap();
+        assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 16.0);
+        assert_eq!(
+            stored["embeddingCloud"]["cloudScale"], 8.0,
+            "not written again"
+        );
+        assert_eq!(stored["embeddingCloud"]["opacity"], 0.3);
+        assert_eq!(stored["edges"]["opacity"], 0.3, "still the tubes' setting");
+        assert_eq!(stored["graphView"]["overviewEdges"]["opacity"], 0.3);
+        assert_eq!(stored["neverHeardOf"]["x"], 1);
+
+        merge_visual_patch(
+            &mut stored,
+            serde_json::json!({"embeddingCloud": {"radiusInGraphs": 4.0}}),
+        )
+        .unwrap();
+        assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 4.0);
+    }
+
+    /// One write can hold the headset's checked setting (ADR-2271) and a key that no longer counts
+    /// (ADR-2272): refused it changes nothing at all, accepted each keeps its own rule.
+    #[test]
+    fn one_write_obeys_the_headsets_range_and_the_replaced_keys() {
+        let mut stored = serde_json::json!({
+            "headset": {"roomWidthM": 30},
+            "embeddingCloud": {"cloudScale": 8.0, "radiusInGraphs": 16.0}
+        });
+        let before = stored.clone();
+        let write = |width: u32| {
+            serde_json::json!({
+                "headset": {"roomWidthM": width},
+                "embeddingCloud": {"cloudScale": 1.0, "opacity": 0.3}
+            })
+        };
+        assert!(merge_visual_patch(&mut stored, write(600)).is_err());
+        assert_eq!(stored, before, "a refused write changes nothing");
+
+        merge_visual_patch(&mut stored, write(12)).unwrap();
+        assert_eq!(stored["headset"]["roomWidthM"], 12);
+        assert_eq!(stored["embeddingCloud"]["opacity"], 0.3);
+        assert_eq!(
+            stored["embeddingCloud"]["cloudScale"], 8.0,
+            "not written again"
+        );
+        assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 16.0);
+    }
+
     /// ADR-2179..2186: the graph-view settings live only in the opaque `visual` blob. A one-slider
     /// patch under `graphView` must merge into the nested group without dropping its siblings,
     /// and the mixed `'auto' | number` capacity must round-trip in either form.
@@ -2208,6 +2099,27 @@ mod tests {
             stored["graphView"]["overviewEdges"]["capacity"], "auto",
             "and back to 'auto'"
         );
+    }
+
+    #[test]
+    fn a_room_size_outside_its_range_is_refused_and_changes_nothing() {
+        let mut stored =
+            serde_json::json!({"headset": {"roomWidthM": 60}, "glow": {"enabled": true}});
+        let before = stored.clone();
+        let patch =
+            |m: f64| serde_json::json!({"headset": {"roomWidthM": m}, "glow": {"enabled": false}});
+        for bad in [5.0, 67.0, 600.0] {
+            assert!(
+                merge_visual_patch(&mut stored, patch(bad)).is_err(),
+                "{bad}"
+            );
+            assert_eq!(stored, before);
+        }
+        for good in [6.0, 66.0] {
+            assert_eq!(merge_visual_patch(&mut stored, patch(good)), Ok(()));
+            assert_eq!(stored["headset"]["roomWidthM"], good);
+        }
+        assert_eq!(stored["glow"]["enabled"], false);
     }
 
     #[test]
@@ -2292,9 +2204,9 @@ mod tests {
     }
 
     #[test]
-    fn values_only_the_gpu_actor_rejects_are_refused_before_they_are_stored() {
-        // Found by sweeping extreme values through every numeric field: the route-level
-        // check passes all of these, `SimulationParams::validate` (the actor) refuses them.
+    fn what_the_gpu_actor_rejects_is_refused_before_it_is_stored() {
+        // Both checks run on a write; the route's, which walks the settings table, must not let
+        // through what `SimulationParams::validate` (the actor) refuses.
         let cases: [(&str, PhysicsSettings); 4] = [
             (
                 "rest_length",
@@ -2326,13 +2238,79 @@ mod tests {
             ),
         ];
         for (field, bad) in cases {
-            assert!(
-                validate_physics_settings(&bad).is_ok(),
-                "{field}: the route-level check lets this through"
-            );
-            let err = validate_for_gpu(&bad)
-                .expect_err("the actor's validation must be applied up front");
-            assert!(err.contains(field), "{field}: {err}");
+            for refused in [
+                validate_physics_settings(&bad),
+                validate_for_gpu(&bad).map(|_| ()),
+            ] {
+                let err = refused.expect_err(field);
+                assert!(err.contains(field), "{field}: {err}");
+            }
+        }
+    }
+
+    /// A server may hold values from before a range was checked. Another setting can still be
+    /// changed, by a patch or by a client that sends the whole document back; a new bad value of
+    /// the same field is refused.
+    #[test]
+    fn a_stored_value_out_of_range_does_not_block_other_writes() {
+        let write = |stored: &PhysicsSettings, patch: serde_json::Value| {
+            let new = patched_physics(stored.clone(), patch).map_err(|e| e.to_string())?;
+            validate_physics_change(&new, Some(stored))?;
+            validate_for_gpu(&new).map(|_| new)
+        };
+        let above = PhysicsSettings {
+            spring_k: 900.0,
+            ..PhysicsSettings::default()
+        };
+        let unusable = PhysicsSettings {
+            rest_length: 0.0,
+            separation_radius: -1.0,
+            center_gravity_k: -1.0,
+            ..PhysicsSettings::default()
+        };
+        for stored in [&above, &unusable] {
+            let new = write(stored, serde_json::json!({"repelK": 77.0})).unwrap();
+            assert_eq!(new.repel_k, 77.0);
+        }
+        // The whole document back, as the server serves it.
+        let mut whole = serde_json::to_value(&above).unwrap();
+        whole["repelK"] = 77.0.into();
+        assert_eq!(write(&above, whole).unwrap().spring_k, 900.0, "kept");
+        let (served, _) = crate::actors::gpu::physics_restore::usable_physics(unusable.clone());
+        let mut whole = serde_json::to_value(&served).unwrap();
+        whole["repelK"] = 77.0.into();
+        assert!(write(&unusable, whole).is_ok());
+
+        assert!(write(&above, serde_json::json!({"springK": 901.0})).is_err());
+        assert!(write(&unusable, serde_json::json!({"restLength": -5.0})).is_err());
+    }
+
+    /// Numbers as one server holds them, some past the sliders of its day: another setting's
+    /// write leaves each as it was, sent alone or with the whole document as it was served.
+    #[test]
+    fn numbers_past_the_old_sliders_survive_a_neighbours_write() {
+        let numbers = serde_json::json!({
+            "restLength": 221.57, "maxForce": 841.0, "maxVelocity": 419.0,
+            "repelK": 135.26, "boundsSize": 1600.0, "dagLevelDistance": 80.0
+        });
+        let stored = patched_physics(PhysicsSettings::default(), numbers).unwrap();
+        assert!(
+            validate_physics_change(&stored, None).is_ok(),
+            "all accepted afresh"
+        );
+        let (served, repaired) =
+            crate::actors::gpu::physics_restore::usable_physics(stored.clone());
+        assert!(repaired.is_empty());
+
+        let mut expected = serde_json::to_value(&stored).unwrap();
+        expected["springK"] = 13.0.into();
+        let mut whole = serde_json::to_value(&served).unwrap();
+        whole["springK"] = 13.0.into();
+        for patch in [serde_json::json!({"springK": 13.0}), whole] {
+            let new = patched_physics(stored.clone(), patch).unwrap();
+            assert!(validate_physics_change(&new, Some(&stored)).is_ok());
+            assert!(validate_for_gpu(&new).is_ok());
+            assert_eq!(serde_json::to_value(&new).unwrap(), expected);
         }
     }
 

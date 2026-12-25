@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  edgeOverdrawCoverage, fadeAlpha, edgeWidthPx, OVERVIEW_EDGE_BASE_OPACITY,
+  edgeOverdrawCoverage, fadeAlpha, edgeWidthPx,
 } from '../edgeStyle';
 import { DEFAULT_GRAPH_VIEW } from '../../../../api/settings/defaults';
 
@@ -18,7 +18,7 @@ const BOX_AREA_PX = 400 * 450;
 /** Mean distance between two uniform points in a near-square box ≈ 0.52 × side. */
 const MEAN_LEN_PX = 0.52 * Math.sqrt(BOX_AREA_PX);
 /** Per-edge alpha of a long edge at the defaults (fade floor × base opacity). */
-const DEFAULT_ALPHA = fadeAlpha(MEAN_LEN_PX, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity) * OVERVIEW_EDGE_BASE_OPACITY;
+const DEFAULT_ALPHA = fadeAlpha(MEAN_LEN_PX, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity) * oe.opacity;
 const WIDTH = edgeWidthPx(1, oe.widthPx, oe.maxWidthPx);
 const scene = { edgeCount: LIVE_EDGES, areaPx: BOX_AREA_PX, meanLengthPx: MEAN_LEN_PX, widthPx: WIDTH };
 

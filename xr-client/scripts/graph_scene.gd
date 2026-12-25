@@ -2,6 +2,7 @@ extends Node3D
 const AvatarScript := preload("res://scripts/avatar.gd")
 const StartSpot := preload("res://scripts/start_spot.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 # XR phase 1 (ADR-2158/2159): one connection per content source, three volumes.
 const BackendConnection := preload("res://scripts/backend_connection.gd")
 const ConnectionVolumeSource := preload("res://scripts/connection_volume_source.gd")
@@ -14,6 +15,7 @@ const BridgeLinkSource := preload("res://scripts/bridge_link_source.gd")
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const BuildStamp := preload("res://scripts/build_stamp.gd")
 const SpacePortalsScript := preload("res://scripts/space_portals.gd")
+const RoomSize := preload("res://scripts/room_size.gd")
 const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
@@ -26,6 +28,7 @@ const ConnectionGuide := preload("res://scripts/connection_guide.gd")
 const VoiceControl := preload("res://scripts/voice_control.gd")
 const Passthrough := preload("res://scripts/passthrough.gd")
 const StickTravel := preload("res://scripts/stick_travel.gd")
+const TravelTunnel := preload("res://scripts/travel_tunnel.gd")
 
 const AVATAR_TEMPLATE_PATH := "res://scenes/Avatar.tscn"
 const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
@@ -94,7 +97,6 @@ const GRAB_RELEASE: float = 0.4
 
 # Controller locomotion: trackpad/stick slides the XR rig through the graph
 # volume in the head-facing horizontal plane.
-const LOCOMOTION_SPEED: float = 1.5   # metres/second at full deflection
 const LOCOMOTION_DEADZONE: float = 0.15
 # One turn of a bare hand's sideways pull (== hand_gesture.rs TURN_DEG).
 const HAND_TURN_DEG: float = 30.0
@@ -413,7 +415,7 @@ func _focus_volume(vid: StringName) -> void:
 
 # Ray against every visible volume's box. Handles win over faces.
 func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
-	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M)
+	return FramePicker.pick(origin, dir, _volumes, BOX_HANDLE_RADIUS_M, RoomSize.ray_reach(_room_corner()))
 
 
 # The node under the ray in any visible, online volume: the one the hover shows and a grab
@@ -421,9 +423,10 @@ func _pick_frame(origin: Vector3, dir: Vector3) -> Dictionary:
 # other volumes, and a node in hand is passed over.
 func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
 	if _interaction == null or not _interaction.has_method("pick_sized"):
-		return VolumePicker.pick(origin, dir, _volumes, _sources)
+		return VolumePicker.pick(origin, dir, _volumes, _sources, 1.5, RoomSize.ray_reach(_room_corner()))
 	if dir.length_squared() < 1.0e-12:
 		return {}
+	_reach_across_the_room()
 	var hit: Dictionary = {}
 	var here: Array[StringName] = []
 	var rest: Array[StringName] = []
@@ -448,7 +451,23 @@ func _pick_volume_node(origin: Vector3, dir: Vector3) -> Dictionary:
 func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 	if _link_layer == null or not _link_layer.is_enabled():
 		return {}
-	return LinkPicker.pick(origin, dir, _link_layer)
+	return LinkPicker.pick(origin, dir, _link_layer, 0.02, RoomSize.ray_reach(_room_corner()))
+
+
+# The rays of the Rust side reach as far as the pickers' here.
+func _reach_across_the_room() -> void:
+	if _interaction.has_method("set_max_distance"):
+		_interaction.set_max_distance(RoomSize.ray_reach(_room_corner()))
+
+
+# Corner to corner of the room one stands in, metres; 0 outside.
+func _room_corner() -> float:
+	return _portals.room_corner() if _portals != null else 0.0
+
+
+# How wide the room is that one stands in, as the hands have it, metres; 0 outside.
+func _room_width_now() -> float:
+	return _portals.room_width_now() if _portals != null else 0.0
 
 
 # Whether `controller` is tracking (split out so tests can script it). `get_is_active`
@@ -1096,6 +1115,7 @@ var _guide: Node = null          # connection_guide.gd
 var _voice: Node = null          # voice_control.gd, hold to talk (ADR-2262)
 var _room: Node = null           # passthrough.gd
 var _stick := StickTravel.new()
+var _tunnel := TravelTunnel.new()
 # The room's socket waits for the wearer's answer about a certificate.
 var _room_waits: bool = false
 # The room's upgrade was answered 401 or 403, which only the server's owner can change.
@@ -1146,14 +1166,21 @@ var _travel_marker: MeshInstance3D = null
 var _xr_focused: bool = true
 var _app_paused: bool = false
 var _worn: bool = true
+var _opened_unworn: bool = false  # both grips were seen open since then
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
-# this path); seeded to the server's defaults (repelK 120, restLength 50) and then
+# this path); seeded to the server's defaults and then
 # overwritten by GraphParity's boot read-back of GET /api/settings/physics, so the HUD
 # never shows numbers the GPU is not running. Mutated by Spread+/- presses.
-var _repel_k: float = 120.0
-var _rest_length: float = 50.0
+var _repel_k: float = PhysicsFields.default_of("repelK")
+var _rest_length: float = PhysicsFields.default_of("restLength")
+# In LinLog mode the scaling ratio is the repulsion; repelK and restLength do nothing.
+var _lin_log: bool = PhysicsFields.ships_on("linLogMode")
+var _scaling_ratio: float = PhysicsFields.default_of("scalingRatio")
+# Not known until the server has said it: Spread moves it from the stored number.
+var _center_gravity_k: float = NAN
+var _spread_trail: Array = []
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -1165,28 +1192,30 @@ var _last_known_nodes: int = -1
 var _physics_state_text: String = ""
 # Runtime visual factors (client-side only, no HTTP).
 var _node_size_factor: float = 1.0
+var _told_out_of_sight: int = 0     # how many people were there when it was last looked at
+# The room size stored on the server for everybody, 0 until it is known or when there is none.
+var _server_room_width: float = 0.0
 # Hierarchy / view physics state (server-routed via _physics_http, same one-in-flight
 # gate as Spread). Seeded to the backend defaults: DAG rank-bias off, 60-unit shell
 # spacing, full 3D (axisCompressionZ 1.0). Committed only on a successful PUT dispatch.
 var _dag_bias_on: bool = false
-var _dag_level_distance: float = 60.0
+var _dag_level_distance: float = PhysicsFields.default_of("dagLevelDistance")
 var _z_compression: float = 1.0
 var _plane_bias_k := 0.0
-var _plane_spacing := 60.0
-const DAG_BIAS_ON_K: float = 0.6
-const DAG_LEVEL_DISTANCE_MIN: float = 20.0
-const DAG_LEVEL_DISTANCE_MAX: float = 200.0
-const DAG_LEVEL_DISTANCE_STEP: float = 20.0
-const PLANE_BIAS_ON_K: float = 1.0
-const PLANE_SPACING_MIN: float = 0.0
-const PLANE_SPACING_STEP: float = 20.0
+var _plane_spacing: float = PhysicsFields.default_of("planeSpacing")
+const SPREAD_VARS: Dictionary = {"scalingRatio": "_scaling_ratio", "repelK": "_repel_k",
+	"restLength": "_rest_length", "centerGravityK": "_center_gravity_k"}
 const Z_COMPRESSION_FLAT: float = 0.3
 const Z_COMPRESSION_FULL_3D: float = 1.0
 # ADR-141 Phase 1 — constrained-layout engine. Cycling picker over the backend
 # LayoutMode enum (serde camelCase); POSTed to /api/layout/mode via the same
 # single-in-flight + auth-header path as the physics writes.
-const LAYOUT_MODES: Array = ["forceDirected", "hierarchical", "radial", "spectral", "temporal", "clustered"]
-const LAYOUT_MODE_LABELS: Array = ["Force", "Hierarchical", "Radial", "Spectral", "Temporal", "Clustered"]
+# The modes come from the server's table; these are only their names on the button.
+const LAYOUT_MODE_LABELS: Dictionary = {
+	"forceDirected": "Force", "hierarchical": "Hierarchical", "radial": "Radial",
+	"dagLeftRight": "DAG left-right", "typeClustering": "By type", "spectral": "Spectral",
+	"temporal": "Temporal", "clustered": "Clustered",
+}
 var _layout_mode_idx: int = 0
 # Physics values staged at PUT-dispatch time, keyed by the script member var name
 # → intended value. They are committed (applied to the member vars) ONLY when the
@@ -1247,13 +1276,6 @@ const HUD_QUAD_W: float = 1.4
 # SubViewport exactly so the ray→UV mapping below is undistorted (task #20 redesign;
 # was 0.9 against a 1024×640 viewport — a latent aspect mismatch).
 const HUD_QUAD_H: float = 0.875
-# Physics param clamps. REPEL_K_MAX must not exceed the server's validator bound
-# (physics_bounds::REPEL_K, 0..500): a Spread press that clamps above it is rejected
-# with HTTP 400 and the whole PUT is discarded.
-const REPEL_K_MIN: float = 20.0
-const REPEL_K_MAX: float = 500.0
-const REST_LENGTH_MIN: float = 10.0
-const REST_LENGTH_MAX: float = 400.0
 const NODE_SIZE_FACTOR_MIN: float = 0.3
 const NODE_SIZE_FACTOR_MAX: float = 3.0
 # Dev bearer the codebase uses for physics settings writes.
@@ -1808,6 +1830,7 @@ func _build_portals() -> void:
 	_portals.native_check = _native_arm_owns_layout
 	_portals.offline_check = _volume_offline
 	_portals.reduced_motion = _reduced_motion
+	_portals.room_width = _room_width()
 	_portals.walkthrough_enabled = XrPrefs.portal_walkthrough()
 	_portals.entered_changed.connect(_on_portal_entered_changed)
 	_portals.attach_fade(_portal_camera())
@@ -2355,12 +2378,14 @@ func _update_proximity_labels() -> void:
 		var mvol: StringName = _volume_of_node(mid)
 		if vols.has(mvol):
 			marked.append_array([vols.find(mvol), mid])
+	var grown: float = RoomSize.grown(_room_width_now())
 	var shown: int = _title_picker.pick(clients, xfs, masks, radii,
 		Vector2(ConnectionVolumeSource.SIZE_LO, ConnectionVolumeSource.SIZE_HI), pinned, marked,
-		_focused_volume == vols[0], _label_budget, LabelBudget.LABEL_REACH_M, cam_xf, _label_text_scale, _other_texts())
+		_focused_volume == vols[0], _label_budget, LabelBudget.LABEL_REACH_M * grown, cam_xf, _label_text_scale, grown, _other_texts())
 	var at_vol: PackedInt32Array = _title_picker.volumes()
 	var ids: PackedInt32Array = _title_picker.ids()
 	var places: PackedVector3Array = _title_picker.places()
+	var scales: PackedFloat32Array = _title_picker.scales()
 	var near_ids: Dictionary = {}   # connection id -> labelled nodes near the eye
 	_pinned_anchors.clear()
 	for i: int in range(_label_pool.size()):
@@ -2368,7 +2393,7 @@ func _update_proximity_labels() -> void:
 		anchor.visible = i < shown
 		if anchor.visible:
 			var is_pinned: bool = i < _title_picker.pinned_count()
-			_place_label(anchor, vols[at_vol[i]], ids[i], places[i], is_pinned, cam_xf, near_ids)
+			_place_label(anchor, vols[at_vol[i]], ids[i], places[i], scales[i], is_pinned, cam_xf, near_ids, grown)
 			if is_pinned:
 				_pinned_anchors.append(anchor)
 	for cid: StringName in _conns:
@@ -2405,9 +2430,10 @@ func _badge_labels() -> Array[Label3D]:
 	return out
 
 
-# Fills one pooled anchor for node `node_id` of volume `vid`, whose title stands at `at`. Adds
+# Fills one pooled anchor for node `node_id` of volume `vid`, whose title stands at `at`, `scale`
+# times its own size. Adds
 # the node to `near_ids` when its sphere should turn see-through.
-func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary) -> void:
+func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, scale: float, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary, grown: float) -> void:
 	var src = _sources[vid]
 	var client: RefCounted = src.conn.client
 	var cid: StringName = VOLUME_BINDINGS[vid]["conn"]
@@ -2438,11 +2464,14 @@ func _place_label(anchor: Node3D, vid: StringName, node_id: int, at: Vector3, is
 	detail.visible = d != ""
 	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
 	# A detail line goes under the title, so the title moves up by as much.
-	var up: float = LABEL_DETAIL_OFFSET_M * _label_text_scale if detail.visible else 0.0
+	var up: float = LABEL_DETAIL_OFFSET_M * scale if detail.visible else 0.0
+	title.pixel_size = LABEL_TITLE_PX * scale
+	detail.pixel_size = LABEL_TITLE_PX * scale
+	detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M * scale, 0.0)
 	anchor.global_position = at + cam_xf.basis.y.normalized() * up
 	# Fade with distance; pinned labels and query variables are always fully shown.
 	var dist: float = cam_xf.origin.distance_to(node_pos)
-	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist)
+	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist, grown)
 	title.modulate = Color(1.0, 1.0, 1.0, a)
 	detail.modulate = Color(0.8, 0.85, 0.95, a)
 	# A sphere this close can cover labels behind it, so it turns to glass; further out
@@ -2470,7 +2499,8 @@ func _handle_view_pref(action: String) -> bool:
 		"label_text_plus", "label_text_minus":
 			_label_text_scale = LabelBudget.step_text_scale(_label_text_scale, action.ends_with("plus"))
 			XrPrefs.set_number(XrPrefs.KEY_LABEL_TEXT_SCALE, _label_text_scale)
-			_apply_label_text_scale()
+		"room_size_plus", "room_size_minus":
+			_choose_room_width(RoomSize.stepped(_room_width(), 1 if action.ends_with("plus") else -1))
 		"dwell_plus", "dwell_minus":
 			_set_dwell(_dwell_ms + (100 if action.ends_with("plus") else -100))
 			XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, _dwell_ms)
@@ -2483,6 +2513,35 @@ func _handle_view_pref(action: String) -> bool:
 	if action.begins_with("label_"):
 		_update_proximity_labels()
 	return true
+
+
+# The wearer's own size, else the server's, else the setting's default (ADR-2271).
+func _room_width() -> float:
+	var own: float = RoomSize.usable(XrPrefs.get_number(XrPrefs.KEY_ROOM_WIDTH, 0.0))
+	return own if own > 0.0 else (_server_room_width if _server_room_width > 0.0 else RoomSize.default_width())
+
+
+# The size everybody has is nobody's own: whoever comes back to it follows it again.
+func _choose_room_width(width: float) -> void:
+	var shared: float = _server_room_width if _server_room_width > 0.0 else RoomSize.default_width()
+	XrPrefs.set_number(XrPrefs.KEY_ROOM_WIDTH, 0.0 if is_equal_approx(width, shared) else width)
+	_apply_room_width()
+
+
+## The size stored on the server for everybody, 0 when there is none (GraphParity reads it).
+func set_server_room_width(width: float) -> void:
+	_server_room_width = width
+	_apply_room_width()
+
+
+func _apply_room_width() -> void:
+	var width: float = _room_width()
+	if _portals != null and not is_equal_approx(_portals.room_width, width):
+		if _portals.room_corner() > 0.0:
+			_release_grab()  # the content rescales under the hand
+			_end_two_hand()
+		_portals.set_room_width(width)
+	_sync_view_pref_hud()
 
 
 ## Shows no ranked labels, or as many as the wearer chose, until the app is closed. The
@@ -2535,6 +2594,7 @@ func fit_focused_volume() -> String:
 
 # The space back to its own size and place. In the dark, because the wearer stands in it.
 func _fit_space() -> void:
+	var width: float = _portals.room_width
 	_two_hand_active = false
 	var turned: Transform3D = _arrangement.transform
 	if turned.is_equal_approx(_arrangement_home):
@@ -2542,7 +2602,8 @@ func _fit_space() -> void:
 	_portals.change_in_dark(func() -> void:
 		_put_space(_arrangement_home)
 		_history.push("fitting the view", _space_now(), _put_space.bind(turned),
-				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active)
+				func() -> bool: return _arrangement.transform == _arrangement_home and not _two_hand_active \
+						and _portals.room_width == width)  # in another size it would be another scale
 		_sync_back())
 
 
@@ -2573,23 +2634,13 @@ func _set_dwell(ms: int) -> void:
 		_dwell_ms = int(_selection.set_dwell_ms(_dwell_ms))
 
 
-func _apply_label_text_scale() -> void:
-	for anchor: Node3D in _label_pool:
-		var title: Label3D = anchor.get_node("Title")
-		var detail: Label3D = anchor.get_node("Detail")
-		title.pixel_size = LABEL_TITLE_PX * _label_text_scale
-		detail.pixel_size = LABEL_TITLE_PX * _label_text_scale
-		detail.position = Vector3(0.0, -LABEL_DETAIL_OFFSET_M * _label_text_scale, 0.0)
-
-
 ## Read the stored ADR-2189 view preferences and apply them (boot).
 func _apply_view_prefs() -> void:
 	_label_budget = _stored_label_budget()
 	_label_text_scale = LabelBudget.snap_text_scale(XrPrefs.get_number(XrPrefs.KEY_LABEL_TEXT_SCALE, 1.0))
 	_set_dwell(int(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600)))
 	_haptics_on = XrPrefs.get_flag(XrPrefs.KEY_HAPTICS, true)
-	_apply_label_text_scale()
-	_sync_view_pref_hud()
+	_apply_room_width()
 
 
 # Show › Colours: the VisionClaw colour mode persists (ADR-2189 audit
@@ -2613,6 +2664,8 @@ func _sync_view_pref_hud() -> void:
 		return
 	if hud.has_method("set_label_controls"):
 		hud.set_label_controls(_label_budget, _label_text_scale)
+	if hud.has_method("set_room_size"):
+		hud.set_room_size(RoomSize.words(_room_width()))
 	if hud.has_method("set_headset_controls"):
 		hud.set_headset_controls(_dwell_ms, _haptics_on)
 
@@ -2869,6 +2922,8 @@ func use_server() -> void:
 	_clear_graph_mirror()
 	if _voice != null:
 		_voice.server_changed()
+	if _parity != null:
+		_parity.on_backend_switched()  # its shared settings, the room's size among them
 	_start.start_over()
 	_sync_hud_backend()
 	_connect_from_env()
@@ -3027,9 +3082,9 @@ func _on_hud_control(action: String) -> void:
 		"reset_layout":
 			_request_physics_reset()
 		"spread_plus":
-			_request_spread(1.2, 1.15)
+			_request_spread(1)
 		"spread_minus":
-			_request_spread(0.8, 0.85)
+			_request_spread(-1)
 		"edges_plus", "edges_minus":
 			_set_edge_share(_edge_share * (1.4 if action == "edges_plus" else 0.7))
 		"node_size_plus":
@@ -3039,15 +3094,15 @@ func _on_hud_control(action: String) -> void:
 		"hierarchy_toggle":
 			_request_hierarchy_toggle()
 		"shells_plus":
-			_request_shells(DAG_LEVEL_DISTANCE_STEP)
+			_request_shells(1)
 		"shells_minus":
-			_request_shells(-DAG_LEVEL_DISTANCE_STEP)
+			_request_shells(-1)
 		"planes_toggle":
 			_request_planes_toggle()
 		"plane_gap_plus":
-			_request_plane_gap(PLANE_SPACING_STEP)
+			_request_plane_gap(1)
 		"plane_gap_minus":
-			_request_plane_gap(-PLANE_SPACING_STEP)
+			_request_plane_gap(-1)
 		"radial_dag":
 			_post_radial({"mode": "dagRank", "transitionMs": 800})
 		"radial_type":
@@ -3137,16 +3192,19 @@ func _refresh_controls_status() -> void:
 		# Drawn against every node the server sent, so that a graph shown in part is never
 		# mistaken for the whole.
 		hud.set_control_values({
-			"spread": _repel_k, "shells": _dag_level_distance, "gap": _plane_spacing,
+			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
 			"node_size": _node_size_factor, "edge_share": _edge_share,
-			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, repulsion %.0f, rest length %.0f, depth %.2f%s" % [
-				_known_nodes(), _node_budget, doing, _repel_k, _rest_length, _z_compression, err]})
+			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
+				_known_nodes(), _node_budget, doing,
+				"repulsion %.2f" % _scaling_ratio if _lin_log else "repulsion %.0f, rest length %.0f" % [_repel_k, _rest_length],
+				_z_compression, err]})
 	# Press-only, no per-frame cost.
 	if hud.has_method("set_control_states"):
-		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k))
+		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k), _spheres_act() and not _dag_bias_on)
 	if hud.has_method("set_layout_mode_label"):
-		hud.set_layout_mode_label(LAYOUT_MODE_LABELS[_layout_mode_idx])
+		var mode: String = PhysicsFields.layout_modes()[_layout_mode_idx]
+		hud.set_layout_mode_label(String(LAYOUT_MODE_LABELS.get(mode, mode)))
 	if hud.has_method("set_fold_state"):
 		hud.set_fold_state(_fold_level)
 	if hud.has_method("set_cycles_state"):
@@ -3186,7 +3244,7 @@ func _request_fold(delta: int) -> void:
 	var url := "%s/api/graph/fold?level=%d" % [_http_base(), target]
 	if pinned_csv != "":
 		url += "&pinned=" + pinned_csv
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _fold_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: fold GET failed to start (%d)" % err)
@@ -3278,7 +3336,7 @@ func _fetch_cycles() -> void:
 	if not _gate_for_volume(_focused_volume, BackendCaps.CYCLES, "cycle analysis"):
 		return
 	var url := "%s/api/analytics/cycles" % _http_base()
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _cycles_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: cycles GET failed to start (%d)" % err)
@@ -3308,49 +3366,68 @@ func _on_cycles_completed(result: int, response_code: int, _headers: PackedStrin
 	_refresh_controls_status()
 
 
-# Hierarchy toggle: PUT dagBiasK (0.6 on / 0.0 off). Same one-in-flight gate and
+# The distance between the spheres that acts: the stored one, or the layout mode's own for a 0.
+func _spheres_apart() -> float:
+	return PhysicsFields.acting("dagLevelDistance", _dag_level_distance, PhysicsFields.layout_modes()[_layout_mode_idx])
+
+
+# Whether the hierarchy's spheres act: switched on, or asked for by the layout mode itself.
+func _spheres_act() -> bool:
+	return _dag_bias_on or _mode_has_spheres()
+
+
+# In such a mode a stored 0 stands for the mode's own pull, so they cannot be switched off.
+func _mode_has_spheres() -> bool:
+	return PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
+
+
+# Hierarchy toggle: PUT dagBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
 # commit-only-on-dispatch discipline as Spread, so a busy/failed PUT never drifts
 # the tracked toggle state away from what the server last received.
 func _request_hierarchy_toggle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
+	if _mode_has_spheres():
+		# The button's own strength is less than the mode's: a press would weaken them.
+		_say("This layout mode keeps the spheres on; choose another to switch them off")
+		return
 	var want_on := not _dag_bias_on
-	var k: float = DAG_BIAS_ON_K if want_on else 0.0
+	var k: float = PhysicsFields.on_value("dagBiasK") if want_on else 0.0
 	if _put_physics_body({"dagBiasK": k}):
 		_physics_staged = {"_dag_bias_on": want_on}
 
 
-# Shells ±: nudge dagLevelDistance by ±20, clamped [20, 200]; commit only on dispatch.
-func _request_shells(delta: float) -> void:
+# Shells ±: one step of the desktop's slider from the number that acts, unrounded; commit only on dispatch.
+func _request_shells(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var d := clampf(_dag_level_distance + delta, DAG_LEVEL_DISTANCE_MIN, DAG_LEVEL_DISTANCE_MAX)
+	var d := PhysicsFields.stepped("dagLevelDistance", _spheres_apart(), direction)
 	if is_equal_approx(d, _dag_level_distance):
 		return  # already at the clamp rail — no redundant PUT
 	if _put_physics_body({"dagLevelDistance": d}):
 		_physics_staged = {"_dag_level_distance": d}
 
 
-# Planes toggle: PUT planeBiasK (1.0 on / 0.0 off). Same one-in-flight gate and
+# Planes toggle: PUT planeBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
 # commit-only-on-dispatch discipline as Hierarchy, so a busy/failed PUT never drifts
 # the tracked toggle state away from what the server last received.
 func _request_planes_toggle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var k: float = PLANE_BIAS_ON_K if is_zero_approx(_plane_bias_k) else 0.0
+	var k: float = PhysicsFields.on_value("planeBiasK") if is_zero_approx(_plane_bias_k) else 0.0
 	if _put_physics_body({"planeBiasK": k}):
 		_physics_staged = {"_plane_bias_k": k}
 
 
-# Plane Gap ±: nudge planeSpacing by ±20, clamped ≥ 0; commit only on dispatch.
-func _request_plane_gap(delta: float) -> void:
+# Plane Gap ±: one step of the desktop's slider; commit only on dispatch.
+func _request_plane_gap(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var s := maxf(_plane_spacing + delta, PLANE_SPACING_MIN)
+	var s := PhysicsFields.stepped("planeSpacing", _plane_spacing, direction)
 	if is_equal_approx(s, _plane_spacing):
 		return  # already at the clamp rail — no redundant PUT
 	if _put_physics_body({"planeSpacing": s}):
@@ -3375,8 +3452,8 @@ func _request_layout_mode_cycle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var next_idx := (_layout_mode_idx + 1) % LAYOUT_MODES.size()
-	if _post_layout_mode(LAYOUT_MODES[next_idx]):
+	var next_idx := (_layout_mode_idx + 1) % PhysicsFields.layout_modes().size()
+	if _post_layout_mode(PhysicsFields.layout_modes()[next_idx]):
 		_physics_staged = {"_layout_mode_idx": next_idx}
 
 
@@ -3389,9 +3466,8 @@ func _post_layout_mode(mode: String) -> bool:
 	if _physics_pending or not _gate_for_volume(_focused_volume, BackendCaps.LAYOUT_MODE, "layout modes"):
 		return false
 	var url := "%s/api/layout/mode" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var body := {"mode": mode, "transitionMs": 800}
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	var body := JSON.stringify({"mode": mode, "transitionMs": 800})
+	var err := _physics_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: layout mode POST failed to start (%d)" % err)
 		return false
@@ -3412,8 +3488,8 @@ func _post_radial(body: Dictionary) -> bool:
 	if not _gate_for_volume(_focused_volume, BackendCaps.RADIAL, "radial shells"):
 		return false
 	var url := "%s/api/layout/radial" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	var text := JSON.stringify(body)
+	var err := _physics_http.request(url, _auth_headers(url, "POST", text), HTTPClient.METHOD_POST, text)
 	if err != OK:
 		push_warning("GraphScene: radial POST failed to start (%d)" % err)
 		return false
@@ -3421,19 +3497,30 @@ func _post_radial(body: Dictionary) -> bool:
 	return true
 
 
-# Spread ±: compute the candidate params, and only COMMIT the tracked values if the
-# PUT actually dispatched — a busy/failed request must not drift repelK/restLength
-# away from what the server last received.
-func _request_spread(repel_mul: float, rest_mul: float) -> void:
+# Spread ±: moves the stored numbers that act in the current mode by a ratio (PhysicsFields.spread_press).
+# They are staged, not committed: the tracked values flip only on a 2xx ack (see
+# _on_physics_completed), so a failed PUT can't drift them off the server state.
+func _request_spread(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var rk := clampf(_repel_k * repel_mul, REPEL_K_MIN, REPEL_K_MAX)
-	var rl := clampf(_rest_length * rest_mul, REST_LENGTH_MIN, REST_LENGTH_MAX)
-	# Stage, don't commit: the tracked values flip only on a 2xx ack (see
-	# _on_physics_completed) so a failed PUT can't drift them off the server state.
-	if _put_physics_params(rk, rl):
-		_physics_staged = {"_repel_k": rk, "_rest_length": rl}
+	if is_nan(_center_gravity_k):
+		_say("Spread: the server's numbers are not read yet")
+		return
+	var step: Dictionary = PhysicsFields.spread_press({"scalingRatio": _scaling_ratio, "repelK": _repel_k,
+		"restLength": _rest_length, "centerGravityK": _center_gravity_k}, _lin_log, direction, _spread_trail)
+	if step.is_empty():
+		_say("Spread is at its end; nothing was changed")
+		return
+	if _put_physics_body(step):
+		_physics_staged = {}
+		for path: String in step:
+			_physics_staged[SPREAD_VARS[path]] = step[path]
+
+
+func _say(text: String) -> void:
+	if hud != null and hud.has_method("flash_notice"):
+		hud.flash_notice(text)
 
 
 func _request_physics_reset() -> void:
@@ -3472,10 +3559,11 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # the legacy dev bearer (which the server takes as its own dev user) only when no
 # real secret was supplied — the dev flow. In release builds the dev bearer
 # 401s, so a real secret is mandatory there.
-func _auth_headers(url: String, method: String) -> PackedStringArray:
+## A write is signed for the text of its body, which must then be sent as it is; a read has "".
+func _auth_headers(url: String, method: String, body: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
-		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method)))
+		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method, body)))
 	else:
 		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
 	headers.push_back("Content-Type: application/json")
@@ -3488,19 +3576,13 @@ func _post_physics_reset() -> bool:
 	if _physics_http == null or not _gate_for_volume(_focused_volume, BackendCaps.PHYSICS_WRITE, "layout reset"):
 		return false
 	var url := "%s/api/settings/physics/reset-layout" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, "{}")
+	var body := "{}"
+	var err := _physics_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: reset-layout POST failed to start (%d)" % err)
 		return false
 	_physics_pending = true
 	return true
-
-
-# PUT {base}/api/settings/physics?graph=knowledge with the given params. Returns true
-# only if the request was dispatched. Thin wrapper over _put_physics_body.
-func _put_physics_params(repel_k: float, rest_length: float) -> bool:
-	return _put_physics_body({"repelK": repel_k, "restLength": rest_length})
 
 
 # Operator-readable reason (with the remedy) for a failed server write. 401/403
@@ -3532,8 +3614,8 @@ func _put_physics_body(body: Dictionary) -> bool:
 	if _physics_pending or not _gate_for_volume(_focused_volume, BackendCaps.PHYSICS_WRITE, "physics settings"):
 		return false
 	var url := "%s/api/settings/physics?graph=knowledge" % _http_base()
-	var headers := _auth_headers(url, "PUT")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_PUT, JSON.stringify(body))
+	var text := JSON.stringify(body)
+	var err := _physics_http.request(url, _auth_headers(url, "PUT", text), HTTPClient.METHOD_PUT, text)
 	if err != OK:
 		push_warning("GraphScene: physics PUT failed to start (%d)" % err)
 		return false
@@ -3693,6 +3775,7 @@ func _physics_process(delta: float) -> void:
 	_share_state(delta)
 	_update_lod()
 	_update_presses()
+	_keep_up_with_the_room()
 	_update_locomotion(delta)
 	_update_hud_grab()
 	# A one-hand grip on a box frame moves it, on a corner handle resizes it;
@@ -3805,8 +3888,24 @@ func _build_hands() -> void:
 
 func _on_worn(worn: bool) -> void:
 	_worn = worn
+	_opened_unworn = false
 	if not worn:
 		_end_two_hand()
+
+
+# A faulty sensor may say "not worn" and never take it back. Both grips opened and then both
+# closed, with the session in focus and both hands tracked, are somebody at it. That squeeze
+# itself takes nothing, so a single one beside a headset that lies on the table moves nothing.
+func _look_for_wearer() -> void:
+	if not _hand_tracked(left_controller) or not _hand_tracked(right_controller):
+		_opened_unworn = false
+		return
+	var l: float = left_controller.get_float("grip")
+	var r: float = right_controller.get_float("grip")
+	if l < GRIP_MANIP_RELEASE and r < GRIP_MANIP_RELEASE:
+		_opened_unworn = true
+	elif _opened_unworn and l >= GRIP_MANIP_ENGAGE and r >= GRIP_MANIP_ENGAGE:
+		_worn = true
 
 
 func _set_hands_focus(on: bool) -> void:
@@ -4001,7 +4100,7 @@ func _update_stick() -> void:
 		_stick.hold(right_controller.get_vector2("primary"))
 		return
 	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
-			right_controller.global_transform, $XROrigin3D.global_position.y)
+			right_controller.global_transform, $XROrigin3D.global_position.y, RoomSize.hop_reach(_room_width_now()))
 	if done.has("turn"):
 		_snap_turn(done["turn"])
 	elif done.has("go"):
@@ -4012,10 +4111,26 @@ func _update_stick() -> void:
 # primary axis, except a thumbstick on the right (_update_stick), drives movement in the camera's horizontal facing plane (push
 # up = move the way you look, sideways = strafe). Height never changes.
 func _update_locomotion(delta: float) -> void:
+	var speed: float = _fly(delta)
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam != null:
+		_tunnel.step(cam, speed, RoomSize.FLIGHT_MPS, RoomSize.FLIGHT_MAX_MPS, delta)
+
+
+# What travel and the veil take from the size of the room, before either is used in this step.
+func _keep_up_with_the_room() -> void:
+	if _hands != null:
+		_hands.set_travel_reach(RoomSize.hop_reach(_room_width_now()))
+	if _room != null:
+		_room.reach(RoomSize.veil(_room_corner()))
+
+
+# How fast it goes, metres a second.
+func _fly(delta: float) -> float:
 	var origin: XROrigin3D = get_node_or_null("XROrigin3D")
 	var camera: XRCamera3D = _find_xr_camera()
 	if origin == null or camera == null:
-		return
+		return 0.0
 	var move := Vector2.ZERO
 	var stick: bool = right_controller != null and StickTravel.has_stick(right_controller)
 	if stick:
@@ -4023,21 +4138,24 @@ func _update_locomotion(delta: float) -> void:
 	else:
 		_stick.stop()
 	for controller: XRController3D in [left_controller, right_controller]:
-		if controller == null or not controller.get_is_active() or (stick and controller == right_controller):
+		# The push of a hand that is not tracked is only its last one.
+		if not _hand_tracked(controller) or (stick and controller == right_controller):
 			continue
-		var v: Vector2 = controller.get_vector2("primary")
+		var v: Vector2 = controller.get_vector2("primary").limit_length(1.0)  # a corner is no faster
 		if v.length() > move.length():
 			move = v
 	if move.length() < LOCOMOTION_DEADZONE:
-		return
+		return 0.0
 	var fwd: Vector3 = -camera.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	var right: Vector3 = camera.global_transform.basis.x
 	right.y = 0.0
 	right = right.normalized()
-	var step: Vector3 = (fwd * move.y + right * move.x) * LOCOMOTION_SPEED * delta
-	origin.global_position += step
+	var push: float = move.length()
+	var speed: float = RoomSize.flight(_room_width_now(), push)
+	origin.global_position += (fwd * move.y + right * move.x) * speed * delta
+	return speed * push
 
 
 # Move the HUD out of the camera (gaze-locked) and anchor it in the play space
@@ -4425,6 +4543,7 @@ const MANIP_DRIFT_RESET_RAD: float = 1.5707963   # ~90°
 # clears). Clamping the absolute scale — not a per-gesture factor — stops
 # repeated 0.1× gestures from compounding the graph toward zero while auto-fit is
 # off, which would leave it unreachable with no way to grow it back.
+# A room has limits in metres instead (RoomSize.hand_limits), whatever its size is set to.
 const MANIP_ABS_SCALE_MIN: float = 0.05          # ×session (fitted) baseline
 const MANIP_ABS_SCALE_MAX: float = 50.0          # ×session (fitted) baseline
 const MANIP_MIN_SPAN: float = 0.02               # hands too coincident → no axis
@@ -4470,6 +4589,8 @@ func _update_two_hand_manip(_delta: float) -> void:
 	var rc := right_controller
 	if not _xr_focused or _app_paused or not _worn or (_portals != null and _portals.is_transitioning()):
 		_end_two_hand()
+		if not _worn and _xr_focused and not _app_paused:
+			_look_for_wearer()
 		return
 	if _manip_spent:
 		for c: XRController3D in [lc, rc]:
@@ -4553,9 +4674,10 @@ func _apply_two_hand_manip() -> void:
 	var base: float = _manip_session_base_scale if _entered_volume() == &"" else 1.0
 	if start_scale > 0.0001 and base > 0.0:
 		var abs_target: float = start_scale * scale_factor
-		var abs_lo: float = MANIP_ABS_SCALE_MIN * base
-		var abs_hi: float = MANIP_ABS_SCALE_MAX * base
-		abs_target = clampf(abs_target, abs_lo, abs_hi)
+		var limits: Vector2 = _portals.hand_limits() if _portals != null else Vector2.ZERO
+		if limits == Vector2.ZERO:
+			limits = Vector2(MANIP_ABS_SCALE_MIN, MANIP_ABS_SCALE_MAX) * base
+		abs_target = clampf(abs_target, limits.x, limits.y)
 		scale_factor = abs_target / start_scale
 	# Full-3D shortest-arc rotation between the initial and current hand vectors.
 	var rot: Quaternion = Quaternion(_manip_init_vec.normalized(), vec.normalized())
@@ -4592,7 +4714,8 @@ func _manip_aabb_centre_world(xform: Transform3D) -> Vector3:
 	if _arrangement != null and _arrangement.has_method("arrangement_aabb"):
 		var box: AABB = _arrangement.arrangement_aabb()
 		if box.has_volume():
-			return xform * box.get_center()
+			var middle: Vector3 = box.get_center()
+			return xform * (_portals.hand_pivot(middle) if _portals != null else middle)
 	return xform.origin
 
 
@@ -4787,6 +4910,7 @@ func _forget_candidates() -> void:
 func _evaluate_ray(controller: XRController3D, pinch: float, vid: StringName, ids: PackedInt32Array, world: PackedVector3Array) -> void:
 	_grab_eval_hand = _hand_of(controller)
 	_grab_eval_vol = vid
+	_reach_across_the_room()
 	_interaction.evaluate_ray_sized(controller.global_position, -controller.global_transform.basis.z,
 		pinch, ids, world, _grab_eval_ends, _grab_eval_radii)
 	_grab_eval_hand = -1
@@ -4973,13 +5097,14 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 	_grab_target[hand] = pos
 	# Remember how far along the ray the node was so the drag preserves depth.
 	var node_world: Vector3 = _content_xf(vid) * pos
-	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, 6.0)
+	var furthest: float = RoomSize.hold_reach(_room_corner())
+	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, furthest)
 	_grab_lateral[hand] = Vector3.ZERO
 	if hand_basis is Basis:
 		# The catch offset in the hand's own frame: depth along -Z, lateral in x / y.
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
-		_grab_dist[hand] = clampf(-local.z, 0.2, 6.0)
+		_grab_dist[hand] = clampf(-local.z, 0.2, furthest)
 	_grab_from[hand] = node_world
 	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
 		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \
@@ -6043,6 +6168,7 @@ func _send_own_pose() -> void:
 		return
 	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
 	var head: Transform3D = to_room * cam.global_transform
+	_tell_when_out_of_sight(head.origin)
 	var left: Transform3D = to_room * _presence_pose(0)
 	var right: Transform3D = to_room * _presence_pose(1)
 	_presence_client.send_pose(
@@ -6050,6 +6176,14 @@ func _send_own_pose() -> void:
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
 			_hand_tracked(left_controller), _hand_tracked(right_controller))
+
+
+# Poses this far out are not sent (pose_pacer.rs), so the others still see the last one that was.
+func _tell_when_out_of_sight(head: Vector3) -> void:
+	var watching: int = 0 if RoomSize.is_shared(head) else _avatars.size()
+	if watching > _told_out_of_sight:
+		_say_in_view("You are too far out for the others to see you move.\nCome back towards the middle.")
+	_told_out_of_sight = watching
 
 
 # --- people at desks, and what everybody points at (ADR-2260) ---
@@ -6564,7 +6698,7 @@ func _request_node_relations(node_id: int) -> void:
 	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node relations", true):
 		return
 	var url := "%s/api/graph/node/%d/relations" % [_http_base(), node_id]
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	_relations_http.cancel_request()  # supersede any in-flight fetch for a prior node
 	var err := _relations_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
@@ -6618,10 +6752,9 @@ func _expand_node(node_id: int, direction: String, edge_type: String) -> void:
 	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node expansion"):
 		return
 	var url := "%s/api/graph/node/%d/expand" % [_http_base(), node_id]
-	var headers := _auth_headers(url, "POST")
-	var payload := {"edgeType": edge_type, "direction": direction, "limit": EXPAND_LIMIT}
+	var body := JSON.stringify({"edgeType": edge_type, "direction": direction, "limit": EXPAND_LIMIT})
 	_expand_http.cancel_request()
-	var err := _expand_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := _expand_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: expand POST failed to start (%d)" % err)
 
@@ -6985,9 +7118,9 @@ func _send_query_count() -> void:
 		_refresh_query_hud()
 		return
 	var url := "%s/api/graph/query/pattern" % _http_base()
-	var headers := _auth_headers(url, "POST")
+	var body := JSON.stringify(payload)
 	_query_http.cancel_request()  # supersede any in-flight preview
-	var err := _query_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := _query_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: query count POST failed to start (%d)" % err)
 		return
@@ -7052,8 +7185,8 @@ func _execute_query() -> void:
 	if not _gate_for_volume(_focused_volume, BackendCaps.PATTERN_QUERY, "pattern queries"):
 		return
 	var url := "%s/api/graph/query/pattern" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _exec_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var body := JSON.stringify(payload)
+	var err := _exec_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: query execute POST failed to start (%d)" % err)
 		return
@@ -7107,9 +7240,8 @@ func _post_demo(running: bool) -> bool:
 	if not _gate_for_volume(_focused_volume, BackendCaps.DEMO, "agent demo"):
 		return false
 	var url := "%s/api/agents/demo" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	headers.append("Content-Type: application/json")
-	var err := _demo_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify({"running": running}))
+	var body := JSON.stringify({"running": running})
+	var err := _demo_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: demo POST failed to start (%d)" % err)
 		return false

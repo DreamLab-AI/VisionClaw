@@ -912,12 +912,11 @@ impl UnifiedGPUCompute {
         }
 
         // Cluster cohesion: gentle attraction toward cluster centroids.
-        // cluster_strength IS the raw kernel coefficient — no magic scale; clamp
-        // to the valid contract range [0, 0.02]. The slider has full authority.
+        // cluster_strength IS the raw kernel coefficient; its range is checked before it is stored.
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 5);
 
-        let cohesion_strength = params.cluster_strength.clamp(0.0, 0.02);
-        if cohesion_strength > 0.0001 {
+        let cohesion_strength = params.cluster_strength;
+        if cohesion_strength > 0.0 {
             // Community-driven cohesion (Leiden default / Louvain). Communities are
             // topology-derived (modularity over CSR adjacency), so attraction follows
             // graph STRUCTURE; `follow_communities` keeps the labels while
@@ -1248,7 +1247,7 @@ impl UnifiedGPUCompute {
         if stability_bypass || self.community_search.is_searching() {
             sim_params.stability_threshold = 0.0;
         }
-        if let Err(e) = self.follow_communities(sim_params.cluster_strength > 0.0001) {
+        if let Err(e) = self.follow_communities(sim_params.cluster_strength > 0.0) {
             log::warn!("[Cohesion] no new communities: {e}");
         }
 
@@ -2364,7 +2363,7 @@ mod grid_gpu_tests {
         mean
     }
 
-    /// Measurement: a step with "DAG Layering" off and on, at the live graph size, with levels as
+    /// Measurement: a step with "Levels" off and on, at the live graph size, with levels as
     /// large as those of `knowledge/` on 25 December 2026. The force compares the nodes of a level
     /// with each other, so its cost follows the largest ones. Run with `--ignored --nocapture`.
     #[test]

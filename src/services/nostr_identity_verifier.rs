@@ -14,7 +14,7 @@ use visionclaw_xr_presence::{
     types::{Did, RoomId},
 };
 
-use crate::utils::nip98::{validate_nip98_token_bound, BodyBinding, Nip98ValidationError};
+use crate::utils::nip98::{validate_nip98_answer, Nip98ValidationError};
 
 #[derive(Debug, Default, Clone)]
 pub struct NostrIdentityVerifier;
@@ -27,14 +27,8 @@ impl NostrIdentityVerifier {
 
 impl IdentityVerifier for NostrIdentityVerifier {
     fn verify_sign_in(&self, sign_in: &RoomSignIn<'_>) -> Result<Did, SignInError> {
-        let checked = validate_nip98_token_bound(
-            sign_in.event,
-            sign_in.address,
-            "GET",
-            None,
-            BodyBinding::NoBody,
-        )
-        .map_err(refusal)?;
+        let checked = validate_nip98_answer(sign_in.event, sign_in.address, sign_in.challenge)
+            .map_err(refusal)?;
         // A browser session key (ADR-2205) speaks for somebody else, and is not looked up here.
         if checked.session_principal.is_some() {
             return Err(SignInError::Malformed);
@@ -86,6 +80,7 @@ fn refusal(why: Nip98ValidationError) -> SignInError {
         }
         E::TokenExpired(_) | E::TokenFromFuture(_) => SignInError::NotNow,
         E::TokenReplayed => SignInError::Used,
+        E::OtherChallenge => SignInError::OtherChallenge,
         E::InvalidSignature | E::VerificationFailed(_) => SignInError::BadSignature,
         E::ReplayCacheFull | E::PubkeyAdmissionExceeded => SignInError::Busy,
         E::InvalidBase64
@@ -207,7 +202,7 @@ mod tests {
             (
                 "two challenges",
                 27235,
-                twice("challenge", "00"),
+                [vec![vec!["challenge", "00"]], good()].concat(),
                 0,
                 Malformed,
             ),

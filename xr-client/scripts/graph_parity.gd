@@ -1,4 +1,5 @@
 extends Node
+const PhysicsFields := preload("res://scripts/physics_fields.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 
 ## XR ↔ desktop parity wiring (WP1 domain colour, WP2 settings/filter sync,
@@ -40,6 +41,7 @@ const HANDLED_TYPES: Array[String] = ["settingsUpdated", "filter_update_success"
 const PHYSICS_FIELDS: Dictionary = {
 	"repel_k": "_repel_k",
 	"rest_length": "_rest_length",
+	"scaling_ratio": "_scaling_ratio",
 	"dag_level_distance": "_dag_level_distance",
 	"plane_bias_k": "_plane_bias_k",
 	"plane_spacing": "_plane_spacing",
@@ -77,6 +79,13 @@ var _physics_get: HTTPRequest = null
 # instead of the scene's seeds. Peers' later changes set it again (see settings events).
 var _physics_wanted: bool = true
 var _physics_inflight: bool = false
+# The shared room size (ADR-2271), read as physics is: at boot, on another server, on a change.
+const RoomSize := preload("res://scripts/room_size.gd")
+const VISUAL_PATH := "/api/settings/visual"
+var _visual_get: HTTPRequest = null
+var _visual_wanted: bool = true
+var _visual_inflight: bool = false
+var _visual_retry_in: float = 0.0
 # Seconds until a failed read is retried (0 = not waiting). A failed boot read must not
 # leave the HUD on seeds forever, and must not hammer a down server every frame.
 var _physics_retry_in: float = 0.0
@@ -101,6 +110,14 @@ var _demo_get: HTTPRequest = null
 var _demo_inflight: bool = false
 var _demo_timer: float = 0.0
 var _demo_running: bool = false
+
+# GET /api/bots/data, for its `sourceSilent` alone and only while the agents are listed: the frames
+# go on naming the agents of a source that has stopped answering.
+const ROSTER_PATH := "/api/bots/data"
+const ROSTER_POLL_SEC: float = 10.0     # the desktop's, when nothing happens
+var _roster_get: HTTPRequest = null
+var _roster_inflight: bool = false
+var _roster_timer: float = 0.0
 
 # Forces tab (the physics `semantic` group). Everything is driven by the shared document
 # (data/semantic_fields.json); values shown are only ones READ from the server or just written
@@ -130,6 +147,10 @@ func setup(scene: Node, client: RefCounted, graph_root: Node3D, hud: Node) -> vo
 	_physics_get.timeout = 8.0
 	add_child(_physics_get)
 	_physics_get.request_completed.connect(_on_physics_get_completed)
+	_visual_get = HTTPRequest.new()
+	_visual_get.timeout = 8.0
+	add_child(_visual_get)
+	_visual_get.request_completed.connect(_on_visual_get_completed)
 	_settle_get = HTTPRequest.new()
 	_settle_get.timeout = 4.0
 	add_child(_settle_get)
@@ -138,6 +159,10 @@ func setup(scene: Node, client: RefCounted, graph_root: Node3D, hud: Node) -> vo
 	_demo_get.timeout = 4.0
 	add_child(_demo_get)
 	_demo_get.request_completed.connect(_on_demo_get_completed)
+	_roster_get = HTTPRequest.new()
+	_roster_get.timeout = 4.0
+	add_child(_roster_get)
+	_roster_get.request_completed.connect(_on_roster_get_completed)
 	_refresh_hud()
 
 
@@ -210,6 +235,8 @@ func route_text(json: String, msg_type: String) -> bool:
 		"refetch":
 			if str(last_event.get("category", "")) == "physics":
 				_physics_wanted = true
+			elif str(last_event.get("category", "")) == "visual":
+				_visual_wanted = true
 		"filter_ack", "graph_updated", "ignored":
 			pass
 	return true
@@ -222,12 +249,17 @@ func _process(delta: float) -> void:
 		_physics_retry_in -= delta
 		if _physics_retry_in <= 0.0:
 			_physics_wanted = true
+	_visual_retry_in = maxf(_visual_retry_in - delta, 0.0)
 	if _server_is_there():
 		_maybe_fetch_physics()
+		_maybe_fetch_visual()
 		_poll_settlement(delta)
 		_poll_demo(delta)
-	elif _get_scene("_physics_state_text", "") != "":
-		apply_settlement_body("")
+		_poll_roster(delta)
+	else:
+		if _get_scene("_physics_state_text", "") != "":
+			apply_settlement_body("")
+		_forget_roster()
 	_say_no_room(delta)
 	if hull_source == 0 or _client == null or not _client.has_method("build_hull_mesh"):
 		return
@@ -364,7 +396,7 @@ func _maybe_fetch_physics() -> void:
 		_physics_wanted = false
 		return
 	var url: String = "%s%s" % [_scene._http_base(), PHYSICS_PATH]
-	var headers: PackedStringArray = _scene._auth_headers(url, "GET")
+	var headers: PackedStringArray = _scene._auth_headers(url, "GET", "")
 	if _physics_get.request(url, headers, HTTPClient.METHOD_GET) != OK:
 		return   # retry next frame
 	_physics_wanted = false
@@ -381,6 +413,27 @@ func _on_physics_get_completed(result: int, code: int, _headers: PackedStringArr
 	apply_physics_body(body.get_string_from_utf8())
 
 
+func _maybe_fetch_visual() -> void:
+	if not _visual_wanted or _visual_inflight or _visual_retry_in > 0.0 or _visual_get == null \
+			or _scene == null or not _scene.has_method("set_server_room_width"):
+		return
+	var url: String = "%s%s" % [_scene._http_base(), VISUAL_PATH]
+	if _visual_get.request(url, _scene._auth_headers(url, "GET", ""), HTTPClient.METHOD_GET) == OK:
+		_visual_wanted = false
+		_visual_inflight = true
+
+
+# A server that cannot be read leaves the room as it is.
+func _on_visual_get_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_visual_inflight = false
+	var doc := JSON.new()
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or doc.parse(body.get_string_from_utf8()) != OK:
+		_visual_wanted = true
+		_visual_retry_in = PHYSICS_RETRY_SEC
+		return
+	_scene.set_server_room_width(RoomSize.in_visual(doc.data))
+
+
 ## Apply a GET /api/settings/physics body to the scene's tracked HUD state.
 ## Public so tests can drive it without a server.
 func apply_physics_body(text: String) -> Dictionary:
@@ -392,9 +445,11 @@ func apply_physics_body(text: String) -> Dictionary:
 			_set_scene(PHYSICS_FIELDS[k], float(view[k]))
 	if view.has("dag_bias_k"):
 		_set_scene("_dag_bias_on", float(view["dag_bias_k"]) > 0.0)
+	_read_forces(text)
+	if view.has("lin_log_mode"):
+		_set_scene("_lin_log", float(view["lin_log_mode"]) > 0.0)
 	if not view.is_empty() and _scene != null and _scene.has_method("_refresh_controls_status"):
 		_scene._refresh_controls_status()
-	_read_forces(text)
 	return view
 
 
@@ -410,7 +465,7 @@ func _current_group() -> String:
 	return String(_fields_ref().groups[_forces_group])
 
 
-## Take the `semantic` group out of a GET /api/settings/physics body (flat or enveloped).
+## Take the layout mode and the `semantic` group out of a GET /api/settings/physics body (flat or enveloped).
 func _read_forces(text: String) -> void:
 	var json := JSON.new()
 	if json.parse(text) != OK or typeof(json.data) != TYPE_DICTIONARY:
@@ -418,6 +473,12 @@ func _read_forces(text: String) -> void:
 	var body: Dictionary = json.data
 	if body.has("data") and typeof(body["data"]) == TYPE_DICTIONARY:
 		body = body["data"]
+	# The mode the server runs, so that the button does not start from the first one.
+	if typeof(body.get("centerGravityK")) == TYPE_FLOAT:
+		_set_scene("_center_gravity_k", body["centerGravityK"])
+	var mode: int = PhysicsFields.layout_modes().find(str(body.get("layoutMode", "")))
+	if mode >= 0:
+		_set_scene("_layout_mode_idx", mode)
 	var read: Dictionary = _fields_ref().read_view(body)
 	if read.is_empty():
 		return
@@ -434,6 +495,7 @@ func _render_forces() -> void:
 	for r: Dictionary in f.sliders_for(group):
 		var known: bool = _forces_values.has(r["path"])
 		rows.append({
+			"idle": f.idle_for(r, _forces_values),
 			"label": String(r["label"]),
 			"value": f.format_value(r, _forces_values[r["path"]]) if known else "…",
 			"hint": String(r["description"]),
@@ -519,7 +581,7 @@ func _poll_demo(delta: float) -> void:
 	if not _scene.has_method("_http_base") or not _scene.has_method("_auth_headers"):
 		return
 	var url: String = "%s%s" % [_scene._http_base(), DEMO_PATH]
-	if _demo_get.request(url, _scene._auth_headers(url, "GET"), HTTPClient.METHOD_GET) != OK:
+	if _demo_get.request(url, _scene._auth_headers(url, "GET", ""), HTTPClient.METHOD_GET) != OK:
 		_demo_timer = DEMO_POLL_SEC
 		return
 	_demo_inflight = true
@@ -531,6 +593,77 @@ func _on_demo_get_completed(result: int, code: int, _headers: PackedStringArray,
 	if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
 		apply_demo_body(body.get_string_from_utf8())
 
+
+# --- a source of agents that fell silent ------------------------------------------------
+
+## What to say beside the agents, in the desktop's words (`sourceSilence.ts`): "" while every source
+## answers, and for a server that does not tell. `now` is in Unix seconds, `bias_min` the minutes
+## that local time is ahead of UTC.
+static func describe_silence(text: String, now: float, bias_min: int) -> String:
+	var json := JSON.new()
+	if json.parse(text) != OK or typeof(json.data) != TYPE_DICTIONARY:
+		return ""
+	var body: Dictionary = json.data
+	if body.get("data") is Dictionary:
+		body = body["data"]
+	var silent: Variant = body.get("sourceSilent")
+	if not silent is Dictionary:
+		return ""
+	var at: String = _clock(str(silent.get("lastAnswer", "")), now, bias_min)
+	if is_same(silent.get("everySource"), true):
+		return "Agents as of %s, source not answering" % at if at != "" else "Agent source not answering"
+	return "One agent source not answering" + (" since %s" % at if at != "" else "")
+
+
+# A time of today by the clock, an older one with its day. The server writes UTC, with a fraction of
+# a second that Godot cannot read. "" for anything else.
+static func _clock(utc: String, now: float, bias_min: int) -> String:
+	var form := RegEx.create_from_string("^(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d)(\\.\\d+)?(Z|\\+00:00)$")
+	var m: RegExMatch = form.search(utc)
+	if m == null:
+		return ""
+	var ahead: int = bias_min * 60
+	var local: String = Time.get_datetime_string_from_unix_time(
+			Time.get_unix_time_from_datetime_string(m.get_string(1)) + ahead, true)
+	var today: String = Time.get_date_string_from_unix_time(int(now) + ahead)
+	return local.substr(11, 5) if local.begins_with(today) else local.left(16)
+
+
+## Apply a roster body to the Agents page. Public so tests can drive it.
+func apply_roster_body(text: String) -> void:
+	_show_silence(describe_silence(text, Time.get_unix_time_from_system(),
+			int(Time.get_time_zone_from_system()["bias"])))
+
+
+func _show_silence(line: String) -> void:
+	if _hud != null and _hud.has_method("set_agents_notice"):
+		_hud.set_agents_notice(line)
+
+
+func _poll_roster(delta: float) -> void:
+	_roster_timer -= delta
+	if _roster_get == null or _roster_inflight or _roster_timer > 0.0 \
+			or _hud == null or not _hud.has_method("lists_agents") or not _hud.lists_agents():
+		return
+	_roster_timer = ROSTER_POLL_SEC
+	var url: String = "%s%s" % [_scene._http_base(), ROSTER_PATH]
+	_roster_inflight = _roster_get.request(url, _scene._auth_headers(url, "GET", ""), HTTPClient.METHOD_GET) == OK
+
+
+# A poll that failed says nothing of the sources: what was said stays, with its time.
+func _on_roster_get_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_roster_inflight = false
+	if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+		apply_roster_body(body.get_string_from_utf8())
+
+
+# Without the server, and before another one has answered.
+func _forget_roster() -> void:
+	if _roster_inflight:
+		_roster_get.cancel_request()
+		_roster_inflight = false
+	_roster_timer = 0.0
+	_show_silence("")
 
 
 # --- server physics state ----------------------------------------------------
@@ -552,6 +685,11 @@ static func describe_physics_state(text: String) -> String:
 		return "unavailable"
 	if body.get("telemetryLive", false) != true:
 		return "GPU not reporting"
+	# Two reasons to stand still that are not a pause. An older server gives neither.
+	if is_same(body.get("engineMissing"), true):
+		return "no graphics engine, so the layout stands still"
+	if is_same(body.get("engineFailed"), true):
+		return "stopped, the graphics engine had errors; changing a force tries again"
 	if body.get("physicsRunning", false) != true:
 		return "paused"
 	if (st as Dictionary).get("isSettled", false) == true:
@@ -577,7 +715,7 @@ func _poll_settlement(delta: float) -> void:
 	if not _scene.has_method("_http_base") or not _scene.has_method("_auth_headers"):
 		return
 	var url: String = "%s%s" % [_scene._http_base(), SETTLE_PATH]
-	var headers: PackedStringArray = _scene._auth_headers(url, "GET")
+	var headers: PackedStringArray = _scene._auth_headers(url, "GET", "")
 	if _settle_get.request(url, headers, HTTPClient.METHOD_GET) != OK:
 		_settle_timer = SETTLE_POLL_SEC
 		return
@@ -606,7 +744,7 @@ func _server_is_there() -> bool:
 ## GraphScene switched backend: drop every poll addressed to the old server and
 ## read the new one's physics afresh (its GET exists on both backends).
 func on_backend_switched() -> void:
-	for req: HTTPRequest in [_physics_get, _settle_get, _demo_get]:
+	for req: HTTPRequest in [_physics_get, _visual_get, _settle_get, _demo_get]:
 		if req != null:
 			req.cancel_request()
 	_physics_inflight = false
@@ -614,6 +752,9 @@ func on_backend_switched() -> void:
 	_demo_inflight = false
 	_physics_wanted = true
 	_physics_retry_in = 0.0
+	_visual_inflight = false
+	_visual_wanted = true
+	_visual_retry_in = 0.0
 
 
 ## Select the colour mode the active backend defaults to (Codescape: its own

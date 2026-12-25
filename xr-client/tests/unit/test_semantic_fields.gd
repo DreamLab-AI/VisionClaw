@@ -5,14 +5,14 @@ extends "res://addons/gut/test.gd"
 const Fields := preload("res://scripts/semantic_fields.gd")
 
 
-func test_the_document_has_eight_forces_and_thirty_five_controls() -> void:
+func test_the_document_has_eight_forces_and_thirty_four_controls() -> void:
 	var f: RefCounted = Fields.load_default()
-	assert_eq((f.rows as Array).size(), 35, "35 controls")
+	assert_eq((f.rows as Array).size(), 34, "34 controls: the one nothing reads is left out")
 	assert_eq((f.groups as Array).size(), 8, "8 forces")
 	for g: String in (f.groups as Array):
 		assert_eq((f.toggle_for(g) as Dictionary).get("kind"), "toggle", "%s has one enable toggle" % g)
 		var n: int = (f.sliders_for(g) as Array).size()
-		assert_between(n, 3, 4, "%s has 3-4 sliders (fits the stepper rows)" % g)
+		assert_between(n, 2, 4, "%s has 2-4 sliders (fits the stepper rows)" % g)
 
 
 func test_every_default_lies_inside_its_range() -> void:

@@ -2,13 +2,16 @@
 
 pub mod actor_types;
 pub mod claude_flow;
+pub mod headset_config;
 pub mod layout;
 pub mod mcp_responses;
 pub mod physics_config;
+pub mod physics_fields;
 pub mod semantic_config;
 pub mod speech;
 pub mod user_context;
 pub mod vec3;
+pub mod visual_conversions;
 
 pub use actor_types::{AutoBalanceNotification, PhysicsState};
 pub use layout::{ConstraintZone, LayoutMode, LayoutModeConfig, LayoutStatus};

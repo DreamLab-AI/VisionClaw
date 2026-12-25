@@ -765,6 +765,10 @@ func set_label_controls(budget: int, text_scale: float) -> void:
 	show_pages.set_labels(budget, text_scale)
 
 
+func set_room_size(words: String) -> void:
+	show_pages.set_room_size(words)
+
+
 func set_type_visible(key: String, on: bool) -> void:
 	show_pages.set_type(key, on)
 
@@ -826,6 +830,16 @@ func set_swarm_roster(rows: Array) -> void:
 	_refresh_agents_tab()
 
 
+## Said beside the agents, "" for nothing: they may not be those of now.
+func set_agents_notice(text: String) -> void:
+	agents_pages.set_notice(text)
+
+
+## Whether the wearer has the list of agents open.
+func lists_agents() -> bool:
+	return is_visible_in_tree() and _active_page == "agents"
+
+
 func set_agent_offsets_state(on: bool) -> void:
 	agents_pages.glide.show_on(on)
 
@@ -842,13 +856,13 @@ func set_layout_mode_label(text: String) -> void:
 	layout_pages.set_mode(text)
 
 
-func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool) -> void:
-	layout_pages.set_states(hierarchy_on, is_flat, planes_on)
+func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool, by_mode: bool = false) -> void:
+	layout_pages.set_states(hierarchy_on, is_flat, planes_on, by_mode)
 
 
 ## The values behind the steppers, after each press.
 func set_control_values(v: Dictionary) -> void:
-	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"])
+	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"], v.get("shells_act", true))
 	show_pages.set_sizes(v["node_size"], v["edge_share"])
 	settings_pages.details.text = v["details"]
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: 1f4fa7b12c4b2986f23c949f1f0882f68cd01b6d
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -672,6 +672,10 @@ The registry gains the approval state (ADR-2267). Nothing about Codescape change
 
 **The decision holds.** Checked by reading the diff to main.
 
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
+
+`PROTOCOL-registry.md` gains the `challenge` frame of `/ws/speech`. Nothing of Codescape changes. `PROTOCOL-registry.md` says that a socket signed in with one takes held speech only.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). Nothing about Codescape changed.
@@ -700,5 +704,17 @@ Not run on a card yet.
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
 **The decision holds.**
