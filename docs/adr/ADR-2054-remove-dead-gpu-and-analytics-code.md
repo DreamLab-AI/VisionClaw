@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
+verified_commit: a1e5246071fcd4470efea58fb03803b7051e1129
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -280,5 +280,11 @@ Decisions are plain functions now and drags are tested against the engine; no de
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
+
+The settings file and tests; no decision changed.
 
 **The decision holds.**
