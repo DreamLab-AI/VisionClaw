@@ -2892,6 +2892,23 @@ mod tests {
             assert_eq!(sent.lock().unwrap().len(), 2);
         }
 
+        /// No more cases than there is room for, and those in turn.
+        #[actix_rt::test]
+        async fn no_more_are_proposed_than_there_is_room_for() {
+            for room in 0..=2 {
+                let world = World::new().await;
+                let publish = |ev: crate::services::acsp::events::UnsignedAcspEvent| async move {
+                    Ok::<_, String>(taken(&ev))
+                };
+                let both = vec!["Moon Phase".to_string(), "Tide Table".to_string()];
+                let look = Views::of([view(&[])]);
+                let none = HashMap::new();
+                let opened = propose(&world.repo, &look, both, &none, &[], room, publish).await;
+                let all = ["vc-elev-moon-phase", "vc-elev-tide-table"];
+                assert_eq!(opened, all[..room]);
+            }
+        }
+
         /// A new draft is judged as a stored one is, before anything is sent.
         #[actix_rt::test]
         async fn a_new_draft_is_judged_before_it_is_published() {
