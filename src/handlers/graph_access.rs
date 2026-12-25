@@ -209,31 +209,36 @@ pub fn hidden_class_iris(gate: &CallerGate) -> HashSet<String> {
         .collect()
 }
 
-/// [`hidden_class_iris`] for a caller over the current graph. Empty when nothing is hidden
-/// from them (filter off, or full access). `Err` means the graph could not be read: the route
-/// must then refuse rather than serve the unfiltered store (fail closed).
-pub async fn caller_hidden_class_iris(
-    supervisor: &Addr<GraphServiceSupervisor>,
-    pubkey: Option<&str>,
-) -> Result<HashSet<String>, String> {
-    Ok(caller_gate(supervisor, pubkey)
-        .await?
-        .map(|gate| hidden_class_iris(&gate))
-        .unwrap_or_default())
-}
-
-/// [`caller_hidden_class_iris`] for an ontology route: the [`HiddenClasses`] its reads pass
-/// through. An unreadable graph answers 503 rather than the unfiltered store (fail closed).
+/// What is hidden from the caller of an ontology route: the [`HiddenClasses`] its reads pass
+/// through. Empty when nothing is (filter off, or full access). An unreadable graph answers 503
+/// rather than the unfiltered store (fail closed).
 ///
 /// [`HiddenClasses`]: crate::services::ontology_visibility::HiddenClasses
 pub async fn caller_hidden_classes(
     supervisor: &Addr<GraphServiceSupervisor>,
     caller: &crate::settings::OptionalAuth,
 ) -> Result<crate::services::ontology_visibility::HiddenClasses, actix_web::Error> {
-    caller_hidden_class_iris(supervisor, caller_pubkey(caller))
+    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
+        return Ok(Default::default());
+    }
+    let graph = current_graph(supervisor)
         .await
-        .map(Into::into)
-        .map_err(actix_web::error::ErrorServiceUnavailable)
+        .map_err(actix_web::error::ErrorServiceUnavailable)?;
+    Ok(hidden_classes(&graph, caller_pubkey(caller)))
+}
+
+/// The classes of [`hidden_class_iris`], and the links that text loses for the same caller. A page
+/// can be hidden without being in the graph, so there can be links to cut where no class is hidden.
+pub fn hidden_classes(
+    graph: &Arc<GraphData>,
+    pubkey: Option<&str>,
+) -> crate::services::ontology_visibility::HiddenClasses {
+    use visionclaw_domain::utils::visibility_filter::HiddenLinks;
+    let iris = gate_for_graph_with(graph, pubkey, true)
+        .map(|gate| hidden_class_iris(&gate))
+        .unwrap_or_default();
+    crate::services::ontology_visibility::HiddenClasses::from(iris)
+        .with_links(HiddenLinks::for_caller(graph, pubkey, true))
 }
 
 /// Node, edge and metadata-row counts of what a caller may see.

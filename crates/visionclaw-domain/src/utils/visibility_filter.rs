@@ -252,6 +252,48 @@ pub fn subgraph_without(
     })
 }
 
+/// Takes the links to pages a caller may not see out of text that is not in the graph: a page as
+/// written, a class description. The same rule as in [`visible_subgraph`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenLinks(PageNames);
+
+impl HiddenLinks {
+    /// The rule for a caller of `graph`; `None` when nothing is hidden from them.
+    pub fn for_caller(
+        graph: &GraphData,
+        session_pubkey: Option<&str>,
+        filter_on: bool,
+    ) -> Option<Self> {
+        Self::for_caller_without(graph, session_pubkey, filter_on, withheld_names())
+    }
+
+    /// [`Self::for_caller`] with the names of the pages that are not in the graph passed in.
+    pub fn for_caller_without(
+        graph: &GraphData,
+        session_pubkey: Option<&str>,
+        filter_on: bool,
+        withheld: Arc<WithheldNames>,
+    ) -> Option<Self> {
+        if !filter_on {
+            return None;
+        }
+        let kept: Vec<&Node> = graph
+            .nodes
+            .iter()
+            .filter(|n| node_is_visible(n, session_pubkey))
+            .collect();
+        let kept_metadata_ids = kept.iter().map(|n| n.metadata_id.as_str()).collect();
+        let names = PageNames::new(graph, &kept, &kept_metadata_ids, withheld);
+        let any = !names.hidden.full.is_empty() || !names.withheld.is_empty();
+        any.then_some(Self(names))
+    }
+
+    /// `text` without the links to hidden pages.
+    pub fn cut(&self, text: &str) -> String {
+        self.0.scrub_links(text)
+    }
+}
+
 /// Node metadata key with the page's other names (frontmatter `aliases`), a JSON list.
 pub const ALIASES_KEY: &str = "aliases";
 
@@ -412,6 +454,7 @@ impl Names {
 
 /// The page names a caller may and may not see, for scrubbing references inside visible
 /// rows and nodes (ADR-060 M1), in every form a page can be named by.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct PageNames {
     visible: Names,
     hidden: Names,
@@ -1539,6 +1582,24 @@ mod withheld_tests {
         assert_eq!(
             read("[[Stays]]", WithheldNames::complete(&[twin])),
             "[[Stays]]"
+        );
+    }
+
+    #[test]
+    fn a_note_that_shares_a_name_with_a_visible_page_keeps_its_other_names_hidden() {
+        let namesake = WithheldPage {
+            path: "working/Ns/Stays.md".into(),
+            identity: Some("Ns/Stays".into()),
+            title: Some("Stays".into()),
+            aliases: vec!["Second name".into()],
+            ..WithheldPage::default()
+        };
+        assert_eq!(
+            read(
+                "[[Stays]], [[Ns/Stays]], [[Second name]], [x](working/Ns/Stays.md)",
+                WithheldNames::complete(&[namesake])
+            ),
+            "[[Stays]], [[Ns/Stays]], , "
         );
     }
 

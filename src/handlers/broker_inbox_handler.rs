@@ -41,8 +41,12 @@ use serde::{Deserialize, Serialize};
 use crate::handlers::enrichment_proposals_handler::store::{
     self, EnrichmentProposal, ProposalStatus,
 };
+use crate::handlers::graph_access::caller_hidden_classes;
 use crate::middleware::RequireAuth;
+use crate::services::ontology_visibility::HiddenClasses;
 use crate::services::role_store::{global_role_store, UnsignedWriteRecord};
+use crate::settings::OptionalAuth;
+use crate::AppState;
 use std::sync::OnceLock;
 use visionclaw_jev::proposal_triage::{self, ProposalFacts, Triage, TriageCache};
 use visionclaw_jev::{Item as JevItem, Jev};
@@ -157,6 +161,31 @@ impl From<&EnrichmentProposal> for BrokerCase {
     }
 }
 
+impl BrokerCase {
+    /// This case for a reader from whom `hidden` is hidden: the excerpt of the source page loses
+    /// the links to pages they may not see, and is left out when that cannot be judged (`None`).
+    /// The proposed content stays as it is, because it is what the reader decides on.
+    fn seen_by(mut self, hidden: Option<&HiddenClasses>) -> Self {
+        let provenance = self.metadata.provenance.as_mut();
+        if let Some(excerpt) = provenance.and_then(|p| p.get_mut("source_excerpt")) {
+            *excerpt = match (hidden, excerpt.take()) {
+                (Some(hidden), serde_json::Value::String(text)) => hidden.text(text).into(),
+                _ => serde_json::Value::Null,
+            };
+        }
+        self
+    }
+}
+
+/// What is hidden from the reader of a case. Through the agentbox bridge that is the bridge's
+/// own identity, because the person behind it is not named.
+async fn hidden_from(state: &AppState, caller: &OptionalAuth) -> Option<HiddenClasses> {
+    caller_hidden_classes(&state.graph_service_addr, caller)
+        .await
+        .map_err(|e| warn!("[broker-inbox] excerpts left out, no graph to judge them by: {e}"))
+        .ok()
+}
+
 /// The opt-in Jev triage (VC-24-S1-01), resolved once from the environment.
 struct JevTriage {
     jev: Jev,
@@ -234,9 +263,15 @@ async fn assemble_inbox(
 /// pagination (broker-bridge.js:239-252), so this returns the full set; `total`
 /// is the unfiltered count the bridge reports as `total` upstream
 /// (broker-bridge.js:236,264).
-pub async fn inbox() -> HttpResponse {
+pub async fn inbox(state: web::Data<AppState>, caller: OptionalAuth) -> HttpResponse {
     let proposals = store::all().await;
-    let body = assemble_inbox(proposals, jev_triage()).await;
+    let mut body = assemble_inbox(proposals, jev_triage()).await;
+    let hidden = hidden_from(&state, &caller).await;
+    body.cases = body
+        .cases
+        .into_iter()
+        .map(|case| case.seen_by(hidden.as_ref()))
+        .collect();
     debug!(
         "[broker-inbox] serving {} proposal(s) to bridge",
         body.total
@@ -247,10 +282,17 @@ pub async fn inbox() -> HttpResponse {
 /// `GET /api/broker/cases/{id}` → one enriched case (broker-bridge.js:293).
 /// 404 when the proposal id is unknown, so the bridge surfaces a clean upstream
 /// error (broker-bridge.js:296) instead of a malformed body.
-pub async fn case_by_id(path: web::Path<String>) -> HttpResponse {
+pub async fn case_by_id(
+    path: web::Path<String>,
+    state: web::Data<AppState>,
+    caller: OptionalAuth,
+) -> HttpResponse {
     let id = path.into_inner();
     match store::get(&id).await {
-        Some(p) => HttpResponse::Ok().json(BrokerCase::from(&p)),
+        Some(p) => {
+            let hidden = hidden_from(&state, &caller).await;
+            HttpResponse::Ok().json(BrokerCase::from(&p).seen_by(hidden.as_ref()))
+        }
         None => HttpResponse::NotFound().json(serde_json::json!({
             "error": "not-found",
             "message": format!("no broker case with id {id}"),
@@ -418,6 +460,29 @@ mod tests {
         let c = BrokerCase::from(&sample());
         let wire = serde_json::to_value(&c).unwrap();
         assert!(wire["metadata"]["request_event_id"].is_null());
+    }
+
+    #[test]
+    fn the_excerpt_of_the_source_page_does_not_name_a_hidden_page() {
+        use visionclaw_domain::models::{graph::GraphData, node::Node};
+        use visionclaw_domain::utils::visibility_filter::HiddenLinks;
+        let mut plan = Node::new_with_id("Plan".into(), Some(1));
+        plan.metadata
+            .insert("aliases".into(), r#"["Second name"]"#.into());
+        let mut graph = GraphData::new();
+        graph.nodes.push(plan);
+        let hidden = HiddenClasses::none().with_links(HiddenLinks::for_caller(&graph, None, true));
+        let mut p = sample();
+        p.content = Some("Adds [[Second name]].".into());
+        p.provenance = Some(serde_json::json!({"source_excerpt": "See [[Second name]]."}));
+        let read = |hidden: Option<&HiddenClasses>| {
+            let case = serde_json::to_value(BrokerCase::from(&p).seen_by(hidden)).unwrap();
+            assert_eq!(case["metadata"]["content"], "Adds [[Second name]].");
+            case["metadata"]["provenance"]["source_excerpt"].clone()
+        };
+        assert_eq!(read(Some(&hidden)), "See .");
+        assert_eq!(read(Some(&HiddenClasses::none())), "See [[Second name]].");
+        assert!(read(None).is_null(), "nobody can tell");
     }
 
     #[test]

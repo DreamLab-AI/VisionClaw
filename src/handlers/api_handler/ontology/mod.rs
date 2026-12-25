@@ -1471,6 +1471,24 @@ pub struct StateAtParams {
     pub view: Option<String>,
 }
 
+/// What is hidden from the caller in answers about the past: the classes hidden from them now
+/// (ADR-060), and those whose page was public once and was withdrawn or deleted.
+async fn hidden_in_history(
+    state: &AppState,
+    caller: &crate::settings::OptionalAuth,
+) -> Result<crate::services::ontology_visibility::HiddenClasses, actix_web::Error> {
+    let hidden =
+        crate::handlers::graph_access::caller_hidden_classes(&state.graph_service_addr, caller)
+            .await?;
+    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
+        return Ok(hidden);
+    }
+    let withdrawn = state.ontology_repository.withdrawn_classes().await;
+    withdrawn
+        .map(|iris| hidden.with_withdrawn(iris))
+        .map_err(actix_web::error::ErrorServiceUnavailable)
+}
+
 /// Parse an RFC3339 timestamp into a UTC instant, returning the offending value
 /// on failure so the caller can emit a precise 400.
 fn parse_rfc3339_utc(raw: &str) -> Result<DateTime<Utc>, String> {
@@ -1611,16 +1629,7 @@ pub async fn state_at(
     );
 
     let caller = crate::settings::OptionalAuth(Some(auth));
-    // ADR-060: answer as if the caller's hidden classes were never stored.
-    let hidden = match crate::handlers::graph_access::caller_hidden_classes(
-        &state.graph_service_addr,
-        &caller,
-    )
-    .await
-    {
-        Ok(hidden) => hidden,
-        Err(e) => return Err(e),
-    };
+    let hidden = hidden_in_history(&state, &caller).await?;
     let result = state
         .ontology_repository
         .sparql_select_json(query)
@@ -1679,16 +1688,7 @@ pub async fn get_provenance(
     params: web::Query<ProvenanceParams>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let caller = crate::settings::OptionalAuth(Some(auth));
-    // ADR-060: answer as if the caller's hidden classes were never stored.
-    let hidden = match crate::handlers::graph_access::caller_hidden_classes(
-        &state.graph_service_addr,
-        &caller,
-    )
-    .await
-    {
-        Ok(hidden) => hidden,
-        Err(e) => return Err(e),
-    };
+    let hidden = hidden_in_history(&state, &caller).await?;
     answer_provenance(&state.ontology_repository, params.into_inner(), &hidden).await
 }
 
