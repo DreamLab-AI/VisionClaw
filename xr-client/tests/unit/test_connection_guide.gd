@@ -297,7 +297,7 @@ func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
 	_panel()._set_typed("http://192.0.2.7:3001")
 	_press("Connect")
 	assert_eq(chosen, [] as Array[String])
-	assert_string_contains(_panel()._body.text, "not encrypted")
+	assert_string_contains(_panel()._body.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 	await _settle(0.65)
 	_press("Connect anyway")
 	assert_eq(chosen, ["ws://192.0.2.7:3001"] as Array[String])
@@ -539,7 +539,7 @@ func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "http://192.0.2.7:3001")
 	await _start("wss://127.0.0.1:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 
 
 func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
@@ -548,7 +548,7 @@ func test_a_plain_socket_beside_encrypted_http_is_marked() -> void:
 	OS.set_environment("XR_BACKEND_HTTP", "https://192.0.2.7:3001")
 	await _start("ws://192.0.2.7:9")
 	_scene._guide._line("")
-	assert_string_contains(_scene.hud.settings_pages.server_line.text, "not encrypted")
+	assert_string_contains(_scene.hud.settings_pages.server_line.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
 
 
 func test_no_message_suggests_giving_up_encryption() -> void:

@@ -377,8 +377,11 @@ a dial waits for the wearer instead of retrying when their answer is needed. A r
 to this device or a private or link-local address, judged by what the connection reached and before the
 sign-in is written. While Voice is on there, the Voice line and every voice card say "Not encrypted: others on
 this network could listen." 100.64/10 does not count as home. There the headset signs a challenge the
-open socket sets (ADR-2075), so a listener cannot reuse what they saw; somebody who can change the traffic can
-hold such a socket, which the server lets do held speech only (ADR-2262).
+open socket sets (ADR-2075), so a listener cannot reuse that; somebody who can change the traffic can
+hold such a socket, which the server lets do held speech only (ADR-2262). `localhost` that leads to another machine is given up.
+This holds for voice alone. The graph's socket and the signed HTTP requests on the same unencrypted link are signed as ever: a
+signature that the server did not take in works for a listener for up to a minute, on `/wss` as the wearer. The connection
+page and Settings › Server say: "Not encrypted: others on the network could listen, and somebody who alters the traffic could act as you."
 
 **Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
 event that names the address it dialled, the room it wants and the server's challenge

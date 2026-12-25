@@ -12,6 +12,7 @@ signal retry_pressed()
 signal closed()
 
 const XRTheme := preload("res://scripts/xr_theme.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._:"]
 const SNIPPETS: Array[String] = ["https://", ".local", "/", "[", "]"]
 const MAX_CHARS: int = 200
@@ -255,8 +256,7 @@ func _submit() -> void:
 		return
 	var button := _buttons.get_child(-1) as Button
 	if not bool(a["secure"]) and not bool(a["loopback"]) and not _twice(button, "Connect anyway"):
-		_say("http:// is not encrypted: anybody on the way can read and change what you see and send. "
-				+ "Use https:// if the server offers it.", ALARM)
+		_say(NetTrust.EXPOSED + " Use https:// if the server offers it.", ALARM)
 		return
 	address_chosen.emit(str(a["base"]))
 
