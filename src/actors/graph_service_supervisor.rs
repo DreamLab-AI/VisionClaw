@@ -860,7 +860,7 @@ impl Handler<msgs::GetGraphData> for GraphServiceSupervisor {
 ///
 /// Previously this handler only read stale cached data from GraphStateActor without
 /// triggering an actual reload, causing "0 links" when the actor loaded before
-/// Oxigraph was populated by load_graph_from_files.
+/// a sync had filled Oxigraph.
 /// Live-linkage signal: ask the supervisor to run its debounced
 /// `graphUpdated` client broadcast. Used internally by async handlers
 /// (ReloadGraphFromDatabase) that cannot reach `self` from inside their

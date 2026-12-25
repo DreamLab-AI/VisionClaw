@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -510,5 +510,23 @@ A page's written domain stands and a guess needs a whole word (ADR-2255). What t
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs`: if the graph store has none of the published pages, a sync reads every page again and fills it, without clearing. This makes the corpus restore a lost graph as this record assumes; the recorded history and what was made at run time are not restored by it. No new store and no new key in the settings database.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note is a second value of the key that marks a stopped full sync, so there is no new key and nothing more to back up.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
 **The decision holds.**

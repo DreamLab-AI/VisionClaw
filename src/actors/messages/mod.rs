@@ -55,14 +55,12 @@ pub use physics_messages::{
     GetForceComputeActor,
     GetGPUMetrics,
     GetGPUStatus,
-    GetHierarchyLevels,
     GetKernelMode,
     GetNodeData,
     GetPhysicsOrchestratorActor,
     GetPhysicsStats,
     // Settlement telemetry (honest convergence readout)
     GetSettlementState,
-    HierarchyLevels,
     HoldNodes,
     InitialLayout,
     InitializeGPU,
@@ -100,6 +98,7 @@ pub use physics_messages::{
     SettlementSnapshot,
     SimulationStep,
     StartSimulation,
+    StepsGivenUp,
     StopSimulation,
     StoreAdvancedGPUContext,
     StoreGPUComputeAddress,
@@ -109,12 +108,10 @@ pub use physics_messages::{
     UpdateConstraints,
     UpdateForceParams,
     UpdateGPUGraphData,
-    UpdateGPUPositions,
     UpdateOntologyConstraintBuffer,
     UpdateSimulationParams,
     UpdateVisualAnalyticsParams,
     UploadConstraintsToGPU,
-    UploadPositions,
 };
 #[cfg(any(debug_assertions, feature = "dev-auth"))]
 pub use physics_messages::{GetLayoutExperiment, LayoutExperimentReport, SetLayoutExperiment};

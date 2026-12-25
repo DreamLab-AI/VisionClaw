@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -288,5 +288,17 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
 
 **The decision holds.**

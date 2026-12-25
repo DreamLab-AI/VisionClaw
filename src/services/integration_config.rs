@@ -17,6 +17,7 @@
 //! | Voice-intent receiver (full URL) | `VOICE_INTENT_URL` | `AGENTBOX_VOICE_INTENT_URL` |
 //! | Voice-intent receiver (base URL) | `MANAGEMENT_URL` | `AGENTBOX_MANAGEMENT_URL` |
 //! | Speech recogniser for held speech (`ws://` or `wss://` URL) | `VISIONCLAW_ASR_URL` | none |
+//! | Speech service (base URL), and its voice | `VISIONCLAW_TTS_URL`, `VISIONCLAW_TTS_VOICE` | the settings `pocketTts.apiUrl`, `pocketTts.defaultVoice` |
 //!
 //! Where a neutral and a legacy name are both set, the neutral name wins.
 //!
@@ -98,6 +99,38 @@ pub fn speech_recogniser_url(get: impl Fn(&str) -> Option<String>) -> Option<Str
     non_blank(&get, "VISIONCLAW_ASR_URL")
 }
 
+/// The voice of the speech service that `pocket-tts` is an instance of.
+const POCKET_TTS_VOICE: &str = "alba";
+
+/// Where speech is made, and in which voice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeechVoice {
+    /// Base URL without a closing slash; `None` when the operator has named none.
+    pub url: Option<String>,
+    pub voice: String,
+}
+
+/// The speech service: `VISIONCLAW_TTS_URL` and `VISIONCLAW_TTS_VOICE`, each of which wins
+/// over its setting (`pocketTts.apiUrl`, `pocketTts.defaultVoice`).
+pub fn speech_voice(
+    get: impl Fn(&str) -> Option<String>,
+    settings: Option<&crate::config::PocketTtsSettings>,
+) -> SpeechVoice {
+    let setting = |value: Option<&String>| {
+        value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    SpeechVoice {
+        url: non_blank(&get, "VISIONCLAW_TTS_URL")
+            .or_else(|| setting(settings.and_then(|s| s.api_url.as_ref())))
+            .map(|url| url.trim_end_matches('/').to_string()),
+        voice: non_blank(&get, "VISIONCLAW_TTS_VOICE")
+            .or_else(|| setting(settings.and_then(|s| s.default_voice.as_ref())))
+            .unwrap_or_else(|| POCKET_TTS_VOICE.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +150,42 @@ mod tests {
         assert_eq!(
             speech_recogniser_url(env(&[("VISIONCLAW_ASR_URL", " ws://asr:8000/a ")])),
             Some("ws://asr:8000/a".to_string())
+        );
+    }
+
+    #[test]
+    fn the_speech_service_is_named_by_its_variables_and_else_by_the_settings() {
+        let settings = crate::config::PocketTtsSettings {
+            api_url: Some("http://set:8000/".into()),
+            default_voice: Some("set-voice".into()),
+            ..Default::default()
+        };
+        let both = [
+            ("VISIONCLAW_TTS_URL", " http://env:8000/ "),
+            ("VISIONCLAW_TTS_VOICE", "env-voice"),
+        ];
+        let is = |v: SpeechVoice, url: Option<&str>, voice: &str| {
+            assert_eq!((v.url.as_deref(), v.voice.as_str()), (url, voice));
+        };
+        is(speech_voice(env(&[]), None), None, "alba");
+        is(
+            speech_voice(env(&[]), Some(&settings)),
+            Some("http://set:8000"),
+            "set-voice",
+        );
+        is(
+            speech_voice(env(&both), Some(&settings)),
+            Some("http://env:8000"),
+            "env-voice",
+        );
+        // One of them alone, and a blank one, which names nothing.
+        is(
+            speech_voice(
+                env(&[both[0], ("VISIONCLAW_TTS_VOICE", " ")]),
+                Some(&settings),
+            ),
+            Some("http://env:8000"),
+            "set-voice",
         );
     }
 

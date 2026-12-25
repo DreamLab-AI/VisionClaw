@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b53b1db1d03d7601c41dc242646a538233456429
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -373,5 +373,17 @@ A re-export and the error type in one test changed. No supervision came back.
 ## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
 
 Steer says what it does.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+In `graph_service_supervisor.rs` one comment changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
 **The decision holds.**

@@ -2061,6 +2061,7 @@ mod grid_gpu_tests {
         let inputs = SemanticInputs {
             node_types: (0..M).map(|_| r(9)).collect(),
             hierarchy_levels: (0..M).map(|_| if r(10) < 6 { r(8) } else { -1 }).collect(),
+            middle_level: 3.5,
             physicality: (0..M).map(|_| r(4)).collect(),
             role: (0..M).map(|_| r(5)).collect(),
             maturity: (0..M).map(|_| r(4)).collect(),
@@ -2361,6 +2362,92 @@ mod grid_gpu_tests {
             1000.0 / mean
         );
         mean
+    }
+
+    /// Measurement: a step with "DAG Layering" off and on, at the live graph size, with levels as
+    /// large as those of `knowledge/` on 25 December 2026. The force compares the nodes of a level
+    /// with each other, so its cost follows the largest ones. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "timing measurement; run explicitly with --ignored --nocapture"]
+    fn a_step_with_and_without_the_hierarchy_levels() {
+        // Of 9,044 classes matched by file name; the last level stands for the few it missed.
+        const LEVELS: [usize; 19] = [
+            436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5, 1,
+        ];
+        let _ctx = cust::quick_init().expect("cuda");
+        let mut gpu = live_shape_graph();
+        let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
+        let mut p = live_params();
+        p.cluster_strength = 0.0; // keep the Louvain refresh out of the numbers
+        p.viewport_bounds = 1600.0;
+
+        let counted: usize = LEVELS.iter().sum();
+        let mut levels: Vec<i32> = (0..)
+            .zip(LEVELS)
+            .flat_map(|(level, size)| vec![level; size * LIVE_NODES / counted])
+            .collect();
+        levels.resize(LIVE_NODES, 2); // what rounding left goes to the largest
+        let mut rng = BenchRng(11);
+        for i in (1..LIVE_NODES).rev() {
+            levels.swap(i, rng.next() as usize % (i + 1));
+        }
+        let inputs = super::super::semantic::SemanticInputs {
+            node_types: vec![0; LIVE_NODES],
+            hierarchy_levels: levels,
+            middle_level: (LEVELS.len() - 1) as f32 / 2.0,
+            physicality: vec![0; LIVE_NODES],
+            role: vec![0; LIVE_NODES],
+            maturity: vec![0; LIVE_NODES],
+            cross_domain: vec![0; LIVE_NODES],
+            edge_src: vec![],
+            edge_dst: vec![],
+            edge_type: vec![],
+            edge_weight: vec![],
+        };
+        let semantic_ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+            visionclaw_gpu::ptx_loader::PTXModule::SemanticForces,
+        )
+        .expect("semantic ptx");
+        // How far the general classes lie above the special ones.
+        let height = |gpu: &mut UnifiedGPUCompute| {
+            let y = gpu.get_node_positions().unwrap().1;
+            let mean = |of: &dyn Fn(i32) -> bool| {
+                let v: Vec<f32> = (0..LIVE_NODES)
+                    .filter(|&i| of(inputs.hierarchy_levels[i]))
+                    .map(|i| y[i])
+                    .collect();
+                v.iter().sum::<f32>() / v.len() as f32
+            };
+            mean(&|level| level < 2) - mean(&|level| level > 7)
+        };
+        let mut config = visionclaw_domain::types::SemanticForces::default();
+        let mut mean = [0.0; 2];
+        let mut apart = Vec::new();
+        // On between two offs: a card that warms up, or a layout that goes on spreading, must not
+        // pass for a difference.
+        for on in [0, 1, 1, 0] {
+            config.dag.enabled = on == 1;
+            gpu.enable_semantic(&semantic_ptx, &inputs, &config)
+                .expect("upload");
+            timed_steps(&mut gpu, &mut actor, &p, true, 400);
+            let label = ["levels off", "levels on"][on];
+            mean[on] += repeated(&mut gpu, &mut actor, &p, true, label) / 2.0;
+            apart.push(height(&mut gpu));
+        }
+        println!(
+            "LEVELS off {:.2} ms/step, on {:.2} ms/step, {:+.2} ms",
+            mean[0],
+            mean[1],
+            mean[1] - mean[0]
+        );
+        println!(
+            "general above special classes: before {:.0}, with the levels {:.0}",
+            apart[0], apart[2]
+        );
+        assert!(
+            apart[2] > apart[0] + 1.0,
+            "the force did not act: {apart:?}"
+        );
     }
 
     /// Measurement: where one physics step's time goes on a graph with the live dev shape

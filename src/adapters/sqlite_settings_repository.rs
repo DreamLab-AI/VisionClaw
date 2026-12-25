@@ -150,21 +150,54 @@ pub(crate) const SETTINGS_ARCHIVE: &str = "CREATE TABLE IF NOT EXISTS settings_a
 
 /// Marker of the one-time migration that turns stored `ssspEnabled: true` off (ADR-2191).
 pub const SSSP_SPRING_ADJUST_MIGRATION: &str = "0003_sssp_spring_adjust_off";
+/// Marker of the one-time migration that turns a stored "DAG Layering" off (ADR-2256).
+pub const DAG_LAYERING_MIGRATION: &str = "0004_dag_layering_off";
 
-/// One-time migration for the `ssspEnabled` default change (ADR-2191, operator decision of
-/// 10 November 2026). For every stored `physics` row (every owner layer) whose document has
-/// `ssspEnabled` (or its alias `sssp_enabled`) set to true, the row is first copied verbatim to
-/// `settings_archive`, then that key alone is set to false. No other key or row is touched;
-/// `physics_profiles` are not migrated. The run is one transaction, recorded in
-/// `schema_migrations`, so it happens once: a user who turns the setting back on afterwards
-/// keeps it on. A row that does not decode as a JSON document is left as it is.
+/// A switch of the stored physics that is turned off once, because its "on" is from a time when
+/// it meant something else.
+struct TurnedOff {
+    /// Its row in `schema_migrations`.
+    marker: &'static str,
+    /// The switch by the name an operator knows, and the decision.
+    name: &'static str,
+    adr: &'static str,
+    /// Where the switch stands in the document, under each spelling it is stored in.
+    paths: &'static [&'static [&'static str]],
+    /// What the log says about turning it on again.
+    then: &'static str,
+}
+
+const TURNED_OFF: [TurnedOff; 2] = [
+    // Operator decision of 10 November 2026: the default changed.
+    TurnedOff {
+        marker: SSSP_SPRING_ADJUST_MIGRATION,
+        name: "ssspEnabled",
+        adr: "ADR-2191",
+        paths: &[&["ssspEnabled"], &["sssp_enabled"]],
+        then: "Set it to true again to restore SSSP spring adjustment.",
+    },
+    // Until then the switch moved nothing, so nobody has chosen the layout it makes now.
+    TurnedOff {
+        marker: DAG_LAYERING_MIGRATION,
+        name: "semantic.dag.enabled",
+        adr: "ADR-2256",
+        paths: &[&["semantic", "dag", "enabled"]],
+        then: "It had no effect before; switch \"DAG Layering\" on to see the graph in levels.",
+    },
+];
+
+/// Turn one switch off, once. For every stored `physics` row (every owner layer) that has it on,
+/// the row is first copied verbatim to `settings_archive`, then that switch alone is set to false.
+/// No other key or row is touched; `physics_profiles` are not migrated. The run is one
+/// transaction, recorded in `schema_migrations`, so it happens once: a user who turns the switch
+/// back on afterwards keeps it on. A row that does not decode as a JSON document is left as it is.
 ///
 /// Returns the owner pubkey of each migrated row (`""` for the global layer).
-fn migrate_sssp_spring_adjust_off(c: &mut rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
+fn turn_off_once(c: &mut rusqlite::Connection, what: &TurnedOff) -> rusqlite::Result<Vec<String>> {
     let tx = c.transaction()?;
     let done: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE id = ?1)",
-        [SSSP_SPRING_ADJUST_MIGRATION],
+        [what.marker],
         |r| r.get(0),
     )?;
     if done {
@@ -182,30 +215,29 @@ fn migrate_sssp_spring_adjust_off(c: &mut rusqlite::Connection) -> rusqlite::Res
         let Ok(SettingValue::Json(mut doc)) = decode_setting_value(&stored) else {
             continue;
         };
-        let Some(map) = doc.as_object_mut() else {
-            continue;
-        };
-        let keys = ["ssspEnabled", "sssp_enabled"];
-        if !keys
-            .iter()
-            .any(|k| map.get(*k) == Some(&serde_json::Value::Bool(true)))
-        {
-            continue;
-        }
-        for key in keys {
-            if map.contains_key(key) {
-                map.insert(key.to_string(), serde_json::Value::Bool(false));
+        let mut was_on = false;
+        for path in what.paths {
+            let at = path.iter().try_fold(&mut doc, |v, key| v.get_mut(*key));
+            if let Some(on @ serde_json::Value::Bool(true)) = at {
+                *on = serde_json::Value::Bool(false);
+                was_on = true;
             }
+        }
+        if !was_on {
+            continue;
         }
         let updated = encode_setting_value(&SettingValue::Json(doc))
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let TurnedOff {
+            marker, name, adr, ..
+        } = what;
         tx.execute(
             "INSERT INTO settings_archive (key, owner_pubkey, value, reason)
              VALUES ('physics', ?1, ?2, ?3)",
             rusqlite::params![
                 &owner,
                 &stored,
-                format!("{SSSP_SPRING_ADJUST_MIGRATION}: ssspEnabled true -> false (ADR-2191)")
+                format!("{marker}: {name} true -> false ({adr})")
             ],
         )?;
         tx.execute(
@@ -217,7 +249,7 @@ fn migrate_sssp_spring_adjust_off(c: &mut rusqlite::Connection) -> rusqlite::Res
     }
     tx.execute(
         "INSERT INTO schema_migrations (id) VALUES (?1)",
-        [SSSP_SPRING_ADJUST_MIGRATION],
+        [what.marker],
     )?;
     tx.commit()?;
     Ok(migrated)
@@ -361,22 +393,32 @@ impl SqliteSettingsRepository {
         let migrated = conn
             .call(|c| -> rusqlite::Result<_> {
                 c.execute_batch(CREATE_SCHEMA)?;
-                Ok(migrate_sssp_spring_adjust_off(c)?)
+                let mut migrated = Vec::new();
+                for what in &TURNED_OFF {
+                    let owners = turn_off_once(c, what)?;
+                    migrated.extend(owners.into_iter().map(|owner| (what, owner)));
+                }
+                Ok(migrated)
             })
             .await
             .map_err(map_db_err)?;
-        for owner in migrated {
+        for (what, owner) in migrated {
             let layer = if owner.is_empty() { "global" } else { "user" };
+            let whose = if owner.is_empty() {
+                String::new()
+            } else {
+                format!(" for {owner}")
+            };
+            let TurnedOff {
+                marker,
+                name,
+                adr,
+                then,
+                ..
+            } = what;
             log::warn!(
-                "settings migration {SSSP_SPRING_ADJUST_MIGRATION}: the stored {layer} physics \
-                 row{} had ssspEnabled=true; archived it to settings_archive and set \
-                 ssspEnabled=false (the new default; ADR-2191). Set it to true again to restore \
-                 SSSP spring adjustment.",
-                if owner.is_empty() {
-                    String::new()
-                } else {
-                    format!(" for {owner}")
-                }
+                "settings migration {marker}: the stored {layer} physics row{whose} had \
+                 {name}=true; archived it to settings_archive and set {name}=false ({adr}). {then}"
             );
         }
         Ok(Self {
@@ -1735,7 +1777,7 @@ mod sssp_default_migration_tests {
         );
         let before_global = physics(&c, "");
 
-        let mut migrated = migrate_sssp_spring_adjust_off(&mut c).unwrap();
+        let mut migrated = turn_off_once(&mut c, &TURNED_OFF[0]).unwrap();
         migrated.sort();
         assert_eq!(migrated, vec!["".to_string(), "npub-alias".to_string()]);
 
@@ -1782,9 +1824,41 @@ mod sssp_default_migration_tests {
             .unwrap()],
         )
         .unwrap();
-        assert!(migrate_sssp_spring_adjust_off(&mut c).unwrap().is_empty());
+        assert!(turn_off_once(&mut c, &TURNED_OFF[0]).unwrap().is_empty());
         assert_eq!(physics(&c, "")["ssspEnabled"], serde_json::json!(true));
         assert_eq!(archive(&c).len(), 2);
+    }
+
+    /// ADR-2256: "on" from before the switch did anything goes off once; "on" chosen since stays.
+    #[test]
+    fn a_dag_layering_that_did_nothing_is_turned_off_once() {
+        let dag = &TURNED_OFF[1];
+        let mut c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(CREATE_SCHEMA).unwrap();
+        let doc = |on: bool| {
+            serde_json::json!({"springK": 3.5, "semantic": {
+                "dag": {"enabled": on, "levelAttraction": 0.03},
+                "maturityLayout": {"enabled": true}, "crossDomain": {"enabled": true}}})
+        };
+        store(&c, "physics", "", doc(true));
+        store(&c, "physics", "npub-off", doc(false));
+        let bare = serde_json::json!({"springK": 1.0});
+        store(&c, "physics", "npub-none", bare.clone());
+
+        assert_eq!(turn_off_once(&mut c, dag).unwrap(), vec![String::new()]);
+        assert_eq!(physics(&c, ""), doc(false), "only that switch moved");
+        assert_eq!(physics(&c, "npub-off"), doc(false));
+        assert_eq!(physics(&c, "npub-none"), bare);
+        let archived = archive(&c);
+        assert_eq!(archived.len(), 1);
+        let kept = decode_setting_value(&archived[0].1).unwrap();
+        assert_eq!(kept, SettingValue::Json(doc(true)));
+
+        let on = encode_setting_value(&SettingValue::Json(doc(true))).unwrap();
+        let again = "UPDATE settings SET value = ?1 WHERE key = 'physics' AND owner_pubkey = ''";
+        c.execute(again, [on]).unwrap();
+        assert!(turn_off_once(&mut c, dag).unwrap().is_empty());
+        assert_eq!(physics(&c, ""), doc(true));
     }
 
     #[tokio::test]
@@ -1794,17 +1868,15 @@ mod sssp_default_migration_tests {
         {
             let c = rusqlite::Connection::open(&path).unwrap();
             c.execute_batch(CREATE_SCHEMA).unwrap();
-            c.execute(
-                "DELETE FROM schema_migrations WHERE id = ?1",
-                [SSSP_SPRING_ADJUST_MIGRATION],
-            )
-            .unwrap();
             let mut doc = serde_json::to_value(crate::config::PhysicsSettings::default()).unwrap();
             doc["ssspEnabled"] = serde_json::json!(true);
+            doc["semantic"]["dag"]["enabled"] = serde_json::json!(true);
             store(&c, "physics", "", doc);
         }
         let repo = SqliteSettingsRepository::open(&path).await.unwrap();
         let settings = repo.load_all_settings().await.unwrap().expect("settings");
-        assert!(!settings.visualisation.graphs.knowledge.physics.sssp_enabled);
+        let physics = settings.visualisation.graphs.knowledge.physics;
+        assert!(!physics.sssp_enabled);
+        assert!(!physics.semantic.dag.enabled);
     }
 }

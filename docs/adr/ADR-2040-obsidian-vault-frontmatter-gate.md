@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7562b79aef798622899941825802bd2e8287cb60
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -634,5 +634,23 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 ## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
 
 A longer value counts as not written. The record says what a page without a domain costs in the layout.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs`: a sync also reads every page if the graph store has none of the published pages, although the settings database knows them. A page counts as published if it was read and is not on the record of the unpublished ones, so a corpus without a public page is not read again at every start. Every page passes the same gate. Test: `tests/a_store_that_was_emptied.rs`.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
+
+`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note never empties the store. Every page passes the same gate, also one that was made private meanwhile. A store that lost only a part of its pages is not noticed; the deployment guide says what to do then.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
 **The decision holds.**

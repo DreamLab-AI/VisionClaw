@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 968e831b4fef1f6bfb83323f72128f7224455ca1
+verified_commit: 16cbfaa714b116585de8e0746ae5acce9a909ac1
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -399,5 +399,23 @@ The two merges leave what these records decide unchanged.
 ## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
 
 Checked by reading the diff.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**

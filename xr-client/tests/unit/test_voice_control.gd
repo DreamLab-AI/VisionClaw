@@ -54,6 +54,14 @@ class Link:
 	var events: Array[Dictionary] = []
 	var id := 0
 	var slow := false
+	var said: Array[String] = []
+
+	func speak(line: String) -> void:
+		log.append("speak")
+		said.append(line)
+
+	func hush() -> void:
+		log.append("hush")
 
 	func open(to: String, _secret: String) -> bool:
 		url = to
@@ -86,6 +94,33 @@ class Link:
 		var out := events
 		events = []
 		return out
+
+
+class Reply:
+	extends Node
+	var speaking := false
+	var frames := 0
+	var finished := false
+
+	func begin() -> void:
+		speaking = true
+		finished = false
+
+	func add(f: PackedVector2Array) -> void:
+		frames += f.size()
+
+	func finish() -> void:
+		finished = true
+
+	func stop() -> void:
+		speaking = false
+
+	func is_speaking() -> bool:
+		return speaking
+
+	func step(_delta: float) -> void:
+		if finished:
+			speaking = false
 
 
 var _scene: Node3D = null
@@ -1410,3 +1445,172 @@ func test_every_card_says_so_while_muted() -> void:
 	_voice.set_muted(true)
 	_voice._say("Something else", "Words", Color.WHITE)
 	assert_string_contains(_card(), "× Muted")
+
+
+# --- spoken replies -----------------------------------------------------------------------
+
+func _speaking_server() -> void:
+	_voice.reply.free()
+	_voice.reply = Reply.new()
+	_voice.add_child(_voice.reply)
+	_ready_to_hear()
+	_link.events = [{"kind": "ready", "configured": true, "speaks": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+
+
+func test_what_came_of_a_command_is_said_and_nothing_that_was_heard() -> void:
+	_speaking_server()
+	_load_graph(["Violet Gate"])
+	_hear("go to violet gate")
+	assert_eq(_link.said, ["Going to Violet Gate."] as Array[String])
+	_hear("dim the hologram")
+	assert_string_contains(_link.said[1], "not something I know")
+	assert_false(_link.said[1].contains("hologram"), "what was heard stands on the card only")
+
+
+func test_a_reply_is_played_to_its_end() -> void:
+	_speaking_server()
+	_hear("clear selection")
+	var sound := PackedVector2Array([Vector2.ONE, Vector2.ONE])
+	_link.events = [{"kind": "spoken", "frames": sound}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_voice.reply.frames, 2)
+	assert_true(_voice.reply.speaking)
+	_link.events = [{"kind": "spoken", "frames": PackedVector2Array()}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.reply.speaking)
+	assert_does_not_have(_link.log, "hush", "it ended by itself")
+
+
+func test_a_press_silences_the_reply_before_the_microphone_opens() -> void:
+	_speaking_server()
+	_hear("clear selection")
+	_link.log.clear()
+	var open_while_speaking := [false]
+	_mic.answered.connect(func(_x: bool) -> void: pass)
+	var watch: Node = _voice.reply
+	_voice.mic = MicThatLooks.new(watch, open_while_speaking)
+	_hold(1)
+	assert_true(_voice.mic.running)
+	assert_false(open_while_speaking[0], "the microphone would have heard the reply")
+	assert_eq(_link.log, ["hush"] as Array[String])
+
+
+class MicThatLooks:
+	extends Mic
+	var _reply: Node
+	var _seen: Array
+
+	func _init(reply: Node, seen: Array) -> void:
+		_reply = reply
+		_seen = seen
+
+	func start() -> bool:
+		_seen[0] = _reply.is_speaking()
+		return super.start()
+
+
+func test_nothing_is_said_into_a_press_nor_the_beat_while_it_speaks() -> void:
+	_speaking_server()
+	_scene._beat.on_hud_action("beat_mic:1")
+	_hear("clear selection")
+	assert_true(_voice.reply.speaking)
+	assert_true(_scene._beat._yielded, "the beat's microphone is closed as well")
+	_voice.reply.finish()
+	_voice.step(DT, false)
+	assert_false(_scene._beat._yielded)
+	_hold(5)
+	_link.said.clear()
+	_voice._speak("Too late.")
+	assert_eq(_link.said, [] as Array[String])
+
+
+func test_everything_that_takes_the_wearers_attention_silences_it() -> void:
+	var ways: Dictionary = {
+		"Mute": func() -> void: _scene._set_muted(true),
+		"the switch": func() -> void: _scene._on_hud_control("spoken_replies:0"),
+		"voice turned off": func() -> void: _voice.set_on(false),
+		"the headset taken off": func() -> void: _voice._on_presence(false),
+		"the headset's menu": func() -> void: _scene._set_hands_focus(false); _scene._set_hands_focus(true),
+		"the app paused": func() -> void: _scene.propagate_notification(NOTIFICATION_APPLICATION_PAUSED); _scene.propagate_notification(NOTIFICATION_APPLICATION_RESUMED),
+		"another server": func() -> void: _voice.server_changed(),
+		"voice's own connection lost": func() -> void: _link.events = [{"kind": "closed"}] as Array[Dictionary]; _voice.step(DT, false),
+		"an approval case": func() -> void: _scene.hud.intervention_panel.visible = true; _voice.step(DT, false); _scene.hud.intervention_panel.visible = false,
+	}
+	for way: String in ways:
+		_scene._set_muted(false)
+		_voice.set_replies(true)
+		_voice.turn_off("")
+		_voice.step(DT, false)
+		_speaking_server()
+		_hear("clear selection")
+		assert_true(_voice.reply.speaking, way)
+		(ways[way] as Callable).call()
+		assert_false(_voice.reply.speaking, way)
+
+
+func test_a_lost_connection_or_voice_turned_off_leaves_nothing_of_the_reply() -> void:
+	# Each by itself: on the way to them something else may have silenced it already.
+	_speaking_server()
+	_hear("clear selection")
+	_voice._connection_lost()
+	assert_false(_voice.reply.speaking, "the rest would come after the next connection")
+	_voice.turn_off("")
+	_voice.step(DT, false)
+	_speaking_server()
+	assert_true(_voice._speaks)
+	_voice.turn_off("")
+	assert_false(_voice._speaks, "whether it can speak is asked anew")
+
+
+func test_it_is_silent_when_muted_switched_off_or_the_server_cannot_speak() -> void:
+	_speaking_server()
+	_voice.set_replies(false)
+	_hear("clear selection")
+	assert_eq(_link.said, [] as Array[String])
+	assert_string_contains(_card(), "Nothing was selected")
+	_voice.set_replies(true)
+	_hear("mute")
+	assert_eq(_link.said, [] as Array[String], "muted by voice, it does not answer aloud")
+	_scene._set_muted(false)
+	_link.events = [{"kind": "ready", "configured": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+	_voice._show_state()
+	_hear("clear selection")
+	assert_eq(_link.said, [] as Array[String])
+	assert_true(_scene.hud.settings_pages.spoken.disabled)
+	assert_string_contains(_scene.hud.settings_pages.spoken.state_text(), "silent")
+
+
+func test_the_real_player_plays_what_it_is_given_and_stops() -> void:
+	var player: Node = load("res://scripts/voice_reply.gd").new()
+	add_child_autofree(player)
+	player.begin()
+	player.step(0.01)
+	assert_null(player._player, "nothing to play yet")
+	var second := PackedVector2Array()
+	second.resize(24000)
+	player.add(second)
+	player.step(0.01)
+	assert_true(player._player.playing)
+	assert_gt(player._held, 0, "no more than the buffer holds is given at once")
+	assert_lt(player._held, 24000)
+	player.stop()
+	assert_false(player.is_speaking())
+	assert_false(player._player.playing)
+	player.add(second)
+	player.step(0.01)
+	assert_false(player._player.playing, "sound that comes after is dropped")
+	# A reply shorter than what is waited for before the first word.
+	player.begin()
+	player.add(second.slice(0, 1000))
+	player.finish()
+	player.step(0.01)
+	assert_true(player._player.playing)
+	player.step(1.0)
+	assert_false(player.is_speaking())
+	# And one of which nothing came.
+	player.begin()
+	player.finish()
+	player.step(1.0)
+	assert_false(player.is_speaking())

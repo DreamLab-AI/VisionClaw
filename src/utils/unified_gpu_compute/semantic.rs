@@ -36,6 +36,7 @@ use cust_core::DeviceCopy;
 use std::collections::HashMap;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::types::SemanticForces;
+use visionclaw_gpu::level_groups::LevelGroups;
 
 const BLOCK: u32 = 256;
 /// Slots for the per-family centroid tables. `node_type_to_int` yields 0..=8; physicality
@@ -145,6 +146,8 @@ fn pack_dynamic(configs: &[RelationshipForceConfig], enabled: bool, version: i32
 pub struct SemanticInputs {
     pub node_types: Vec<i32>,
     pub hierarchy_levels: Vec<i32>,
+    /// The level at height 0.
+    pub middle_level: f32,
     pub physicality: Vec<i32>,
     pub role: Vec<i32>,
     pub maturity: Vec<i32>,
@@ -191,6 +194,7 @@ impl SemanticInputs {
         Ok(Self {
             node_types: fit("node type", engine.node_types())?,
             hierarchy_levels: fit("hierarchy level", engine.hierarchy_levels())?,
+            middle_level: engine.middle(),
             physicality: fit("physicality", engine.node_physicality())?,
             role: fit("role", engine.node_role())?,
             maturity: fit("maturity", engine.node_maturity())?,
@@ -235,6 +239,9 @@ pub struct SemanticGpu {
     forces: DeviceBuffer<f32>,
     node_types: DeviceBuffer<i32>,
     levels: DeviceBuffer<i32>,
+    level_members: DeviceBuffer<i32>,
+    level_start: DeviceBuffer<i32>,
+    middle_level: f32,
     physicality: DeviceBuffer<i32>,
     role: DeviceBuffer<i32>,
     maturity: DeviceBuffer<i32>,
@@ -276,6 +283,7 @@ impl SemanticGpu {
         } else {
             inputs.edge_weight.clone()
         };
+        let groups = LevelGroups::new(&inputs.hierarchy_levels);
         let mut me = Self {
             module,
             n,
@@ -284,6 +292,9 @@ impl SemanticGpu {
             forces: DeviceBuffer::from_slice(&vec![0f32; n * 3])?,
             node_types: upload_i32(&inputs.node_types)?,
             levels: upload_i32(&inputs.hierarchy_levels)?,
+            level_members: upload_i32(&groups.members)?,
+            level_start: upload_i32(&groups.start)?,
+            middle_level: inputs.middle_level,
             physicality: upload_i32(&inputs.physicality)?,
             role: upload_i32(&inputs.role)?,
             maturity: upload_i32(&inputs.maturity)?,
@@ -428,7 +439,8 @@ impl SemanticGpu {
         let (pos, forces) = (self.pos.as_device_ptr(), self.forces.as_device_ptr());
         unsafe {
             launch!(k_dag<<<grid(self.n), BLOCK, 0, stream>>>(
-                self.levels.as_device_ptr(), self.node_types.as_device_ptr(), pos, forces, n))?;
+                self.levels.as_device_ptr(), self.level_members.as_device_ptr(),
+                self.level_start.as_device_ptr(), self.middle_level, pos, forces, n))?;
             launch!(k_type<<<grid(self.n), BLOCK, 0, stream>>>(
                 self.node_types.as_device_ptr(), self.type_table.centroids.as_device_ptr(), pos, forces, n,
                 TYPE_SLOTS as i32))?;
@@ -585,6 +597,7 @@ mod tests {
         SemanticInputs {
             node_types: vec![1, 1, 2, 2],
             hierarchy_levels: vec![-1; 4],
+            middle_level: 0.0,
             physicality: vec![0; 4],
             role: vec![0; 4],
             maturity: vec![0; 4],
@@ -644,6 +657,67 @@ mod tests {
             &[2.0, 123.0, 2.0, 1.0],
             "dynamic table: num_types, configs[1].rest_length/force_type, enabled"
         );
+    }
+
+    /// ADR-2256, from the stored graph to the force: each class is pulled to the height of its
+    /// level and to the depth of its maturity, with the numbers as they are stored.
+    #[test]
+    fn stored_subclass_links_and_maturities_reach_the_forces() {
+        use visionclaw_domain::models::edge::{Edge, RDFS_SUBCLASS_OF_IRI};
+        use visionclaw_domain::models::node::Node;
+        let Some((_ctx, stream, ptx)) = device() else {
+            return;
+        };
+        let mut graph = GraphData::new();
+        for (id, maturity) in (1..).zip(["established", "draft", "deprecated", "unheard-of"]) {
+            let mut node = Node::new_with_id(format!("n{id}"), Some(id));
+            node.metadata.insert("maturity".into(), maturity.into());
+            graph.nodes.push(node);
+        }
+        for (child, parent) in [(2, 1), (3, 2)] {
+            let link = Edge::new(child, parent, 1.0).with_edge_type("hierarchical".to_string());
+            let link = link.with_owl_property_iri(RDFS_SUBCLASS_OF_IRI.to_string());
+            graph.edges.push(link);
+        }
+        let mut engine = SemanticForcesEngine::new();
+        engine.initialize(&graph).expect("engine");
+        let inputs = SemanticInputs::from_engine(&engine, &graph).expect("inputs");
+
+        let mut c = only_type_cluster();
+        c.type_cluster.enabled = false;
+        c.dag.enabled = true;
+        c.maturity_layout.enabled = true;
+        let g = SemanticGpu::new(&ptx, &inputs, &c).expect("gpu init");
+        // Far apart on x, so that no sibling pushes; all at height and depth 0.
+        let at = |v: [f32; 4]| DeviceBuffer::from_slice(&v).unwrap();
+        let (x, y, z) = (at([0.0, 1e4, 2e4, 3e4]), at([0.0; 4]), at([0.0; 4]));
+        let (fx, fy, fz) = (at([0.0; 4]), at([0.0; 4]), at([0.0; 4]));
+        g.apply(
+            &stream,
+            x.as_device_ptr(),
+            y.as_device_ptr(),
+            z.as_device_ptr(),
+            fx.as_device_ptr(),
+            fy.as_device_ptr(),
+            fz.as_device_ptr(),
+        )
+        .expect("apply");
+        stream.synchronize().unwrap();
+        let read = |b: &DeviceBuffer<f32>| {
+            let mut out = [0f32; 4];
+            b.copy_to(&mut out[..]).unwrap();
+            out
+        };
+        let level = c.dag.vertical_spacing * c.dag.level_attraction;
+        let stage = c.maturity_layout.stage_separation * c.maturity_layout.level_attraction;
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-3, "{what}: {got:?}, not {want:?}");
+            }
+        };
+        near(read(&fx), [0.0; 4], "sideways");
+        near(read(&fy), [level, 0.0, -level, 0.0], "height");
+        near(read(&fz), [0.0, -stage, stage, 0.0], "depth");
     }
 
     #[test]

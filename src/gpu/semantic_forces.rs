@@ -8,10 +8,14 @@
 //! a force either runs on the GPU from the stored settings or does not run.
 
 use crate::services::semantic_type_registry::SemanticTypeRegistry;
-use log::{debug, info};
+use log::{info, warn};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+use crate::actors::gpu::force_compute_actor::ForceComputeActor;
 use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::models::simulation_params::SimulationParams;
+use visionclaw_domain::utils::visibility_filter::node_is_visible;
 
 // The force configuration is the central settings store's `physics.semantic` group; see
 // `visionclaw_domain::types::semantic_config`. This module only DERIVES the per-node and
@@ -25,6 +29,7 @@ use visionclaw_domain::models::graph::GraphData;
 /// Metadata deriver for the GPU semantic forces.
 pub struct SemanticForcesEngine {
     node_hierarchy_levels: Vec<i32>,
+    middle_level: f32,
     node_types: Vec<i32>,
     edge_types: Vec<i32>,
     node_physicality: Vec<i32>, // 0=None, 1=VirtualEntity, 2=PhysicalEntity, 3=ConceptualEntity
@@ -46,6 +51,7 @@ impl SemanticForcesEngine {
     pub fn with_registry(registry: Arc<SemanticTypeRegistry>) -> Self {
         Self {
             node_hierarchy_levels: Vec::new(),
+            middle_level: 0.0,
             node_types: Vec::new(),
             edge_types: Vec::new(),
             node_physicality: Vec::new(),
@@ -91,13 +97,14 @@ impl SemanticForcesEngine {
             .iter()
             .map(|node| self.extract_maturity(node))
             .collect();
-        self.node_cross_domain_count = self.calculate_cross_domain_counts(graph);
         self.edge_types = graph
             .edges
             .iter()
             .map(|edge| self.edge_type_to_int(&edge.edge_type))
             .collect();
-        self.calculate_hierarchy_levels(graph)?;
+        self.node_cross_domain_count = self.calculate_cross_domain_counts(graph);
+        self.node_hierarchy_levels = Self::levels(graph);
+        self.middle_level = Self::middle_level(graph, &self.node_hierarchy_levels);
 
         self.initialized = true;
         info!("Semantic metadata derived");
@@ -111,6 +118,11 @@ impl SemanticForcesEngine {
     /// Get node hierarchy levels
     pub fn hierarchy_levels(&self) -> &[i32] {
         &self.node_hierarchy_levels
+    }
+
+    /// The level that lies at height 0.
+    pub fn middle(&self) -> f32 {
+        self.middle_level
     }
 
     /// Get node types
@@ -204,12 +216,12 @@ impl SemanticForcesEngine {
 
     /// Extract maturity stage from node metadata
     fn extract_maturity(&self, node: &visionclaw_domain::models::node::Node) -> i32 {
-        // Check maturity metadata
+        // The levels of the vocabulary, on the three stages the kernel has
         if let Some(maturity) = node.metadata.get("maturity") {
             return match maturity.as_str() {
-                "emerging" => 1,
-                "mature" => 2,
-                "declining" => 3,
+                "stub" | "draft" | "emerging" => 1,
+                "established" | "mature" => 2,
+                "deprecated" | "declining" => 3,
                 _ => 0,
             };
         }
@@ -251,90 +263,122 @@ impl SemanticForcesEngine {
         counts
     }
 
-    fn calculate_hierarchy_levels(&mut self, graph: &GraphData) -> Result<(), String> {
-        debug!(
-            "Calculating hierarchy levels for {} nodes",
-            graph.nodes.len()
-        );
-
-        // Initialize all levels to -1 (not in DAG)
-        self.node_hierarchy_levels = vec![-1; graph.nodes.len()];
-
-        // Build adjacency list for hierarchy edges
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-        let mut has_parent: HashMap<u32, bool> = HashMap::new();
-
-        for edge in &graph.edges {
-            if edge.edge_type.as_deref() == Some("hierarchy") {
-                children.entry(edge.source).or_default().push(edge.target);
-                has_parent.insert(edge.target, true);
-            }
+    /// The level of each node in the class hierarchy, 0 at the top and -1 outside it: the longest
+    /// way down through the subclass links, so a class lies below all its parents. The radial
+    /// layout has ranks of its own, by the shortest way.
+    ///
+    /// A public node counts only public parents. Its level, and so its height, then says nothing
+    /// about pages that are hidden from most readers (ADR-060).
+    pub(crate) fn levels(graph: &GraphData) -> Vec<i32> {
+        let index_of = graph.nodes.iter().enumerate();
+        let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
+        let public = graph.nodes.iter().map(|n| node_is_visible(n, None));
+        let public: Vec<bool> = public.collect();
+        let mut pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, &index_of);
+        pairs.retain(|&(parent, child)| parent != child && (public[parent] || !public[child]));
+        let ids: Vec<u32> = graph.nodes.iter().map(|n| n.id).collect();
+        let mut levels = Self::longest_ways_down(&ids, &pairs);
+        // A public class whose only subclasses are hidden has no level, for the owner too: 0 where
+        // a stranger's graph gives -1 would say that they are there.
+        let mut linked: Vec<bool> = public.iter().map(|public| !public).collect();
+        for &(parent, child) in pairs.iter().filter(|(_, child)| public[*child]) {
+            linked[parent] = true;
+            linked[child] = true;
         }
-
-        // id -> index, once (a per-edge scan of every node made this quadratic).
-        let index_of: HashMap<u32, usize> = graph
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.id, i))
-            .collect();
-
-        // Find root nodes (nodes without parents)
-        let mut roots = Vec::new();
-        for (i, node) in graph.nodes.iter().enumerate() {
-            if !has_parent.contains_key(&node.id) {
-                // Check if this node has any hierarchy children
-                if children.contains_key(&node.id) {
-                    roots.push(i);
-                    self.node_hierarchy_levels[i] = 0;
-                }
-            }
+        for (level, _) in levels.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *level = -1;
         }
-
-        debug!("Found {} root nodes for DAG layout", roots.len());
-
-        // BFS to assign levels
-        let mut queue = roots.clone();
-        let mut processed = 0;
-
-        while !queue.is_empty() && processed < graph.nodes.len() * 2 {
-            let mut next_queue = Vec::new();
-
-            for node_idx in &queue {
-                let node_id = graph.nodes[*node_idx].id;
-                let current_level = self.node_hierarchy_levels[*node_idx];
-
-                if let Some(child_ids) = children.get(&node_id) {
-                    for child_id in child_ids {
-                        if let Some(&child_idx) = index_of.get(child_id) {
-                            let new_level = current_level + 1;
-                            if self.node_hierarchy_levels[child_idx] < new_level {
-                                self.node_hierarchy_levels[child_idx] = new_level;
-                                next_queue.push(child_idx);
-                            }
-                        }
-                    }
-                }
-            }
-
-            queue = next_queue;
-            processed += 1;
-        }
-
-        let nodes_in_dag = self
-            .node_hierarchy_levels
-            .iter()
-            .filter(|&&l| l >= 0)
-            .count();
-        info!("Hierarchy levels calculated: {} nodes in DAG", nodes_in_dag);
-
-        Ok(())
+        levels
     }
-}
 
-impl Default for SemanticForcesEngine {
-    fn default() -> Self {
-        Self::new()
+    /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the roots,
+    /// then from what only cycles lead to, opens each cycle at the link that closes it. Its order
+    /// is that of `ids`, not of the nodes in the graph, and no hidden node leads to a public one:
+    /// so the public levels are the same whatever is hidden.
+    fn longest_ways_down(ids: &[u32], pairs: &[(usize, usize)]) -> Vec<i32> {
+        let nodes = ids.len();
+        let mut levels = vec![-1; nodes];
+        let mut has_parent = vec![false; nodes];
+        let mut children = vec![Vec::new(); nodes];
+        for &(parent, child) in pairs {
+            children[parent].push(child);
+            has_parent[child] = true;
+            levels[parent] = 0;
+            levels[child] = 0;
+        }
+        for below in &mut children {
+            below.sort_by_key(|&child| ids[child]);
+        }
+        let mut starts: Vec<usize> = (0..nodes).filter(|&i| levels[i] == 0).collect();
+        starts.sort_by_key(|&i| (has_parent[i], ids[i]));
+
+        let mut entered = vec![false; nodes];
+        let mut left = Vec::new();
+        for start in starts {
+            if std::mem::replace(&mut entered[start], true) {
+                continue;
+            }
+            let mut way = vec![(start, 0)];
+            while let Some((at, next)) = way.last_mut() {
+                if let Some(&child) = children[*at].get(*next) {
+                    *next += 1;
+                    if !std::mem::replace(&mut entered[child], true) {
+                        way.push((child, 0));
+                    }
+                } else {
+                    left.push(*at);
+                    way.pop();
+                }
+            }
+        }
+        // A child is left before its parent, except where the link closes a cycle.
+        let mut turn = vec![0; nodes];
+        for (i, &node) in left.iter().enumerate() {
+            turn[node] = i;
+        }
+        for &parent in left.iter().rev() {
+            for &child in &children[parent] {
+                if turn[child] < turn[parent] {
+                    levels[child] = levels[child].max(levels[parent] + 1);
+                }
+            }
+        }
+        levels
+    }
+
+    /// The level at height 0: half the deepest one of a public node, so that no height tells of a
+    /// hidden page. Where no public node has a level, half the deepest one there is.
+    fn middle_level(graph: &GraphData, levels: &[i32]) -> f32 {
+        let all = graph.nodes.iter().zip(levels);
+        let public = all.filter(|(node, _)| node_is_visible(node, None));
+        let deepest = public.map(|(_, &level)| level).max();
+        let deepest = deepest.filter(|level| *level >= 0);
+        let deepest = deepest.or(levels.iter().copied().max()).unwrap_or(0);
+        deepest.max(0) as f32 / 2.0
+    }
+
+    /// How far the outer planes of "DAG Layering" lie from the middle, if that is outside the
+    /// world bounds. Nothing is squeezed: the settings act as they are stored.
+    fn too_tall(&self, spacing: f32, bounds: f32) -> Option<f32> {
+        let deepest = self.node_hierarchy_levels.iter().copied().max();
+        let below = deepest.unwrap_or(0) as f32 - self.middle_level;
+        let reach = self.middle_level.max(below) * spacing;
+        (bounds > 0.0 && reach > bounds).then_some(reach)
+    }
+
+    /// Say in the log when the levels do not fit into the world.
+    pub fn tell_if_too_tall(&self, params: &SimulationParams) {
+        let dag = &params.semantic.dag;
+        if !dag.enabled || !params.enable_bounds {
+            return;
+        }
+        if let Some(reach) = self.too_tall(dag.vertical_spacing, params.viewport_bounds) {
+            warn!(
+                "DAG Layering does not fit: at a level spacing of {} its outer planes lie {reach} \
+                 from the middle, and the world ends at {}. Lower the spacing or raise the bounds.",
+                dag.vertical_spacing, params.viewport_bounds
+            );
+        }
     }
 }
 
@@ -376,52 +420,251 @@ mod tests {
         assert_eq!(engine.node_types()[0], 1, "person -> 1");
     }
 
-    #[test]
-    fn test_hierarchy_calculation() {
-        let mut engine = SemanticForcesEngine::new();
-
+    fn graph(maturity: &[&str], edges: Vec<Edge>) -> GraphData {
         let mut graph = GraphData::new();
-        let parent = Node::new("parent".to_string()).with_label("Parent".to_string());
-        let parent_id = parent.id;
-        graph.nodes.push(parent);
-        let child = Node::new("child".to_string()).with_label("Child".to_string());
-        let child_id = child.id;
-        graph.nodes.push(child);
+        for (id, level) in (1..).zip(maturity) {
+            let mut node = Node::new_with_id(format!("n{id}"), Some(id));
+            node.metadata.insert("maturity".into(), level.to_string());
+            graph.nodes.push(node);
+        }
+        graph.edges = edges;
+        graph
+    }
 
-        let mut edge = Edge::new(parent_id, child_id, 1.0);
-        edge.edge_type = Some("hierarchy".to_string());
-        graph.edges.push(edge);
+    fn derived(graph: &GraphData) -> SemanticForcesEngine {
+        let mut engine = SemanticForcesEngine::new();
+        engine.initialize(graph).unwrap();
+        engine
+    }
 
-        engine.initialize(&graph).unwrap();
-
-        let levels = engine.hierarchy_levels();
-        assert_eq!(levels, &[0, 1], "parent at level 0, child at level 1");
+    /// The links a sync writes for `is-a` carry the force category and the relation they came from.
+    #[test]
+    fn levels_come_from_the_subclass_links_a_sync_writes() {
+        use visionclaw_domain::models::edge::RDFS_SUBCLASS_OF_IRI;
+        let link = |from, to, iri: &str| {
+            Edge::new(from, to, 1.0)
+                .with_edge_type("hierarchical".to_string())
+                .with_owl_property_iri(iri.to_string())
+        };
+        let graph = graph(
+            &[""; 5],
+            vec![
+                link(2, 1, RDFS_SUBCLASS_OF_IRI),
+                link(3, 2, RDFS_SUBCLASS_OF_IRI),
+                link(4, 1, "http://www.w3.org/2002/07/owl#equivalentClass"),
+            ],
+        );
+        assert_eq!(derived(&graph).hierarchy_levels(), &[0, 1, 2, -1, -1]);
     }
 
     #[test]
-    fn hierarchy_levels_scale_to_a_wide_tree_without_a_per_edge_node_scan() {
-        // 5,000 children under one root: the old lookup scanned every node per edge (25M steps).
-        let mut graph = GraphData::new();
-        let root = Node::new("root".to_string());
-        let root_id = root.id;
-        graph.nodes.push(root);
-        for i in 0..5000 {
-            let c = Node::new(format!("c{i}"));
-            let cid = c.id;
-            graph.nodes.push(c);
-            let mut e = Edge::new(root_id, cid, 1.0);
-            e.edge_type = Some("hierarchy".to_string());
-            graph.edges.push(e);
+    fn a_class_lies_below_all_its_parents() {
+        let ways = |n: u32, pairs: &[_]| {
+            SemanticForcesEngine::longest_ways_down(&(0..n).collect::<Vec<_>>(), pairs)
+        };
+        // 3 is a child of the root 0 and also of 2, two steps down.
+        assert_eq!(ways(5, &[(0, 1), (1, 2), (0, 3), (2, 3)]), [0, 1, 2, 3, -1]);
+        // A cycle beside a root: it is opened, and 4 below it still lies below.
+        let levels = ways(5, &[(0, 1), (2, 3), (3, 2), (3, 4)]);
+        assert_eq!(&levels[..2], &[0, 1]);
+        assert!(levels[2..].iter().all(|l| *l >= 0), "{levels:?}");
+        assert!(levels[4] > levels[3], "{levels:?}");
+    }
+
+    fn subclass(from: u32, to: u32) -> Edge {
+        Edge::new(from, to, 1.0)
+            .with_edge_type("hierarchical".to_string())
+            .with_owl_property_iri(
+                visionclaw_domain::models::edge::RDFS_SUBCLASS_OF_IRI.to_string(),
+            )
+    }
+
+    /// Neither the order of the pages nor that of the links decides where a cycle is opened.
+    #[test]
+    fn the_levels_do_not_depend_on_the_order_of_the_graph() {
+        let links = [
+            (1, 2),
+            (2, 1),
+            (3, 1),
+            (4, 3),
+            (5, 4),
+            (3, 5),
+            (6, 7),
+            (7, 6),
+        ];
+        let of = |order: &[u32], links: &[(u32, u32)]| {
+            let mut graph = graph(&[""; 7], vec![]);
+            graph.nodes = order
+                .iter()
+                .map(|&id| graph.nodes[id as usize - 1].clone())
+                .collect();
+            graph.edges = links.iter().map(|&(c, p)| subclass(c, p)).collect();
+            let levels = SemanticForcesEngine::levels(&graph);
+            order
+                .iter()
+                .copied()
+                .zip(levels)
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let mut order = [1, 2, 3, 4, 5, 6, 7];
+        let mut turned = links;
+        let want = of(&order, &links);
+        assert_eq!((want[&1], want[&2], want[&3]), (0, 1, 1));
+        for turn in 0..7 {
+            order.rotate_left(1);
+            turned.rotate_left(3);
+            assert_eq!(of(&order, &turned), want, "{order:?}");
+            order.swap(turn, (turn * 3 + 2) % 7);
+            turned.reverse();
+            assert_eq!(of(&order, &turned), want, "{order:?}");
         }
-        let mut engine = SemanticForcesEngine::new();
-        let started = std::time::Instant::now();
-        engine.initialize(&graph).unwrap();
-        assert_eq!(engine.hierarchy_levels()[0], 0);
-        assert!(engine.hierarchy_levels()[1..].iter().all(|&l| l == 1));
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "took {:?}",
-            started.elapsed()
+    }
+
+    /// Levels and heights of the public classes are the same with and without the hidden ones.
+    #[test]
+    fn no_height_tells_of_a_hidden_page() {
+        // Public: 5 and 6 are parents of each other, 7 below. Hidden: a chain below 7, a parent
+        // of 5, and a cycle with lower numbers of which one is a child of 6.
+        let mut whole = graph(
+            &[""; 12],
+            vec![subclass(5, 6), subclass(6, 5), subclass(7, 5)],
         );
+        for id in 5..=7 {
+            let node = &mut whole.nodes[id - 1];
+            node.metadata.insert("public".into(), "true".into());
+        }
+        let mut public = whole.clone();
+        public.nodes.retain(|n| (5..=7).contains(&n.id));
+        let hidden = [
+            (8, 7),
+            (9, 8),
+            (10, 9),
+            (11, 10),
+            (12, 11),
+            (5, 1),
+            (1, 2),
+            (2, 1),
+            (2, 6),
+        ];
+        whole.edges.extend(hidden.map(|(c, p)| subclass(c, p)));
+
+        let (with, without) = (derived(&whole), derived(&public));
+        assert_eq!(without.hierarchy_levels(), &[0, 1, 1]);
+        assert_eq!(with.hierarchy_levels()[4..7], *without.hierarchy_levels());
+        assert_eq!((with.middle(), without.middle()), (0.5, 0.5));
+        assert!(with.hierarchy_levels()[11] > 5, "the chain is there");
+
+        // Without a public class there is nobody to tell.
+        let private = graph(&[""; 3], vec![subclass(2, 1), subclass(3, 2)]);
+        assert_eq!(derived(&private).middle(), 1.0);
+    }
+
+    #[test]
+    fn a_hidden_subclass_gives_its_public_parent_no_level() {
+        let mut graph = graph(&[""; 2], vec![subclass(2, 1)]);
+        let node = &mut graph.nodes[0];
+        node.metadata.insert("public".into(), "true".into());
+        assert_eq!(SemanticForcesEngine::levels(&graph), [-1, 1]);
+    }
+
+    /// The rule itself, on small graphs of every kind: loops, cycles, double links, hidden classes
+    /// above, below and between.
+    #[test]
+    fn hidden_classes_change_nothing_in_any_small_graph() {
+        let mut seed = 1u32;
+        let mut below = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let mut told = 0;
+        for round in 0..5_000 {
+            let nodes = 2 + below(6);
+            let links =
+                (0..below(2 * nodes + 1)).map(|_| subclass(1 + below(nodes), 1 + below(nodes)));
+            let links = links.collect();
+            let mut whole = graph(&vec![""; nodes as usize], links);
+            for node in &mut whole.nodes {
+                if below(2) == 0 {
+                    node.metadata.insert("public".into(), "true".into());
+                }
+            }
+            let mut public = whole.clone();
+            public.nodes.retain(|n| n.metadata.contains_key("public"));
+            let seen: Vec<u32> = public.nodes.iter().map(|n| n.id).collect();
+            public
+                .edges
+                .retain(|e| seen.contains(&e.source) && seen.contains(&e.target));
+
+            let (with, without) = (derived(&whole), derived(&public));
+            let with_hidden = whole.nodes.iter().zip(with.hierarchy_levels());
+            let with_hidden = with_hidden.filter(|(n, _)| seen.contains(&n.id));
+            let with_hidden: Vec<i32> = with_hidden.map(|(_, level)| *level).collect();
+            assert_eq!(
+                with_hidden,
+                without.hierarchy_levels(),
+                "{round}: {whole:?}"
+            );
+            if with_hidden.iter().any(|level| *level >= 0) {
+                assert_eq!(with.middle(), without.middle(), "{round}: {whole:?}");
+                told += 1;
+            }
+        }
+        assert!(told > 500, "graphs with public levels: {told}");
+    }
+
+    #[test]
+    fn a_public_class_does_not_count_a_hidden_parent() {
+        // 1 is hidden and on top; 2 and 3 are public; 4 is hidden and at the bottom.
+        let mut graph = graph(
+            &[""; 4],
+            vec![subclass(2, 1), subclass(3, 2), subclass(4, 3)],
+        );
+        for i in [1, 2] {
+            let node = &mut graph.nodes[i];
+            node.metadata.insert("public".into(), "true".into());
+        }
+        assert_eq!(SemanticForcesEngine::levels(&graph), [-1, 0, 1, 2]);
+    }
+
+    #[test]
+    fn levels_that_do_not_fit_the_world_are_told() {
+        let mut engine = SemanticForcesEngine::new();
+        engine.node_hierarchy_levels = vec![0, 18, -1];
+        engine.middle_level = 9.0;
+        assert_eq!(engine.too_tall(100.0, 400.0), Some(900.0));
+        assert_eq!(engine.too_tall(100.0, 1600.0), None);
+        assert_eq!(engine.too_tall(35.0, 400.0), None);
+        assert_eq!(engine.too_tall(100.0, 0.0), None, "a world without an end");
+        engine.middle_level = 2.0; // hidden pages reach further down than the public ones
+        assert_eq!(engine.too_tall(100.0, 1500.0), Some(1600.0));
+    }
+
+    #[test]
+    fn levels_of_a_large_graph_take_no_time_to_speak_of() {
+        // 10,000 classes with three parents each, and a cycle through the first hundred.
+        let mut pairs: Vec<_> = (1..10_000)
+            .flat_map(|c| [c / 2, c / 3, c - 1].map(|p| (p, c)))
+            .collect();
+        pairs.push((99, 0));
+        let started = std::time::Instant::now();
+        let ids: Vec<u32> = (0..10_000).collect();
+        let levels = SemanticForcesEngine::longest_ways_down(&ids, &pairs);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(levels.iter().all(|l| *l >= 0));
+    }
+
+    #[test]
+    fn every_maturity_of_the_vocabulary_has_a_stage() {
+        let levels = [
+            "stub",
+            "draft",
+            "emerging",
+            "established",
+            "mature",
+            "deprecated",
+            "other",
+        ];
+        let stages = [1, 1, 1, 2, 2, 3, 0];
+        assert_eq!(derived(&graph(&levels, vec![])).node_maturity(), &stages);
     }
 }

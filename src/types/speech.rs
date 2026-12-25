@@ -124,6 +124,7 @@ pub enum SpeechCommand {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpeechOptions {
+    /// Empty for the one the operator chose.
     pub voice: String,
     pub speed: f32,
     pub stream: bool,
@@ -139,7 +140,7 @@ fn default_opus_format() -> String {
 impl Default for SpeechOptions {
     fn default() -> Self {
         Self {
-            voice: "alba".to_string(),
+            voice: String::new(),
             speed: 1.0,
             stream: true,
             format: "opus".to_string(),

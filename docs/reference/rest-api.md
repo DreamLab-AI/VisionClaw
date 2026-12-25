@@ -1125,14 +1125,14 @@ components of the whole graph; they are left out for a caller from whom a page i
 
 ### Semantic Forces — `/api/semantic-forces/*`
 
-Configured in `api_handler/semantic_forces.rs:649-663` (`config`). Every route below does real work against the GPU manager actor (`GetHierarchyLevels`, `GetSemanticConfig`, `RecalculateHierarchy` messages) — **none return 501.** The path is `/hierarchy-levels`, not `/hierarchy`.
+Configured in `api_handler/semantic_forces.rs:649-663` (`config`). **None return 501.** The path is `/hierarchy-levels`, not `/hierarchy`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/semantic-forces/dag/configure` | Yes | Configure DAG layout mode/spacing |
 | POST | `/api/semantic-forces/type-clustering/configure` | Yes | Configure type-clustering forces |
 | POST | `/api/semantic-forces/collision/configure` | Yes | Configure collision avoidance |
-| GET | `/api/semantic-forces/hierarchy-levels` | No | Get hierarchy levels (GPU actor: `GetHierarchyLevels`) |
+| GET | `/api/semantic-forces/hierarchy-levels` | No | Hierarchy levels of the nodes the caller sees, `nodeLevels` keyed by node id (ADR-2256) |
 | GET | `/api/semantic-forces/config` | No | Get current semantic forces config (GPU actor: `GetSemanticConfig`) |
 | POST | `/api/semantic-forces/hierarchy/recalculate` | Yes | Recalculate hierarchy levels (GPU actor: `RecalculateHierarchy`) |
 | GET | `/api/semantic-forces/relationship-types` | No | List relationship types |
@@ -1202,6 +1202,8 @@ Three older routes run the same sync and reload for a power user and keep their 
 `GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. An edited page is 404 until a sync has read it; the sync then puts its new text in the mirror. A page the mirror lacks because it failed at the first fill comes with the next sync that reads it: after an edit, or a full sync.
 
 `unread_pages` in the statistics is the number of pages that no sync could ever read. While it is not 0, every view leaves out links to pages the reader cannot see, also to pages that do not exist, because one of them may be an unread page (ADR-2040).
+
+`every_page_read_because` in the statistics lists why the sync read every page and not only the changed ones, and is empty if it did not. `store_replaced` says whether it emptied the store and built it anew; classes and nodes made at run time are gone then. An ordinary sync does that too when the last full one was stopped, and `message` says so. When the graph store has none of the pages that were published, although the settings database knows them, the sync reads every page again without emptying anything. If it is stopped or fails before its outcome is recorded, the next one reads every page again too.
 
 One sync runs at a time. A request that comes while another sync runs waits for it, then runs its own.
 

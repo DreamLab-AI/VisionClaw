@@ -143,20 +143,6 @@ impl Clone for UpdateGPUGraphData {
 
 #[derive(Message)]
 #[rtype(result = "Result<(), String>")]
-pub struct UpdateGPUPositions {
-    pub positions: Vec<(f32, f32, f32)>,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UploadPositions {
-    pub positions_x: Vec<f32>,
-    pub positions_y: Vec<f32>,
-    pub positions_z: Vec<f32>,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
 pub struct UploadConstraintsToGPU {
     pub constraint_data: Vec<crate::models::constraints::ConstraintData>,
     /// Optional correlation ID for message tracking (H4)
@@ -363,20 +349,6 @@ pub struct GetKernelMode;
 // Semantic forces
 // ---------------------------------------------------------------------------
 
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<HierarchyLevels, String>")]
-pub struct GetHierarchyLevels;
-
-/// Node hierarchy level assignment derived from the graph's `hierarchy` edges.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HierarchyLevels {
-    /// Hierarchy level for each node (-1 = not in a hierarchy)
-    pub node_levels: Vec<i32>,
-    pub max_level: i32,
-    /// Number of nodes at each level
-    pub level_counts: Vec<usize>,
-}
-
 /// Replace the ontology relationship table (edge type id -> spring parameters) on the GPU.
 /// The table is built from the semantic type registry; the strengths are registry data, not
 /// request parameters, so there is nothing to scale.
@@ -533,7 +505,16 @@ pub struct SettlementSnapshot {
     /// The GPU actor has no engine, as without a graphics card. The layout stands still.
     #[serde(default)]
     pub engine_missing: bool,
+    /// The engine is there but stopped after failed steps or a layout that ran away.
+    #[serde(default)]
+    pub engine_failed: bool,
 }
+
+/// The orchestrator asks the GPU actor for no more steps, because too many in a row failed or gave no
+/// finite energy. It alone counts them; the GPU actor tells clients.
+#[derive(Message, Debug, Clone)]
+#[rtype(result = "()")]
+pub struct StepsGivenUp;
 
 /// Latch/unlatch the settlement telemetry when the physics loop pauses at
 /// convergence or resumes. Essential because the loop stops calling
