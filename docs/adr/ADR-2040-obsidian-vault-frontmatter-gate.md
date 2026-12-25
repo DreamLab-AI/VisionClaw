@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -638,5 +638,11 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
+
+**The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`5a6652ce3`, history that stays closed, with the sixth candidate)
+
+Main's sync and the closing of histories meet in one function. The amendment above holds with the stores being rebuilt in one step, and with a full sync that was stopped being done again. The gate is as before.
 
 **The decision holds.** Checked by reading the diff to main.

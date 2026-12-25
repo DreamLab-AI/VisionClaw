@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -766,3 +766,9 @@ Five reviewed branches together: private names in titles, ontology classes durin
 `src/services/github_sync_service.rs` closes the history of a class whose public page was withdrawn, and reads every page again when the settings database and the history do not fit (ADR-2040). A full sync also reads the graph before it replaces it, and notes in the settings database the classes of public pages it could not read. What this record decides is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`5a6652ce3`, history that stays closed, with the sixth candidate)
+
+The sync settles which histories are closed; main's part does stopped full syncs again and rebuilds the ontology graph in one step. What this record decides is untouched by either.
+
+**The decision holds.** Checked by reading the diff to main.

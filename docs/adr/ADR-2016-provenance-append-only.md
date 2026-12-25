@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 5a6652ce3964ad5531c7a2c6cb141988595b3fad
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -427,3 +427,9 @@ In the ontology repository only a comment names another service. No write to the
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`5a6652ce3`, history that stays closed, with the sixth candidate)
+
+The history branch writes no version and removes none. That a class's history is closed is noted in the migrations graph; the provenance graph is only read for it.
+
+**The decision holds.** Checked by reading the diff to main.
