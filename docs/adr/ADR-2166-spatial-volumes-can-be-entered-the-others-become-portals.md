@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
+verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -387,5 +387,11 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: what was done to each space is cleared for another server (`forget_by_hand`), and the dim a leave uses is shared with it. Item 5 says so.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided.
 
 **The decision holds.** Checked by reading the diff.

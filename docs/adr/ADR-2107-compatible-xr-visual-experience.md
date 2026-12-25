@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -347,5 +347,11 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. No colour, size, material or light changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+`hud.gd` passes the words of the new Room size row to its page. No visual mapping changes.
 
 **The decision holds.** Checked by reading the diff.

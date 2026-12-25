@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 21ba01c35c3e53d9298f994b8aec3b3b02be44db
+verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -383,5 +383,11 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+A node in hand stays as far off as it was caught; one caught beyond 6 m used to leap to 6 m. Rays reach as far as the room is wide. Which hand, which volumes and what is sent are untouched.
 
 **The decision holds.** Checked by reading the diff.

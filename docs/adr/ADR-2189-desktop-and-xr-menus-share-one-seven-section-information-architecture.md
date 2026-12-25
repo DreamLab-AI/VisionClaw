@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3ad9e187a75f33f0aeaf7ec45db717bb0d03f460
+verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -463,3 +463,9 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 ## Note — 2026-12-24: the headset gets places of its own (ADR-2270, proposed)
 
 The panel no longer shows the seven sections as tabs. It has six places in plain words, each mapped to these sections, and four actions on every page; ADR-2270 has the rule and its reasons. That replaces, for the headset only, the table of XR tabs in part 1, "`hud.gd` builds its tab bar from the XR copy" in part 2 and the HUD's header buttons in part 3. The sections, their order, `ia.json` and its generator, the scopes, and all of the desktop stay as decided here. `hud_ia.gd` still reads `ia.json`, and a test fails when a section has no place in the headset.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The desktop gains one row, Look › Headset › Room Size, in its shared section, and both copies of `ia.json` carry it. The seven sections are unchanged.
+
+**The decision holds.** Checked by reading the diff.

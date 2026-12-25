@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -78,5 +78,11 @@ All others were rewritten for the new places.
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. It says that both hands' turn and scale are undone. Places, pages and buttons are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
 
 **The decision holds.** Checked by reading the diff.
