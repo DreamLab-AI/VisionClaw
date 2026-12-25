@@ -143,6 +143,24 @@ func test_a_room_is_found_as_it_was_left_and_the_ring_never_changes() -> void:
 		await _free(scene)
 
 
+func test_a_changed_room_comes_in_the_dark_where_others_ease() -> void:
+	var scene: Node3D = await _in_scene()
+	scene._reduced_motion = false
+	scene._portals.reduced_motion = false
+	assert_true(scene.enter_volume_space(&"ontology"))
+	assert_false(scene._portals.is_transitioning(), "precondition: a room nobody has moved eases in")
+	_step(scene, 60)
+	_seize(scene)
+	var left_at: Transform3D = scene._volumes[&"ontology"].global_transform
+	_leave(scene)
+	scene._portals.reduced_motion = false  # the comfort node has said its own by now
+	assert_true(scene.enter_volume_space(&"ontology"))
+	assert_true(scene._portals.is_transitioning())
+	_step(scene, 60)
+	assert_true(scene._volumes[&"ontology"].global_transform.is_equal_approx(left_at))
+	await _free(scene)
+
+
 func test_each_room_keeps_its_own() -> void:
 	var scene: Node3D = await _in_scene()
 	_enter(scene, "ontology")
@@ -273,7 +291,8 @@ func test_hover_grab_and_going_to_a_node_work_in_a_turned_and_scaled_room() -> v
 		scene._reduced_motion = false
 		_enter(scene, "ontology")
 		_seize(scene, by)
-		var at: Vector3 = scene._content_xf(&"ontology") * scene._vc_conn.node_position(7)
+		var v: Node3D = scene._volumes[&"ontology"]
+		var at: Vector3 = v.world_from_content(scene._vc_conn.node_position(7))  # as drawn
 		var from: Vector3 = at + (HEAD - at).normalized() * 0.5
 		_aim(scene, RIGHT, from, at)
 		_aim(scene, LEFT, Vector3(0.0, 1.0, 0.5), Vector3(0.0, 9.0, 0.5))
@@ -285,7 +304,7 @@ func test_hover_grab_and_going_to_a_node_work_in_a_turned_and_scaled_room() -> v
 		var to: Vector3 = at + Vector3(0.1, 0.05, 0.0)
 		_aim(scene, RIGHT, from + (to - at), to)
 		_step(scene, 2)
-		assert_almost_eq(scene._content_xf(&"ontology") * scene._grab_target[RIGHT], to, Vector3.ONE * 0.01,
+		assert_almost_eq(v.world_from_content(scene._grab_target[RIGHT]), to, Vector3.ONE * 0.01,
 				"x%s: carried as far as the hand went" % by)
 		_trigger(RIGHT, 0.0)
 		_step(scene, 2)
