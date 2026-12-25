@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 252,
+  "count": 247,
   "groups": [
     {
       "id": "layers",
@@ -36,14 +36,14 @@
       "label": "Look",
       "testid": "group-look",
       "hotkey": "5",
-      "fieldCount": 50
+      "fieldCount": 49
     },
     {
       "id": "agents",
       "label": "Agents & Governance",
       "testid": "group-agents",
       "hotkey": "6",
-      "fieldCount": 30
+      "fieldCount": 26
     },
     {
       "id": "system",
@@ -2859,22 +2859,6 @@
       "step": 0.1
     },
     {
-      "key": "pulseStrength",
-      "path": "visualisation.animations.pulseStrength",
-      "testid": "setting-visualisation.animations.pulseStrength",
-      "control": "slider",
-      "group": "look",
-      "sourceGroup": "atmosphere",
-      "subgroup": "Animation",
-      "scope": "server",
-      "label": "Pulse Strength",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0.1,
-      "max": 2,
-      "step": 0.1
-    },
-    {
       "key": "selectionWave",
       "path": "visualisation.animations.selectionWaveEnabled",
       "testid": "setting-visualisation.animations.selectionWaveEnabled",
@@ -3035,70 +3019,6 @@
       "min": 8,
       "max": 48,
       "step": 1
-    },
-    {
-      "key": "agentBioluminescence",
-      "path": "visualisation.graphTypeVisuals.agent.bioluminescentIntensity",
-      "testid": "setting-visualisation.graphTypeVisuals.agent.bioluminescentIntensity",
-      "control": "slider",
-      "group": "agents",
-      "sourceGroup": "agents",
-      "subgroup": "Agent appearance",
-      "scope": "server",
-      "label": "Bioluminescent Intensity",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 3,
-      "step": 0.05
-    },
-    {
-      "key": "agentNucleusGlow",
-      "path": "visualisation.graphTypeVisuals.agent.nucleusGlowIntensity",
-      "testid": "setting-visualisation.graphTypeVisuals.agent.nucleusGlowIntensity",
-      "control": "slider",
-      "group": "agents",
-      "sourceGroup": "agents",
-      "subgroup": "Agent appearance",
-      "scope": "server",
-      "label": "Nucleus Glow",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 2,
-      "step": 0.05
-    },
-    {
-      "key": "agentBreathingSpeed",
-      "path": "visualisation.graphTypeVisuals.agent.breathingSpeed",
-      "testid": "setting-visualisation.graphTypeVisuals.agent.breathingSpeed",
-      "control": "slider",
-      "group": "agents",
-      "sourceGroup": "agents",
-      "subgroup": "Agent appearance",
-      "scope": "server",
-      "label": "Breathing Speed",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 3,
-      "step": 0.05
-    },
-    {
-      "key": "agentBreathingAmplitude",
-      "path": "visualisation.graphTypeVisuals.agent.breathingAmplitude",
-      "testid": "setting-visualisation.graphTypeVisuals.agent.breathingAmplitude",
-      "control": "slider",
-      "group": "agents",
-      "sourceGroup": "agents",
-      "subgroup": "Agent appearance",
-      "scope": "server",
-      "label": "Breathing Amplitude",
-      "clientOnly": false,
-      "server": "visual",
-      "min": 0,
-      "max": 1,
-      "step": 0.05
     },
     {
       "key": "agentBeamRadius",

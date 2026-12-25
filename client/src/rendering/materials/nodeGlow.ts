@@ -23,8 +23,8 @@ export interface TSLNodeProperties {
  */
 export async function applyOwnColourGlow(material: THREE.MeshStandardMaterial): Promise<boolean> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
     const { float, mix, diffuseColor, dot, materialReference, normalize, normalView, oneMinus, positionView, pow, saturate } =
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- three's TSL exports have no stable public types
       await import('three/tsl') as any;
     const rim = pow(oneMinus(saturate(dot(normalView, normalize(positionView.negate())))), float(3.0));
     const augmented = material as unknown as TSLNodeProperties;

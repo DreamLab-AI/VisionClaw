@@ -276,6 +276,10 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
     // them through this ref don't lose access on growth.
     const uniformsRef = useRef<any>(null);
 
+    const ior = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial')?.ior);
+    const iorRef = useRef(ior);
+    iorRef.current = ior;
+
     /** Allocate or grow the mesh to `targetCapacity`. Disposes the old mesh. */
     const reallocate = useCallback((targetCapacity: number): THREE.InstancedMesh => {
       const initialColor = colorOverride || undefined;
@@ -286,6 +290,7 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
         initialColor,
         initialOpacity,
       );
+      if (iorRef.current !== undefined) (nextMesh.material as THREE.MeshPhysicalMaterial).ior = iorRef.current;
       const prev = meshRef.current;
       if (prev) {
         // Copy prior per-instance colours before replacing the attribute
@@ -399,7 +404,6 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
 
     // The tubes' index of refraction. Their transmission stays 0 (GlassEdgeMaterial): it would
     // mask the opacity that edges.opacity sets, and whiten the weave.
-    const ior = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial')?.ior);
     useEffect(() => {
       if (ior !== undefined) ((meshRef.current ?? mesh).material as THREE.MeshPhysicalMaterial).ior = ior;
     }, [ior, mesh]);

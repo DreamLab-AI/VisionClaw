@@ -13,7 +13,6 @@ export interface AgentCapsuleMaterialResult {
   uniforms: {
     time: { value: number };
     glowStrength: { value: number };
-    activityLevel: { value: number };
   };
   ready: Promise<void>;
 }
@@ -23,7 +22,7 @@ export interface AgentCapsuleMaterialResult {
 // ---------------------------------------------------------------------------
 
 export function createAgentCapsuleMaterial(): AgentCapsuleMaterialResult {
-  const uniforms = { time: { value: 0 }, glowStrength: { value: 1.0 }, activityLevel: { value: 1.0 } };
+  const uniforms = { time: { value: 0 }, glowStrength: { value: 1.0 } };
 
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(0.82, 0.95, 0.86),
@@ -45,8 +44,7 @@ export function createAgentCapsuleMaterial(): AgentCapsuleMaterialResult {
   // (Fresnel base + per-node metadata emissive) is wired from GemNodes.tsx via
   // createTslAgentCapsuleMaterial() once metadataTexture and instanceCount are
   // available. The basic Fresnel-only upgrade is skipped here to avoid a
-  // double-needsUpdate recompile conflict with the metadata pass. PBR + per-frame emissive modulation in GemNodes
-  // useFrame remains the active fallback path.
+  // double-needsUpdate recompile conflict with the metadata pass. The plain material is the fallback.
   const ready = Promise.resolve();
 
   return { material, uniforms, ready };

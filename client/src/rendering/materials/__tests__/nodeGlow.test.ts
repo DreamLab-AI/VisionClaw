@@ -37,6 +37,16 @@ describe.each([
     expect(glow.filter((n) => (n.constructor as { type?: string }).type === 'ConstNode')).toHaveLength(0);
   });
 
+  it('is more solid at the rim than in the middle, and by nothing per node', async () => {
+    const { material, nodes } = await make();
+    const opacity = parts(nodes.opacityNode);
+    const constants = opacity.filter((n) => (n.constructor as { type?: string }).type === 'ConstNode').map((n) => n.value);
+    expect(constants).toContain(material.opacity);
+    expect(constants).toContain(0.95);
+    expect(opacity.some((n) => n.name === 'normalView')).toBe(true);
+    expect(opacity.some((n) => (n.constructor as { type?: string }).type === 'InstanceIndexNode' || n.scope === 'instance')).toBe(false);
+  });
+
   it('lies on a material that adds no colour of its own', async () => {
     const { material } = await make();
     expect(material.color.getHex()).toBe(0xffffff);

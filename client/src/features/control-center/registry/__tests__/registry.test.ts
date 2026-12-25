@@ -24,10 +24,10 @@ const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   look: 21, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
   labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
-  atmosphere: 32,
+  atmosphere: 31, // - Pulse Strength (ADR-2273)
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
-  agents: 26,
+  agents: 22, // - four glow and breathing sliders the agents' material never read (ADR-2273)
   provenance: 4,
   graphView: 23,
   headset: 1,
@@ -39,8 +39,8 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 50, // + Room Size of the headset (ADR-2271)
-  agents: 30,
+  look: 49, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
+  agents: 26,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
 
@@ -174,6 +174,8 @@ const RETIRED_PATHS: string[] = [
   'visualisation.gemMaterial.clearcoat',
   'visualisation.gemMaterial.clearcoatRoughness',
   'visualisation.gemMaterial.iridescence',
+  // Gem Pulse says how much, for pages and ontology nodes alike (ADR-2273)
+  'visualisation.animations.pulseStrength',
 ];
 
 /** ADR-2189 deletions from the frozen legacy baseline (the Agents/Decisions deletions are post-baseline). */
@@ -257,10 +259,6 @@ const AGENT_GROUP_PATHS: string[] = [
   'visualisation.rendering.agentColors.default',
   'visualisation.graphTypeVisuals.agent.showTrails',
   'visualisation.graphTypeVisuals.agent.trailLength',
-  'visualisation.graphTypeVisuals.agent.bioluminescentIntensity',
-  'visualisation.graphTypeVisuals.agent.nucleusGlowIntensity',
-  'visualisation.graphTypeVisuals.agent.breathingSpeed',
-  'visualisation.graphTypeVisuals.agent.breathingAmplitude',
   'visualisation.graphTypeVisuals.agent.beamRadius',
   'visualisation.graphTypeVisuals.agent.beamOpacity',
   'visualisation.graphTypeVisuals.agent.nameplateLod',

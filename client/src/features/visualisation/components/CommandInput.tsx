@@ -362,8 +362,8 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     // nothing renders). Say so instead of reporting a change that does nothing.
     actions.push({
       description:
-        'Node opacity is not a setting: nodes are drawn opaque. Edge Opacity (Look › Edges) and '
-        + 'Gem Transmission (Look › Close-up nodes) are the nearest controls.',
+        'Node opacity is not a setting: nodes are drawn opaque. Edge Opacity (Look › Edges) '
+        + 'is the nearest control.',
       isAnswer: true,
     });
   }

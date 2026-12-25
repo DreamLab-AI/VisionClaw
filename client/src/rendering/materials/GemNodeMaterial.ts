@@ -61,9 +61,9 @@ export function createGemNodeMaterial(): GemMaterialResult {
 // of composing a mat4 on the CPU every frame (makeScale + setPosition +
 // setMatrixAt), the transform is sampled on the GPU from a per-instance
 // DataTexture (RGBA float = x, y, z, scale) via instanceIndex — the SAME
-// safe sampling path used for the metadata texture. An InstancedBufferAttribute
+// safe sampling path the agents' metadata texture uses. An InstancedBufferAttribute
 // is deliberately NOT used here: it crashes the WebGPU backend with
-// drawIndexed(Infinity) on this InstancedMesh path (see the metadata note above).
+// drawIndexed(Infinity) on this InstancedMesh path.
 //
 // positionNode overrides the local vertex position: positionLocal * scale + pos.
 // The mesh's instanceMatrix is left identity and its modelMatrix is identity
@@ -122,16 +122,6 @@ export async function applyTslInstanceTransform(
   } catch (err) {
     logger.warn('[GemNodeMaterial] TSL instance-transform upgrade failed:', err);
     return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Disposal helper
-// ---------------------------------------------------------------------------
-
-export function disposeGemMaterial(result: GemMaterialResult): void {
-  if (result.material) {
-    result.material.dispose();
   }
 }
 

@@ -40,7 +40,7 @@ import {
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
 import { attentionHeat } from '../../visualisation/attentionHeat';
-import { heatBrightenFactor } from '../../visualisation/heatColor';
+import { heatGain } from '../../visualisation/heatColor';
 import { useTimelineStore, nodeTimelineStatus } from '../../../store/timelineStore';
 import { applyTimelineTint } from '../utils/timelineTint';
 import { distanceColour, type NodeDistances } from '../paths/pathStore';
@@ -122,7 +122,7 @@ export interface GemOverviewSource {
 /** Round up to next power of 2 (minimum 1). */
 const nextPowerOf2 = (n: number): number => Math.pow(2, Math.ceil(Math.log2(Math.max(n, 1))));
 
-// Width of the per-instance metadata DataTexture. WebGPU caps texture
+// Width of the per-instance DataTextures (transform, and the agents' metadata). WebGPU caps texture
 // dimensions at 8192; a 1D (count×1) layout overflows that once the instance
 // capacity exceeds 8192 (a 31k-node graph rounds up to 32768), which makes the
 // texture — and the node bind group that samples it — invalid, so the gems
@@ -130,9 +130,8 @@ const nextPowerOf2 = (n: number): number => Math.pow(2, Math.ceil(Math.log2(Math
 // Keep the width a power of 2 well under the cap and grow in the height axis.
 const INSTANCE_TEX_WIDTH = 2048;
 
-// Attention-heat (task V1) re-uploads the metadata texture's w channel at most
-// ~2Hz. The DataTexture upload is the real cost; heat decays continuously but
-// the eye cannot resolve a faster emissive fade, so we sample it on this cadence.
+// The colours of touched nodes are sampled again at most ~2Hz: heat decays continuously, but the
+// eye cannot resolve a faster fade.
 const HEAT_UPLOAD_INTERVAL_MS = 500;
 
 // Node scaling delegated to shared computeNodeScale (../utils/nodeScaling.ts)
@@ -266,8 +265,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   // behind a React re-render by one frame.
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
-
-  // Read gem material settings from the settings store for live tuning
 
   // Quality gate toggles for cluster/anomaly/community coloring
   const qualityGates = useSettingsStore(s => s.get<QualityGatesSettings>('qualityGates'));
@@ -729,52 +726,16 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const animEnabled = (anims?.enableNodeAnimations as boolean | undefined) ?? true;
     const pEnabled = animEnabled && ((anims?.pulseEnabled as boolean | undefined) ?? true);
     const pSpeed = (anims?.pulseSpeed as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseSpeed;
-    const pStrength = (anims?.pulseStrength as number | undefined) ?? DEFAULT_ANIMATION_SETTINGS.pulseStrength;
 
-    // How strongly the nodes of this mesh glow, breathing gently together. The colour is each
-    // node's own (nodeGlow.ts).
-    const currentMat = inst.material as THREE.MeshPhysicalMaterial;
-    if (currentMat.emissiveIntensity !== undefined) {
-      const u = uniforms as Record<string, { value: number }>;
-      const vis = settings?.visualisation as Record<string, unknown> | undefined;
-      const glow = vis?.glow as Record<string, unknown> | undefined;
-      const glowBase = (glow?.intensity as number | undefined) ?? DEFAULT_GLOW_SETTINGS.intensity;
-
-      // Read per-type visual settings — no hardcoded multipliers
-      const typeVisuals = vis?.graphTypeVisuals as GraphTypeVisualsSettings | undefined;
-      const agentVis = typeVisuals?.agent;
-      const kgVis = typeVisuals?.knowledgeGraph;
-      const ontoVis = typeVisuals?.ontology;
-
-      // Per-type glow strength from settings (defaults from DEFAULT_GRAPH_TYPE_VISUALS)
-      const typeGlowStrength =
-        dominant === 'agent' ? (agentVis?.bioluminescentIntensity ?? 0.6) : (ontoVis?.glowStrength ?? 1.8);
-      const agentBaseEmissive = agentVis?.nucleusGlowIntensity ?? 0.6;
-      const breathingSpeed = agentVis?.breathingSpeed ?? 1.5;
-      const breathingAmplitude = agentVis?.breathingAmplitude ?? 0.4;
-      const kgInnerGlow = kgVis?.innerGlowIntensity ?? 0.3;
-      // Gems glow by their own two values; glow.intensity is the bloom.
-      const gemGlow = kgVis?.gemGlow ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemGlow;
-      const gemPulse = kgVis?.gemPulse ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemPulse;
-
-      if (dominant === 'knowledge_graph') {
-        const breath = pEnabled ? (Math.sin(clock.elapsedTime * pSpeed * breathingSpeed) + 1) * 0.5 : 0;
-        currentMat.emissiveIntensity = gemGlow + breath * gemPulse;
-      } else if (!pEnabled) {
-        // Pulse disabled — static emissive from type-specific settings
-        currentMat.emissiveIntensity = dominant === 'agent'
-          ? agentBaseEmissive * glowBase
-          : glowBase * kgInnerGlow * typeGlowStrength;
-      } else if (dominant === 'agent' && u.activityLevel) {
-        const pulse = Math.pow((Math.sin(clock.elapsedTime * pSpeed * Math.PI) + 1) * 0.5, 4);
-        currentMat.emissiveIntensity = agentBaseEmissive * glowBase + pulse * u.activityLevel.value * breathingAmplitude * pStrength;
-      } else {
-        // Ontology: breathing emissive driven by type and glow settings
-        const breathDamping = dominant === 'ontology' ? (ontoVis?.nebulaGlowIntensity ?? 0.7) : kgInnerGlow;
-        const breath = (Math.sin(clock.elapsedTime * pSpeed * breathingSpeed) + 1) * 0.5;
-        currentMat.emissiveIntensity = glowBase * breathDamping * typeGlowStrength
-          + breath * glowBase * breathingAmplitude * pStrength;
-      }
+    // How strongly pages and ontology nodes glow, breathing gently together: one rule for both, so
+    // that one colour looks the same on either. The colour is each node's own (nodeGlow.ts). Agents
+    // glow by their status, in their own material.
+    if (dominant !== 'agent') {
+      const kg = (visSettings?.graphTypeVisuals as GraphTypeVisualsSettings | undefined)?.knowledgeGraph;
+      const gemGlow = kg?.gemGlow ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemGlow;
+      const gemPulse = kg?.gemPulse ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.gemPulse;
+      const breath = pEnabled ? (Math.sin(clock.elapsedTime * pSpeed) + 1) * 0.5 : 0;
+      (inst.material as THREE.MeshStandardMaterial).emissiveIntensity = gemGlow + breath * gemPulse;
     }
 
     // Progressive reveal: ramp up visible count each frame; clamp when nodes shrink
@@ -822,10 +783,8 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const posIdxCache = posIdxCacheRef.current;
     const propsVis = props.settings?.visualisation as Record<string, unknown> | undefined;
     const graphTypeVisuals = propsVis?.graphTypeVisuals as GraphTypeVisualsSettings | undefined;
-    // Attention-heat gate, hoisted so BOTH the colour repaint below and the
-    // metadata upload later read the same value. KG + ontology gems brighten with
-    // heat; the agent population keeps meta.w = status activity, so heat never
-    // touches its colour.
+    // Read by the colour repaint below and by the heat pass later. Pages and ontology nodes brighten
+    // with heat; agents show their status instead.
     const isAgent = dominant === 'agent';
     const kgVisuals = graphTypeVisuals?.knowledgeGraph;
     const heatEnabled = !isAgent && (kgVisuals?.attentionHeatEnabled ?? true);
@@ -902,7 +861,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         // Bake current heat into the first paint so a colour-scheme change mid-
         // stream never flashes an unheated frame before the heat pass catches up.
         if (heatEnabled) {
-          const f = heatBrightenFactor(c.r, c.g, c.b, attentionHeat.getHeat(String(node.id)));
+          const f = heatGain(attentionHeat.getHeat(String(node.id)));
           c.setRGB(c.r * f, c.g * f, c.b * f);
         }
         inst.setColorAt(i, c);
@@ -1105,8 +1064,8 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // instanceColor is both what a node reflects and what it glows in, so scaling the
     // cached base RGB by a per-node heat gain brightens a touched node in place. Runs on
     // every heat-bucket advance, plus the one settle tick that writes colours back to
-    // base as heat cools. Ratio-preserving gain keeps community/sssp hue (a hot red gem
-    // brightens red, never white). Agents are excluded (heatEnabled is false).
+    // base as heat cools. The gain is not capped at 1: most community colours have a full
+    // channel already and would show no touch; the tone mapping takes the excess. Agents are excluded (heatEnabled is false).
     if (heatEnabled && heatBucketRef.current !== prevHeatColorBucketRef.current) {
       prevHeatColorBucketRef.current = heatBucketRef.current;
       const baseCache = baseColorCacheRef.current;
@@ -1114,7 +1073,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         for (let i = 0; i < nodeCount; i++) {
           const b3 = i * 3;
           const br = baseCache[b3], bg = baseCache[b3 + 1], bb = baseCache[b3 + 2];
-          const f = heatBrightenFactor(br, bg, bb, attentionHeat.getHeat(String(currentNodes[i].id)));
+          const f = heatGain(attentionHeat.getHeat(String(currentNodes[i].id)));
           _col.setRGB(br * f, bg * f, bb * f);
           inst.setColorAt(i, _col);
         }

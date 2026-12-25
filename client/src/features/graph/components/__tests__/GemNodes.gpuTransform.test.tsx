@@ -73,6 +73,9 @@ vi.mock('../../../../rendering/materials/GemNodeMaterial', async (orig) => {
 
 import { GemNodes, type GemNodesHandle } from '../GemNodes';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
+import { attentionHeat } from '../../../visualisation/attentionHeat';
+import { heatGain } from '../../../visualisation/heatColor';
+import { agentStatusActivity } from '../../../bots/agentVisualConstants';
 
 function makeNodes(n: number): GraphNode[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -138,5 +141,99 @@ describe.each([['plain', false], ['StrictMode', true]])('GemNodes when the GPU t
       expect(after.equals(IDENTITY), `instance ${i} matrix`).toBe(true);
     }
     expect(drawnAt(mesh, 3)).toEqual([19, 20, 21]);
+  });
+});
+
+type Mode = 'knowledge_graph' | 'ontology' | 'agent';
+
+/** One mounted set of `nodes`, drawn with `visualisation` as its settings. */
+function mount(mode: Mode, nodes: GraphNode[], visualisation: Record<string, unknown> = {}) {
+  const ref = React.createRef<GemNodesHandle>();
+  const at = { current: new Float32Array(nodes.length * 3).map((_, i) => i) };
+  const el = (list: GraphNode[], vis: Record<string, unknown>, as = mode) =>
+    <GemNodes ref={ref} {...props(list, at)} graphMode={as} forceMode={as} settings={{ visualisation: vis }} />;
+  const view = render(el(nodes, visualisation));
+  tick();
+  return {
+    mesh: () => ref.current!.getMesh()!,
+    update: (list: GraphNode[], vis = visualisation, as = mode) => { view.rerender(el(list, vis, as)); tick(); },
+  };
+}
+
+describe('what a node glows with', () => {
+  beforeEach(() => { frameSubs.clear(); scene.clear(); });
+  afterEach(() => cleanup());
+
+  it.each<Mode>(['knowledge_graph', 'ontology'])('%s: its own colour, as strongly as Gem Glow and Gem Pulse say', async (mode) => {
+    const vis = (gemGlow: number, gemPulse: number, pulseEnabled: boolean) => ({
+      graphTypeVisuals: { knowledgeGraph: { gemGlow, gemPulse } }, animations: { pulseEnabled, pulseSpeed: 1 },
+      // The bloom is no part of it.
+      glow: { intensity: 9 },
+    });
+    const nodes = makeNodes(3);
+    const { mesh, update } = mount(mode, nodes, vis(0.7, 0.2, false));
+    const material = mesh().material as THREE.MeshStandardMaterial & { emissiveNode?: unknown };
+    await vi.waitFor(() => expect(material.emissiveNode).toBeTruthy());
+    expect(material.emissiveIntensity).toBeCloseTo(0.7);
+    frameState.clock.elapsedTime = Math.PI / 2;
+    update(nodes, vis(0.3, 0.2, true));
+    expect(material.emissiveIntensity, 'at the height of the pulse').toBeCloseTo(0.5);
+    frameState.clock.elapsedTime = 0;
+  });
+});
+
+describe('a node an agent touches', () => {
+  let now = 0;
+  beforeEach(() => {
+    frameSubs.clear(); scene.clear(); attentionHeat.clear();
+    now = 10_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+  afterEach(() => { cleanup(); attentionHeat.clear(); vi.restoreAllMocks(); });
+
+  it.each<Mode>(['knowledge_graph', 'ontology'])('%s: brightens, past a full channel if need be, and cools again', (mode) => {
+    const { mesh } = mount(mode, makeNodes(3));
+    const colour = (i: number) => { const c = new THREE.Color(); mesh().getColorAt(i, c); return c.toArray(); };
+    const [base, other] = [colour(1), colour(2)];
+    attentionHeat.touch(1);
+    now += 600;
+    tick();
+    const gain = heatGain(attentionHeat.getHeat(1));
+    expect(gain).toBeGreaterThan(1.3);
+    colour(1).forEach((v, k) => expect(v).toBeCloseTo(base[k] * gain, 4));
+    expect(colour(2)).toEqual(other);
+    if (mode === 'ontology') expect(Math.max(...colour(1)), 'its strongest channel is near full').toBeGreaterThan(1);
+
+    now += 10 * 60_000; // long cold
+    tick();
+    now += 600;
+    tick();
+    colour(1).forEach((v, k) => expect(v).toBeCloseTo(base[k], 4));
+  });
+});
+
+describe("an agent's status", () => {
+  beforeEach(() => { frameSubs.clear(); scene.clear(); });
+  afterEach(() => cleanup());
+
+  const agents = (status: string, n = 2) => makeNodes(n).map((node) => ({ ...node, metadata: { status } }) as unknown as GraphNode);
+  const texture = (mesh: THREE.InstancedMesh) => mesh.userData.metaTex as THREE.DataTexture;
+  const activity = (mesh: THREE.InstancedMesh, i: number) => (texture(mesh).image.data as unknown as Float32Array)[i * 4 + 3];
+
+  it('reaches its material at once, when it changes, and on a mesh made anew', () => {
+    const { mesh, update } = mount('agent', agents('idle'));
+    expect(activity(mesh(), 1)).toBeCloseTo(agentStatusActivity('idle'));
+
+    const uploaded = texture(mesh()).version;
+    update(agents('active'));
+    expect(activity(mesh(), 1)).toBeCloseTo(agentStatusActivity('active'));
+    expect(texture(mesh()).version, 'uploaded').toBeGreaterThan(uploaded);
+
+    // The same agents on a new mesh: nothing else has changed.
+    const old = mesh();
+    update(agents('active'), {}, 'ontology');
+    update(agents('active'));
+    expect(mesh()).not.toBe(old);
+    expect(activity(mesh(), 1)).toBeCloseTo(agentStatusActivity('active'));
   });
 });

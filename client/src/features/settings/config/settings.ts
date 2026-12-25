@@ -426,7 +426,6 @@ export interface KnowledgeGraphVisualSettings {
   gemGlow?: number;
   /** What the pulse adds to a gem's emission at its height. */
   gemPulse?: number;
-  /** Read for ontology and agent bodies while Pulse is off. */
   innerGlowIntensity?: number;
   facetDetail?: number;
   authorityScaleFactor?: number;
@@ -438,8 +437,8 @@ export interface KnowledgeGraphVisualSettings {
   showRecencyIndicator?: boolean;
   showConnectionDensity?: boolean;
   /** Client-only: knowledge (and ontology) nodes heat up as agents touch them via
-   *  0x23 AGENT_ACTION; the heat decays and glows through the recency emissive
-   *  path (GemNodes → metadata texture w channel). No Rust field — persisted via
+   *  0x23 AGENT_ACTION; the heat decays and shows as brightness of the
+   *  node's own colour (GemNodes). No Rust field — persisted via
    *  localStorage like the other graphTypeVisuals. Default true. */
   attentionHeatEnabled?: boolean;
   /** Client-only: half-life in seconds for a node's attention heat to fade by

@@ -309,3 +309,5 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 |---|---|---|
 | Glow and opacity by quality, age and authority, in a fixed blue or violet | `createTslGemMaterial`, `createTslCrystalOrbMaterial` in `client/src/rendering/materials/`; `computeRecency` in `GemNodes.tsx` | `nodeGlow.ts` (ADR-2273) |
 | Transmission, clearcoat, clearcoat roughness and iridescence of gems | `client/src/features/control-center/registry/groups/look.ts`, applied in `GemNodes.tsx` | nothing; no node has a physical material |
+| Bioluminescent Intensity, Nucleus Glow, Breathing Speed and Breathing Amplitude of agents | `registry/groups/agents.ts`, computed in `GemNodes.tsx` | nothing; agents glow by their status |
+| Pulse Strength | `registry/groups/atmosphere.ts`, computed in `GemNodes.tsx` | Gem Pulse |

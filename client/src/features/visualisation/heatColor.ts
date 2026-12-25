@@ -1,28 +1,17 @@
 /**
- * heatColor — turn normalised attention heat (0..1) into a per-instance colour
- * brightening for the WebGL gem/orb populations.
+ * heatColor: normalised attention heat (0..1) as a brightening of a node's own colour.
  *
- * The metadata-texture / aGlowMeta path folds heat into the emissive `_rB` term,
- * but on WebGL that additive glow is swamped by the shared base emissive, so a
- * touched gem reads no brighter than an idle one. The visible, provably per-
- * instance signal on WebGL is `instanceColor`: it multiplies the built-in
- * MeshStandardMaterial diffuse (`<color_fragment>`), so scaling it up literally
- * brightens the node in place.
- *
- * Heat must BRIGHTEN, never recolour: a hot community-red gem becomes a brighter
- * red, not white. A naive `rgb *= (1 + heat*k)` with a hard clamp desaturates
- * toward white the moment any channel saturates. Instead we cap the gain so the
- * brightest channel reaches at most 1.0 — the R:G:B ratio (hue AND saturation)
- * is preserved exactly, only luminance rises. This is the HSV "raise V, hold H/S"
- * brighten expressed as a single scalar multiply the caller can apply zero-alloc.
+ * Heat brightens, it never recolours: every channel is multiplied by the same gain. The desktop
+ * applies `heatGain` as it is, since its tone mapping takes values above 1. The headset draws
+ * without that headroom and caps the gain so that the brightest channel reaches 1 at most;
+ * `heatBrightenFactor` is that rule, kept here as the source of the headset's parity fixtures.
  */
 
 /** Luminance gain per unit heat. A fresh touch (heat ~0.49) lifts up to ~1.39x,
- *  a hammered node (heat ~0.86) up to ~1.69x — a clear pop, capped per colour so
- *  it never clips to white. */
+ *  a hammered node (heat ~0.86) up to ~1.69x: a clear pop. */
 export const HEAT_BRIGHTEN_K = 0.8;
 
-/** Uncapped multiplicative gain for a normalised 0..1 heat. Exported for tests. */
+/** Multiplicative gain for a normalised 0..1 heat. */
 export function heatGain(heat: number): number {
   return 1 + Math.max(0, heat) * HEAT_BRIGHTEN_K;
 }

@@ -32,8 +32,8 @@ const fields: RegistryField[] = [
   { key: 'glowRadius', subgroup: 'Bloom / Glow', label: 'Glow Radius', type: 'slider', min: 0, max: 1.0, step: 0.05, path: 'visualisation.glow.radius', description: 'Size of glow spread' },
   { key: 'glowThreshold', subgroup: 'Bloom / Glow', label: 'Glow Threshold', type: 'slider', min: 0, max: 1, step: 0.01, path: 'visualisation.glow.threshold', description: 'With the whole scene glowing: how bright a point must be to glow. Emphasised nodes glow whatever their brightness', actsWhen: { path: 'visualisation.graphView.nodes.bloomScope', equals: 'scene', otherwise: 'Only read when the whole scene glows (Emphasis glow scope)' } },
   // Gem Material
-  { key: 'gemGlow', subgroup: 'Gem Material', label: 'Gem Glow', type: 'slider', min: 0, max: 1.5, step: 0.025, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow', description: 'How much a knowledge gem shines by itself, at rest (default 0.375). Glow Intensity is the bloom around it', macro: 'luminosity' },
-  { key: 'gemPulse', subgroup: 'Gem Material', label: 'Gem Pulse', type: 'slider', min: 0, max: 1.2, step: 0.01, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse', description: 'How much brighter a knowledge gem gets at the height of its pulse (default 0.1)', macro: 'luminosity' },
+  { key: 'gemGlow', subgroup: 'Gem Material', label: 'Gem Glow', type: 'slider', min: 0, max: 1.5, step: 0.025, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow', description: 'How much a page or ontology node shines by itself, at rest (default 0.375). Glow Intensity is the bloom around it', macro: 'luminosity' },
+  { key: 'gemPulse', subgroup: 'Gem Material', label: 'Gem Pulse', type: 'slider', min: 0, max: 1.2, step: 0.01, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse', description: 'How much brighter a page or ontology node gets at the height of its pulse (default 0.1)', macro: 'luminosity' },
 ];
 
 export const look: GroupData = {

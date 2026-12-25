@@ -1561,13 +1561,6 @@
               "scope": "server"
             },
             {
-              "key": "pulseStrength",
-              "label": "Pulse Strength",
-              "path": "visualisation.animations.pulseStrength",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
               "key": "selectionWave",
               "label": "Selection Wave",
               "path": "visualisation.animations.selectionWaveEnabled",
@@ -1673,34 +1666,6 @@
               "key": "agentTrailLength",
               "label": "Trail Length",
               "path": "visualisation.graphTypeVisuals.agent.trailLength",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBioluminescence",
-              "label": "Bioluminescent Intensity",
-              "path": "visualisation.graphTypeVisuals.agent.bioluminescentIntensity",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentNucleusGlow",
-              "label": "Nucleus Glow",
-              "path": "visualisation.graphTypeVisuals.agent.nucleusGlowIntensity",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBreathingSpeed",
-              "label": "Breathing Speed",
-              "path": "visualisation.graphTypeVisuals.agent.breathingSpeed",
-              "control": "slider",
-              "scope": "server"
-            },
-            {
-              "key": "agentBreathingAmplitude",
-              "label": "Breathing Amplitude",
-              "path": "visualisation.graphTypeVisuals.agent.breathingAmplitude",
               "control": "slider",
               "scope": "server"
             },
