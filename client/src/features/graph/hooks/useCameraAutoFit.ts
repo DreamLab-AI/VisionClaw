@@ -20,10 +20,13 @@ import {
   fitIncludesCloud,
   normaliseFitTarget,
   type CloudFitInput,
+  matchPoints,
+  type FitRequestTarget,
   type FitTarget,
   type FitPose,
 } from '../utils/sceneFitBounds';
 import { occluderKey, occluderRects } from '../utils/sceneOccluders';
+import { highlightMask } from '../state/highlightMask';
 
 const logger = createLogger('CameraAutoFit');
 
@@ -36,8 +39,10 @@ export const CAMERA_FIT_EVENT = 'visionclaw:camera-fit';
 
 /** `detail` of a CAMERA_FIT_EVENT. No detail (or no target) = the stored `graphView.fitTarget`. */
 export interface CameraFitRequest {
-  target?: FitTarget;
+  target?: FitRequestTarget;
 }
+
+const requested = (target: unknown): FitRequestTarget => (target === 'matches' ? target : normaliseFitTarget(target));
 
 /**
  * Ask the desktop camera to refit (ADR-2180), from anywhere: a dock Fit button,
@@ -45,9 +50,9 @@ export interface CameraFitRequest {
  * `visualisation.graphView.fitTarget`; it does not change the setting (the
  * menus own persisting a chosen scope). Safe outside the Canvas and in SSR.
  */
-export function requestFit(target?: FitTarget): void {
+export function requestFit(target?: FitRequestTarget): void {
   if (typeof window === 'undefined') return;
-  const detail: CameraFitRequest = target ? { target: normaliseFitTarget(target) } : {};
+  const detail: CameraFitRequest = target ? { target: requested(target) } : {};
   window.dispatchEvent(new CustomEvent<CameraFitRequest>(CAMERA_FIT_EVENT, { detail }));
 }
 
@@ -64,12 +69,13 @@ type Controls = { target: THREE.Vector3; update: () => void } | null;
  * that no overlay covers (`unoccludedRect`), and how far the scene reaches.
  */
 function fitFor(
-  target: FitTarget, positions: Float32Array, count: number, camera: THREE.PerspectiveCamera, canvas: HTMLElement,
+  target: FitRequestTarget, positions: Float32Array, count: number, camera: THREE.PerspectiveCamera, canvas: HTMLElement,
 ): { pose: FitPose; reach: number } | null {
   const view = { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 };
   const free = unoccludedRect(view, occluderRects(canvas));
   const lens = { fovDeg: camera.fov, aspect: camera.aspect > 0 ? camera.aspect : view.width / view.height };
-  const points = target === 'knowledge' ? focusBodyPoints(positions, count) : null;
+  const points = target === 'knowledge' ? focusBodyPoints(positions, count)
+    : target === 'matches' ? matchPoints(positions, count, highlightMask.getMask()) : null;
   const outline = points && fitPosePoints(points, lens, view, free);
   if (points && outline) {
     const [x, y, z] = outline.position;
@@ -77,6 +83,7 @@ function fitFor(
     for (let i = 0; i < points.length; i += 3) far = Math.max(far, (points[i] - x) ** 2 + (points[i + 1] - y) ** 2 + (points[i + 2] - z) ** 2);
     return { pose: outline, reach: 2 * Math.sqrt(far) };
   }
+  if (target === 'matches') return null;
   const bounds = sceneFitBounds(positions, count, fitIncludesCloud(target) ? cloudFitInput() : null, target);
   if (!bounds) return null;
   const pose = fitPose(bounds, lens, view, free);
@@ -149,7 +156,7 @@ export function useCameraAutoFit(
   const hasAutoFittedRef = useRef(heldCamera() !== null);
   const pendingFitRef = useRef(false);
   // One-shot target from a CAMERA_FIT_EVENT detail; null = the stored scope.
-  const pendingTargetRef = useRef<FitTarget | null>(null);
+  const pendingTargetRef = useRef<FitRequestTarget | null>(null);
   const fitTarget = normaliseFitTarget(useSettingsStore((s) => s.get<string>('visualisation.graphView.fitTarget')));
   const fitTargetRef = useRef<FitTarget>(fitTarget);
   fitTargetRef.current = fitTarget;
@@ -170,7 +177,7 @@ export function useCameraAutoFit(
   const nodeCountRef = useRef(nodeCount);
   nodeCountRef.current = nodeCount;
   // Where the last fit left the camera, while the user has not pressed or scrolled since.
-  const fittedRef = useRef<{ target: FitTarget; at: THREE.Vector3; facing: THREE.Quaternion } | null>(null);
+  const fittedRef = useRef<{ target: FitRequestTarget; at: THREE.Vector3; facing: THREE.Quaternion } | null>(null);
   const untouched = useCallback(() => {
     const fitted = fittedRef.current;
     return fitted !== null && camera.position.distanceTo(fitted.at) < 0.5
@@ -187,7 +194,7 @@ export function useCameraAutoFit(
     };
   }, [gl]);
 
-  const performFit = useCallback((target: FitTarget) => {
+  const performFit = useCallback((target: FitRequestTarget) => {
     holdCamera();
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const canvas = gl.domElement;
@@ -248,7 +255,7 @@ export function useCameraAutoFit(
       // Reset the auto-fit flag so the next position update triggers a fit,
       // or fit immediately if positions are already available
       const detail = (e as CustomEvent<CameraFitRequest | undefined>).detail;
-      pendingTargetRef.current = detail?.target ? normaliseFitTarget(detail.target) : null;
+      pendingTargetRef.current = detail?.target ? requested(detail.target) : null;
       hasAutoFittedRef.current = false;
       pendingFitRef.current = true;
     };

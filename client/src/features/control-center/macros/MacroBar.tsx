@@ -205,24 +205,26 @@ const ResetLayoutButton: React.FC = () => {
 
 /**
  * Fit (ADR-2180), named after what it frames, since the default leaves the rest cut off: frames the stored fit scope (graphView.fitTarget). The chevron
- * picks the scope, saves it and fits to it. Fit used to be a canvas button that
+ * picks the scope, saves it and fits to it. While a filter is on, the button frames what passes it instead, and says so. Fit used to be a canvas button that
  * the Status chip covered (audit finding 1).
  */
 const FitButton: React.FC<{ short: boolean }> = ({ short }) => {
   const [stored, setTarget] = useSettingField<FitTarget>(FIT_TARGET_PATH);
   const target: FitTarget = stored ?? 'knowledge';
+  const matches = useActiveFilterCount() > 0;
+  const label = matches ? 'Fit matches' : FIT_TARGET_LABELS[target];
 
   const fit = (
     <button
       type="button"
       data-testid="dock-fit"
-      aria-label={FIT_TARGET_LABELS[target]}
-      title={target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
-      onClick={() => requestFit()}
+      aria-label={label}
+      title={matches ? 'Frame the nodes that pass the filters. The menu beside it frames the rest too' : target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
+      onClick={() => (matches ? requestFit('matches') : requestFit())}
       className={dockButton}
     >
       <Maximize2 size={15} aria-hidden="true" />
-      {!short && <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>}
+      {!short && <span className="whitespace-nowrap text-[11px]">{label}</span>}
     </button>
   );
 

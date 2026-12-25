@@ -258,6 +258,20 @@ describe('ControlCenter shell', () => {
   });
 
 
+  it('while a filter is on, Fit frames what passes it; its menu still has the whole', () => {
+    render(<ControlCenter />);
+    act(() => exploreStore.setClause('search', { predicate: { op: 'isIn', column: 'label', values: ['x'] } } as never));
+    const onFit = vi.fn();
+    window.addEventListener('visionclaw:camera-fit', onFit);
+    expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit matches');
+    fireEvent.click(screen.getByTestId('dock-fit'));
+    act(() => exploreStore.clearAll());
+    expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit knowledge');
+    fireEvent.click(screen.getByTestId('dock-fit'));
+    window.removeEventListener('visionclaw:camera-fit', onFit);
+    expect(onFit.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ target: 'matches' }, {}]);
+  });
+
   it('Esc inside the drawer closes only the drawer tab, once, and leaves the settings panel open', () => {
     render(<ControlCenter />);
     act(() => {

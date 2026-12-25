@@ -20,6 +20,7 @@
  * `cloudFitKey`): the cloud turning on, a new snapshot, or a new radiusInGraphs.
  */
 
+import { HIGHLIGHT_FILTERED_OUT } from '../state/highlightMask';
 import { robustBounds, type RobustBounds } from '../../../utils/robustBounds';
 import { separatedFrame, place, Vertex, isMerged, nearestGraphVertex, unplace, type Vec3 } from '../triLayout';
 import { cloudPlacement, graphBoundsFor } from '../../visualisation/memoryCloud/cloudFrame';
@@ -67,8 +68,23 @@ export function normaliseFitTarget(value: unknown): FitTarget {
   return value === 'graphs' || value === 'scene' || value === 'knowledge' ? value : DEFAULT_FIT_TARGET;
 }
 
+/** What one fit may frame: a stored scope, or for this once the nodes that pass the active filters. */
+export type FitRequestTarget = FitTarget | 'matches';
+
+/** Positions of the nodes no filter greys out; null where no filter is active or nothing passes. */
+export function matchPoints(positions: ArrayLike<number>, count: number, mask: Uint8Array): Float32Array | null {
+  const out: number[] = [];
+  let filtered = false;
+  for (let i = 0; i < count && i < mask.length; i++) {
+    if (mask[i] & HIGHLIGHT_FILTERED_OUT) { filtered = true; continue; }
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    if (Number.isFinite(x + y + z)) out.push(x, y, z);
+  }
+  return filtered && out.length ? new Float32Array(out) : null;
+}
+
 /** Whether the memory cloud joins the frame under this scope (ADR-2180 D2/D3). */
-export function fitIncludesCloud(target: FitTarget): boolean {
+export function fitIncludesCloud(target: FitRequestTarget): boolean {
   return target === 'scene';
 }
 
