@@ -4,11 +4,28 @@
 //! one slug or one 31-bit hash, share a node id. A `knowledge/` page and its `working/` twin do so
 //! on purpose, and the sync has its own rule for them. Between any others the file that is stored
 //! already keeps the node, and else the first by path gets it, whatever order they are listed in.
-//! Only a public file can have it. The others are left out of the sync.
+//! Only a public file can have it, or a class page that is not public if no file is. The others are
+//! left out of the sync.
 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::services::github_sync_service::is_knowledge_path;
+
+/// Node metadata: the token of the file the node was read from (`file_tokens` in the settings
+/// store). A node that no file made has none. It is random, so a reader learns nothing from it.
+pub const FILE_TOKEN_KEY: &str = "file_token";
+
+/// What a file is as a claimant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Public,
+    /// A class page that is not public: it has a node, which visitors do not see.
+    HiddenClass,
+    /// Held back by its author.
+    Private,
+    /// The file or its frontmatter cannot be read, so nobody knows what its author wants.
+    Unreadable,
+}
 
 /// A file, as this module needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,22 +57,27 @@ impl SharedNode {
         }
     }
 
-    /// The files that another one keeps out. `admitted` says of each path whether it is public, or
-    /// `None` if it could not be read; nothing takes the place of such a file. After a listing that
-    /// may have left files out, no stored file has to go.
+    /// The files that another one keeps out. A stored file that cannot be read keeps its claim until
+    /// it can be; a new one has none yet. After a listing that may have left files out, no stored
+    /// file has to go.
     pub fn giving_way(
         &self,
-        admitted: &HashMap<&str, Option<bool>>,
+        standing: &HashMap<&str, Standing>,
         listing_complete: bool,
     ) -> Vec<String> {
         let mut give_way = Vec::new();
         for rivals in [&self.knowledge, &self.others] {
-            let may = |claim: &&Claim| admitted.get(claim.path.as_str()) != Some(&Some(false));
+            let after = |claim: &Claim| match standing.get(claim.path.as_str())? {
+                Standing::Public => Some(false),
+                Standing::Unreadable => claim.stored.then_some(false),
+                Standing::HiddenClass => Some(true),
+                Standing::Private => None,
+            };
             let holder = rivals
                 .iter()
-                .filter(may)
-                .min_by_key(|claim| (!claim.stored, &claim.path));
-            let Some(holder) = holder else {
+                .filter_map(|claim| Some(((after(claim)?, !claim.stored, &claim.path), claim)))
+                .min_by_key(|(rank, _)| *rank);
+            let Some((_, holder)) = holder else {
                 continue;
             };
             let others = rivals.iter().filter(|claim| *claim != holder);
@@ -114,16 +136,16 @@ mod tests {
         unread: &[&str],
         complete: bool,
     ) -> Vec<String> {
-        let verdict = |claim: &Claim| match claim.path.as_str() {
-            path if private.contains(&path) => Some(false),
-            path if unread.contains(&path) => None,
-            _ => Some(true),
+        let standing = |claim: &Claim| match claim.path.as_str() {
+            path if private.contains(&path) => Standing::Private,
+            path if unread.contains(&path) => Standing::Unreadable,
+            _ => Standing::Public,
         };
-        let admitted = node
+        let standing = node
             .claims()
-            .map(|c| (c.path.as_str(), verdict(c)))
+            .map(|c| (c.path.as_str(), standing(c)))
             .collect();
-        node.giving_way(&admitted, complete)
+        node.giving_way(&standing, complete)
     }
 
     #[test]
@@ -158,6 +180,20 @@ mod tests {
             "both are held back"
         );
         assert_eq!(leaving(&node, &[], &[a], true), [b], "not read: it stays");
+        let new = shared(&[(a, "A", NEW), (b, "B", NEW)]);
+        assert_eq!(leaving(&new, &[], &[a], true), [a], "it never had a claim");
+    }
+
+    #[test]
+    fn a_hidden_class_page_comes_after_the_public_files() {
+        let (a, b, c) = ("knowledge/A.md", "knowledge/B.md", "knowledge/C.md");
+        let node = shared(&[(a, "A", STORED), (b, "B", STORED), (c, "C", NEW)]);
+        let leaving = |c_is| {
+            let hidden = Standing::HiddenClass;
+            node.giving_way(&[(a, hidden), (b, hidden), (c, c_is)].into(), true)
+        };
+        assert_eq!(leaving(Standing::Public), [a, b]);
+        assert_eq!(leaving(Standing::Private), [b, c], "one of them has it");
     }
 
     #[test]

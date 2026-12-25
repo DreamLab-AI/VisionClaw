@@ -148,10 +148,21 @@ it a wire number (ADR-2252, point 15). Two different pages can have one stored i
 accents or punctuation, or a hash collision (about 2 % likely for one pair among 10,000 pages). So do two files of
 one identity, such as `Ns/Page.md` and the older `Ns___Page.md`. Only one of them is in the graph then: a `knowledge/`
 page before others, otherwise the public file that has it already, and else the first by path
-(`services/page_claims.rs`). When that one is deleted or held back, the next public one gets the node in the same sync.
-Pins, shares and settings go by identity: they stay between two files of one identity, and not between different pages.
-Every sync looks for this over the whole corpus, except for a page and its `working/` twin. The log names all the
-files; the answer of the sync only those that are public (`pages_sharing_a_node`). Renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
+(`services/page_claims.rs`). A class page that says `public: false` has the node only if no file is public.
+When the file with the node is deleted or made private, the next public one gets the node in the same sync, for good.
+When its frontmatter cannot be read (a typing error), the node waits for it, out of the graph.
+The class of the former file goes when another one takes its node, and the new file brings its own.
+Renaming a file makes a new one, so another file of the group may take the node then. In a store from before this
+rule, and after the settings database was lost, the first by path has it after the next sync. A sync that cannot read its records changes nothing and fails.
+Pins and settings go by identity and hold no text of a page: they stay between two files of one identity, and not
+between different pages. A share stays with the file. For that a node carries the token of its file
+(`file_token`), a random value; which file it stands for is only in the server's settings database.
+After a loss of that database, or a restore from an older copy, the next sync reads the files again and gives their
+nodes new tokens. A node whose token nobody knows and that no listed file claims was of a deleted file, and goes. It
+stays, and the answer of the sync says how many there are, if not every page was listed and read, if a base path lists
+no page, or if there are more of them than of the pages that are there. A node without a token never goes this way.
+Every sync looks for this over the whole corpus, except for a page and its `working/` twin. The log gives the
+number of files, their names at debug level; the answer of the sync names those that are public (`pages_sharing_a_node`). Renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 

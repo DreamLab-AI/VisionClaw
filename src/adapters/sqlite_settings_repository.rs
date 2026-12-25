@@ -33,6 +33,7 @@
 //! stubs; that description is no longer accurate.)
 
 use async_trait::async_trait;
+use rusqlite::OptionalExtension;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -113,6 +114,13 @@ CREATE TABLE IF NOT EXISTS sync_config (
 ) WITHOUT ROWID;
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0002_sync_metadata');
+
+CREATE TABLE IF NOT EXISTS sync_file_tokens (
+    file_name   TEXT PRIMARY KEY,
+    token       TEXT NOT NULL UNIQUE
+) WITHOUT ROWID;
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0003_sync_file_tokens');
 "#;
 
 /// Where a migration keeps the rows it replaces.
@@ -470,6 +478,43 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
+    /// The token of each of `files`: random, given when a file is first seen, and kept for good. It
+    /// tells whether two texts are of one file without telling which file that is.
+    pub async fn file_tokens(
+        &self,
+        files: Vec<String>,
+    ) -> Result<HashMap<String, String>, SettingsRepositoryError> {
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                let mut tokens = HashMap::with_capacity(files.len());
+                {
+                    let mut find = tx.prepare_cached(
+                        "SELECT token FROM sync_file_tokens WHERE file_name = ?1",
+                    )?;
+                    let mut give = tx.prepare_cached(
+                        "INSERT INTO sync_file_tokens (file_name, token) VALUES (?1, ?2)",
+                    )?;
+                    for file in files {
+                        let found = find.query_row([&file], |row| row.get(0)).optional()?;
+                        let token = match found {
+                            Some(token) => token,
+                            None => {
+                                let token = uuid::Uuid::new_v4().simple().to_string();
+                                give.execute([&file, &token])?;
+                                token
+                            }
+                        };
+                        tokens.insert(file, token);
+                    }
+                }
+                tx.commit()?;
+                Ok(tokens)
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
     /// Read a sync config value by key.
     pub async fn get_sync_config(
         &self,
@@ -512,11 +557,12 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
-    /// Delete all sync metadata (file hashes and config).
+    /// Delete all sync metadata (file hashes, file tokens and config).
     pub async fn clear_sync_metadata(&self) -> Result<(), SettingsRepositoryError> {
         self.conn
             .call(|c| -> rusqlite::Result<_> {
                 c.execute("DELETE FROM sync_file_metadata", [])?;
+                c.execute("DELETE FROM sync_file_tokens", [])?;
                 c.execute("DELETE FROM sync_config", [])?;
                 Ok(())
             })
