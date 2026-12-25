@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -383,3 +383,9 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
+
+**The decision holds.**

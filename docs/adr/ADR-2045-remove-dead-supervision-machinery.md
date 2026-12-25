@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
+verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -357,3 +357,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 `src/actors/mod.rs` no longer re-exports the status query of the Management API, which nobody sent. Nothing of the supervision machinery came back.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
+
+**The decision holds.**

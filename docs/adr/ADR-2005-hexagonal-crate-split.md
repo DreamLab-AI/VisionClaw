@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 76a417af1c042fb4e18f1aa3a926ab4d66f9dd1a
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1116,3 +1116,9 @@ The orchestrator lost a status query that nobody sent, and the monitor in `src/a
 The monitor in `src/actors/` shares its rule for an empty list with the MCP client. No actor moved.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
+
+**The decision holds.**
