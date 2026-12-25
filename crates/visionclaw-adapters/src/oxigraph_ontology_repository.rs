@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::sparql_migrations::GRAPH_MIGRATIONS;
-use oxigraph::model::{NamedNodeRef, Subject, Term};
+use oxigraph::model::{NamedNodeRef, QuadRef, Subject, Term};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
