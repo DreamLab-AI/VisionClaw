@@ -164,18 +164,18 @@ async function dispatchToSettingsLLM(
       return true;
     }
     if (!certainlyNot({ data: payload }, 'started')) {
-      addStatus(NOT_KNOWN, true);
+      addStatus(`${NOT_KNOWN} ${UNDERSTOOD}`, true);
       return false;
     }
     addStatus(payload.message ?? 'The settings assistant did not take the request');
   } catch (e) {
     if (!certainlyNot(e, 'started')) {
-      addStatus(NOT_KNOWN, true);
+      addStatus(`${NOT_KNOWN} ${UNDERSTOOD}`, true);
       return false;
     }
     addStatus(`Settings assistant unavailable (HTTP ${statusOf(e)})`);
   }
-  addStatus(NOTHING_CHANGED, true);
+  addStatus(`Nothing was changed. ${UNDERSTOOD}`, true);
   return false;
 }
 
@@ -184,8 +184,8 @@ const NOT_KNOWN =
   'It is not known whether the settings assistant got the request. Any change it makes will appear in the view, so look there before you ask again.';
 
 /** Shown when a command was not carried out: what the box can do without the assistant. */
-const NOTHING_CHANGED =
-  'Nothing was changed. This box understands: spread out, tight, damp; show or hide labels, hulls, '
+const UNDERSTOOD =
+  'This box understands: spread out, tight, damp; show or hide labels, hulls, '
   + 'orphans, knowledge or ontology; edge opacity 40%; group by topic; find a concept; what are the '
   + 'main themes; which concepts are outliers; show agents.';
 
