@@ -37,7 +37,7 @@ relates: [ADR-2003, ADR-2040, ADR-2245]
 ## Consequences
 - From a GEXF or DOT share without a record a renamed page and an agent that has left are missing too: the file cannot tell them from a withdrawn page. If a file has more nodes of one title than the maker sees today, all of them go. If another page has the title of a withdrawn one, the node stays, without the links that are not there today.
 - Plain words are not links: a page's name written out in another page's text stays, and so does an address on another host. In code such as `[[Name]]` a link goes too.
-- The same function serves the graph views. The ontology reads (class description and page text), SPARQL answers and the page mirror do not pass through it: they hide classes and pages, but give the text of a public page as written.
+- The same function serves the graph views, and since 2026-12-25 the ontology reads, the page mirror and the excerpts of the broker inbox (ADR-2040). A link to a page that was never published goes too, also from a share made before the page was deleted.
 - A page's aliases are recorded on its node since this change. The first sync after the update reads every page again by itself, because the recorded rule has a new name (`PUBLICATION_RULE`); until that sync has run, a link by an alias stays.
 - A GraphML or CSV share still shows that an unnamed node was linked. To leave those out, the record would have to be made for these formats too.
 - A page that is still public but was edited keeps the text of the day it was shared. So does one whose `knowledge/` page was withdrawn while a public `working/` page of the same name took its node over: both have one identity.
