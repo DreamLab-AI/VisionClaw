@@ -331,7 +331,7 @@ Of what follows, only the port and the member cap exist in code (section above).
 
 Where a person's decision or task is signed for the forum, the forum's record of it is the one that counts, and
 VisionClaw's own row only refers to it. The owner, 2026-12-25: "that's the governance record of most merit i
-think". It holds today for tasks confirmed in a headset. Whether it should hold for every decision is his to decide:
+think". It holds today for tasks confirmed, and agents' results decided, in a headset. Whether it should hold for every decision is his to decide:
 unsigned decisions and the git-bridge write-back never reach the forum.
 
 ### Peer node key (ADR-2161, proposed)

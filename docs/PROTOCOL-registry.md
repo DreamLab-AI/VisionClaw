@@ -5,7 +5,7 @@ version: 0.1.43
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.43 (2026-12-25): `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` and `task` on `/ws/speech`, and `tasks` in `utterance_status` (ADR-2262, proposed), all additive. Kanban cards (30302) and agent intents (38000) are sent to the forum's relay, signed by the person."
+  - "0.1.43 (2026-12-25): `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` and `task` on `/ws/speech`, and `tasks` in `utterance_status` (ADR-2262, proposed), all additive. Kanban cards (30302) and agent intents (38000) are sent to the forum's relay, signed by the person. `GET /api/broker/results` and `POST /api/broker/results/{request}/signer-decisions`; three more states of `GET /api/broker/signer-decisions/{id}`: `recorded`, `kept`, `decided_in_forum`."
   - "0.1.42 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
   - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."

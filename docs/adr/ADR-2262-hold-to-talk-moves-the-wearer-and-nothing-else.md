@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
-verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd]
+verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
 repo: visionclaw
@@ -17,7 +17,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 
 # ADR-2262 — Hold to talk moves the wearer, and gives an agent a task only after a confirmation
 
-> **Amended 2026-12-25 by the owner.** Decision 1 said that no spoken command reaches an agent. His words: "I would like to be able to task agents but that should be gated by a confirmation". Decisions 11 to 13 are that change; everything else stands. **As of today no deployment has a receiver**: a task can reach the forum, but no agent there takes it up (see Consequences).
+> **Amended 2026-12-25 by the owner.** Decision 1 said that no spoken command reaches an agent. His words: "I would like to be able to task agents but that should be gated by a confirmation". Decisions 11 to 14 are that change; everything else stands. **As of today no deployment has a receiver**: a task can reach the forum, but no agent there takes it up (see Consequences).
 
 ## Context
 - A name is hard to enter in a headset: there is no keyboard at hand, and pointing finds only what is in sight.
@@ -51,12 +51,19 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
     - *An unknown outcome is told as unknown.* What is signed and not accepted is kept in memory and sent again only when the wearer says so, as the same events. The proposal's id is the card's id, so a repeat falls on the same card.
     - *"Sent"* means that the relay has accepted both. The headset adds that no agent has picked it up yet: only an event of the agent's own could show that it has.
 13. **The forum's record is the one that counts** (added 2026-12-25). The owner: "and it should be recorded there as though it had been processes in the forum with a note", and of that record: "that's the governance record of most merit i think". VisionClaw stores no task. Both events carry the tag `["note", "Confirmed in the VisionClaw headset", <time>]` inside the signature. It informs; no rule may treat such an event as more or less than another.
+14. **An agent's result is approved in the headset by presses only** (added 2026-12-25). The results on that board wait in the headset's list of cases and open on the card that other cases use, with its two presses. "Send it" does not reach them, and no command is taken while the card is open (decision 2). An approval or a rejection is the forum's own decision (kind 31403), signed by the person's signer, with the note of decision 13. The person's reasoning stays apart from the note.
+    - *What is shown is what is approved.* The server asks the forum's library (`card_to_approve`) and shows the card as the board has it, never the request's words for it. Before the signature and again after it, the board is read once more; if the text or the column is another one, nothing is approved. A result that does not fit on the card in full can be denied here, but not approved.
+    - *Who.* Only a person who is an admin of the forum is shown results or decides on them: the server reads the board with its own key, so it must not show it to anybody else. Nobody decides on a request made with their own key.
+    - *"Approved"* is said when the relay has accepted the decision. One that is signed and not accepted is kept, and the same press sends the same event again. If the forum may have it, no other one is signed. A decision made in the forum meanwhile is shown, and stands.
+    - *The card is not moved.* An approval lets it move; the forum moves it.
 
 ## Consequences
 - **No agent takes these tasks yet.** The intended receiver is the forum route above. Its responder is a simulation, no board has an agent's column, and the contract is proposed. With `VISIONCLAW_TASK_BOARD` unset the headset says that tasks are not set up, and offers nothing.
 - A spoken task takes two signatures, and a third if it is dropped half sent. How often the signer asks is the person's setting there.
 - VisionFlow's `docs/protocol/voice-addressing.md` says that a command must not be re-addressed by a name in the transcript. "Ask Mira to …" departs from that by the owner's wish; the wearer confirms the agent on the card.
 - A kept task is forgotten when the server restarts. It is then not sent, but a card already on the board stays there.
+- The forum answers whether somebody is an admin from its database alone, so an admin who is only in the relay's own settings is shown no results here.
+- Results are asked for every 30 s, the newest 90 requests and of those at most 40 open cards.
 - A page that a task names without the word "page" is not checked.
 - What was said before Mute was pressed has already gone to the server, in 200 ms pieces. Pressed while the control is held, Mute has the server throw it away and the recogniser never gets it (decision 4). Pressed after release, while the words are being recognised, it comes too late for that: the recogniser has the audio, and only its answer is thrown away. To send nothing before release, the headset would have to hold the audio, which is a change to the protocol.
 - Only Editors can speak: `/ws/speech` counts as a write. A Viewer is told so. Lowering that is the owner's decision.

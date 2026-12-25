@@ -192,6 +192,8 @@ replies** on the same page turns that off; it is silent while muted, and stops w
 To give agents tasks by voice, the operator names a forum board in `VISIONCLAW_TASK_BOARD`, and you pair your
 signer with the headset in the web control centre. Say "ask Mira to …", read the card on the panel, then press
 **Send** or hold to talk and say "send it". Your signer asks you twice. No agent takes such tasks yet.
+If you are an admin of the forum, agents' results on that board wait under **Agents**: open one, read it, and press
+**Approve** or **Deny** twice. Your signer asks you once.
 
 Voice is off again each time the app starts. Calls between people are not built.
 
