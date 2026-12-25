@@ -38,6 +38,16 @@ const READ_SEC := 6.0
 const HELP_SEC := 20.0
 const WORKING_TITLE := "Working it out…"
 const XRTheme := preload("res://scripts/xr_theme.gd")
+
+## What words may do that came over a connection without encryption, where somebody on the network
+## could have changed them: move the wearer, and change what is shown on this headset. Nothing
+## belongs here that approves, sets a task, changes the graph or a setting others share, or changes
+## the server. A command that is not named is refused there.
+const WITHOUT_ENCRYPTION: Array[String] = [
+	"find", "choose", "dismiss", "open_document", "clear_selection", "fit_view", "back", "mute",
+	"show", "place", "labels", "next_volume", "volume", "help",
+]
+const NEEDS_ENCRYPTION := "Nothing done: that needs an encrypted connection to the server."
 const SENDING_TITLE := XRTheme.MIC_SENDING
 const MUTED_TITLE := XRTheme.MIC_MUTED
 const MUTED_HELP := "Press Unmute on the panel to be heard."
@@ -181,7 +191,11 @@ func _may_speak() -> bool:
 
 
 func _others_could_listen() -> bool:
-	return is_on() and NetTrust.is_exposed(_scene._vc_conn.ws_base)
+	return is_on() and _exposed()
+
+
+func _exposed() -> bool:
+	return NetTrust.is_exposed(_scene._vc_conn.ws_base)
 
 
 # Every way on leads through here, a permission answered after the server changed included.
@@ -495,10 +509,16 @@ func _heard(text: String) -> void:
 	var vids: Array[StringName] = _visible_volumes()
 	for vid: StringName in vids:
 		names.append(str(_scene.VOLUME_BINDINGS[vid]["name"]))
-	var command: Dictionary = VoiceGrammar.parse(text, names, not _choices.is_empty())
+	_carry_out(VoiceGrammar.parse(text, names, not _choices.is_empty()), text, vids)
+
+
+func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> void:
 	var said: String = "“%s”" % (text if text.length() <= 80 else text.left(79) + "…")
 	var kind: String = str(command.get("kind", ""))
 	var does: Array = ["Nothing done: that is not something I know. Say “help” for what is.", false]
+	if kind != "" and kind not in WITHOUT_ENCRYPTION and _exposed():
+		_say(said, NEEDS_ENCRYPTION, VoiceCard.AMBER, READ_SEC)
+		return
 	match kind:
 		"find":
 			does = _find(str(command["name"]))

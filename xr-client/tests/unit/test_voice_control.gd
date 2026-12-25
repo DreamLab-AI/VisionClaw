@@ -250,6 +250,51 @@ func test_unencrypted_at_home_it_works_and_says_who_could_listen() -> void:
 		_link.log.clear()
 
 
+# Whoever passes the traffic on can change the words that come back.
+func test_unencrypted_no_command_does_more_than_move_the_wearer_or_the_view() -> void:
+	_load_graph(["Harbour 1", "Harbour 2"])
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	watch_signals(_scene.hud)
+	var said := {
+		"find": "go to harbour", "choose": "two", "dismiss": "cancel", "open_document": "open page",
+		"clear_selection": "clear selection", "fit_view": "fit view", "back": "go back",
+		"show": "hide agents", "place": "agents", "labels": "hide labels", "next_volume": "next box",
+		"volume": "switch to ontology", "help": "help", "mute": "mute",
+	}
+	assert_eq(said.keys().size(), _voice.WITHOUT_ENCRYPTION.size())
+	for kind: String in said:
+		assert_has(_voice.WITHOUT_ENCRYPTION, kind)
+		var names := PackedStringArray()
+		for vid: StringName in _voice._visible_volumes():
+			names.append(str(_scene.VOLUME_BINDINGS[vid]["name"]))
+		if kind == "dismiss":
+			_hear("go to harbour")
+		assert_eq(str(VoiceGrammar.parse(said[kind], names, not _voice._choices.is_empty()).get("kind")), kind)
+		_hear(said[kind])
+		assert_false(_card().contains(_voice.NEEDS_ENCRYPTION), kind)
+		assert_eq(_scene._any_grab_id(), -1, kind)
+		assert_eq(_scene._vc_conn.ws_base, "ws://192.168.0.2:3001", kind)
+		for http: HTTPRequest in _scene.find_children("*", "HTTPRequest", true, false):
+			if http.name not in [&"DocHttp"]:
+				assert_eq(http.get_http_client_status(), HTTPClient.STATUS_DISCONNECTED, "%s asks through %s" % [kind, http.name])
+	assert_signal_not_emitted(_scene.hud, "control_pressed")
+	assert_signal_not_emitted(_scene.hud, "decision_submitted")
+
+
+func test_a_command_added_later_is_refused_without_encryption_until_it_is_allowed() -> void:
+	_ready_to_hear()
+	var vids: Array[StringName] = _voice._visible_volumes()
+	for base: String in ["ws://192.168.0.2:3001", "ws://server.local:3001"]:
+		_scene._vc_conn.ws_base = base
+		_voice._carry_out({"kind": "added_later"}, "do it", vids)
+		assert_string_contains(_card(), _voice.NEEDS_ENCRYPTION, base)
+	for base: String in ["wss://server.local:3001", "ws://127.0.0.1:3001"]:
+		_scene._vc_conn.ws_base = base
+		_voice._carry_out({"kind": "added_later"}, "do it", vids)
+		assert_false(_card().contains(_voice.NEEDS_ENCRYPTION), base)
+
+
 func test_encrypted_or_on_this_device_there_is_no_such_warning() -> void:
 	for base: String in ["wss://server.local:3001", "wss://203.0.113.7:3001", "ws://127.0.0.1:3001", "ws://localhost:3001", "ws://[::1]:3001"]:
 		_scene._vc_conn.ws_base = base
