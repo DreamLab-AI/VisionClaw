@@ -151,10 +151,30 @@ fn head(text: &str, max: usize) -> &str {
 /// takes a target as it is written: `Some(true)` for a hidden page, `Some(false)` for anything
 /// else, `None` if it cannot tell.
 pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
-    if !text.contains(['[', '<', ':']) {
-        return text.to_string();
-    }
-    cut_addresses(&cut_written_links(text, judge), judge)
+    let written = has_brackets(text).then(|| cut_written_links(text, judge));
+    cut_addresses(written.as_deref().unwrap_or(text), judge)
+}
+
+fn has_brackets(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'[' | b'<'))
+}
+
+/// Whether `text` can hold a link at all. Most texts cannot, and are not looked at further.
+pub(super) fn may_link(text: &str) -> bool {
+    has_brackets(text)
+        || text
+            .match_indices("://")
+            .any(|(at, _)| vault_scheme(text, at).is_some())
+}
+
+/// The vault scheme that ends at `at`.
+fn vault_scheme(text: &str, at: usize) -> Option<&'static str> {
+    VAULT_SCHEMES.into_iter().find(|scheme| {
+        let word = at
+            .checked_sub(scheme.len())
+            .and_then(|from| text.get(from..at));
+        word.is_some_and(|word| word.eq_ignore_ascii_case(scheme))
+    })
 }
 
 /// The schemes of addresses that open a page or file of the vault.
@@ -165,13 +185,7 @@ fn cut_addresses(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for (at, _) in text.match_indices("://") {
-        let scheme = VAULT_SCHEMES.iter().find(|scheme| {
-            let start = at.checked_sub(scheme.len()).filter(|start| *start >= done);
-            start
-                .and_then(|start| text.get(start..at))
-                .is_some_and(|word| word.eq_ignore_ascii_case(scheme))
-        });
-        let Some(scheme) = scheme else {
+        let Some(scheme) = vault_scheme(text, at).filter(|s| at - s.len() >= done) else {
             continue;
         };
         let start = at - scheme.len();

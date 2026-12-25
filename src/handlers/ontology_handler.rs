@@ -110,7 +110,7 @@ pub async fn answer_get_ontology_graph(
     match result {
         Ok(Ok(graph)) => {
             info!("Ontology graph loaded successfully via CQRS");
-            if hidden.is_empty() {
+            if hidden.sees_all() {
                 return ok_json!(&*graph);
             }
             match repo.get_axioms().await {
@@ -1307,7 +1307,7 @@ pub async fn answer_get_inferred_graph_page(
         };
     }
     match repo.read_inferred_graph_page(offset, limit).await {
-        Ok(json) => ok_json!(json),
+        Ok(json) => ok_json!(hidden.triples_json(json)),
         Err(e) => {
             error!("Failed to read inferred graph: {}", e);
             error_json!("Failed to read inferred graph", e.to_string())
