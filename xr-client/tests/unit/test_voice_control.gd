@@ -312,7 +312,7 @@ func test_unencrypted_no_command_does_more_than_move_the_wearer_or_the_view() ->
 	var said := {
 		"find": "go to harbour", "choose": "two", "dismiss": "cancel", "open_document": "open page",
 		"clear_selection": "clear selection", "fit_view": "fit view", "back": "go back",
-		"show": "hide agents", "place": "agents", "labels": "hide labels", "next_volume": "next box",
+		"show": "hide agents", "place": "legend", "labels": "hide labels", "next_volume": "next box",
 		"volume": "switch to ontology", "help": "help", "mute": "mute",
 	}
 	assert_eq(said.keys().size(), _voice.WITHOUT_ENCRYPTION.size())
@@ -389,12 +389,13 @@ func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() 
 	var all: PackedStringArray = VoiceGrammar.shows_and_places()
 	assert_has(all, "show memory")
 	assert_has(all, "hide agents")
+	assert_has(all, "agents")
 	assert_has(all, "server")
 	# Each from both sides: shown when it was hidden, and hidden when it was shown.
 	all += all + PackedStringArray(["go to harbour", "two", "clear selection", "fit view", "go back", "next box", "switch to ontology", "help"])
 	for say: String in all:
 		assert_eq(await heard.call(say), "", "“%s”" % say)
-		assert_eq(_card().contains(_voice.NEEDS_ENCRYPTION), say == "show memory", say)
+		assert_eq(_card().contains(_voice.NEEDS_ENCRYPTION), say in ["show memory", "agents"], say)
 	assert_false(_scene._memory_cloud.is_enabled())
 	# Shown by hand, it may be hidden by voice.
 	_scene._memory_cloud._enabled = true
@@ -403,6 +404,7 @@ func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() 
 	# With encryption it is asked for, and the servers above do see it.
 	_scene._vc_conn.ws_base = "wss://192.168.0.2:3001"
 	assert_eq(await heard.call("show memory"), "GET /api/memory-cloud ")
+	assert_eq(await heard.call("agents"), "GET /api/bots/data ")
 	OS.unset_environment("XR_BACKEND_HTTP")
 	peer.close()
 

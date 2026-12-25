@@ -60,6 +60,11 @@ const WITHOUT_ENCRYPTION: Array[String] = [
 ## with a signed request that whoever changed the words could read the answer to, or use again.
 ## Hiding asks for nothing.
 const SHOWN_WITHOUT_ENCRYPTION: Array[String] = ["knowledge", "ontology", "agent"]
+## The pages of the panel that ask the server for nothing when they are opened. The list of agents
+## does: whether a source of theirs has fallen silent (graph_parity.gd).
+const OPENED_WITHOUT_ENCRYPTION: Array[String] = [
+	"room", "legend", "boxes", "colours", "memory", "query", "arrange", "forces", "comfort", "server",
+]
 const NEEDS_ENCRYPTION := "Nothing done: that needs an encrypted connection to the server."
 const SENDING_TITLE := XRTheme.MIC_SENDING
 const MUTED_TITLE := XRTheme.MIC_MUTED
@@ -651,6 +656,8 @@ func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> v
 static func _may_do_exposed(command: Dictionary) -> bool:
 	if command["kind"] == "show" and command["on"]:
 		return command["what"] in SHOWN_WITHOUT_ENCRYPTION
+	if command["kind"] == "place":
+		return command["page"] in OPENED_WITHOUT_ENCRYPTION
 	return command["kind"] in WITHOUT_ENCRYPTION
 
 
