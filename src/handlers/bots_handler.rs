@@ -2,6 +2,7 @@ use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
 use crate::actors::{
     CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError, StopTask,
+    TaskOrchestratorActor,
 };
 use crate::services::agent_source::silence;
 use crate::services::bots_client::Agent;
@@ -432,6 +433,14 @@ pub async fn process_settings_command(
     state: web::Data<AppState>,
     req: web::Json<SettingsCommandRequest>,
 ) -> Result<impl Responder> {
+    hand_to_settings_assistant(state.get_task_orchestrator_addr(), &req).await
+}
+
+/// Start an agent that carries out `req`, and answer whether one was started, as far as it is known.
+pub async fn hand_to_settings_assistant(
+    orchestrator: &actix::Addr<TaskOrchestratorActor>,
+    req: &SettingsCommandRequest,
+) -> Result<HttpResponse> {
     let command = req.command.trim().to_string();
     if command.is_empty() {
         return Ok(HttpResponse::BadRequest().json(json!({
@@ -471,11 +480,7 @@ pub async fn process_settings_command(
         claude_flow_agent_id: None,
     };
 
-    match state
-        .get_task_orchestrator_addr()
-        .send(create_task_msg)
-        .await
-    {
+    match orchestrator.send(create_task_msg).await {
         Ok(Ok(task_response)) => {
             info!(
                 "Settings command dispatched via Management API - Task ID: {}",
@@ -653,10 +658,26 @@ fn not_interrupted(requested_id: &str, error: &InterruptError) -> HttpResponse {
             "requestedId": requested_id,
             "error": msg,
         })),
-        InterruptError::Ended(msg) => HttpResponse::Conflict().json(json!({
+        // Not 409 as for two tasks: a tab from before says of every 409 that more than one task
+        // was made for the agent. Of these two it says that the agent was not stopped.
+        InterruptError::Ended(msg) => HttpResponse::Gone().json(json!({
             "success": false,
             "stopped": false,
             "resolution": "ended",
+            "requestedId": requested_id,
+            "error": msg,
+        })),
+        InterruptError::NotListed(msg) => HttpResponse::NotFound().json(json!({
+            "success": false,
+            "stopped": false,
+            "resolution": "not_listed",
+            "requestedId": requested_id,
+            "error": msg,
+        })),
+        InterruptError::StillRunning(msg) => HttpResponse::InternalServerError().json(json!({
+            "success": false,
+            "stopped": false,
+            "resolution": "still_running",
             "requestedId": requested_id,
             "error": msg,
         })),
@@ -787,13 +808,8 @@ pub async fn interrupt_task(
         requested_id
     );
 
-    // Resolve the id (task_id OR swarm agent_id) to a concrete task_id, then stop.
-    let interrupt_msg = InterruptAgentTask {
-        id: requested_id.clone(),
-    };
-
-    match state.get_task_orchestrator_addr().send(interrupt_msg).await {
-        Ok(Ok(resolved_task_id)) => {
+    match stop_by_id(state.get_task_orchestrator_addr(), &requested_id).await {
+        Ok(resolved_task_id) => {
             info!(
                 "Successfully interrupted task: {} (from id {})",
                 resolved_task_id, requested_id
@@ -820,15 +836,30 @@ pub async fn interrupt_task(
                 "message": format!("Agent task {} interrupted", resolved_task_id),
             })))
         }
+        Err(answer) => Ok(answer),
+    }
+}
+
+/// Resolve `id` (a task's or a swarm agent's) to a task and stop that. Returns the task's id, or
+/// the answer that says what became of the order.
+pub async fn stop_by_id(
+    orchestrator: &actix::Addr<TaskOrchestratorActor>,
+    id: &str,
+) -> std::result::Result<String, HttpResponse> {
+    match orchestrator
+        .send(InterruptAgentTask { id: id.into() })
+        .await
+    {
+        Ok(Ok(task_id)) => Ok(task_id),
         Ok(Err(e)) => {
-            log::warn!("Interrupt of id {requested_id} stopped nothing for certain: {e:?}");
-            Ok(not_interrupted(&requested_id, &e))
+            log::warn!("Interrupt of id {id} stopped nothing for certain: {e:?}");
+            Err(not_interrupted(id, &e))
         }
         Err(e) => {
             error!("Interrupt actor communication error: {}", e);
-            Ok(HttpResponse::InternalServerError().json(json!({
+            Err(HttpResponse::InternalServerError().json(json!({
                 "success": false,
-                "taskId": requested_id,
+                "taskId": id,
                 "error": format!("Actor communication error: {}", e),
             })))
         }
@@ -896,7 +927,9 @@ mod steering_tests {
         for (error, expected, stopped) in [
             (InterruptError::Unresolved("x".into()), 422, Some(&none)),
             (InterruptError::Ambiguous("x".into()), 409, Some(&none)),
-            (InterruptError::Ended("x".into()), 409, Some(&none)),
+            (InterruptError::Ended("x".into()), 410, Some(&none)),
+            (InterruptError::NotListed("x".into()), 404, Some(&none)),
+            (InterruptError::StillRunning("x".into()), 500, Some(&none)),
             (InterruptError::Transport("x".into()), 500, Some(&none)),
             (InterruptError::Stop("x".into()), 500, Some(&none)),
             (InterruptError::StopUnknown("x".into()), 500, None),

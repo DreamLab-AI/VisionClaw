@@ -13,6 +13,9 @@ use tokio::net::TcpListener;
 use visionclaw_server::actors::{
     CreateTask, CreateTaskError, InterruptAgentTask, InterruptError, TaskOrchestratorActor,
 };
+use visionclaw_server::handlers::bots_handler::{
+    hand_to_settings_assistant, stop_by_id, SettingsCommandRequest,
+};
 use visionclaw_server::services::management_api_client::ManagementApiClient;
 
 #[derive(Clone, Copy, Debug)]
@@ -31,8 +34,7 @@ struct Seen {
     stops: Mutex<Vec<String>>,
 }
 
-/// Serve `creation` for each `POST /v1/tasks`, `tasks` for the list, and 200 for each stop. A task
-/// called `ended-<status>` is not at work any more, and its stop gets that status.
+/// Serve `creation` for each `POST /v1/tasks`, `tasks` for the list, and [`stop_answer`].
 fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
     let seen = Arc::new(Seen::default());
     let shared = seen.clone();
@@ -77,11 +79,7 @@ fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
                     }
                     "DELETE" => {
                         seen.stops.lock().unwrap().push(path.to_string());
-                        match path.rsplit_once("ended-") {
-                            Some((_, "404")) => ("404 Not Found", json!({ "error": "no" })),
-                            Some(_) => ("409 Conflict", json!({ "error": "no" })),
-                            None => ("200 OK", json!({})),
-                        }
+                        stop_answer(path.trim_start_matches("/v1/tasks/"))
                     }
                     _ => {
                         let count = tasks.as_array().map_or(0, Vec::len);
@@ -99,6 +97,38 @@ fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
         }
     });
     seen
+}
+
+/// What the Management API answers to a stop (`routes/tasks.js`, `server.js`), by the task's id.
+fn stop_answer(id: &str) -> (&'static str, Value) {
+    let conflict = |message: String| json!({ "error": "Conflict", "message": message });
+    let at = |status: &str| {
+        let mut body = conflict(format!("Task {id} cannot be stopped"));
+        body["currentStatus"] = json!(status);
+        ("409 Conflict", body)
+    };
+    let not_found = |message: String| {
+        let body = json!({ "error": "Not Found", "message": message });
+        ("404 Not Found", body)
+    };
+    match id {
+        "stopped" | "completed" | "failed" | "running" => at(id),
+        "no-status" => (
+            "409 Conflict",
+            conflict(format!("Task {id} cannot be stopped")),
+        ),
+        "forgotten" => not_found(format!("Task {id} not found")),
+        "wrong-path" => not_found(format!("Route DELETE:/v1/tasks/{id} not found")),
+        "another" => not_found("Task t-1 not found".into()),
+        "broken" => (
+            "500 Internal Server Error",
+            json!({ "error": "Internal Server Error", "statusCode": 500 }),
+        ),
+        _ => (
+            "200 OK",
+            json!({ "taskId": id, "status": "stopped", "message": "Task stop signal sent successfully" }),
+        ),
+    }
 }
 
 fn orchestrator(port: u16) -> actix::Addr<TaskOrchestratorActor> {
@@ -205,27 +235,77 @@ async fn an_agent_id_that_two_tasks_share_stops_neither() {
     assert_eq!(stops, ["/v1/tasks/t-2", "/v1/tasks/t-3"]);
 }
 
-/// The first stop did it and its answer was lost: the second finds a task that has ended, which is
-/// not the same as one that could not be stopped.
+async fn told(answer: actix_web::HttpResponse) -> (u16, Value) {
+    let status = answer.status().as_u16();
+    let body = actix_web::body::to_bytes(answer.into_body()).await;
+    (status, serde_json::from_slice(&body.unwrap()).unwrap())
+}
+
+/// The panel is told what the Management API knows of the task, and no more.
 #[actix_rt::test]
-async fn a_task_that_is_not_at_work_any_more_is_not_one_that_was_not_stopped() {
-    let task = |id: &str| {
+async fn a_stop_that_was_refused_says_what_is_known_of_the_task() {
+    let no = Some(false);
+    let cases = [
+        ("stopped", 410, no, Some("ended")),
+        ("completed", 410, no, Some("ended")),
+        ("failed", 410, no, Some("ended")),
+        // Its process could not be ended.
+        ("running", 500, no, Some("still_running")),
+        ("no-status", 500, no, None),
+        // The list does not outlive the API, and the agents do.
+        ("forgotten", 404, no, Some("not_listed")),
+        ("wrong-path", 500, no, None),
+        ("another", 500, no, None),
+        ("broken", 500, None, None),
+    ];
+    let listed = cases.map(|(id, ..)| {
         json!({
             "taskId": id, "agent": "coder", "task": "t", "provider": "p", "status": "running",
             "startTime": 0, "duration": 0,
         })
-    };
+    });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let tasks = json!([task("ended-404"), task("ended-409")]);
-    serve(listener, Creation::Accepted, tasks);
+    let seen = serve(listener, Creation::Accepted, json!(listed));
     let addr = orchestrator(port);
-    for id in ["ended-404", "ended-409"] {
-        let answer = addr.send(InterruptAgentTask { id: id.into() }).await;
-        let answer = answer.unwrap();
-        assert!(
-            matches!(answer, Err(InterruptError::Ended(_))),
-            "{answer:?}"
-        );
+    for (id, status, stopped, resolution) in cases {
+        let (code, body) = told(stop_by_id(&addr, id).await.unwrap_err()).await;
+        assert_eq!(code, status, "{id}: {body}");
+        assert_eq!(body["success"], json!(false), "{id}");
+        let word = body.get("stopped").and_then(Value::as_bool);
+        assert_eq!(word, stopped, "{id}: {body}");
+        let word = body.get("resolution").and_then(Value::as_str);
+        assert_eq!(word, resolution, "{id}: {body}");
     }
+    assert_eq!(seen.stops.lock().unwrap().len(), cases.len());
+}
+
+/// The command box says "nothing was changed" on this word alone.
+#[actix_rt::test]
+async fn a_settings_command_says_that_none_was_started_only_where_that_is_certain() {
+    let cases = [
+        (Creation::Accepted, 202, None),
+        (Creation::Fails("403 Forbidden"), 500, Some(false)),
+        (Creation::Fails("500 Internal Server Error"), 500, None),
+        (Creation::HangsUp, 500, None),
+        (Creation::Slow, 500, None),
+    ];
+    let runs = cases.map(|(creation, status, started)| async move {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = serve(listener, creation, json!([]));
+        let command = SettingsCommandRequest {
+            command: "spread the graph out".into(),
+            settings_context: None,
+        };
+        let answer = hand_to_settings_assistant(&orchestrator(port), &command).await;
+        let (code, body) = told(answer.unwrap()).await;
+        assert_eq!(code, status, "{creation:?}: {body}");
+        let word = body.get("started").and_then(Value::as_bool);
+        assert_eq!(word, started, "{creation:?}: {body}");
+        let task = &body["data"]["taskId"];
+        assert_eq!(task == "t-1", status == 202, "{creation:?}: {body}");
+        assert_eq!(seen.creations.load(Ordering::SeqCst), 1, "{creation:?}");
+    });
+    futures::future::join_all(runs).await;
 }

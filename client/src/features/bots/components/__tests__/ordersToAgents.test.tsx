@@ -61,18 +61,32 @@ describe('when nobody knows what became of an order', () => {
     // The first may have done it: then there is no task by this id any more.
     api.post.mockRejectedValue({ status: 422, data: { resolution: 'unresolved' } });
     await pressStop();
-    expect(screen.getByRole('status')).toHaveTextContent('No running task is listed for Alpha any more');
+    expect(screen.getByRole('status')).toHaveTextContent('Alpha is no longer on the task list. It may still be running.');
+    expect(stopButton()).toBeEnabled();
   });
 
   it('does not call a second stop refused that found the task ended', async () => {
     api.post.mockRejectedValue({ status: 504 });
     render(<AgentDetailPanel />);
     await pressStop();
-    api.post.mockRejectedValue({ status: 409, data: { stopped: false, resolution: 'ended' } });
+    api.post.mockRejectedValue({ status: 410, data: { stopped: false, resolution: 'ended' } });
     await pressStop();
     expect(screen.getByRole('status')).toHaveTextContent('Alpha is not at work any more, so there is nothing left to stop.');
     expect(screen.queryByText(/was not stopped|More than one task/)).toBeNull();
     expect(stopButton('Cannot be stopped from here')).toBeDisabled();
+  });
+
+  it.each([
+    ['could not be ended', { status: 500, data: { stopped: false, resolution: 'still_running' } }, 'Alpha could not be stopped. It is still at work.'],
+    ['is not on the list', { status: 404, data: { stopped: false, resolution: 'not_listed' } }, 'Alpha is no longer on the task list. It may still be running. You can ask again.'],
+  ])('does not call an agent stopped, and can be asked again, when its task %s', async (_, error, words) => {
+    api.post.mockRejectedValue(error);
+    render(<AgentDetailPanel />);
+    await pressStop();
+    expect(screen.getByRole('status')).toHaveTextContent(words);
+    expect(screen.getByRole('status')).not.toHaveTextContent(/not at work|nothing left/);
+    await pressStop();
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 
   it('says no where the server is certain', async () => {

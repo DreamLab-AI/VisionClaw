@@ -160,13 +160,24 @@ impl ManagementApiError {
         }
     }
 
-    /// Whether a stop was refused because the task is not at work: it is not known, or has ended.
-    pub fn has_ended(&self) -> bool {
-        use StatusCode as S;
-        matches!(
-            self,
-            Self::ApiError(_, S::NOT_FOUND | S::CONFLICT | S::GONE)
-        )
+    /// What the API says of the task `id` in refusing to stop it; `None` if this is not its own
+    /// word on it, such as the 404 of a path it does not have.
+    pub fn refused_stop(&self, id: &str) -> Option<RefusedStop> {
+        let Self::ApiError(body, status) = self else {
+            return None;
+        };
+        let body: serde_json::Value = serde_json::from_str(body).ok()?;
+        match *status {
+            StatusCode::NOT_FOUND => (body["message"] == format!("Task {id} not found"))
+                .then_some(RefusedStop::NotListed),
+            // Also the answer when the task runs and its process could not be ended.
+            StatusCode::CONFLICT => match body["currentStatus"].as_str()? {
+                "" => None,
+                "running" => Some(RefusedStop::StillRunning),
+                _ => Some(RefusedStop::Ended),
+            },
+            _ => None,
+        }
     }
 
     /// Whether it is certain that the request had no effect: it was not sent, or it was refused.
@@ -180,6 +191,18 @@ impl ManagementApiError {
             Self::NetworkError(_) | Self::DeserializationError(_) | Self::Timeout => false,
         }
     }
+}
+
+/// Why the Management API did not stop a task, in [`ManagementApiError::refused_stop`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusedStop {
+    /// It ran to its end or was stopped before.
+    Ended,
+    /// It is at work, and ending it failed.
+    StillRunning,
+    /// The API does not know it. Its list is in memory and its agents are processes of their own,
+    /// so one started before the API was restarted can still be at work.
+    NotListed,
 }
 
 /// Optional user scoping for [`ManagementApiClient::create_task_with_context`].

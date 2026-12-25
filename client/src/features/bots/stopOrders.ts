@@ -41,15 +41,29 @@ const hasNoTask = (status: number | undefined, body: unknown): boolean => {
 /** What an answer other than "stopped" means, whether it came as a body or as an error. */
 function refusal(name: string, before: boolean, error: { status?: number; data?: unknown }): StopOrder {
   const status = statusOf(error);
-  if (hasNoTask(status, error.data)) {
+  const resolution = (error.data as { resolution?: unknown } | null | undefined)?.resolution;
+  const unknownId = hasNoTask(status, error.data);
+  // The list is in the memory of the service that starts the agents, and they can outlive it. So this is no
+  // proof that the agent has stopped, and may be asked again.
+  if (resolution === 'not_listed' || (unknownId && before)) {
     return {
-      phase: 'closed', tone: 'unsure', mayHaveStopped: before,
-      message: before
-        ? `No running task is listed for ${name} any more, so there is nothing left to stop from here.`
-        : 'It was not started through the task list, so it cannot be stopped from here.',
+      phase: 'open', tone: 'unsure', mayHaveStopped: before,
+      message: `${name} is no longer on the task list. It may still be running. You can ask again.`,
     };
   }
-  if ((error.data as { resolution?: unknown } | null | undefined)?.resolution === 'ended') {
+  if (unknownId) {
+    return {
+      phase: 'closed', tone: 'unsure', mayHaveStopped: before,
+      message: 'It was not started through the task list, so it cannot be stopped from here.',
+    };
+  }
+  if (resolution === 'still_running') {
+    return {
+      phase: 'open', tone: 'bad', mayHaveStopped: before,
+      message: `${name} could not be stopped. It is still at work.`,
+    };
+  }
+  if (resolution === 'ended') {
     return {
       phase: 'closed', tone: 'unsure', mayHaveStopped: before,
       message: `${name} is not at work any more, so there is nothing left to stop.`,
