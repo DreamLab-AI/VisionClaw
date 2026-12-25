@@ -5,6 +5,7 @@
  */
 export interface GroupName {
   id: number;
+  /** In capitals, as a map sets the names of areas, so that no page title looks like it. */
   text: string;
   /** A smaller second line: what the community is about, while the legend is not saying it. */
   detail?: string;

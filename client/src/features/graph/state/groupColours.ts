@@ -34,6 +34,8 @@ const OTHER_RGB = new THREE.Color(GROUP_OTHER);
 const NONE_RGB = new THREE.Color(GROUP_NONE);
 const WHITE = new THREE.Color('#ffffff');
 const _name = new THREE.Color();
+/** Relative luminance a name has at least: about 9:1 on the backdrop, as it also lies on its own hull. */
+const NAME_LUMINANCE = 0.45;
 
 /**
  * Palette slot per group id for the `GROUP_PALETTE.length` largest groups.
@@ -129,9 +131,15 @@ export class GroupColours {
     return s === undefined ? GROUP_OTHER : GROUP_PALETTE[s];
   }
 
-  /** The group's colour lightened for text: a name often lies over its own nodes. */
+  /**
+   * The group's colour for text, lightened no further than reading needs. A fixed share of
+   * white made every name nearly white, and no name could be told from a page's title.
+   */
   nameCss(id: number): string {
-    return `#${this.paint(id, _name).lerp(WHITE, 0.4).getHexString()}`;
+    this.paint(id, _name);
+    const y = 0.2126 * _name.r + 0.7152 * _name.g + 0.0722 * _name.b;
+    if (y < NAME_LUMINANCE) _name.lerp(WHITE, (NAME_LUMINANCE - y) / (1 - y));
+    return `#${_name.getHexString()}`;
   }
 
   /** The same colour, linear RGB, into `out`. */

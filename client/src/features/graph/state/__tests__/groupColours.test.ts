@@ -27,10 +27,11 @@ describe('group palette', () => {
     expect(GROUP_PALETTE.length).toBeGreaterThanOrEqual(10);
     expect(GROUP_PALETTE.length).toBeLessThanOrEqual(12);
     for (const c of [...GROUP_PALETTE, GROUP_OTHER, GROUP_NONE]) expect(contrast(c, '#000033'), c).toBeGreaterThanOrEqual(3);
-    // names are text: 4.5:1
+    // names are text: 7:1, and still the colour of their group
     const g = new GroupColours();
     g.setCounts(new Map(GROUP_PALETTE.map((_, i) => [i + 1, 1])));
-    for (let id = 1; id <= 13; id++) expect(contrast(g.nameCss(id), '#000033')).toBeGreaterThanOrEqual(4.5);
+    for (let id = 1; id <= 13; id++) expect(contrast(g.nameCss(id), '#000033')).toBeGreaterThanOrEqual(7);
+    expect(g.nameCss(1)).toBe(GROUP_PALETTE[0]); // light enough as it is
   });
 });
 

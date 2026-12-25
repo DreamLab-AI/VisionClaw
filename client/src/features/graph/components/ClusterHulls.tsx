@@ -538,7 +538,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   const domainsInLegend = legendShowsCommunities(settings?.visualisation);
   useEffect(() => {
     groupNames.set(labelAnchors.map(({ id, text, domain, at }): GroupName => ({
-      id, text, detail: domainsInLegend ? undefined : domain || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
+      id, text: text.toLocaleUpperCase(), detail: domainsInLegend ? undefined : domain || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
     })));
   }, [labelAnchors, domainsInLegend, colourVersion]);
   useEffect(() => () => { groupNames.set([]); }, []);

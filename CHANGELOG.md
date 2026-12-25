@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-25: group names look like group names
+
+- The name of a community is set in capitals and in the community's colour (ADR-2206). It was almost white and could not be
+  told from a page's title.
+- A second line under a large name no longer lies on the names below it.
+
 ### 2026-12-25: a wide room, voice at home without encryption, and one stored number per setting
 
 **Update server and headsets together.** A headset of this release needs this server for voice on an

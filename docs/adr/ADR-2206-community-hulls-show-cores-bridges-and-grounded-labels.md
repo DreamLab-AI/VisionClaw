@@ -104,3 +104,12 @@ The frame, the endpoint and 0 for "none" are as they were. After a restart the n
   nothing, and every rank could move with a hidden change. Now numbers are missing for other reasons too, and one
   stays while its community does. That a visible node's grouping was found with hidden nodes in it remains, as D4 accepts.
   The detection route for such a caller numbers its own groups from their view alone.
+
+## Note 2026-12-25: names of communities look like names of areas
+
+A community's name (D6) was its colour with a fixed 40 % of white, which made nearly every name white and like a page's
+title. It is now set in capitals, as maps set the names of areas, and its colour is lightened only up to a relative luminance of
+0.45, about 9:1 on the backdrop (`nameCss`). The legend and the panels keep the name as the server writes it. A count under the
+name was tried and dropped: it repeated the legend and crowded the page titles. In the same step the second line of any label
+stands under the first by its own height, as callers reserve it; under a large name it used to land on its neighbours
+(`textLayout.test.ts`).

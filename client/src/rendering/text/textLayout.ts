@@ -3,7 +3,7 @@ import type { GlyphAtlasResult } from './GlyphAtlas';
 // Fallback metrics for characters not in the atlas
 const FALLBACK_ADVANCE = 0.5;
 
-/** Distance between line tops, in glyph heights. */
+/** How far a line's lower edge lies under that of the line above, in its own glyph heights. */
 export const LINE_SPACING = 1.1;
 
 /** Advance width of `text` in ems, as the layouts below step it. */
@@ -66,7 +66,9 @@ export function layoutTextInline(
     if (glyphIdx >= maxGlyphs) break;
 
     const scale = line.fontSize;
-    const glyphHeight = atlas.lineHeight * scale;
+    // By this line's own height, as the callers reserve it: a small line under a large name
+    // would otherwise land on whatever stands below.
+    if (line !== lines[0]) lineOffsetY += atlas.lineHeight * scale * LINE_SPACING;
     tempColor.set(line.color);
     const cr = tempColor.r, cg = tempColor.g, cb = tempColor.b;
 
@@ -126,8 +128,6 @@ export function layoutTextInline(
       accumulated += m.advance * scale;
       glyphIdx++;
     }
-
-    lineOffsetY += glyphHeight * LINE_SPACING;
   }
 
   return glyphIdx - offset;
