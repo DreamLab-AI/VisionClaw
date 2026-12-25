@@ -353,7 +353,20 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             assert_eq!(*count, edges, "{name}: {stats}");
         }
 
+        let system = &stats["systemMetrics"];
+        for unmeasured in [
+            "fps",
+            "gpuUtilization",
+            "networkLatencyMs",
+            "totalNetworkCost",
+        ] {
+            let told = system.get(unmeasured);
+            assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {stats}");
+        }
+
         let status = ask("/api/analytics/gpu-status", who).await;
+        let told = status["performance"].get("temperature");
+        assert_eq!(told, Some(&Value::Null), "{name}: {status}");
         assert_eq!(
             status["compute"]["nodes_processed"], nodes,
             "{name}: {status}"
@@ -423,6 +436,16 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         if let Some(keys) = who {
             let (metrics, progress) = told_by_the_socket(port, keys).await;
             assert_eq!(metrics["computeEdges"], edges, "{name}: {metrics}");
+            assert_eq!(metrics["computeNodes"], nodes, "{name}: {metrics}");
+            for unmeasured in [
+                "gpuUtilization",
+                "memoryUsagePercent",
+                "temperature",
+                "powerDraw",
+            ] {
+                let told = metrics.get(unmeasured);
+                assert_eq!(told, Some(&Value::Null), "{name}, {unmeasured}: {metrics}");
+            }
             let found = if everything {
                 json!(CLUSTERS)
             } else {

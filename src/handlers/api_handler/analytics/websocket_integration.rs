@@ -27,11 +27,12 @@ pub struct AnalyticsWebSocketMessage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GpuMetricsUpdate {
-    pub gpu_utilization: f32,
-    pub memory_usage_percent: f32,
-    pub temperature: f32,
-    pub power_draw: f32,
-    pub active_kernels: u32,
+    /// Nobody measures this and what follows down to `active_kernels`, nor the last two.
+    pub gpu_utilization: Option<f32>,
+    pub memory_usage_percent: Option<f32>,
+    pub temperature: Option<f32>,
+    pub power_draw: Option<f32>,
+    pub active_kernels: Option<u32>,
     pub compute_nodes: u32,
     pub compute_edges: u32,
     pub fps: Option<f32>,
@@ -102,7 +103,6 @@ pub struct GpuAnalyticsWebSocket {
     /// Who opened the socket, for what a message may tell them.
     caller: Rc<Caller>,
     subscription_prefs: SubscriptionPreferences,
-    last_gpu_metrics: Option<GpuMetricsUpdate>,
     heartbeat: Instant,
 }
 
@@ -114,7 +114,6 @@ impl GpuAnalyticsWebSocket {
             app_state,
             caller: Rc::new(caller),
             subscription_prefs: SubscriptionPreferences::default(),
-            last_gpu_metrics: None,
             heartbeat: Instant::now(),
         }
     }
@@ -148,12 +147,12 @@ impl GpuAnalyticsWebSocket {
                     Ok(Ok(stats)) => {
                         let stats = stats_for(&caller, stats).await.ok()?;
                         let metrics = GpuMetricsUpdate {
-                            gpu_utilization: 75.0,
-                            memory_usage_percent: (1000_f32 * 0.5) / 8192.0 * 100.0,
-                            temperature: 68.0,
-                            power_draw: 120.0,
-                            active_kernels: 3,
-                            compute_nodes: 1000,
+                            gpu_utilization: None,
+                            memory_usage_percent: None,
+                            temperature: None,
+                            power_draw: None,
+                            active_kernels: None,
+                            compute_nodes: stats.nodes_count,
                             compute_edges: edge_count(&stats),
                             fps: None,
                             frame_time_ms: None,
@@ -179,7 +178,6 @@ impl GpuAnalyticsWebSocket {
                 };
 
                 act.send_message(ctx, message);
-                act.last_gpu_metrics = Some(metrics);
             }
         }));
     }
@@ -203,11 +201,7 @@ impl GpuAnalyticsWebSocket {
                         progress: task.progress,
                         status: task.status.clone(),
                         clusters_found: task.clusters.as_ref().map(|c| c.len()),
-                        estimated_completion: if task.status == "running" {
-                            Some(chrono::Utc::now().timestamp_millis() as u64 + 30000)
-                        } else {
-                            None
-                        },
+                        estimated_completion: None, // Nobody can tell.
                         error: task.error.clone(),
                     })
                     .collect()

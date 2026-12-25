@@ -79,7 +79,7 @@ function forgetAll(): void {
   useSelectedAgent.setState({}, true);
 
   // Drafts of proposals go and come with their author: showDraftsOf().
-  useOntologyContributionStore.setState({ classes: [], properties: [], classTree: [], propertyTree: [], searchQuery: '', selectedNode: null });
+  useOntologyContributionStore.setState({ classes: [], properties: [], classTree: [], propertyTree: [], searchQuery: '', selectedNode: null, lastUpdate: null, error: null });
   useOntologyStore.setState(useOntologyStore.getInitialState());
   useGroupingRun.setState(useGroupingRun.getInitialState());
   const cloud = useMemoryCloudStore.getInitialState();

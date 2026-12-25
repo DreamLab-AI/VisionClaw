@@ -300,12 +300,14 @@ export function OntologyBrowser({ className, onNodeSelect }: OntologyBrowserProp
     return unsubscribe;
   }, [subscribeToUpdates]);
 
-  // Fetch ontology on mount if empty
+  // Fetch the ontology if nobody has. An answer can be empty, and after an error the person decides:
+  // asking for either again at once would never end.
+  const unread = lastUpdate === null && error === null;
   useEffect(() => {
-    if (classes.length === 0 && properties.length === 0 && !loading) {
-      fetchOntology();
+    if (unread && !loading) {
+      fetchOntology().catch(() => {}); // Shown as `error`.
     }
-  }, [classes.length, properties.length, loading, fetchOntology]);
+  }, [unread, loading, fetchOntology]);
 
   const handleSearch = useCallback((query: string) => {
     setSearchQuery(query);

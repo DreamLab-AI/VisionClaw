@@ -54,7 +54,7 @@ describe('fetchReasoningReport', () => {
 
   it('degrades to the empty report when the endpoint is unavailable', async () => {
     get.mockImplementation(async () => {
-      throw new Error("404");
+      throw Object.assign(new Error('Not Found'), { status: 404 });
     });
     const report = await fetchReasoningReport();
     expect(report.count).toBe(0);
