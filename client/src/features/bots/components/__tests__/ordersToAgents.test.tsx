@@ -8,10 +8,11 @@ const ctx = vi.hoisted(() => ({ agents: [] as unknown[] }));
 vi.mock('../../contexts/BotsDataContext', () => ({ useBotsData: () => ({ botsData: { agents: ctx.agents } }) }));
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
 
+import { nostrAuth } from '../../../../services/nostrAuthService';
 import { endSession } from '../../../../services/session';
 import { useOwnRole } from '../../../../services/powerUserStatus';
 import { useSettingsStore } from '../../../../store/settingsStore';
-import { orderStart, setStartText } from '../../startOrder';
+import { forgetStart, orderStart, setStartText } from '../../startOrder';
 import { orderStop } from '../../stopOrders';
 import { AgentDetailPanel } from '../AgentDetailPanel';
 
@@ -34,7 +35,7 @@ const later = () => {
   return { answer: (v: unknown) => act(async () => answer(v)), fail: (e: unknown) => act(async () => fail(e)) };
 };
 
-beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); endSession(); ctx.agents = [alpha, beta]; });
+beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); endSession(); sessionStorage.clear(); ctx.agents = [alpha, beta]; });
 afterEach(() => { cleanup(); vi.useRealTimers(); useOwnRole.setState(null, true); useSettingsStore.setState({ user: null }); });
 
 const UNKNOWN = [
@@ -238,6 +239,117 @@ describe('closing the panel while a start is out', () => {
     expect(screen.getByRole('textbox', { name: 'Task for the new agent' })).toHaveValue('');
     await tick(4_000);
     expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('the id of an order to start', () => {
+  const reload = () => { cleanup(); endSession(); render(<AgentDetailPanel />); };
+  const again = async () => { fireEvent.click(within(form()).getByRole('button', { name: 'Start a new researcher' })); await tick(); };
+  const ids = () => api.post.mock.calls.map(([, body]) => (body as { orderId: string }).orderId);
+  const box = () => screen.getByRole('textbox', { name: 'Task for the new agent' });
+
+  it('is the same after a reload, and nothing is sent before the person asks', async () => {
+    later();
+    render(<AgentDetailPanel />);
+    await pressStart();
+    reload();
+    expect(box()).toHaveValue('sort');
+    expect(form()).toHaveTextContent('start again with the same text: within ten minutes that asks for the same agent');
+    expect(api.post).toHaveBeenCalledTimes(1);
+    api.post.mockResolvedValue({ data: { taskId: 't-9' } });
+    await again();
+    expect(form()).toHaveTextContent('Task ID: t-9');
+    expect(ids()[1]).toBe(ids()[0]);
+  });
+
+  it.each([
+    ['a timeout', { status: 504 }, true],
+    ['no connection', { status: 0 }, true],
+    ['a word of the server', { status: 500, data: { success: false } }, false],
+    ['a certain no', { status: 500, data: { success: false, started: false } }, false],
+    ['a refusal', { status: 403 }, false],
+  ])('is kept only while the server has said nothing of the order: %s', async (_, error, same) => {
+    api.post.mockRejectedValue(error);
+    render(<AgentDetailPanel />);
+    await pressStart();
+    expect(!!form().textContent?.includes('asks for the same agent')).toBe(same);
+    await again();
+    expect(ids()[1] === ids()[0]).toBe(same);
+  });
+
+  it('is another for another text, and ten minutes later', async () => {
+    api.post.mockRejectedValue({ status: 504 });
+    render(<AgentDetailPanel />);
+    await pressStart();
+    await tick(599_000);
+    await again();
+    expect(ids()[1]).toBe(ids()[0]);
+    fireEvent.change(box(), { target: { value: 'count' } });
+    await again();
+    expect(ids()[2]).not.toBe(ids()[0]);
+    await tick(600_000);
+    await again();
+    expect(new Set(ids()).size).toBe(3);
+  });
+
+  it('does not take the refusal of a second request for a no to the first', async () => {
+    api.post.mockRejectedValue({ status: 504 });
+    render(<AgentDetailPanel />);
+    await pressStart();
+    api.post.mockRejectedValue({ status: 403 });
+    await again();
+    expect(form()).toHaveTextContent('It is not known whether a new agent was started.');
+    expect(form()).toHaveTextContent('Starting an agent takes the Editor role.');
+    await again();
+    expect(new Set(ids()).size).toBe(1);
+    api.post.mockRejectedValue({ status: 500, data: { started: false } });
+    await again();
+    expect(form()).toHaveTextContent('No new agent was started.');
+  });
+
+  it('leads back to the agent after a reload, until it has ended', async () => {
+    api.post.mockResolvedValue({ data: { taskId: 't-9' } });
+    render(<AgentDetailPanel />);
+    await pressStart();
+    reload();
+    expect(form()).toHaveTextContent('Task ID: t-9');
+    expect(within(form()).getByRole('button', { name: 'The new agent is at work' })).toBeDisabled();
+    api.get.mockResolvedValue({ data: { status: 'completed' } });
+    await tick(2_000);
+    expect(form()).toHaveTextContent('The new agent has finished.');
+    reload();
+    expect(box()).toHaveValue('');
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('is nothing to another person, nor to anybody after a sign-out', async () => {
+    const user = vi.spyOn(nostrAuth, 'getCurrentUser');
+    const as = (pubkey: string) => user.mockReturnValue({ pubkey } as ReturnType<typeof nostrAuth.getCurrentUser>);
+    as('aa');
+    later();
+    render(<AgentDetailPanel />);
+    await pressStart();
+    as('bb');
+    reload();
+    expect(box()).toHaveValue('');
+    as('aa');
+    reload();
+    expect(box()).toHaveValue('sort');
+    forgetStart();
+    reload();
+    expect(box()).toHaveValue('');
+    expect(sessionStorage.length).toBe(0);
+    user.mockRestore();
+  });
+
+  it('serves this page also where the browser keeps nothing', async () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    api.post.mockRejectedValue({ status: 504 });
+    render(<AgentDetailPanel />);
+    await pressStart();
+    await again();
+    expect(ids()[1]).toBe(ids()[0]);
+    set.mockRestore();
   });
 });
 

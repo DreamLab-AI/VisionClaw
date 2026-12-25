@@ -1,8 +1,9 @@
 use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
+use crate::actors::task_orders::OrderKey;
 use crate::actors::{
-    CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError, StopTask,
-    TaskOrchestratorActor,
+    CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError, OrderTask,
+    StopTask, TaskOrchestratorActor,
 };
 use crate::services::agent_source::silence;
 use crate::services::bots_client::Agent;
@@ -601,6 +602,10 @@ pub struct SubmitTaskRequest {
     /// Explicit agent type; when absent it is derived from `strategy`.
     #[serde(default)]
     pub agent_type: Option<String>,
+    /// An id of the client's own making, the same when it sends this order again: the answer is
+    /// then that of the first time, and no second agent starts. 16 to 64 letters, digits and `-`.
+    #[serde(default)]
+    pub order_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -697,12 +702,32 @@ fn not_interrupted(requested_id: &str, error: &InterruptError) -> HttpResponse {
     }
 }
 
+/// Have `task` created, once for each order id of this person.
+pub async fn place_order(
+    orchestrator: &actix::Addr<TaskOrchestratorActor>,
+    person: &crate::settings::auth_extractor::AuthenticatedUser,
+    order_id: Option<&str>,
+    task: CreateTask,
+) -> std::result::Result<
+    std::result::Result<crate::services::management_api_client::TaskResponse, CreateTaskError>,
+    actix::MailboxError,
+> {
+    let Some(id) = order_id else {
+        return orchestrator.send(task).await;
+    };
+    let order = OrderKey {
+        by: person.pubkey.clone(),
+        id: id.to_string(),
+    };
+    orchestrator.send(OrderTask { order, task }).await
+}
+
 /// `POST /api/bots/submit-task` — start a new agent of a type with a task. No agent
 /// already at work receives it: priority and swarm only go into the evidence.
 /// Mirrors `spawn_agent_hybrid`'s `CreateTask` transport; fires
 /// `CANARY-VC-D2-STEER` on a live invocation.
 pub async fn submit_task(
-    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    person: crate::settings::auth_extractor::AuthenticatedUser,
     state: web::Data<AppState>,
     req: web::Json<SubmitTaskRequest>,
 ) -> Result<impl Responder> {
@@ -711,6 +736,16 @@ pub async fn submit_task(
         return Ok(HttpResponse::BadRequest().json(json!({
             "success": false,
             "error": "task is empty",
+        })));
+    }
+    let is_id = |id: &str| {
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        (16..=64).contains(&id.len()) && id.bytes().all(plain)
+    };
+    if req.order_id.as_deref().is_some_and(|id| !is_id(id)) {
+        return Ok(HttpResponse::BadRequest().json(json!({
+            "success": false,
+            "error": "orderId is not 16 to 64 letters, digits and '-'",
         })));
     }
 
@@ -737,10 +772,14 @@ pub async fn submit_task(
         claude_flow_agent_id: None,
     };
 
-    match state
-        .get_task_orchestrator_addr()
-        .send(create_task_msg)
-        .await
+    let orchestrator = state.get_task_orchestrator_addr();
+    match place_order(
+        orchestrator,
+        &person,
+        req.order_id.as_deref(),
+        create_task_msg,
+    )
+    .await
     {
         Ok(Ok(task_response)) => {
             info!(

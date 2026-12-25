@@ -24,6 +24,7 @@ import { resetTopologyRevision } from '../store/websocket/topologyRevision';
 import { nodeAnalyticsStore } from '../features/analytics/store/nodeAnalyticsStore';
 import { useAgentActivityStore } from '../features/bots/agentActivityStore';
 import { useSelectedAgent } from '../features/bots/selectedAgentStore';
+import { forgetStart } from '../features/bots/startOrder';
 import { useGroupingRun } from '../features/control-center/hooks/useGroupingRun';
 import { useControlCenterUI } from '../features/control-center/state/useControlCenterUI';
 import { clearToasts, toast } from '../features/design-system/components/Toast';
@@ -102,6 +103,7 @@ function forgetPerson(): void {
   clearToasts(); // they can name pages, and are drawn outside what App mounts anew
   tellDropped(settings);
   forgetJoin();
+  forgetStart();
   agentTelemetry.forget();
 }
 

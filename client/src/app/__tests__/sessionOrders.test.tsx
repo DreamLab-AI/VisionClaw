@@ -286,10 +286,14 @@ describe('sign-out in every order', () => {
   it('what a person could not save yet survives a new start of the page', async () => {
     useSettingsSyncStatus.getState().markUnsaved(['visualisation.graphs.knowledge.physics.repelK'], 'failed');
     rememberJoinAs(ANNE);
+    const order = JSON.stringify({ id: 'x', text: 'sort', at: Date.now(), by: ANNE });
+    sessionStorage.setItem('visionclaw.startOrder', order);
     await annesStay(); // nobody was here before
     expect(Object.keys(useSettingsSyncStatus.getState().unsaved)).toHaveLength(1);
     expect(rememberedJoin()).toEqual({ name: 'Anne', room: 'r' });
+    expect(sessionStorage.getItem('visionclaw.startOrder')).toBe(order);
     await signIn(BEN);
+    expect(sessionStorage.getItem('visionclaw.startOrder')).toBeNull();
     expect(useSettingsSyncStatus.getState().unsaved).toEqual({});
     expect(rememberedJoin()).toEqual({ name: '', room: '' });
   });

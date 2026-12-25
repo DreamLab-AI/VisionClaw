@@ -23,7 +23,7 @@ const start = async () => {
 };
 
 describe('starting an agent from the panel of another', () => {
-  beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); endSession(); ctx.agents = [alpha]; });
+  beforeEach(() => { vi.useFakeTimers(); api.post.mockReset(); api.get.mockReset(); endSession(); sessionStorage.clear(); ctx.agents = [alpha]; });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
   it('says that a new agent gets the text, and that the selected one does not', () => {
@@ -37,7 +37,7 @@ describe('starting an agent from the panel of another', () => {
     api.post.mockResolvedValue({ data: { taskId: 't-9' } });
     render(<AgentDetailPanel />);
     await start();
-    expect(api.post.mock.calls).toEqual([['/bots/submit-task', { task: 'sort the notes', agentType: 'researcher' }]]);
+    expect(api.post.mock.calls).toEqual([['/bots/submit-task', { task: 'sort the notes', agentType: 'researcher', orderId: expect.stringMatching(/^[0-9a-f]{32}$/) }]]);
     expect(form()).toHaveTextContent('A new researcher has started on this task.');
     expect(form()).not.toHaveTextContent('%');
   });

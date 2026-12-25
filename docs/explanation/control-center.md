@@ -328,9 +328,15 @@ widgets — four sections:
   not known whether the order was carried out, and an order is not sent twice by itself. The box
   for commands says the same of a request to the settings assistant. Orders outlive the panel: one
   that is opened again shows the start or stop that is still out. An agent that has left the task
-  list may still be running, because the list does not outlive the service that keeps it. Limits:
-  a reload forgets a start that is still out and allows a second one, two tabs can each start an
-  agent, and one failed question about a new agent's state ends the watch on it and frees the form.
+  list may still be running, because the list does not outlive the service that keeps it.
+  Each order to start an agent has an id, which the tab keeps with its text until the outcome is
+  known, or for ten minutes. After a reload the form shows the order again. Sending the same text
+  once more repeats the order: the server remembers for a quarter of an hour what came of it, and
+  names the same agent instead of starting a second one. Only the person who gave an order can
+  repeat it, and signing out forgets it. Limits: the server remembers in memory only, the last 32
+  orders of a person and 1024 of everybody, so a restart in between allows a second agent. Two
+  tabs can each start an agent, and one failed question about a new agent's state ends the watch
+  on it and frees the form.
 - **SpacePilot** — connection state, device name, the Connect button
   (`SpaceDriver.scan`), and the WebHID-unsupported / insecure-context guidance
   that used to live in the standalone `SpaceMouseStatus` banner (folded in here,

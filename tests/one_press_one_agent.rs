@@ -14,13 +14,16 @@ use visionclaw_server::actors::{
     CreateTask, CreateTaskError, InterruptAgentTask, InterruptError, TaskOrchestratorActor,
 };
 use visionclaw_server::handlers::bots_handler::{
-    hand_to_settings_assistant, stop_by_id, SettingsCommandRequest,
+    hand_to_settings_assistant, place_order, stop_by_id, SettingsCommandRequest,
 };
-use visionclaw_server::services::management_api_client::ManagementApiClient;
+use visionclaw_server::services::management_api_client::{ManagementApiClient, TaskResponse};
+use visionclaw_server::settings::auth_extractor::AuthenticatedUser;
 
 #[derive(Clone, Copy, Debug)]
 enum Creation {
     Accepted,
+    /// Each with an id of its own, after a while.
+    Each,
     /// The status line of a refusal or a failure.
     Fails(&'static str),
     HangsUp,
@@ -62,11 +65,18 @@ fn serve(listener: TcpListener, creation: Creation, tasks: Value) -> Arc<Seen> {
                 let (method, path) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
                 let (status, body) = match method {
                     "POST" => {
-                        seen.creations.fetch_add(1, Ordering::SeqCst);
+                        let before = seen.creations.fetch_add(1, Ordering::SeqCst);
                         match creation {
                             Creation::Accepted => {
                                 let id =
                                     json!({ "taskId": "t-1", "status": "accepted", "message": "" });
+                                ("202 Accepted", id)
+                            }
+                            Creation::Each => {
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                                let id = format!("t-{}", before + 1);
+                                let id =
+                                    json!({ "taskId": id, "status": "accepted", "message": "" });
                                 ("202 Accepted", id)
                             }
                             Creation::Fails(status) => (status, json!({ "error": "no" })),
@@ -308,4 +318,89 @@ async fn a_settings_command_says_that_none_was_started_only_where_that_is_certai
         assert_eq!(seen.creations.load(Ordering::SeqCst), 1, "{creation:?}");
     });
     futures::future::join_all(runs).await;
+}
+
+/// Order [`a_task`] with this text, as this person and with this id.
+async fn order(
+    addr: &actix::Addr<TaskOrchestratorActor>,
+    by: &str,
+    id: Option<&str>,
+    text: &str,
+) -> Result<String, CreateTaskError> {
+    let person = AuthenticatedUser {
+        pubkey: by.into(),
+        is_power_user: false,
+    };
+    let task = CreateTask {
+        task: text.into(),
+        ..a_task()
+    };
+    let answer = place_order(addr, &person, id, task).await.unwrap();
+    answer.map(|TaskResponse { task_id, .. }| task_id)
+}
+
+async fn served(creation: Creation) -> (actix::Addr<TaskOrchestratorActor>, Arc<Seen>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (orchestrator(port), serve(listener, creation, json!([])))
+}
+
+const ID: Option<&str> = Some("0123456789abcdef");
+
+#[actix_rt::test]
+async fn the_same_order_again_gets_the_same_task() {
+    let (addr, seen) = served(Creation::Each).await;
+    // The page that gave it is gone before the answer.
+    let left = Duration::from_millis(100);
+    let gone = tokio::time::timeout(left, order(&addr, "anne", ID, "sort")).await;
+    assert!(gone.is_err());
+    // Twice while it is out, and once afterwards.
+    let again = || order(&addr, "anne", ID, "sort");
+    let (one, two) = futures::future::join(again(), again()).await;
+    assert_eq!((one, two), (Ok("t-1".into()), Ok("t-1".into())));
+    assert_eq!(again().await, Ok("t-1".into()));
+    assert_eq!(seen.creations.load(Ordering::SeqCst), 1);
+}
+
+#[actix_rt::test]
+async fn an_order_id_is_worth_nothing_to_somebody_else() {
+    let (addr, seen) = served(Creation::Each).await;
+    assert_eq!(order(&addr, "anne", ID, "sort").await, Ok("t-1".into()));
+    assert_eq!(order(&addr, "ben", ID, "sort").await, Ok("t-2".into()));
+    assert_eq!(order(&addr, "anne", ID, "sort").await, Ok("t-1".into()));
+    // Another id, or none, is another order.
+    let other = Some("fedcba9876543210");
+    assert_eq!(order(&addr, "anne", other, "sort").await, Ok("t-3".into()));
+    assert_eq!(order(&addr, "anne", None, "sort").await, Ok("t-4".into()));
+    assert_eq!(order(&addr, "anne", None, "sort").await, Ok("t-5".into()));
+    // The id of one order names no other one.
+    let mixed = order(&addr, "anne", ID, "count").await;
+    assert!(
+        matches!(mixed, Err(CreateTaskError::NotStarted(_))),
+        "{mixed:?}"
+    );
+    assert_eq!(seen.creations.load(Ordering::SeqCst), 5);
+}
+
+#[actix_rt::test]
+async fn an_order_is_tried_anew_only_where_it_certainly_started_nothing() {
+    let (addr, seen) = served(Creation::HangsUp).await;
+    for _ in 0..2 {
+        let answer = order(&addr, "anne", ID, "sort").await;
+        assert!(
+            matches!(answer, Err(CreateTaskError::Unknown(_))),
+            "{answer:?}"
+        );
+    }
+    assert_eq!(seen.creations.load(Ordering::SeqCst), 1);
+
+    let (addr, seen) = served(Creation::Fails("403 Forbidden")).await;
+    for _ in 0..2 {
+        let answer = order(&addr, "anne", ID, "sort").await;
+        assert!(
+            matches!(answer, Err(CreateTaskError::NotStarted(_))),
+            "{answer:?}"
+        );
+    }
+    assert_eq!(seen.creations.load(Ordering::SeqCst), 2);
 }

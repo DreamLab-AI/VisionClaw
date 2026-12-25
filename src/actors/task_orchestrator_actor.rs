@@ -24,6 +24,7 @@ use log::{debug, error, info, warn};
 use std::collections::HashMap;
 use std::time::Duration;
 
+use super::task_orders::{Known, OrderKey, TaskOrders};
 use crate::services::management_api_client::{
     ManagementApiClient, ManagementApiError, RefusedStop, TaskInfo, TaskResponse,
     TaskState as ApiTaskState, TaskStatus as ApiTaskStatus,
@@ -60,6 +61,8 @@ pub struct TaskOrchestratorActor {
     /// Set via `SetAgentMonitorAddr`. When present, `TaskStatusChanged` is sent
     /// on every task state transition to trigger an immediate re-poll.
     agent_monitor_addr: Option<Addr<crate::actors::AgentMonitorActor>>,
+    /// The orders of the last minutes, for those that come twice.
+    orders: TaskOrders,
 }
 
 impl TaskOrchestratorActor {
@@ -77,6 +80,7 @@ impl TaskOrchestratorActor {
             max_concurrent_tasks,
             accepting_tasks: true,
             agent_monitor_addr: None,
+            orders: TaskOrders::default(),
         }
     }
 }
@@ -87,7 +91,8 @@ const RETRY_WITHIN: Duration = Duration::from_secs(15);
 
 /// Create a task, and try again only while no connection was made. The Management API takes no
 /// idempotency key for a task, so a request that may have arrived (no answer in time, a 5xx) is
-/// never sent again: each could start one more agent.
+/// never sent again: each could start one more agent. For the same reason [`OrderTask`] remembers
+/// what came of an order that a client may repeat.
 ///
 /// This is a free function (not a method) so it can be called from an async
 /// block without borrowing the actor. Only the HTTP client and retry
@@ -235,6 +240,15 @@ pub struct CreateTask {
     /// claude-flow id exists — do NOT fabricate (a role label / task_id is not a
     /// claude-flow agent id, and a fabricated join re-opens the closed bug).
     pub claude_flow_agent_id: Option<String>,
+}
+
+/// [`CreateTask`] with an id from whoever ordered it. The same order again, from the same person,
+/// gets the answer of the first one, also while that is still out.
+#[derive(Message)]
+#[rtype(result = "Result<TaskResponse, CreateTaskError>")]
+pub struct OrderTask {
+    pub order: OrderKey,
+    pub task: CreateTask,
 }
 
 #[derive(Message)]
@@ -450,6 +464,44 @@ impl Handler<CreateTask> for TaskOrchestratorActor {
                 }
             }),
         )
+    }
+}
+
+impl Handler<OrderTask> for TaskOrchestratorActor {
+    type Result = ResponseActFuture<Self, Result<TaskResponse, CreateTaskError>>;
+
+    fn handle(&mut self, msg: OrderTask, ctx: &mut Self::Context) -> Self::Result {
+        let OrderTask { order, task } = msg;
+        let now = std::time::Instant::now();
+        match self.orders.take(&order, &task.agent, &task.task, now) {
+            Known::New(tell) => {
+                let created = <Self as Handler<CreateTask>>::handle(self, task, ctx);
+                Box::pin(created.map(move |answer, act, _ctx| {
+                    if matches!(answer, Err(CreateTaskError::NotStarted(_))) {
+                        act.orders.forget(&order);
+                    }
+                    tell.send_replace(Some(answer.clone()));
+                    answer
+                }))
+            }
+            Known::Repeat(mut answer) => {
+                info!("[TaskOrchestratorActor] The same order again: no second task");
+                let answer = async move {
+                    let told = answer.wait_for(Option::is_some).await;
+                    told.ok()
+                        .and_then(|answer| answer.clone())
+                        .unwrap_or_else(|| {
+                            let gone = "the first request for it was given up".to_string();
+                            Err(CreateTaskError::Unknown(gone))
+                        })
+                };
+                Box::pin(answer.into_actor(self))
+            }
+            Known::Another => {
+                let used = "the order id was used for another task".to_string();
+                Box::pin(async { Err(CreateTaskError::NotStarted(used)) }.into_actor(self))
+            }
+        }
     }
 }
 

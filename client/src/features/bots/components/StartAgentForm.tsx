@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Button } from '../../design-system/components/Button';
 import { useUnsavedWork } from '@/services/unsavedWork';
 import { STARTING_TAKES_EDITOR, useIsViewer } from '../agentOrders';
-import { NEW_AGENT_TYPE, orderStart, setStartText, useStartOrder, type StartOrder } from '../startOrder';
+import { NEW_AGENT_TYPE, orderStart, resumeStart, setStartText, useStartOrder, type StartOrder } from '../startOrder';
 
 const TONE: Record<StartOrder['phase'], string> = {
   idle: 'bg-muted text-muted-foreground',
@@ -20,6 +20,7 @@ const TONE: Record<StartOrder['phase'], string> = {
 export const StartAgentForm: React.FC = () => {
   const task = useStartOrder();
   const { text } = task;
+  useEffect(resumeStart, []);
   const isViewer = useIsViewer();
   const busy = task.phase === 'starting' || task.phase === 'running';
   // Once handed in, its text stays in the box for a while.

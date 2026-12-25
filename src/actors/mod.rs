@@ -44,6 +44,7 @@ pub mod messages;
 pub mod messaging;
 pub mod ontology_actor;
 pub mod task_orchestrator_actor;
+pub mod task_orders;
 // PRD-008 §5.3 — per-room XR presence broadcast actor
 pub mod presence_actor;
 mod room_roster;
@@ -69,7 +70,7 @@ pub use optimized_settings_actor::OptimizedSettingsActor;
 pub use physics_orchestrator_actor::PhysicsOrchestratorActor;
 pub use task_orchestrator_actor::{
     CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError,
-    ListActiveTasks, StopTask, TaskOrchestratorActor, TaskState,
+    ListActiveTasks, OrderTask, StopTask, TaskOrchestratorActor, TaskState,
 };
 pub use voice_commands::{SwarmIntent, SwarmVoiceResponse, VoiceCommand, VoicePreamble};
 
