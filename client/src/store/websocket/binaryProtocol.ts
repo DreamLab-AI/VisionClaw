@@ -18,10 +18,7 @@ import { binaryProtocol, MessageType } from '../../services/BinaryWebSocketProto
 import type { WebSocketErrorFrame } from './types';
 import { emit } from './connectionManager';
 import { markStreamLive } from './reconnect';
-import { pushTransientBeams } from '../transientBeamStore';
-import { useAgentTargetStore } from '../agentTargetStore';
-import { useAgentActivityStore } from '../../features/bots/agentActivityStore';
-import { isAgentStateFrame } from '../../services/binaryProtocol/agentActionPayload';
+import { dispatchAgentActions } from './agentActionDispatch';
 import { nodeAnalyticsStore } from '../../features/analytics/store/nodeAnalyticsStore';
 
 const logger = createLogger('WebSocketStore');
@@ -243,28 +240,6 @@ function handleAgentActionTagged(data: ArrayBuffer) {
     ? binaryProtocol.decodeAgentActions(data.slice(1))
     : [];
   dispatchAgentActions(actions);
-}
-
-function dispatchAgentActions(actions: ReturnType<typeof binaryProtocol.decodeAgentActions>) {
-  if (actions.length === 0) return;
-  // State frames (ADR-2142 / ADR-2135) are presence plus lifecycle only: they reach the registry and
-  // nothing else, so the 5 s keep-alive adds no beam, heat, drift credit or transcript line.
-  const work = actions.some(isAgentStateFrame) ? actions.filter(a => !isAgentStateFrame(a)) : actions;
-  if (work.length > 0) {
-    // Live transcript + attention heat consume this event.
-    emit('agent-action', work);
-    // Embodied transient beams (0x23 → TransientBeamsLayer). Distinct sink,
-    // pushed in parallel so neither path can starve the other.
-    pushTransientBeams(work);
-    // The Agent Ops activity list, kept whether or not the panel is open.
-    useAgentActivityStore.getState().push(work);
-  }
-  // The agent registry: every source id with live evidence, and its lifecycle (agentTargetStore).
-  useAgentTargetStore.getState().pushActions(actions);
-
-  if (debugState.isDataDebugEnabled()) {
-    logger.debug(`Processed ${actions.length} agent action(s)`);
-  }
 }
 
 // ── Main binary data processor ─────────────────────────────────────────

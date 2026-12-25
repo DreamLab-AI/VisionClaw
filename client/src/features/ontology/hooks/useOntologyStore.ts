@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist, type PersistStorage } from 'zustand/middleware';
 import { produce } from 'immer';
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
@@ -257,6 +257,25 @@ function buildPropertyTree(properties: OntologyProperty[]): OntologyTreeNode[] {
 function generateProposalId(): string {
   return `proposal-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 }
+
+interface StoredDrafts { proposals: OntologyProposal[] }
+
+/** Whose drafts the store holds. While it is nobody, none are read or written. */
+let author: string | null = null;
+
+/** Drafts stay in this browser under the key of the person who wrote them. */
+const draftsOfAuthor: PersistStorage<StoredDrafts> = {
+  getItem: (name) => {
+    if (author === null) return null;
+    try { return JSON.parse(localStorage.getItem(`${name}:${author}`) ?? 'null'); } catch { return null; }
+  },
+  setItem: (name, value) => {
+    if (author === null) return;
+    if (value.state.proposals.length === 0) localStorage.removeItem(`${name}:${author}`);
+    else localStorage.setItem(`${name}:${author}`, JSON.stringify(value));
+  },
+  removeItem: (name) => { if (author !== null) localStorage.removeItem(`${name}:${author}`); },
+};
 
 export const useOntologyContributionStore = create<OntologyContributionState>()(
   persist(
@@ -649,7 +668,7 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
     }),
     {
       name: 'ontology-contribution-store',
-      storage: createJSONStorage(() => localStorage),
+      storage: draftsOfAuthor,
       partialize: (state) => ({
         proposals: state.proposals.filter(p => p.status === 'draft')
       }),
@@ -663,6 +682,14 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
     }
   )
 );
+
+/** Take the drafts on hand off the page, still stored for who wrote them, and bring back those of `person`. */
+export function showDraftsOf(person: string | null): void {
+  author = null; // first: emptying the page must not empty what is stored
+  useOntologyContributionStore.setState({ proposals: [], loading: false, error: null });
+  author = person;
+  if (person !== null) void useOntologyContributionStore.persist.rehydrate();
+}
 
 // Convenience hooks
 export const useOntologyClasses = () => useOntologyContributionStore(state => state.classes);

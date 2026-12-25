@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 87127a9fb91fa0d4f472f0f876ec1fceb05a5d65
+verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -602,5 +602,61 @@ A drag under way is found by the number the client used for it.
 ## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
 
 Main merged; the cited code is unchanged in substance.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e2598329d`, own pins only)
+
+Point 13 narrowed; the cited code holds.
+
+## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
+
+Point 2 amended; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`a02510a2a`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
+
+The first start-up check refuses the same variables as the profile check. The cited code holds.
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
+
+`src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
+
+The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
+
+`src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bcca246df`, third candidate)
+
+Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
 **The decision holds.**

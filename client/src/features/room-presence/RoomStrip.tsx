@@ -12,19 +12,11 @@ import { nostrAuth } from '../../services/nostrAuthService';
 import { initials, inkOn, personColour, personName, shortKey, PALE } from './personLook';
 import { focusInRoom, type RoomFocus } from './roomFocus';
 import { DEFAULT_ROOM, isRoomId, useRoomStore, type Participant } from './roomStore';
+import { rememberedJoin, rememberJoin } from './rememberedJoin';
 import { useRoomLink } from './useRoomLink';
 
-const NAME_KEY = 'visionclaw.room.name';
-const ROOM_KEY = 'visionclaw.room.id';
 const MAX_NAME = 24;
 const DISCS = 4;
-
-const remembered = (key: string): string => {
-  try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
-};
-const remember = (key: string, value: string): void => {
-  try { localStorage.setItem(key, value); } catch { /* it is only a convenience */ }
-};
 
 /** A person on the chip: their colour with their initials on it. */
 const Disc: React.FC<{ did: string; text: string }> = ({ did, text }) => (
@@ -122,16 +114,15 @@ const JoinForm: React.FC = () => {
   const status = useRoomStore((s) => s.status);
   const join = useRoomStore((s) => s.join);
   const leave = useRoomStore((s) => s.leave);
-  const [name, setName] = useState(() => remembered(NAME_KEY));
-  const [room, setRoom] = useState(() => remembered(ROOM_KEY) || DEFAULT_ROOM);
+  const [name, setName] = useState(() => rememberedJoin().name);
+  const [room, setRoom] = useState(() => rememberedJoin().room || DEFAULT_ROOM);
   const [otherRoom, setOtherRoom] = useState(room !== DEFAULT_ROOM);
   const field = 'w-full rounded border border-border bg-background/60 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   const submit = (e: React.FormEvent): void => {
     e.preventDefault();
     const id = otherRoom ? room.trim() : DEFAULT_ROOM;
-    remember(NAME_KEY, name.trim());
-    if (isRoomId(id)) remember(ROOM_KEY, id);
+    rememberJoin(name.trim(), isRoomId(id) ? id : null);
     join(id, name.trim());
   };
   return (

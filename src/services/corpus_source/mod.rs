@@ -114,6 +114,13 @@ pub trait CorpusSource: Send + Sync {
         0
     }
 
+    /// The page at `path` for [`Self::fetch_page`], if this source can read a page that its listing
+    /// left out. Whether the page exists shows when it is fetched.
+    fn page_at(&self, path: &str) -> Option<CorpusPage> {
+        let _ = path;
+        None
+    }
+
     /// Every markdown page under one prefix (a namespace such as the decisions
     /// directory). An absent prefix is an error, not an empty list, so callers
     /// can tell "no such namespace" from "namespace is empty".

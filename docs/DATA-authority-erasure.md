@@ -1,10 +1,12 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.9
+version: 0.2.11
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.11 (2026-12-24): a share or export is opened without the pages that are gone or that its maker no longer sees (ADR-2269). No invariant changed."
+  - "0.2.10 (2026-12-24): a page that an incomplete GitHub listing leaves out stays (ADR-2040). No invariant changed."
   - "0.2.9 (2026-12-24): what becomes of a withdrawn page in the markdown mirror, and where else text of a page may remain (ADR-2040). No invariant changed."
   - "0.2.8 (2026-12-24): held speech from a headset (ADR-2262, proposed) added to what becomes of audio and transcripts. No invariant changed."
   - "0.2.7 (2026-12-24): the saved layout added to the store table (ADR-2252, proposed)."
@@ -110,23 +112,26 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 
 ### Pages that are withdrawn or deleted
 
-A page leaves the graph at the next sync after it is withdrawn or deleted. The
-markdown mirror (`/workspace/ext/data/markdown`, GitHub corpus only) follows it
+A page leaves the graph at the next sync after it is withdrawn or deleted. A page
+counts as deleted only if a complete listing lacks it: when GitHub cuts its listing
+short, or the fallback listing is used, the pages it leaves out stay until a complete
+one (ADR-2040). The markdown mirror (`/workspace/ext/data/markdown`, GitHub corpus only) follows it
 (ADR-2040):
 
 - `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph
   shows the caller that page, and only if the copy is the page's present text. For
   anything else, and when the graph or the sync record cannot be read, it answers as
   for an unknown page. With a local corpus it has nothing to serve.
-- A sync that read its source completely deletes the copies of pages that are
-  withdrawn, gone or changed, if the mirror wrote them
-  (`src/services/markdown_mirror.rs`). A failed or partial listing deletes nothing.
+- Each sync deletes the copies of pages known to be withdrawn or gone, if the mirror
+  wrote them, and writes the published pages it read
+  (`src/services/markdown_mirror.rs`). A copy nobody can judge stays, is not served,
+  and is named in the log with the reason.
 
 Text or facts of the page can remain elsewhere, and no sync removes them:
 
 | Where | What | Until |
 |---|---|---|
-| Graph shares (`data/shared/`) | the sharer's view at that time, with names, definitions and links | the expiry the sharer set, or deletion; none is set by default |
+| Graph shares (`data/shared/`) | the file keeps the sharer's view at that time, and a GEXF or DOT file has a record of its pages' names beside it. Whoever opens the share gets it without pages that are gone or that the sharer no longer sees (ADR-2269); a GraphML or CSV share still has their numbers and links, without names | the expiry the sharer set, or deletion; without either it stays |
 | Graph exports | the same, for the maker only | 24 hours |
 | Derived graph `:summary` | what approved proposals wrote about a class | kept: it is rebuilt from the stored decisions |
 | RuVector `ontology-classes` (off by default) | a class's condensed summary | deletion there |
@@ -196,9 +201,11 @@ distributed transaction and no compensating-action framework in code.
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
   Only the recorded creator may delete (`delete_owned`). **Accepted (2026-11-06):** a
-  share is the creator's own view, frozen (`caller_view` at `src/handlers/graph_export_handler.rs:154`),
+  share is the creator's own view (`caller_view` in `get_current_graph`),
   so it carries every node the creator could see, private ones included, and any
-  authenticated holder of the link reads them (`get_shared_graph`, `:217-260`). That is the
+  authenticated holder of the link reads them (`get_shared_graph`). The view was also
+  accepted as frozen; ADR-2269 reversed that on 2026-12-24: a page is shown only while it
+  exists and the creator still sees it. That a share carries private pages is the
   sharer's choice, the same as mailing an export, not a visibility leak; the register row is
   closed as accepted, not fixed. **Open:** no per-user erasure
   path reaches shares, so erasing a user leaves the shares they created (rows carry

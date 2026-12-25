@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b34a12f82b69903d1eb4c7e7f59344000368bf3e
+verified_commit: 099481758cd5b437dfdf5ac91dea192c01689289
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -995,8 +995,34 @@ Main is merged in, with the analytics that move with their pages. This branch ch
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-24 (`8f76116aa`, with #132)
+
+The cited code holds.
+
 ## Re-verified 2026-12-24 (`b34a12f82`, main with #135)
 
 Main merged; the cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
+
+## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
+
+## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`099481758`, the second candidate)
+
+The cited code holds with the five parts together.
 
 **The decision holds.**

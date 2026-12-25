@@ -3776,6 +3776,14 @@ impl Handler<UploadPositions> for ForceComputeActor {
     }
 }
 
+impl Handler<SaveLayout> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, _: SaveLayout, _ctx: &mut Self::Context) {
+        self.save_layout();
+    }
+}
+
 /// Grab→spring: pin/unpin client-dragged nodes on the GPU compute buffer.
 ///
 /// Pinned nodes are held at their client position every step (see
@@ -3803,7 +3811,8 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         if freed {
             self.begin_release_settle();
         }
-        if msg.reheat {
+        // Without a change no impulse: it would tell everybody of an unpin that did nothing.
+        if msg.reheat && (changed || freed) {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
         if changed {
@@ -6691,6 +6700,49 @@ mod freeze_tests {
         actor
     }
 
+    /// The impulse moves every node of a running layout, so an unpin that does nothing must not
+    /// give one: it would differ from the unpin of a hidden page that stays pinned.
+    #[test]
+    fn only_a_pin_that_changes_gives_an_impulse() {
+        let mut actor = moving();
+        let mut tell = |pins, unpin| {
+            let reheat = true;
+            let message = PinNodePositions {
+                pins,
+                unpin,
+                reheat,
+            };
+            actor.handle(message, &mut Context::new());
+            std::mem::take(&mut actor.pending_impulse)
+        };
+        assert_eq!(tell(vec![], vec![1]), 0.0, "nothing pinned");
+        assert_eq!(tell(vec![], vec![u32::MAX]), 0.0, "a page that is gone");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), RELEASE_IMPULSE, "pinned");
+        assert_eq!(tell(vec![(1, [0.0; 3])], vec![]), 0.0, "the same pin");
+        assert_eq!(tell(vec![(1, [9.0; 3])], vec![]), RELEASE_IMPULSE, "moved");
+        assert_eq!(tell(vec![], vec![1]), RELEASE_IMPULSE, "freed");
+        assert_eq!(tell(vec![], vec![1]), 0.0, "a second time");
+    }
+
+    #[test]
+    fn a_node_unpinned_in_a_hand_gives_its_impulse_when_the_hand_lets_go() {
+        let mut actor = moving();
+        let ctx = &mut Context::new();
+        let pin = |pins, unpin| PinNodePositions {
+            pins,
+            unpin,
+            reheat: true,
+        };
+        actor.handle(pin(vec![(1, [0.0; 3])], vec![]), ctx);
+        let holds = vec![(1, [5.0; 3])];
+        actor.handle(HoldNodes { holder: 7, holds }, ctx);
+        actor.handle(pin(vec![], vec![1]), ctx);
+        actor.pending_impulse = 0.0;
+        let nodes = vec![1];
+        actor.handle(ReleaseNodes { holder: 7, nodes }, ctx);
+        assert_eq!(actor.pending_impulse, RELEASE_IMPULSE);
+    }
+
     fn params(enabled: bool) -> SimulationParams {
         SimulationParams {
             enabled,
@@ -7232,7 +7284,7 @@ mod freeze_tests {
     }
 
     #[actix::test]
-    async fn a_running_layout_is_saved_on_a_timer_and_as_the_engine_stops() {
+    async fn a_running_layout_is_saved_on_a_timer_on_request_and_as_the_engine_stops() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let keeping = || {
@@ -7246,6 +7298,11 @@ mod freeze_tests {
         actix::clock::sleep(3 * LAYOUT_SAVE_INTERVAL).await;
         let all = Some(["a", "b", "c"].map(String::from).to_vec());
         assert_eq!(saved_names(&file), all, "on the timer");
+
+        saved_layout::remove(&file).unwrap();
+        let mut asked = keeping();
+        asked.handle(SaveLayout, &mut Context::new());
+        assert_eq!(saved_names(&file), all, "when it is asked to");
 
         saved_layout::remove(&file).unwrap();
         let mut stopping = keeping();

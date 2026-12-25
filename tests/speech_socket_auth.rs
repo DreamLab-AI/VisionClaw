@@ -318,6 +318,7 @@ impl World {
         );
         let content = Arc::new(ContentAPI::new(github.clone()));
         let speech = Arc::new(SpeechService::new(shared));
+        visionclaw_gpu::test_device::hide_unless_asked_for("speech_socket_auth");
         let mut state = AppState::new(
             settings,
             github,

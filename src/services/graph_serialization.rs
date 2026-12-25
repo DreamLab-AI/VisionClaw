@@ -1,4 +1,5 @@
 use crate::models::graph_export::*;
+use crate::services::share_contents::{pages_of, pages_path};
 use crate::time;
 use anyhow::{anyhow, Result};
 use flate2::write::GzEncoder;
@@ -74,6 +75,10 @@ impl GraphSerializationService {
             ));
         }
 
+        // The record first: a file without one is taken for an old file.
+        if let Some(pages) = pages_of(graph, &request.format) {
+            fs::write(pages_path(&file_path), serde_json::to_vec(&pages)?)?;
+        }
         fs::write(&file_path, &final_data)?;
 
         let download_url = format!("/api/graph/download/{}", export_id);
@@ -116,7 +121,14 @@ impl GraphSerializationService {
             fs::create_dir_all(parent)?;
         }
 
-        fs::rename(export_path, &shared_path)?;
+        if pages_path(&export_path).exists() {
+            fs::rename(pages_path(&export_path), pages_path(&shared_path))?;
+        }
+        if let Err(e) = fs::rename(export_path, &shared_path) {
+            // No share will ever point to its record.
+            let _ = fs::remove_file(pages_path(&shared_path));
+            return Err(e.into());
+        }
 
         let mut shared_graph = SharedGraph::new(NewSharedGraph {
             title: request.title.clone(),
