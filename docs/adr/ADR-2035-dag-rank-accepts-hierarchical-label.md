@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: dafad681933b68c52064dce86e9bb1ba00d79343
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -758,5 +758,14 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
+
+DAG Layering took its levels from links of type hierarchy, which no sync writes, so it moved nothing on a
+real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
+three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
+by default. Not run on a card.
 
 **The decision holds.**
