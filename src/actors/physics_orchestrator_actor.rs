@@ -1427,6 +1427,17 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
                 || (cur.rest_length - new.rest_length).abs() > eps
         };
 
+        // The new forces get the full number of attempts, whatever the old ones had used up. A
+        // layout that was given up is taken up again below or by the GPU actor's resume request.
+        let forces_changed = physics_changed
+            || !crate::actors::gpu::force_compute_actor::same_layout_inputs(
+                &self.target_params,
+                &msg.params,
+            );
+        if forces_changed && !self.gpu_degraded {
+            self.consecutive_gpu_failures = 0;
+        }
+
         self.target_params = msg.params.clone();
 
         // Preserve transient state fields that are managed by the orchestrator,
@@ -1472,12 +1483,6 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // Reset equilibrium counter — stale high value from previous cycle
             // would cause check_equilibrium_and_auto_pause to immediately re-pause.
             self.simulation_params.equilibrium_stability_counter = 0;
-
-            // The new forces get the full number of attempts, whatever the old ones had used up.
-            // A layout that was given up is taken up below, unless it is frozen.
-            if !self.gpu_degraded {
-                self.consecutive_gpu_failures = 0;
-            }
 
             // If physics was paused (from previous settle or equilibrium), unpause
             // and restart the pipeline so the GPU can re-converge under new params.
@@ -2997,6 +3002,16 @@ mod freeze_switch_tests {
         set(&addr, params(true, 200.0)).await;
         fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
         assert!(!told().await, "a changed force counts from the start");
+        let mut also = params(true, 200.0);
+        also.gravity += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "and so does one that starts no settle cycle");
+        also.hub_damping += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "or a changed edge weighting");
+        set(&addr, also).await;
         fail(1).await;
         assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
         assert!(told().await, "the GPU actor tells clients");

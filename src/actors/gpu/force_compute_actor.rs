@@ -2169,12 +2169,9 @@ impl ForceComputeActor {
             }
         };
 
-        let mut unified_compute = match shared_context.unified_compute.try_lock() {
-            Ok(guard) => guard,
-            Err(_) => {
-                warn!("ForceComputeActor: GPU mutex busy during divergence recovery — will retry");
-                return;
-            }
+        let Some(mut unified_compute) = lock_unless_busy(&shared_context.unified_compute) else {
+            warn!("ForceComputeActor: GPU mutex busy during divergence recovery — will retry");
+            return;
         };
         self.recovery_due = false;
 
@@ -3390,6 +3387,7 @@ impl ForceComputeActor {
             self.simulation_params.weight_min = msg.params.weight_min;
             self.simulation_params.weight_max = msg.params.weight_max;
             self.wake("edge weighting", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
         }
 
         // ADR-2204 D4: `repulsionMode` is a weight input too. A switch re-uploads the one
@@ -3399,6 +3397,7 @@ impl ForceComputeActor {
             self.apply_repulsion_mode(msg.params.repulsion_mode)?;
             self.simulation_params.repulsion_mode = msg.params.repulsion_mode;
             self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
         }
 
         // Idempotency: skip reset if ALL GPU-relevant params haven't changed.
@@ -3756,6 +3755,9 @@ impl Handler<UploadPositions> for ForceComputeActor {
             }
         };
 
+        // A step may come before these are written. It must not put the last good ones over them.
+        let recovery_was_due = std::mem::take(&mut self.recovery_due);
+
         // Clone data for move into spawn_blocking
         let positions_x = msg.positions_x;
         let positions_y = msg.positions_y;
@@ -3786,8 +3788,10 @@ impl Handler<UploadPositions> for ForceComputeActor {
             }
         };
 
-        Box::pin(fut.into_actor(self).map(|result, actor, _ctx| {
-            if result.is_ok() {
+        Box::pin(fut.into_actor(self).map(move |result, actor, _ctx| {
+            if result.is_err() {
+                actor.recovery_due |= recovery_was_due;
+            } else {
                 info!("ForceComputeActor: Position upload completed successfully");
                 actor.clear_divergence_state();
                 actor.wake("positions uploaded", WAKE_STEPS);
@@ -5392,6 +5396,23 @@ mod changed_fields_tests {
         );
         assert_eq!(names.len(), 2, "{names:?}");
     }
+}
+
+/// The lock, or `None` while another thread holds it. A panic elsewhere poisons a lock for good,
+/// so that must not read as busy.
+fn lock_unless_busy<T>(lock: &std::sync::Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
+    match lock.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+/// True when `new` lays the graph out as `cur` does: everything this actor reads from the settings.
+pub(crate) fn same_layout_inputs(cur: &SimulationParams, new: &SimulationParams) -> bool {
+    same_gpu_inputs(cur, new)
+        && cur.repulsion_mode == new.repulsion_mode
+        && cur.weighting_profile(None) == new.weighting_profile(None)
 }
 
 /// True when every GPU-relevant field of `new` equals `cur` (the idempotency gate of
@@ -7199,6 +7220,78 @@ mod freeze_tests {
         }
     }
 
+    #[derive(actix::Message)]
+    #[rtype(result = "(bool, bool)")]
+    struct HaltedAndDue;
+
+    impl Handler<HaltedAndDue> for ForceComputeActor {
+        type Result = MessageResult<HaltedAndDue>;
+        fn handle(&mut self, _: HaltedAndDue, _: &mut Self::Context) -> Self::Result {
+            MessageResult((self.simulation_halted, self.recovery_due))
+        }
+    }
+
+    /// Hold the card for half a second from another thread, so that a call which waits for it is
+    /// late and does not hang the test.
+    fn busy(context: &Arc<SharedGPUContext>) -> std::thread::JoinHandle<()> {
+        let engine = context.unified_compute.clone();
+        let (holds, held) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _engine = engine.lock().unwrap();
+            holds.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        });
+        held.recv().unwrap();
+        thread
+    }
+
+    /// The breaker itself: five frames that are not finite stop the layout, and its last good
+    /// positions are on the card again, at once or, if that was busy, before the next step.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn the_breaker_stops_a_layout_and_brings_the_last_good_positions_back() {
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut maker = ForceComputeActor::new();
+        maker.initialize_own_gpu_context();
+        let context = maker.shared_context.expect("an engine");
+        let mut actor = ForceComputeActor::new();
+        actor.pending_graph_data = Some(named(&["a", "b", "c"]));
+        let given = SetSharedGPUContext {
+            context: context.clone(),
+            graph_service_addr: None,
+            correlation_id: None,
+        };
+        Handler::handle(&mut actor, given, &mut Context::new()).unwrap();
+        let addr = actor.start();
+        let step = || async {
+            addr.send(ComputeForces {
+                correlation_id: None,
+            })
+            .await
+            .unwrap()
+            .unwrap()
+        };
+        step().await;
+        for frame in 1..=MAX_CONSECUTIVE_BAD_FRAMES {
+            assert_eq!(addr.send(HaltedAndDue).await.unwrap(), (false, false));
+            let nan = [f32::NAN; 3];
+            context
+                .unified_compute
+                .lock()
+                .unwrap()
+                .update_positions_only(&nan, &nan, &nan)
+                .unwrap();
+            step().await;
+            let (halted, _) = addr.send(HaltedAndDue).await.unwrap();
+            assert_eq!(halted, frame == MAX_CONSECUTIVE_BAD_FRAMES, "{frame}");
+        }
+        let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
+        assert!(
+            !due && resident.iter().all(|p| p.is_finite()),
+            "{resident:?}"
+        );
+    }
+
     /// After a layout ran away, new positions stay, any other change brings the last good ones
     /// back, and a card that is busy just then only puts that off.
     #[actix::test]
@@ -7239,16 +7332,28 @@ mod freeze_tests {
         assert!(!due);
 
         addr.send(RunAway).await.unwrap();
-        {
-            let _busy = context.unified_compute.lock().unwrap();
-            addr.send(crate::actors::messages::PinNodePositions {
-                pins: vec![(1, [2.0, 0.0, 0.0])],
-                unpin: vec![],
-                reheat: false,
-            })
-            .await
-            .unwrap();
-        }
+        let pin = |x| crate::actors::messages::PinNodePositions {
+            pins: vec![(1, [x, 0.0, 0.0])],
+            unpin: vec![],
+            reheat: false,
+        };
+        let holder = busy(&context);
+        addr.send(pin(2.0)).await.unwrap();
+        assert_eq!(
+            addr.send(HaltedAndDue).await.unwrap(),
+            (false, true),
+            "the card was busy"
+        );
+        let written = addr.send(upload([70.0, 80.0, 90.0]));
+        let (_, due) = addr.send(HaltedAndDue).await.unwrap();
+        assert!(!due, "new positions wait for the card");
+        written.await.unwrap().unwrap();
+        holder.join().unwrap();
+
+        addr.send(RunAway).await.unwrap();
+        let holder = busy(&context);
+        addr.send(pin(3.0)).await.unwrap();
+        holder.join().unwrap();
         let (resident, due) = addr.send(ResidentAndDue).await.unwrap();
         assert!(due && resident[0].x == 70.0, "the card was busy");
         let mut on = params(true);
@@ -7279,6 +7384,21 @@ mod freeze_tests {
         );
     }
 
+    /// The first failed start is told, and the actor lives on, also where the toolkit's stub stands
+    /// in for a driver and no error of the CUDA library can be printed.
+    #[test]
+    fn an_engine_that_cannot_start_is_told_and_harms_nothing() {
+        if cust::init(cust::CudaFlags::empty()).is_ok() {
+            println!("SKIPPED: this machine has a CUDA device");
+            return;
+        }
+        let mut actor = ForceComputeActor::new();
+        actor.pending_graph_data = Some(named(&["a", "b"]));
+        actor.initialize_own_gpu_context();
+        assert_eq!(actor.gpu_self_init_attempts, 1);
+        assert!(actor.settlement_snapshot().engine_missing);
+    }
+
     /// Without a card the attempts go on for ever, but ever more rarely, and a client can tell this
     /// layout from a paused one.
     #[test]
@@ -7289,6 +7409,11 @@ mod freeze_tests {
         let mut actor = ForceComputeActor::new();
         assert!(actor.own_engine_due());
         assert!(!actor.settlement_snapshot().engine_missing, "not tried yet");
+        actor.gpu_self_init_attempts = 1;
+        assert!(
+            actor.settlement_snapshot().engine_missing,
+            "the first tells"
+        );
         actor.gpu_self_init_attempts = 1000;
         for (ago, due) in [(59, false), (61, true)] {
             let last = Instant::now() - std::time::Duration::from_secs(ago);
@@ -7964,8 +8089,36 @@ mod freeze_tests {
         assert_eq!(actor.consecutive_bad_frames, 0, "damping");
         actor.consecutive_bad_frames = 2;
         damped.repel_k *= 2.0;
-        actor.receive_params(damped).unwrap();
+        actor.receive_params(damped.clone()).unwrap();
         assert_eq!(actor.consecutive_bad_frames, 0, "a force");
+        actor.consecutive_bad_frames = 2;
+        actor.receive_params(damped.clone()).unwrap();
+        assert_eq!(actor.consecutive_bad_frames, 2, "the same again");
+        damped.hub_damping += 0.1;
+        actor.receive_params(damped.clone()).unwrap();
+        assert_eq!(actor.consecutive_bad_frames, 0, "edge weighting");
+        actor.consecutive_bad_frames = 2;
+        damped.repulsion_mode = visionclaw_domain::weighting::RepulsionMode::Strength;
+        actor.receive_params(damped).unwrap();
+        assert_eq!(actor.consecutive_bad_frames, 0, "repulsion mode");
+    }
+
+    /// A panic elsewhere must not put a recovery off for ever.
+    #[test]
+    fn a_poisoned_lock_is_not_a_busy_one() {
+        let lock = std::sync::Mutex::new(7);
+        {
+            let _held = lock.lock().unwrap();
+            assert!(lock_unless_busy(&lock).is_none());
+        }
+        std::thread::scope(|s| {
+            let panics = s.spawn(|| {
+                let _held = lock.lock().unwrap();
+                panic!("while holding it");
+            });
+            assert!(panics.join().is_err());
+        });
+        assert_eq!(lock_unless_busy(&lock).as_deref(), Some(&7));
     }
 
     /// The switch wins at once: on carries on as normal running, and off then freezes there.
