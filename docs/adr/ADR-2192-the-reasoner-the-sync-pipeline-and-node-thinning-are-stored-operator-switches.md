@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0a2e6d2ec1a9e5c5cc5cd69dbfb9ac9d168ffcb5
+verified_commit: aea51631fbabcd9ec23d7ef48e3c4e8d84f62f2d
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -474,5 +474,11 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
 
 **The decision holds.**

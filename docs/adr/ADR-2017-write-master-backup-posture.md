@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0a2e6d2ec1a9e5c5cc5cd69dbfb9ac9d168ffcb5
+verified_commit: aea51631fbabcd9ec23d7ef48e3c4e8d84f62f2d
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -442,5 +442,11 @@ The merge joins two sides that were each verified above. In the files this recor
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
 The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
 
 **The decision holds.**
