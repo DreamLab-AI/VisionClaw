@@ -163,10 +163,23 @@ pub struct OntologyProjection {
     pub axioms: Vec<OwlAxiom>,
 }
 
+/// The page a link target names: `Page` in `Page#Heading`, `Page^block` and `Page.md`. A target
+/// without a page (`#Heading`) stays as it is.
+fn page_of(target: &str) -> &str {
+    let page = target.split(['#', '^']).next().unwrap_or(target).trim();
+    let page = page.strip_suffix(".md").unwrap_or(page);
+    if page.is_empty() {
+        target
+    } else {
+        page
+    }
+}
+
 /// Project ontology pages to OWL classes and axioms through the vocabulary.
 ///
 /// A relation target resolves to the `resource` of the page it names — by
-/// page id, title or slug, case-insensitively — and otherwise to
+/// page id, title or slug, case-insensitively, with or without a heading, a
+/// block or `.md` — and otherwise to
 /// `namespace + slug(target)`, the long-tail concept IRI `vault build` mints
 /// too. The taxonomy relation (the key whose property is `rdfs:subClassOf`)
 /// fills `parent_classes` and yields the `SubClassOf` axioms; the others fill
@@ -188,10 +201,11 @@ pub fn project_ontology(pages: &[ParsedPage], vocab: &Vocabulary) -> OntologyPro
         }
     }
     let resolve = |target: &str| {
-        by_name
-            .get(&target.to_lowercase())
-            .cloned()
-            .unwrap_or_else(|| format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(target)))
+        let known = |name: &str| by_name.get(&name.to_lowercase()).cloned();
+        let page = page_of(target);
+        known(target)
+            .or_else(|| known(page))
+            .unwrap_or_else(|| format!("{CLASS_NAMESPACE}{}", vault_core::slug::slugify(page)))
     };
     let taxonomy = vocab.taxonomy_key();
 
@@ -304,6 +318,30 @@ A fixture class. See [[Body Only]].
             .collect();
         assert_eq!(targets, vec!["gamma"]);
         assert_eq!(e.outbound_links[0].target_label, "Gamma");
+    }
+
+    #[test]
+    fn a_relation_to_a_part_of_a_page_names_the_page() {
+        let page = |name: &str, parents: &str| {
+            let text = format!("---\ntype: Class\ntitle: {name}\nis-a: [{parents}]\n---\n");
+            parse_page(&text, &format!("knowledge/{name}.md"), &bases())
+                .unwrap()
+                .unwrap()
+        };
+        let links = [
+            "Written#Part", "Written^block", "Written.md", "Nobody#Part", "Nobody^block",
+            "Nobody.md", "Nobody.md#Part", "Nobody Else", "#Part",
+        ];
+        let links = links.map(|link| format!("'[[{link}]]'")).join(", ");
+        let out = project_ontology(&[page("Written", ""), page("Child", &links)], &test_vocabulary());
+        let slugs: Vec<&str> = out.classes[1]
+            .parent_classes
+            .iter()
+            .map(|iri| iri.strip_prefix(CLASS_NAMESPACE).unwrap())
+            .collect();
+        let nobody = ["nobody"; 4];
+        let expected = [&["written"; 3][..], &nobody[..], &["nobody-else", "part"][..]].concat();
+        assert_eq!(slugs, expected);
     }
 
     #[test]

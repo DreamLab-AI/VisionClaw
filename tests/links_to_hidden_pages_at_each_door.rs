@@ -213,6 +213,39 @@ async fn an_iri_made_of_a_hidden_pages_name_is_hidden() {
     assert_eq!(kept, ["note"].map(iri));
 }
 
+/// A relation to a part of a page was stored with the part in the IRI. That of a hidden page goes;
+/// a longer name of a visible page, of a class or of a page nobody wrote is not one.
+#[tokio::test]
+async fn an_iri_made_of_a_link_to_a_part_of_a_hidden_page_is_hidden() {
+    let repo =
+        OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()));
+    let iri = |slug: &str| format!("urn:ngm:class:{slug}");
+    let parts = ["note-part", "note-block", "note-md", "note-md-a-long-part", "second-name-part"];
+    // `Note Book` is a public page, `note-taking` a class without one, `Notes` nobody's.
+    let others = ["note-book", "note-book-part", "note-taking", "notes-part", "not-written"];
+    let all: Vec<String> = parts.iter().chain(&others).map(|slug| iri(slug)).collect();
+    let company = OwlClass {
+        iri: "mv:Company".into(),
+        parent_classes: all.clone(),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&company).await.unwrap();
+    let taking = OwlClass {
+        iri: iri("note-taking"),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&taking).await.unwrap();
+    let mut graph = (*graph()).clone();
+    let mut book = Node::new_with_id("Note Book".into(), Some(3));
+    book.label = "Note Book".into();
+    book.metadata.insert("public".into(), "true".into());
+    graph.nodes.push(book);
+
+    let hidden = hidden_classes(&Arc::new(graph), None).with_only_named(&repo).await;
+    let left = hidden.unwrap().class(Some(company)).unwrap().parent_classes;
+    assert_eq!(left, others.map(iri));
+}
+
 /// Nothing the store said is kept: a class made at run time, one deleted and a new relation all
 /// count for the next reader, and so does a new record of the private notes.
 #[tokio::test]

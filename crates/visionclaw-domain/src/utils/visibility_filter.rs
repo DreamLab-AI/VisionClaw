@@ -458,11 +458,22 @@ impl HiddenLinks {
     /// Whether a class IRI with this slug is made of the name of a hidden page, and no page the
     /// caller sees can have given it. Without a complete record every slug is that no visible page
     /// has.
+    ///
+    /// A store can hold IRIs of links to a part of a page, `note-heading` for `[[Note#Heading]]`,
+    /// and any words can be a heading. So the longest beginning that is a page's name decides: of
+    /// `public-page-heading` that is `Public Page`, also if there is a hidden `Public`.
     pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
+        if !names.withheld.is_complete() {
+            return !names.visible.has_slug(slug);
+        }
         let hidden = [&names.hidden, &names.withheld.names];
-        !names.visible.has_slug(slug)
-            && (!names.withheld.is_complete() || hidden.iter().any(|of| of.has_slug(slug)))
+        std::iter::successors(Some(slug), |slug| slug.rsplit_once('-').map(|(page, _)| page))
+            .find_map(|page| {
+                let visible = names.visible.has_slug(page).then_some(false);
+                visible.or_else(|| hidden.iter().any(|of| of.has_slug(page)).then_some(true))
+            })
+            .unwrap_or(false)
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
