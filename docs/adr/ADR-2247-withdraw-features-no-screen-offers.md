@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -129,3 +129,9 @@ The cited code holds.
 Its parts together; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
+
+**The decision holds.** Checked by reading the diff.

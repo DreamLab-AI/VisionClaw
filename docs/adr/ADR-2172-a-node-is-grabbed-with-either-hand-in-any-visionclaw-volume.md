@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
+verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -377,5 +377,11 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. A node in the hand still keeps the two-hand gesture from starting, and a grab in a turned and scaled room follows the hand (`test_grip_in_a_room.gd`).
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
 
 **The decision holds.** Checked by reading the diff.
