@@ -29,6 +29,7 @@ const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   agents: 26,
   provenance: 4,
   graphView: 22,
+  headset: 1,
 };
 
 /** Fields per SECTION (ADR-2189): what the rail, the dock and hotkeys 1..7 open. */
@@ -37,7 +38,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 82, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 50,
+  look: 51, // + Room Size of the headset (ADR-2271)
   agents: 30,
   system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
 };
@@ -185,7 +186,7 @@ const ADR_2206_PATHS: string[] = [
 const TOTAL_FIELDS =
   168 - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
-  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
+  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + 1 /* the headset's room size, ADR-2271 */ + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
 
 /**
@@ -385,7 +386,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 
@@ -546,6 +547,17 @@ describe('control-center settings registry', () => {
       }
       if (f.type === 'select') expect(f.options, key).toContain(value);
     }
+  });
+
+  it('(c8) the headset fields are the document the Rust definition emits, on the visual bucket', async () => {
+    const { DEFAULT_HEADSET } = await import('../../../../api/settings/defaults');
+    const doc = (await import('../headsetFields.json')).default;
+    const group = SOURCE_GROUPS.find((g) => g.id === 'headset')!;
+    expect(group.fields).toHaveLength(doc.fields.length);
+    const room = REGISTRY.find((g) => g.id === 'look')!.fields.find((f) => f.path === 'visualisation.headset.roomWidthM')!;
+    expect(room).toMatchObject({ type: 'slider', min: 6, max: 66, step: 6, subgroup: 'Headset' });
+    expect(DEFAULT_HEADSET.roomWidthM).toBe(60);
+    expect(serverBucketFor(room.path)).toBe('visual');
   });
 
   it('(c6b) the stream settings sit in System › Connection on the physics bucket with the validated ranges', () => {

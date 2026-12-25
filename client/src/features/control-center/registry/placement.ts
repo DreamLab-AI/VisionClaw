@@ -84,6 +84,7 @@ export const SECTION_DEFS: SectionDef[] = [
       'Ambience',
       'Animation',
       'Motion smoothing',
+      'Headset',
     ],
   },
   {
@@ -171,6 +172,7 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'graphView|Overview Nodes': ['look', 'Nodes'],
   'graphView|Explore': ['encode', 'Colour & size'],
   'graphView|Labels': ['encode', 'Labels'],
+  'headset|Room': ['look', 'Headset'],
 };
 
 const K = 'visualisation.graphs.knowledge.';

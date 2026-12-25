@@ -149,4 +149,8 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That is the wearer's own view: nothing is sent. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open.
 
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
+
 **The decision holds.** Checked by reading the diff.

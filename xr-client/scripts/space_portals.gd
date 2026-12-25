@@ -8,8 +8,9 @@ extends Node3D
 ##
 ## The ring stays the default layout. This node adds one opt-in state on top of
 ## `VolumeArrangement`: one volume is *entered*, it stays BOUNDED but gets
-## room-scale bounds (ROOM_BOUNDS, set through `set_runtime_bounds` so the
-## emulated 4 m clamp is bypassed) and is centred on the user's floor position.
+## room-scale bounds (`room_width` metres wide, the wearer's setting, or the volume's own
+## `room_bounds`; ADR-2271; set through `set_runtime_bounds` so the emulated 4 m clamp is
+## bypassed) and is centred on the user's floor position.
 ## Every other visible, open volume moves onto a portal ring outside that box,
 ## facing the user at eye height. A portal is the volume's real box and real
 ## content; the only addition is one membrane quad on its user-facing face,
@@ -37,7 +38,8 @@ extends Node3D
 ## the boxes over EASE_SEC through `VolumeArrangement.ease_volume_to` when
 ## entering from the ring and when the portal ring is re-laid. Leaving and
 ## swapping always take the dim path, in either setting: both shrink a room's
-## content, and E7 forbids an eased shrink. An arrangement that carries a
+## content, and E7 forbids an eased shrink. So does a room whose portals grow with it
+## (`RoomSize.portal_scale`), because it opens up over tens of metres. An arrangement that carries a
 ## two-hand transform cannot ease without jumping, so it takes the dim path too.
 ##
 ## Both grips move, turn and scale the arrangement in a space as in the ring. Each
@@ -47,8 +49,8 @@ extends Node3D
 const VolumeArrangement := preload("res://scripts/volume_arrangement.gd")
 const SpatialVolume := preload("res://scripts/spatial_volume.gd")
 
-## Room-scale bounds of the entered volume, metres (full extents).
-const ROOM_BOUNDS := Vector3(6.0, 3.0, 6.0)
+const RoomSize := preload("res://scripts/room_size.gd")
+
 ## Clear gap between the room box and a portal's bounding circle, metres.
 const PORTAL_MARGIN := 0.3
 ## Angle between neighbouring portals on the ring, degrees.
@@ -121,6 +123,8 @@ var reduced_motion := true:
 		_set_motion_uniform()
 ## Walk-through (`xr.portal_walkthrough`); off by default.
 var walkthrough_enabled := false
+## The width of an entered room, metres (`set_room_width`).
+var room_width := RoomSize.default_width()
 var membranes: MultiMeshInstance3D
 var fade_quad: MeshInstance3D
 
@@ -185,12 +189,12 @@ static func portal_layout(user: Vector3, heading: Vector3, room: Vector3,
 	return out
 
 
-## The entered room's transform: centred on the user's floor point, box bottom
-## at `user.y`, turned to `heading`.
+## The entered room's transform: centred on the user's floor point, its middle
+## `RoomSize.middle` above `user.y`, turned to `heading`.
 static func room_transform(user: Vector3, heading: Vector3, room: Vector3) -> Transform3D:
 	var fwd := Vector3(heading.x, 0.0, heading.z)
 	fwd = Vector3(0.0, 0.0, -1.0) if fwd.length() < 1.0e-6 else fwd.normalized()
-	return Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(user.x, user.y + room.y * 0.5, user.z))
+	return Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(user.x, user.y + RoomSize.middle(room), user.z))
 
 
 ## ADR-2178: the yaw basis that turns the stage's −Z onto `heading` (XZ only).
@@ -415,7 +419,7 @@ func enter(id: StringName, user_world: Vector3, heading_world: Vector3 = Vector3
 	_dwell_id = &""
 	arrangement.layout_locked = true
 	# A swap shrinks the outgoing room's content, and E7 forbids an eased shrink.
-	var instant := reduced_motion or old != &"" or _by_hand.has(_space_key()) \
+	var instant := not _may_ease() or old != &"" or _by_hand.has(_space_key()) \
 			or not arrangement.transform.is_equal_approx(Transform3D.IDENTITY)
 	var apply := func(duration: float) -> void:
 		_apply_layout(old, duration, duration <= 0.0)
@@ -586,6 +590,66 @@ func portal_ids() -> Array[StringName]:
 
 # --- moved by hand ------------------------------------------------------------
 
+## Rooms are `width` metres wide from now on. What the grips did to them is dropped, as by Fit
+## view: the size asked for is the size one sees. One that is stood in follows in the dark.
+func set_room_width(width: float) -> void:
+	if is_equal_approx(width, room_width):
+		return
+	room_width = width
+	if arrangement == null:
+		return
+	for v: Node3D in arrangement.volumes():
+		if v.room_bounds == Vector3.ZERO:
+			_by_hand.erase("%s+" % v.volume_id)
+
+
+## The extents volume `v` has as a room.
+func room_of(v: Node3D) -> Vector3:
+	return v.room_bounds if v.room_bounds != Vector3.ZERO else RoomSize.bounds(room_width)
+
+
+## (smallest, largest) scale both grips can give the entered room; of the merged space, whose
+## scale is its own, nothing is said here (Vector2.ZERO).
+func hand_limits() -> Vector2:
+	var room := _open_room()
+	return Vector2.ZERO if room == Vector3.ZERO else RoomSize.hand_limits(room)
+
+
+## Metres from one corner of the entered room to the opposite one as it now stands, hands'
+## scale included; 0 with no room round the user, and in the merged space.
+func room_corner() -> float:
+	return _open_room().length() * (arrangement.global_transform.basis.get_scale().x if is_entered() else 1.0)
+
+
+## Width of the entered room as it now stands, hands' scale included; 0 as for `room_corner`.
+func room_width_now() -> float:
+	return _open_room().x * (arrangement.global_transform.basis.get_scale().x if is_entered() else 1.0)
+
+
+## What both grips turn and scale the arrangement about, in its own frame, when `middle` is the
+## middle of its boxes. The portals pull that middle ahead of the wearer, in a large room by many
+## metres, and a room made small about it would end up out of reach: it comes back towards
+## the wearer by as much as the portals have grown, to where it is in the smallest room.
+func hand_pivot(middle: Vector3) -> Vector3:
+	return Vector3(_user.x, middle.y, _user.z).lerp(middle, 1.0 / RoomSize.portal_scale(_open_room()))
+
+
+func _open_room() -> Vector3:
+	var v: Node3D = arrangement.volume(_entered) if arrangement != null and _entered != &"" and _guest == &"" else null
+	return Vector3.ZERO if v == null else room_of(v)
+
+
+# Whether boxes may glide to their places round the entered room.
+func _may_ease() -> bool:
+	return not reduced_motion and is_equal_approx(RoomSize.portal_scale(_open_room()), 1.0)
+
+
+# Lands a new `room_width` in the room one is in (always in full dark).
+func _resize_room() -> void:
+	_by_hand.erase(_space_key())
+	_apply_layout(&"", 0.0, true)
+
+
 ## The space as it now stands is how it is found on the next enter. The scene calls this
 ## whenever it has written the arrangement's transform in an entered space.
 func remember_by_hand() -> void:
@@ -652,9 +716,10 @@ func _apply_layout(old: StringName, duration: float, snap_content: bool) -> void
 	if room == null:
 		return
 	room.set_portal_room(true)
-	if not room.bounds.is_equal_approx(ROOM_BOUNDS) or room.bounds_mode != SpatialVolume.BoundsMode.BOUNDED:
-		room.set_runtime_bounds(ROOM_BOUNDS, SpatialVolume.BoundsMode.BOUNDED)
-	var room_xf := room_transform(_user, _heading, ROOM_BOUNDS)
+	var size := room_of(room)
+	if not room.bounds.is_equal_approx(size) or room.bounds_mode != SpatialVolume.BoundsMode.BOUNDED:
+		room.set_runtime_bounds(size, SpatialVolume.BoundsMode.BOUNDED)
+	var room_xf := room_transform(_user, _heading, size)
 	arrangement.ease_volume_to(_entered, room_xf, duration)
 	_layout_portals(duration)
 	if snap_content:
@@ -707,12 +772,14 @@ func _relayout_portals() -> void:
 
 func _layout_portals(duration: float) -> void:
 	var ids := portal_ids()
+	var room := _open_room()
+	var grown := RoomSize.portal_scale(room)
 	var sizes: Array = []
 	for id: StringName in ids:
-		sizes.append((arrangement.volume(id) as Node3D).bounds)
-	var xfs := portal_layout(_user, _heading, ROOM_BOUNDS, sizes, _eye_y)
+		sizes.append((arrangement.volume(id) as Node3D).bounds * grown)
+	var xfs := portal_layout(_user, _heading, room, sizes, _eye_y)
 	for i: int in ids.size():
-		arrangement.ease_volume_to(ids[i], xfs[i], duration)
+		arrangement.ease_volume_to(ids[i], xfs[i].scaled_local(Vector3.ONE * grown), duration)
 
 
 func _restore_bounds(v: Node3D) -> void:
@@ -827,8 +894,10 @@ func tick(delta: float) -> void:
 		return
 	if _phase == Phase.IDLE:
 		var sig := _make_signature()
-		if sig != _signature:
-			if reduced_motion:
+		if not room.bounds.is_equal_approx(room_of(room)):
+			_begin_dim(_resize_room)
+		elif sig != _signature:
+			if not _may_ease():
 				_begin_dim(_relayout_portals)
 			else:
 				_layout_portals(EASE_SEC)

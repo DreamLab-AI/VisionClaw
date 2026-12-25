@@ -85,4 +85,8 @@ All others were rewritten for the new places.
 
 `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
 
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
+
 **The decision holds.** Checked by reading the diff.

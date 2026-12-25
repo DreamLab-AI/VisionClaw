@@ -636,6 +636,7 @@ func test_candidate_merge_costs_well_under_a_frame_at_13k_nodes() -> void:
 
 func test_no_grab_starts_during_the_first_room_entry_ease() -> void:
 	var scene: Node3D = await _make_scene()
+	scene.set_server_room_width(6.0)  # a larger room opens in the dark
 	_settle(scene)
 	scene._portals.reduced_motion = false
 	_fake(scene)

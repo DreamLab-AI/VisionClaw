@@ -17,9 +17,6 @@ const THUMBSTICKS: Array[String] = [
 ]
 const PUSH: float = 0.7
 const REST: float = 0.35
-## How far away a teleport may land (== hand_gesture.rs TELEPORT_REACH_M).
-const REACH_M: float = 6.0
-
 ## The floor point aimed at, or not finite.
 var target := Vector3.INF
 # "", "turn" or "aim": what this push is for, until the stick rests again.
@@ -34,7 +31,8 @@ static func has_stick(controller: XRController3D) -> bool:
 
 ## One frame. `aim` is the controller in the world, `floor_y` the floor's height. Returns
 ## {turn: steps to the right} or {go: floor point} on the frame something happens, else {}.
-func step(stick: Vector2, aim: Transform3D, floor_y: float) -> Dictionary:
+## A teleport goes at most `reach` metres.
+func step(stick: Vector2, aim: Transform3D, floor_y: float, reach: float) -> Dictionary:
 	if stick.length() < REST:
 		var to: Vector3 = target
 		stop()
@@ -45,7 +43,7 @@ func step(stick: Vector2, aim: Transform3D, floor_y: float) -> Dictionary:
 			return {"turn": 1 if stick.x > 0.0 else -1}
 		_use = "aim" if stick.y > 0.0 else "none"
 	if _use == "aim":
-		target = _floor_point(aim, floor_y)
+		target = _floor_point(aim, floor_y, reach)
 	return {}
 
 
@@ -62,9 +60,9 @@ func hold(stick: Vector2) -> void:
 		_use = "none"
 
 
-static func _floor_point(aim: Transform3D, floor_y: float) -> Vector3:
+static func _floor_point(aim: Transform3D, floor_y: float, reach: float) -> Vector3:
 	var dir: Vector3 = -aim.basis.z.normalized()
 	if dir.y > -0.05 or aim.origin.y <= floor_y:
 		return Vector3.INF
 	var at: Vector3 = aim.origin + dir * ((floor_y - aim.origin.y) / dir.y)
-	return at if Vector2(at.x - aim.origin.x, at.z - aim.origin.z).length() <= REACH_M else Vector3.INF
+	return at if Vector2(at.x - aim.origin.x, at.z - aim.origin.z).length() <= reach else Vector3.INF

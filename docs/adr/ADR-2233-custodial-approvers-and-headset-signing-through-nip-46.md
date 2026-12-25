@@ -880,4 +880,8 @@ All seven reviewed branches are in.
 
 `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Approvals and signing are untouched.
 
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+`hud.gd` passes the words of the new Room size row to its page. Approval and signing are untouched.
+
 **The decision holds.** Checked by reading the diff.

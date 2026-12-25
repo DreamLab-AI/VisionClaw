@@ -13,6 +13,8 @@ func _in_scene() -> Node3D:
 	_seed(scene)
 	scene._start.settle()
 	scene.hud.visible = false
+	# The smallest room, whose portals have their own size. The others are in test_room_size.gd.
+	scene.set_server_room_width(6.0)
 	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
 	cam.current = true
 	cam.transform = Transform3D(Basis.IDENTITY, HEAD)

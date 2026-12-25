@@ -299,6 +299,12 @@ func travel_begin(hand: int) -> void:
 	_gestures.travel_begin(hand)
 
 
+## How far a teleport may go, in metres.
+func set_travel_reach(reach: float) -> void:
+	if _gestures != null:
+		_gestures.set_travel_reach(reach)
+
+
 func travelling(hand: int) -> bool:
 	return _gestures != null and _gestures.travelling(hand)
 

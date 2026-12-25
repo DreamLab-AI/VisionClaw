@@ -218,6 +218,9 @@ export function getSectionPaths(section: string): string[] {
     'graphView': [
       'visualisation.graphView'
     ],
+    'headset': [
+      'visualisation.headset'
+    ],
     'hologram': [
       'visualisation.hologram'
     ],
@@ -329,6 +332,9 @@ export function getAllAvailableSettingsPaths(): string[] {
 
     // Graph-view overview (ADR-2179..2186)
     'visualisation.graphView',
+
+    // The headset's shared settings (ADR-2271)
+    'visualisation.headset',
 
     // Animations
     'visualisation.animations',

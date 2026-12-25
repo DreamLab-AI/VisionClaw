@@ -610,3 +610,9 @@ The pause grows to a minute also where the supervisor sends the same address aga
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**The decision holds.** Checked by reading the diff.

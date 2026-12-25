@@ -317,4 +317,8 @@ As in ADR-2166; the merged space is untouched.
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. The staged scene is untouched.
 
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+The scanned scene keeps its 6 m as a room of its own, and the merged space its life size: neither follows the new room setting. The panel gains a Room size row on Show › In view. In the merged space names, flight and teleports go by its width as it stands.
+
 **The decision holds.** Checked by reading the diff.

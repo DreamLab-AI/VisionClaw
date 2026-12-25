@@ -514,4 +514,8 @@ Checked by reading the diff.
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Agents and people are placed as before.
 
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`graph_scene.gd` opens a room at the size set, and `spatial_volume.gd` holds a volume's own room size, if it has one. Agents' poses and their owner are untouched. Names, flight and teleports go by the size of the room, and the edge of the view darkens in fast flight.
+
 **The decision holds.** Checked by reading the diff.

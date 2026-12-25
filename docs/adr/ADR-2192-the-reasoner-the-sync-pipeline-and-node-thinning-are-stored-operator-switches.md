@@ -599,3 +599,9 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 All seven reviewed branches are in.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**The decision holds.** Checked by reading the diff.

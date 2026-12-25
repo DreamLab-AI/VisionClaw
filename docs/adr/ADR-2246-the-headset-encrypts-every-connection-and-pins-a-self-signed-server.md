@@ -107,4 +107,8 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 `connection_guide.gd`: choosing the server already in use, however it is written, no longer goes through `use_server()`: nothing is forgotten, and only what is down is dialled. The comparison takes in the HTTP and Codescape addresses. Certificates, pins and the questions about them are untouched.
 
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`stick_travel.gd` and `passthrough.gd` take the reach of a teleport and of the veil from the size of the room (ADR-2271). Connections, trust and the address panel are untouched.
+
 **The decision holds.** Checked by reading the diff.

@@ -74,6 +74,8 @@ var focused := false
 ## True while this volume is the entered room (ADR-2166): frame and handles are
 ## hidden and the box is not user-movable or resizable. Set by SpacePortals.
 var portal_room := false
+## Its size as a room when that is not the wearer's room size (ADR-2271), full extents in metres.
+var room_bounds := Vector3.ZERO
 var selected_conn: StringName = &""
 var selected_node := -1
 ## True while a manual transform holds authority: tick neither refits nor

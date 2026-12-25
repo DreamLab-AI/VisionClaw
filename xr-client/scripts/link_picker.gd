@@ -20,7 +20,7 @@ const MAX_DISTANCE_M := 30.0
 
 ## Returns {} on a miss, else
 ## {record: Dictionary, from: {volume, conn, node_id}, to: {…}, t: float, distance: float, world_pos: Vector3}.
-static func pick(origin: Vector3, dir: Vector3, layer: Node, max_dist_m: float = 0.02) -> Dictionary:
+static func pick(origin: Vector3, dir: Vector3, layer: Node, max_dist_m: float = 0.02, max_m: float = MAX_DISTANCE_M) -> Dictionary:
 	if layer == null or not layer.has_method("drawn_segments") or dir.length_squared() < 1.0e-12:
 		return {}
 	var d := dir.normalized()
@@ -32,7 +32,7 @@ static func pick(origin: Vector3, dir: Vector3, layer: Node, max_dist_m: float =
 		var along: float = hit[0]
 		var t: float = hit[1]
 		var gap: float = hit[2]
-		if gap > max_dist_m or along < 0.0 or along > MAX_DISTANCE_M:
+		if gap > max_dist_m or along < 0.0 or along > max_m:
 			continue
 		if along < best_along - 1.0e-6 or (absf(along - best_along) <= 1.0e-6 and gap < best_gap):
 			best_along = along

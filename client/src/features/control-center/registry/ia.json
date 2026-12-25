@@ -1631,6 +1631,19 @@
             }
           ],
           "panels": []
+        },
+        {
+          "label": "Headset",
+          "fields": [
+            {
+              "key": "headset.roomWidthM",
+              "label": "Room Size (m)",
+              "path": "visualisation.headset.roomWidthM",
+              "control": "slider",
+              "scope": "server"
+            }
+          ],
+          "panels": []
         }
       ]
     },

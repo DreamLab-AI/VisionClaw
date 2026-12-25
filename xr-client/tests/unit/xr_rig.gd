@@ -30,6 +30,10 @@ func _make_scene() -> Node3D:
 	add_child(scene)
 	await get_tree().process_frame
 	scene.set_physics_process(false)  # the tests step it
+	# It has dialled the default server. A refusal that came late, on a loaded machine, would
+	# take the graph offline in the middle of a test, and with it the room one is in.
+	for conn: Node in scene._conns.values():
+		conn.close()
 	return scene
 
 
