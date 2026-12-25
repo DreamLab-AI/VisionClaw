@@ -340,3 +340,9 @@ All seven reviewed branches are in.
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
+
+**The decision holds.** Checked by reading the diff.

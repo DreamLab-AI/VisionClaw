@@ -401,3 +401,15 @@ The two merges leave what these records decide unchanged.
 Checked by reading the diff.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.

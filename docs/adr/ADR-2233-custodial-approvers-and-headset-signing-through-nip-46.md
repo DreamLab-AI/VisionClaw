@@ -875,3 +875,9 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 All seven reviewed branches are in.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
+
+**The decision holds.** Checked by reading the diff.

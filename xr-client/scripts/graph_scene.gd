@@ -2998,6 +2998,9 @@ func _on_hud_control(action: String) -> void:
 		if _beat != null:
 			_beat.on_hud_action(action)
 		return
+	if action.begins_with("spoken_replies:"):
+		_voice.set_replies(action.ends_with(":1"))
+		return
 	if action.begins_with("voice:"):
 		_voice.set_on(action.ends_with(":1"))
 		return
