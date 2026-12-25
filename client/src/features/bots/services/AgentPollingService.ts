@@ -57,7 +57,7 @@ export interface AgentSwarmData {
     edgeType?: string;
     metadata?: Record<string, string>;
   }>;
-  /** Null while every source of the roster answers; an older server does not say. */
+  /** Null unless a source of the roster answered and then stopped; an older server does not say. */
   sourceSilent?: SourceSilence | null;
   metadata?: {
     total_agents: number;

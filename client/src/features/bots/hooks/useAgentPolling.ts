@@ -120,7 +120,7 @@ export interface AgentPollingState {
   activityLevel: 'active' | 'idle';
   lastUpdate: number;
   error: Error | null;
-  /** A source of the roster that does not answer: its agents are old. */
+  /** A source of the roster that stopped answering: its agents are old. */
   sourceSilent: SourceSilence | null;
 }
 

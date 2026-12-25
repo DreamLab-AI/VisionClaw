@@ -414,13 +414,13 @@ mod tests {
             Some(&json!(null))
         );
         let silent = SourceSilence {
-            last_answer: None,
+            last_answer: chrono::DateTime::from_timestamp(1_796_083_200, 0).unwrap(),
             every_source: true,
         };
         let said = snapshot(vec![], Some(silent)).unwrap();
         assert_eq!(
             said["sourceSilent"],
-            json!({ "lastAnswer": null, "everySource": true })
+            json!({ "lastAnswer": "2026-12-01T00:00:00Z", "everySource": true })
         );
         assert!(said["agents"].is_array(), "{said}");
     }

@@ -295,7 +295,7 @@ impl BotsClient {
     pub async fn get_status(&self) -> Result<serde_json::Value> {
         // The flag is of the first connection; the server can have gone since.
         let connected =
-            self.connected.load(Ordering::SeqCst) && self.source_silent().await.is_none();
+            self.connected.load(Ordering::SeqCst) && self.source.read().await.answers(time::now());
         let agents = self.agents.read().await;
 
         Ok(serde_json::json!({
@@ -459,7 +459,7 @@ mod tests {
 
         server.abort();
         let _ = server.await;
-        // Told by the first poll that fails, not only once patience runs out.
+        // Told by the polls that fail, not only once patience runs out.
         let silent = async {
             loop {
                 match client.source_silent().await {
@@ -470,10 +470,28 @@ mod tests {
         };
         let said = tokio::time::timeout(Duration::from_secs(20), silent)
             .await
-            .expect("a failed poll is silence");
-        assert!(said.every_source && said.last_answer.is_some(), "{said:?}");
+            .expect("failed polls are silence");
+        assert!(said.every_source, "{said:?}");
         assert_eq!(client.get_agents_snapshot().await.unwrap().len(), 1);
         assert_eq!(client.get_status().await.unwrap()["connected"], false);
+    }
+
+    /// The default configuration names a server where nothing may listen.
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_not_connected_and_not_silent() {
+        let (client, server) = client_of(vec![None]).await;
+        client.connected.store(true, Ordering::SeqCst);
+        client.start_polling().await;
+        let failing = async {
+            while client.source.read().await.answers(time::now()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let failed = tokio::time::timeout(Duration::from_secs(20), failing).await;
+        failed.expect("the polls fail");
+        assert_eq!(client.source_silent().await, None);
+        assert_eq!(client.get_status().await.unwrap()["connected"], false);
+        server.abort();
     }
 
     /// The real-agent producer without its sockets: it keeps the frames that would go out.

@@ -5,7 +5,7 @@ import { render, screen, cleanup, act, within } from '@testing-library/react';
 
 vi.mock('../../../bots/agentDemo', () => ({ useAgentDemo: () => ({ running: true, error: null, busy: false, toggle: vi.fn() }) }));
 const roster = vi.hoisted(() => ({ agents: [] as unknown[] }));
-const polls = vi.hoisted(() => ({ sourceSilent: null as { lastAnswer: string | null; everySource: boolean } | null, error: null as Error | null }));
+const polls = vi.hoisted(() => ({ sourceSilent: null as { lastAnswer: string; everySource: boolean } | null, error: null as Error | null }));
 vi.mock('../../../bots/contexts/BotsDataContext', () => ({ useBotsDataOptional: () => ({ botsData: roster, pollingStatus: polls }) }));
 vi.mock('../../../bots/components/AgentDetailPanel', () => ({ AgentDetailPanel: () => <div data-testid="detail" /> }));
 vi.mock('../../../bots/chain/ChainPaymentsPanel', () => ({ ChainPaymentsPanel: () => <div /> }));
@@ -57,9 +57,9 @@ describe('Agent Ops with demo agents and an empty roster', () => {
   it('says beside the count that the source or the roster does not answer, the panel closed', () => {
     const { rerender } = render(<AgentOpsSurface />);
     expect(screen.queryByTestId('agents-notice')).toBeNull();
-    polls.sourceSilent = { lastAnswer: null, everySource: true };
+    polls.sourceSilent = { lastAnswer: '2026-12-01T00:00:00Z', everySource: true };
     rerender(<AgentOpsSurface />);
-    expect(screen.getByTestId('agent-ops-toggle')).toHaveTextContent('Agent source not answering');
+    expect(screen.getByTestId('agent-ops-toggle')).toHaveTextContent(/Agents as of .*, source not answering/);
     polls.sourceSilent = null;
     polls.error = new Error('503');
     rerender(<AgentOpsSurface />);

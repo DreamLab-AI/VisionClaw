@@ -190,11 +190,22 @@ describe('StatusFlyout agent figures (agents-4)', () => {
   it('says that the source is silent, not that there are no agents', () => {
     bots.current = {
       botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' },
-      pollingStatus: { sourceSilent: { lastAnswer: null, everySource: true } },
+      pollingStatus: { sourceSilent: { lastAnswer: '2026-12-01T00:00:00Z', everySource: true } },
     };
     render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
-    expect(screen.getByTestId('status-agents')).toHaveTextContent('Agent source not answering');
+    expect(screen.getByTestId('status-agents')).toHaveTextContent(/Agents as of .*, source not answering/);
     expect(screen.getByTestId('status-agents')).not.toHaveTextContent('No agents reporting');
+  });
+
+  it('says no agents reporting, and nothing of a source, when none ever answered', () => {
+    bots.current = {
+      botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' },
+      pollingStatus: { error: null, sourceSilent: null },
+    };
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).toHaveTextContent('No agents reporting');
+    expect(screen.queryByTestId('status-agents-notice')).toBeNull();
+    expect(screen.getByTestId('status-mcp')).toHaveTextContent('Agent server' + 'disconnected');
   });
 
   it('shows no Active figure when the roster reports none', () => {

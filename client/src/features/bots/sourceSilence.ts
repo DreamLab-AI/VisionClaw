@@ -1,8 +1,8 @@
-/** A source of the roster that does not answer (`sourceSilent` of `/bots/data`). Null when all of them do. */
+/** A source of the roster that answered and then stopped (`sourceSilent` of `/bots/data`), else null. */
 export interface SourceSilence {
-  /** When it last answered; null when it never did. */
-  lastAnswer: string | null;
-  /** No source answers, so no polled agent is of now. */
+  /** When it last answered. */
+  lastAnswer: string;
+  /** No source that ever answered still does, so no polled agent is of now. */
   everySource: boolean;
 }
 
@@ -17,7 +17,7 @@ function clock(iso: string, now: Date): string | undefined {
 /** What to say beside the agents while a source of them is silent. */
 export function sourceSilenceText(silence: SourceSilence | null | undefined, now = new Date()): string | undefined {
   if (!silence) return undefined;
-  const at = silence.lastAnswer ? clock(silence.lastAnswer, now) : undefined;
+  const at = clock(silence.lastAnswer, now);
   if (silence.everySource) return at ? `Agents as of ${at}, source not answering` : 'Agent source not answering';
   return `One agent source not answering${at ? ` since ${at}` : ''}`;
 }

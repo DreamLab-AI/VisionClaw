@@ -13,7 +13,7 @@ import { rosterNotice, sourceSilenceText, type SourceSilence } from '../sourceSi
 
 const at = new Date(2026, 11, 25, 12, 3);
 const clock = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const silence = (lastAnswer: string | null, everySource = true): SourceSilence => ({ lastAnswer, everySource });
+const silence = (lastAnswer: string, everySource = true): SourceSilence => ({ lastAnswer, everySource });
 
 describe('the words', () => {
   it('say how old the agents are', () => {
@@ -21,13 +21,11 @@ describe('the words', () => {
     expect([said(null), said(undefined)]).toEqual([undefined, undefined]);
     expect(said(silence(at.toISOString()))).toBe(`Agents as of ${clock}, source not answering`);
     expect(said(silence(at.toISOString()), new Date(2026, 11, 26, 9))).toBe(`Agents as of ${at.toLocaleDateString()} ${clock}, source not answering`);
-    expect(said(silence(null))).toBe('Agent source not answering');
     expect(said(silence('soon'))).toBe('Agent source not answering');
   });
 
   it('do not call the agents of the other source old', () => {
     expect(sourceSilenceText(silence(at.toISOString(), false), at)).toBe(`One agent source not answering since ${clock}`);
-    expect(sourceSilenceText(silence(null, false), at)).toBe('One agent source not answering');
   });
 });
 
@@ -56,9 +54,9 @@ describe('the panel', () => {
     expect(told()).toBe(`Agents as of ${clock}, source not answering`);
     expect(screen.getByText('Coder')).toBeInTheDocument();
 
-    body = { nodes: [], edges: [], sourceSilent: silence(null) };
+    body = { nodes: [], edges: [], sourceSilent: silence(at.toISOString(), false) };
     await tick(16_000);
-    expect(told()).toBe('Agent source not answering');
+    expect(told()).toBe(`One agent source not answering since ${clock}`);
 
     body = { nodes: [node], edges: [] };
     await tick(16_000);

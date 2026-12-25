@@ -97,11 +97,13 @@ async fn a_roster_whose_source_has_gone_says_when_it_last_answered() {
     assert_eq!(told.get("sourceSilent"), Some(&Value::Null));
 
     handle.stop(false).await;
-    // Ask again at once, not after the pause between two polls.
-    monitor.do_send(TaskStatusChanged {
-        agent_type: "coder".into(),
-        running_task_count: 1,
-    });
+    // Ask again at once, not after the pause between two polls. It takes two failures.
+    for _ in 0..2 {
+        monitor.do_send(TaskStatusChanged {
+            agent_type: "coder".into(),
+            running_task_count: 1,
+        });
+    }
     let told = roster_when!(|told| !told["sourceSilent"].is_null());
     assert_eq!(told["sourceSilent"]["everySource"], true);
     assert!(told["sourceSilent"]["lastAnswer"].is_string(), "{told}");
